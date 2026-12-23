@@ -1052,6 +1052,20 @@ class _SearchResultsBody extends StatelessWidget {
               compact
                   ? (width < 520 ? 1 : 2)
                   : calculateTournamentEventGridColumns(constraints.maxWidth);
+          Widget event(BuildContext context, int i) {
+            final tournament = tournaments[i].tournament;
+            return _TournamentRowTile(
+              tournament: tournament,
+              selected: false,
+              loading: false,
+              width: tournamentEventGridCardWidth(
+                width: constraints.maxWidth,
+                columns: eventCols,
+              ),
+              onTap: () => onOpenTournament(tournament),
+            );
+          }
+
           return CustomScrollView(
             physics: const DesktopScrollPhysics(),
             slivers: [
@@ -1140,37 +1154,36 @@ class _SearchResultsBody extends StatelessWidget {
                         ),
                       ),
                       const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                      SliverGrid.builder(
-                        addAutomaticKeepAlives: false,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: eventCols,
-                          mainAxisSpacing: kTournamentEventGridSpacing,
-                          crossAxisSpacing: kTournamentEventGridSpacing,
-                          mainAxisExtent:
-                              compact
-                                  ? _compactEventCardHeight(context)
-                                  : tournamentEventGridCardHeight(
-                                    width: constraints.maxWidth,
-                                    columns: eventCols,
-                                    coverAspect: kEventCardCoverAspect,
-                                    bodyHeight: kEventCardBodyHeight,
-                                  ),
+                      if (compact)
+                        SliverGrid.builder(
+                          addAutomaticKeepAlives: false,
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: eventCols,
+                                mainAxisSpacing: kTournamentEventGridSpacing,
+                                crossAxisSpacing: kTournamentEventGridSpacing,
+                                mainAxisExtent: _compactEventCardHeight(
+                                  context,
+                                ),
+                              ),
+                          itemCount: tournaments.length,
+                          itemBuilder: event,
+                        )
+                      else
+                        SliverList.builder(
+                          addAutomaticKeepAlives: false,
+                          itemCount: _EventRow.countFor(
+                            tournaments.length,
+                            eventCols,
+                          ),
+                          itemBuilder:
+                              (context, row) => _EventRow(
+                                row: row,
+                                columns: eventCols,
+                                itemCount: tournaments.length,
+                                itemBuilder: event,
+                              ),
                         ),
-                        itemCount: tournaments.length,
-                        itemBuilder: (context, i) {
-                          final r = tournaments[i];
-                          return _TournamentRowTile(
-                            tournament: r.tournament,
-                            selected: false,
-                            loading: false,
-                            width: tournamentEventGridCardWidth(
-                              width: constraints.maxWidth,
-                              columns: eventCols,
-                            ),
-                            onTap: () => onOpenTournament(r.tournament),
-                          );
-                        },
-                      ),
                     ],
                   ],
                 ),
@@ -1713,8 +1726,12 @@ class _HomeEventCardState extends State<_HomeEventCard> {
                       ),
                     ),
                 const SizedBox(height: 5),
-                SizedBox(
-                  height: kEventCardStatusHeight,
+                // Kept while empty: the next round's start arrives a moment
+                // after the card, and must not move the rows under it.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: kEventCardStatusHeight,
+                  ),
                   child: Row(
                     children: [
                       Expanded(
@@ -2814,62 +2831,114 @@ class _TournamentEventGrid extends StatelessWidget {
                   constraints.maxWidth,
                 )
                 : calculateTournamentEventGridColumns(constraints.maxWidth);
+        Widget tile(BuildContext context, int i) {
+          final tournament = tournaments[i];
+          final key = tileKeys.putIfAbsent(
+            tournament.id,
+            () => GlobalKey(debugLabel: 'tournament-tile-${tournament.id}'),
+          );
+          return KeyedSubtree(
+            key: key,
+            child: _TournamentRowTile(
+              tournament: tournament,
+              selected: !compact && tournament.id == selectedId,
+              width: tournamentEventGridCardWidth(
+                width: constraints.maxWidth,
+                columns: columns,
+              ),
+              loading: tournament.id == loadingId,
+              showStatusBadge: showStatusBadge,
+              onTap: () {
+                onSelect(tournament.id);
+                onActivate(tournament);
+              },
+            ),
+          );
+        }
+
+        final padding = EdgeInsets.fromLTRB(
+          compact ? 12 : kTournamentEventGridPadding,
+          compact ? 8 : 18,
+          compact ? 12 : kTournamentEventGridPadding,
+          24,
+        );
+        if (!compact) {
+          return ListView.builder(
+            key: storageKey,
+            controller: scrollController,
+            // The ring round the chosen card paints outside its bounds.
+            clipBehavior: Clip.none,
+            physics: const DesktopScrollPhysics(),
+            padding: padding,
+            itemCount: _EventRow.countFor(tournaments.length, columns),
+            itemBuilder:
+                (context, row) => _EventRow(
+                  row: row,
+                  columns: columns,
+                  itemCount: tournaments.length,
+                  itemBuilder: tile,
+                ),
+          );
+        }
         return GridView.builder(
           key: storageKey,
           controller: scrollController,
-          // Selection border + glow paint outside the card bounds; do not
-          // hard-clip each grid cell or the primary ring is shaved at edges.
           clipBehavior: Clip.none,
           physics: const DesktopScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            compact ? 12 : kTournamentEventGridPadding,
-            compact ? 8 : 18,
-            compact ? 12 : kTournamentEventGridPadding,
-            24,
-          ),
+          padding: padding,
           itemCount: tournaments.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             mainAxisSpacing: kTournamentEventGridSpacing,
             crossAxisSpacing: kTournamentEventGridSpacing,
-            // Fixed per row: cover + text block, so titles, meta and status
-            // lines share baselines across every card.
-            mainAxisExtent:
-                compact
-                    ? _compactEventCardHeight(context)
-                    : tournamentEventGridCardHeight(
-                      width: constraints.maxWidth,
-                      columns: columns,
-                      coverAspect: kEventCardCoverAspect,
-                      bodyHeight: kEventCardBodyHeight,
-                    ),
+            mainAxisExtent: _compactEventCardHeight(context),
           ),
-          itemBuilder: (context, i) {
-            final tournament = tournaments[i];
-            final key = tileKeys.putIfAbsent(
-              tournament.id,
-              () => GlobalKey(debugLabel: 'tournament-tile-${tournament.id}'),
-            );
-            return KeyedSubtree(
-              key: key,
-              child: _TournamentRowTile(
-                tournament: tournament,
-                selected: !compact && tournament.id == selectedId,
-                width: tournamentEventGridCardWidth(
-                  width: constraints.maxWidth,
-                  columns: columns,
-                ),
-                loading: tournament.id == loadingId,
-                showStatusBadge: showStatusBadge,
-                onTap: () {
-                  onSelect(tournament.id);
-                  onActivate(tournament);
-                },
-              ),
-            );
-          },
+          itemBuilder: tile,
         );
       },
+    );
+  }
+}
+
+/// One row of Home's event cards, as tall as its longest name needs.
+class _EventRow extends StatelessWidget {
+  const _EventRow({
+    required this.row,
+    required this.columns,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int row;
+  final int columns;
+
+  /// Cards in the whole list.
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  static int countFor(int itemCount, int columns) =>
+      (itemCount / columns).ceil();
+
+  @override
+  Widget build(BuildContext context) {
+    final last = row == countFor(itemCount, columns) - 1;
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : kTournamentEventGridSpacing),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: kTournamentEventGridSpacing,
+          children: [
+            for (var i = row * columns; i < (row + 1) * columns; i++)
+              Expanded(
+                child:
+                    i < itemCount
+                        ? itemBuilder(context, i)
+                        : const SizedBox.shrink(),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -3137,12 +3206,13 @@ Color _categoryInk(BuildContext context, TourEventCategory category) =>
       TourEventCategory.completed => context.chessColors.metadata,
     };
 
-/// Cover proportions and the text block under it, tall enough for a name over
-/// two lines, the dates, the place and the round.
 /// Broadcast pictures are made twice as wide as high, so none is cropped.
 const double kEventCardCoverAspect = 2;
 const double kEventCardStatusHeight = 16;
-const double kEventCardBodyHeight = 122;
+
+/// The text under the cover for a name on one line, which the placeholders
+/// draw: the dates, the place and the round under it.
+const double kEventCardBodyHeight = 105;
 
 /// An event's dates with the range set as one: "Dec 18 – 23". This year's go
 /// without the year, and a range over two years names it once:

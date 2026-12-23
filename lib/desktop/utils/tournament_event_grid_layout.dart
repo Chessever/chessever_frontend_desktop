@@ -54,19 +54,6 @@ double tournamentEventGridCardWidth({
         kTournamentEventGridSpacing * (columns - 1)) /
     columns;
 
-/// Card height for [columns] cards across a pane [width] wide: the cover plus
-/// a fixed text block, so every card in a row lines up.
-double tournamentEventGridCardHeight({
-  required double width,
-  required int columns,
-  required double coverAspect,
-  required double bodyHeight,
-}) {
-  return tournamentEventGridCardWidth(width: width, columns: columns) /
-          coverAspect +
-      bodyHeight;
-}
-
 int resolveTournamentEventGridSelectionIndex({
   required List<String> ids,
   required String? selectedId,
