@@ -13515,7 +13515,6 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                         )
                         : null,
               ),
-              const FDivider(),
               _DatabaseWorkspaceToolbar(
                 controller: searchController,
                 focusNode: searchFocusNode,
@@ -13523,7 +13522,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                 onSearchChanged: (v) => query.value = v,
                 onSearchClear: () => query.value = '',
               ),
-              const FDivider(),
+              Divider(height: 1, color: context.chessColors.divider),
             ],
           ),
           body:
@@ -13999,7 +13998,6 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                 subtitle: subtitle,
                 badge: 'System database',
               ),
-              const FDivider(),
               _DatabaseWorkspaceToolbar(
                 controller: searchController,
                 focusNode: searchFocusNode,
@@ -14038,7 +14036,7 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                   query: searchQuery.value,
                   onSelect: showPlayerGames,
                 ),
-              const FDivider(),
+              Divider(height: 1, color: context.chessColors.divider),
             ],
           ),
           body:
