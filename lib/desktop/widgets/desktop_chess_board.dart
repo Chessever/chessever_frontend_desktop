@@ -254,6 +254,9 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
                 // compensated by the pointer trajectory. A release exactly
                 // on a valid square is never redirected.
                 enableDragMagnet: true,
+                // A press a little outside a piece still picks it up when it
+                // turns into a drag. Off switch: set this to false.
+                enablePickupMagnet: true,
                 // Premoves are speculative; queueing a pawn premove to the last
                 // rank without a role would drain to an illegal move and flush
                 // the whole queue. Default to queen (chess.com behavior).
@@ -371,6 +374,7 @@ class _DesktopBoardHoverAffordanceState
   Square? _hoveredSquare;
   Square? _pressedSquare;
   bool _primaryDownOnPiece = false;
+  bool _primaryDown = false;
 
   @override
   void didUpdateWidget(DesktopBoardHoverAffordance oldWidget) {
@@ -432,6 +436,7 @@ class _DesktopBoardHoverAffordanceState
               return;
             }
             if (event.buttons != kPrimaryButton) return;
+            _primaryDown = true;
             final downSquare = _squareAt(event.localPosition);
             final downPiece = _pieceAt(downSquare);
             if (!_canGrab(downPiece)) return;
@@ -479,7 +484,8 @@ class _DesktopBoardHoverAffordanceState
   bool _hasSecondaryButton(int buttons) => buttons & kSecondaryButton != 0;
 
   void _cancelActivePieceGesture() {
-    if (!_primaryDownOnPiece) return;
+    if (!_primaryDown) return;
+    _primaryDown = false;
     widget.onCancelActivePieceGesture?.call();
     setState(() {
       _pressedSquare = null;
@@ -488,6 +494,7 @@ class _DesktopBoardHoverAffordanceState
   }
 
   void _clearPrimaryDown() {
+    _primaryDown = false;
     if (!_primaryDownOnPiece) return;
     setState(() {
       _pressedSquare = null;

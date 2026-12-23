@@ -1175,7 +1175,7 @@ class _CollectionsBar extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Catalog list
 
-enum _CollectionRowAction { open, star, share, copyLink }
+enum _CollectionRowAction { open, star, share, copyLink, copyImage, saveImage }
 
 class _CatalogList extends HookConsumerWidget {
   const _CatalogList({
@@ -1252,6 +1252,8 @@ class _CatalogList extends HookConsumerWidget {
           ...collectionShareMenuEntries(
             share: _CollectionRowAction.share,
             copyLink: _CollectionRowAction.copyLink,
+            copyImage: _CollectionRowAction.copyImage,
+            saveImage: _CollectionRowAction.saveImage,
           ),
         ],
       );
@@ -1262,20 +1264,16 @@ class _CatalogList extends HookConsumerWidget {
         case _CollectionRowAction.star:
           unawaited(pressCollectionStar(context, collection));
         case _CollectionRowAction.share:
-          unawaited(
-            runCollectionShareAction(
-              context,
-              collection,
-              CollectionShareAction.share,
-            ),
-          );
         case _CollectionRowAction.copyLink:
+        case _CollectionRowAction.copyImage:
+        case _CollectionRowAction.saveImage:
           unawaited(
-            runCollectionShareAction(
-              context,
-              collection,
-              CollectionShareAction.copyLink,
-            ),
+            runCollectionShareAction(context, collection, switch (action) {
+              _CollectionRowAction.copyLink => CollectionShareAction.copyLink,
+              _CollectionRowAction.copyImage => CollectionShareAction.copyImage,
+              _CollectionRowAction.saveImage => CollectionShareAction.saveImage,
+              _ => CollectionShareAction.share,
+            }),
           );
         case null:
           break;

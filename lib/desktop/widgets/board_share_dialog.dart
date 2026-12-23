@@ -17,6 +17,9 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:chessever/desktop/services/board_share_service.dart';
 import 'package:chessever/desktop/services/cloudflare_gif_service.dart';
+import 'package:chessever/desktop/share/game_card.dart';
+import 'package:chessever/desktop/share/share_picture.dart';
+import 'package:chessever/desktop/share/share_poster.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -75,9 +78,8 @@ class BoardShareDialog extends ConsumerStatefulWidget {
   final bool isEvaluating;
   final bool showEvalBar;
 
-  /// One exact raster captured from the live Board pane. When supplied, both
-  /// static-image actions export these same bytes rather than rebuilding a
-  /// simplified share card.
+  /// The open board exactly as it stands, with the reader's arrows and marks.
+  /// The picture carries it; without one it draws the position itself.
   final Uint8List? liveBoardPngBytes;
   final String? shareUrl;
 
@@ -106,15 +108,25 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
   String? _generatedGifPath;
   String _gifProgressLabel = 'Submitting…';
   late final BoardShareRaster _staticImage;
+  Uint8List? _picture;
+  bool _pictureFailed = false;
 
   @override
   void initState() {
     super.initState();
     WebEvent.shareClick.track(WebPlacement.board);
-    _staticImage = BoardShareRaster(
-      liveBoardPngBytes: widget.liveBoardPngBytes,
-      fallbackCapture: _captureFallbackImageBytes,
-    );
+    _staticImage = BoardShareRaster(_capturePicture);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showPicture());
+  }
+
+  Future<void> _showPicture() async {
+    try {
+      final picture = await _staticImage.bytes();
+      if (mounted) setState(() => _picture = picture);
+    } catch (error) {
+      debugPrint('Share picture failed: $error');
+      if (mounted) setState(() => _pictureFailed = true);
+    }
   }
 
   @override
@@ -174,15 +186,41 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
 
   bool get _hasMoves => widget.chessGame.mainline.isNotEmpty;
 
-  /// The Board pane supplies a real live capture. This renderer remains only
-  /// for share entry points that do not have a mounted Board pane, and for the
-  /// separately generated GIF frames below.
-  Future<Uint8List> _captureFallbackImageBytes() async {
+  /// The picture that is shown, copied and saved: the players, the board, the
+  /// event and the move.
+  Future<Uint8List> _capturePicture() async {
     final settings =
         ref.read(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
     final photos = await _resolvePlayerPhotos();
-    final card = BoardShareCard(
+    final faces =
+        mounted
+            ? await Future.wait([
+              loadSharePhoto(context, photos.whitePhotoUrl),
+              loadSharePhoto(context, photos.blackPhotoUrl),
+            ])
+            : const <ImageProvider?>[null, null];
+    final clocks = _clockAtPointer();
+    final poster = GameShareImageCard(
+      width: kSharePictureWidth,
+      white: GameSharePlayer(
+        name: _whiteName,
+        title: _whiteTitle,
+        rating: _whiteRating,
+        federation: _whiteFederation,
+        photo: faces[0],
+        clock: clocks.whiteClock,
+        score: _whiteScore,
+      ),
+      black: GameSharePlayer(
+        name: _blackName,
+        title: _blackTitle,
+        rating: _blackRating,
+        federation: _blackFederation,
+        photo: faces[1],
+        clock: clocks.blackClock,
+        score: _blackScore,
+      ),
       fen: widget.position.fen,
       boardSettings: cg.ChessboardSettings(
         enableCoordinates: true,
@@ -192,45 +230,45 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
         borderRadius: BorderRadius.zero,
         boxShadow: const [],
       ),
+      boardPng: widget.liveBoardPngBytes,
       lastMove: widget.lastMove,
-      whiteName: _whiteName,
-      blackName: _blackName,
-      event: _event,
-      result: _result,
-      whiteClock: _clockAtPointer().whiteClock,
-      blackClock: _clockAtPointer().blackClock,
-      whiteTitle: _whiteTitle,
-      blackTitle: _blackTitle,
-      whiteRating: _whiteRating,
-      blackRating: _blackRating,
-      whiteFederation: _whiteFederation,
-      blackFederation: _blackFederation,
-      whiteScore: _whiteScore,
-      blackScore: _blackScore,
-      whitePhotoUrl: photos.whitePhotoUrl,
-      blackPhotoUrl: photos.blackPhotoUrl,
-      sideToMove: widget.position.turn,
+      event: [
+        if (_event.isNotEmpty) _event,
+        if (boardShareRoundLabel(_header('Round')) case final round?) round,
+      ].join('  ·  '),
+      move: _moveLabel(),
       flipped: widget.flipped,
+      showEvalBar: widget.showEvalBar,
       evaluation: widget.evaluation,
       mate: widget.mate,
-      isEvaluating: widget.isEvaluating,
-      showEvalBar: widget.showEvalBar,
     );
-    final bytes = await BoardShareService.captureWidget(
-      card,
-      width: boardShareCardWidth(320, showEvalBar: widget.showEvalBar),
-      height: boardShareCardHeight(boardSize: 320, event: null),
-      pixelRatio: 2.5,
-    );
-    if (bytes == null) throw Exception('Capture returned null');
+    if (!mounted) throw StateError('The share dialog was closed');
+    final bytes = await captureSharePoster(context, poster: poster);
+    if (bytes == null) throw StateError('Capture returned null');
     return bytes;
+  }
+
+  /// "40…Nb6" for the move on the board; the whole game's last move where the
+  /// dialog was opened from a list.
+  String? _moveLabel() {
+    final path = _pathForCurrentPointer();
+    final line = widget.chessGame.mainline;
+    final move =
+        path.isNotEmpty
+            ? path.last
+            : widget.pointer.isEmpty &&
+                line.isNotEmpty &&
+                line.last.fen == widget.position.fen
+            ? line.last
+            : null;
+    if (move == null) return null;
+    return '${move.num}${move.turn == ChessColor.white ? '. ' : '…'}${move.san}';
   }
 
   Future<void> _copyImage() async {
     setState(() => _isCapturing = true);
     try {
-      final bytes = await _staticImage.bytes();
-      await BoardShareService.copyPngBytesToClipboard(bytes);
+      await BoardShareService.copyPngBytesToClipboard(_staticImage.bytes());
       _showToast('Image copied', isError: false);
     } catch (e) {
       _showToast('Couldn’t copy image. Try Download PNG.', isError: true);
@@ -515,15 +553,7 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
               ? null
               : await FidePhotoService.getPhotoUrlOrNull('$fideId');
       final trimmed = url?.trim();
-      if (trimmed == null || trimmed.isEmpty) return null;
-      if (mounted) {
-        try {
-          await precacheImage(NetworkImage(trimmed), context);
-        } catch (_) {
-          // Keep exporting with initials when the photo cannot be warmed.
-        }
-      }
-      return trimmed;
+      return trimmed == null || trimmed.isEmpty ? null : trimmed;
     }
 
     final urls = await Future.wait([
@@ -641,6 +671,51 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
     );
   }
 
+  /// The GIF once there is one, else the picture itself, as it goes out.
+  Widget _buildPreview() {
+    const height = 340.0;
+    final gif = _generatedGifPath;
+    final picture = _picture;
+    if (gif == null && picture == null) {
+      // The link and the PGN are still there to share.
+      if (_pictureFailed) return const SizedBox.shrink();
+      return SizedBox(
+        height: height,
+        width: height * 0.8,
+        child: Center(
+          child: SizedBox.square(
+            dimension: 22,
+            child: DesktopSpinner(
+              strokeWidth: 2.5,
+              color: context.chessColors.accent,
+            ),
+          ),
+        ),
+      );
+    }
+    return SizedBox(
+      height: height,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child:
+            gif != null
+                ? Image.file(
+                  io.File(gif),
+                  key: ValueKey<String>('board-share-gif-preview:$gif'),
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.high,
+                )
+                : Image.memory(
+                  picture!,
+                  key: const ValueKey<String>('board-share-live-preview'),
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.high,
+                ),
+      ),
+    );
+  }
+
   void _showToast(String message, {required bool isError}) {
     if (!mounted) return;
     showDesktopToast(context, message, error: isError);
@@ -648,9 +723,6 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final settings =
-        ref.watch(boardSettingsProviderNew).valueOrNull ??
-        const BoardSettingsNew();
     final hasLink = _shareUrl != null;
     return FTheme(
       data: context.chessColors.forui,
@@ -704,100 +776,7 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
                 ),
               ),
               const SizedBox(height: 16),
-              // Preview the exact Board-pane raster whenever one was supplied.
-              // Detached game/share entry points retain the lightweight static
-              // preview because they have no mounted live board to capture.
-              Center(
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: context.chessColors.divider),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child:
-                        _generatedGifPath != null
-                            ? SizedBox(
-                              width: 360,
-                              height: 260,
-                              child: Image.file(
-                                io.File(_generatedGifPath!),
-                                key: ValueKey<String>(
-                                  'board-share-gif-preview:'
-                                  '$_generatedGifPath',
-                                ),
-                                fit: BoxFit.contain,
-                                gaplessPlayback: true,
-                                filterQuality: FilterQuality.high,
-                              ),
-                            )
-                            : widget.liveBoardPngBytes == null
-                            ? cg.StaticChessboard(
-                              size: 240,
-                              settings: cg
-                                  .StaticChessboardSettings.fromBoardSettings(
-                                cg.ChessboardSettings(
-                                  enableCoordinates: true,
-                                  animationDuration: Duration.zero,
-                                  colorScheme: settings.colorScheme,
-                                  pieceAssets: settings.pieceAssets,
-                                  borderRadius: BorderRadius.zero,
-                                  boxShadow: const [],
-                                ),
-                              ),
-                              orientation: Side.white,
-                              fen: widget.position.fen,
-                              lastMove: widget.lastMove,
-                            )
-                            : SizedBox(
-                              width: 360,
-                              height: 260,
-                              child: Image.memory(
-                                widget.liveBoardPngBytes!,
-                                key: const ValueKey<String>(
-                                  'board-share-live-preview',
-                                ),
-                                fit: BoxFit.contain,
-                                filterQuality: FilterQuality.high,
-                              ),
-                            ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              // Meta
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  children: [
-                    Text(
-                      '$_whiteName  vs  $_blackName',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: context.chessColors.foreground,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (_event.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          _event,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: context.chessColors.secondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              Center(child: _buildPreview()),
               if (hasLink) _buildShareLinkBar(),
               const SizedBox(height: 16),
               // Actions
@@ -877,30 +856,24 @@ class _BoardShareDialogState extends ConsumerState<BoardShareDialog> {
   }
 }
 
-/// Holds the immutable source raster for a dialog session.
-///
-/// A Board pane capture is already the exact pixels the user saw, so it is
-/// returned directly for both Copy Image and Download PNG. Non-live entry
-/// points construct their fallback card at most once so those actions still
-/// share one raster instead of recapturing independently.
+/// Draws the picture once for a dialog: what is shown is what is copied and
+/// what is saved.
 @visibleForTesting
 class BoardShareRaster {
-  BoardShareRaster({
-    required Uint8List? liveBoardPngBytes,
-    required Future<Uint8List> Function() fallbackCapture,
-  }) : _liveBoardPngBytes = liveBoardPngBytes,
-       _fallbackCapture = fallbackCapture;
+  BoardShareRaster(this._capture);
 
-  final Uint8List? _liveBoardPngBytes;
-  final Future<Uint8List> Function() _fallbackCapture;
-  Future<Uint8List>? _fallbackBytes;
+  final Future<Uint8List> Function() _capture;
+  Future<Uint8List>? _bytes;
 
-  Future<Uint8List> bytes() {
-    final liveBoardPngBytes = _liveBoardPngBytes;
-    if (liveBoardPngBytes != null) {
-      return Future<Uint8List>.value(liveBoardPngBytes);
+  Future<Uint8List> bytes() async {
+    final pending = _bytes ??= _capture();
+    try {
+      return await pending;
+    } catch (_) {
+      // A failed draw may be asked for again.
+      if (identical(_bytes, pending)) _bytes = null;
+      rethrow;
     }
-    return _fallbackBytes ??= _fallbackCapture();
   }
 }
 
@@ -1027,6 +1000,22 @@ String? cloudGifPhotoMimeType(Uint8List bytes) {
     return 'image/webp';
   }
   return null;
+}
+
+/// "Round 14" from a PGN's "14.3" or a broadcast's "round-14"; a round with a
+/// name of its own keeps it, and an unknown one is left out.
+@visibleForTesting
+String? boardShareRoundLabel(String? round) {
+  final value = round?.trim() ?? '';
+  if (value.isEmpty || value == '?' || value == '-') return null;
+  final number = RegExp(
+    r'^(?:round[\s_-]*)?(\d{1,3})(?:\.\d+)*$',
+    caseSensitive: false,
+  ).firstMatch(value);
+  if (number != null) return 'Round ${number.group(1)}';
+  if (!RegExp(r'^[a-z0-9]+(?:[-_][a-z0-9]+)*$').hasMatch(value)) return value;
+  final words = value.replaceAll(RegExp('[-_]+'), ' ');
+  return '${words[0].toUpperCase()}${words.substring(1)}';
 }
 
 String _sanitizeFilename(String input) {

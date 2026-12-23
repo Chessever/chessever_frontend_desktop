@@ -45,42 +45,17 @@ void main() {
   });
 
   group('BoardShareRaster', () {
-    test('reuses the supplied live capture for copy and download', () async {
-      final liveCapture = Uint8List.fromList([1, 2, 3, 4]);
-      var fallbackCaptureCalls = 0;
-      final raster = BoardShareRaster(
-        liveBoardPngBytes: liveCapture,
-        fallbackCapture: () async {
-          fallbackCaptureCalls++;
-          return Uint8List.fromList([9, 9, 9]);
-        },
-      );
+    test('draws the picture only once per dialog session', () async {
+      final drawn = Uint8List.fromList([5, 6, 7]);
+      var draws = 0;
+      final raster = BoardShareRaster(() async {
+        draws++;
+        return drawn;
+      });
 
-      final copiedBytes = await raster.bytes();
-      final downloadedBytes = await raster.bytes();
-
-      expect(identical(copiedBytes, liveCapture), isTrue);
-      expect(identical(downloadedBytes, liveCapture), isTrue);
-      expect(fallbackCaptureCalls, 0);
-    });
-
-    test('captures a non-live fallback only once per dialog session', () async {
-      final fallbackCapture = Uint8List.fromList([5, 6, 7]);
-      var fallbackCaptureCalls = 0;
-      final raster = BoardShareRaster(
-        liveBoardPngBytes: null,
-        fallbackCapture: () async {
-          fallbackCaptureCalls++;
-          return fallbackCapture;
-        },
-      );
-
-      final firstExport = await raster.bytes();
-      final secondExport = await raster.bytes();
-
-      expect(identical(firstExport, fallbackCapture), isTrue);
-      expect(identical(secondExport, fallbackCapture), isTrue);
-      expect(fallbackCaptureCalls, 1);
+      expect(identical(await raster.bytes(), drawn), isTrue);
+      expect(identical(await raster.bytes(), drawn), isTrue);
+      expect(draws, 1);
     });
   });
 
