@@ -545,7 +545,11 @@ class _GiftComposer extends HookConsumerWidget {
 
     Widget? fieldError(GiftProblemField field) =>
         errorField.value == field && error.value != null
-            ? Text(error.value!)
+            // The kit's dark theme draws errors in a red too dark to read.
+            ? Text(
+              error.value!,
+              style: TextStyle(color: context.chessColors.error),
+            )
             : null;
     Widget anchor(GiftProblemField field, Widget child) =>
         KeyedSubtree(key: anchors[field], child: child);
