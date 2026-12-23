@@ -956,10 +956,8 @@ class LocalChessFilesView extends ConsumerWidget {
                     },
                   ),
                 ],
-                if (compactTablePadding) ...[
-                  const SizedBox(width: 8),
-                  const _LocalColumnsButton(),
-                ],
+                const SizedBox(width: 8),
+                const _LocalColumnsButton(),
                 if (query.value.trim().isNotEmpty ||
                     gameFilter.value.hasActiveFilters) ...[
                   const SizedBox(width: 8),
@@ -1634,15 +1632,13 @@ Future<void> _showLocalGameColumns(
 }
 
 class _LocalColumnsButton extends ConsumerWidget {
-  const _LocalColumnsButton({this.height = DesktopButtonMetrics.height});
-  final double height;
+  const _LocalColumnsButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DesktopToolbarPillButton(
       label: 'Columns',
       icon: Icons.view_column_outlined,
-      height: height,
       tooltip:
           'Show, hide or reset columns. Drag headers to reorder or double-click an edge to fit loaded rows.',
       onPress: () {
@@ -2170,14 +2166,6 @@ class _LocalGamesTable extends HookConsumerWidget {
                     : const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(
               children: [
-                if (!compactPadding)
-                  const Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: 4),
-                      child: _LocalColumnsButton(height: 28),
-                    ),
-                  ),
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
