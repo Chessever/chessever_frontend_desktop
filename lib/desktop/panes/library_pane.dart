@@ -12547,8 +12547,8 @@ class DatabaseWorkspacePane extends HookConsumerWidget {
 // (including the in-row 1px bottom divider) or `_scrollDatabaseWorkspaceListToIndex`
 // will compute the wrong scroll target and push the selected row off-screen on
 // every keystroke. The lists below pin each row to these heights via SizedBox.
-const double _kDatabaseWorkspaceSavedRowExtent = 44.0;
-const double _kDatabaseWorkspaceTwicRowExtent = 44.0;
+const double _kDatabaseWorkspaceSavedRowExtent = 40.0;
+const double _kDatabaseWorkspaceTwicRowExtent = 40.0;
 const double _kLocalMiniPreviewRowExtent = 44.0;
 const int _kLocalMiniPreviewGameQueryPageSize = 1000;
 const double _kLocalMiniPreviewScrollLoadMoreThreshold = 420.0;
