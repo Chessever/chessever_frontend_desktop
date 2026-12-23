@@ -863,7 +863,7 @@ class _ScoreSummary extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 9),
-              _ScoreBar(tally: tally, height: 8),
+              PlayerScoreBar(tally: tally, height: 8),
               const SizedBox(height: 4),
               // The hover fill's own padding sits outside the bar's edge, so
               // the dots line up with where the bar starts.
@@ -1030,8 +1030,8 @@ class _ResultFilter extends StatelessWidget {
 }
 
 /// Rounded stacked W/D/L bar.
-class _ScoreBar extends StatelessWidget {
-  const _ScoreBar({required this.tally, this.height = 10});
+class PlayerScoreBar extends StatelessWidget {
+  const PlayerScoreBar({super.key, required this.tally, this.height = 10});
 
   final PlayerResultTally tally;
   final double height;
@@ -1260,7 +1260,7 @@ class _ColorResult extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        _ScoreBar(tally: tally, height: 6),
+                        PlayerScoreBar(tally: tally, height: 6),
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 12,
@@ -1391,7 +1391,7 @@ class _ResultsRow extends StatelessWidget {
           ),
           if (wide) ...[const SizedBox(width: 12), counts],
           const SizedBox(width: 16),
-          SizedBox(width: 72, child: _ScoreBar(tally: tally, height: 6)),
+          SizedBox(width: 72, child: PlayerScoreBar(tally: tally, height: 6)),
           SizedBox(
             width: 48,
             child: Text(

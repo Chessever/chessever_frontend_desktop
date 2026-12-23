@@ -37,6 +37,8 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/models/player_source_label.dart';
+import 'package:chessever/desktop/models/player_stats.dart'
+    show PlayerResultTally;
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show
@@ -951,6 +953,7 @@ class _PlayerLibraryList extends StatelessWidget {
           child: const _LibraryColumns(
             identity: _TableHeaderLabel('Player'),
             sources: _TableHeaderLabel('Sources'),
+            score: _TableHeaderLabel('Score'),
             games: _TableHeaderLabel('Games', alignRight: true),
             lastSync: _TableHeaderLabel('Last sync'),
           ),
@@ -995,6 +998,7 @@ class _LibraryColumns extends StatelessWidget {
   const _LibraryColumns({
     required this.identity,
     required this.sources,
+    required this.score,
     required this.games,
     required this.lastSync,
     this.actions,
@@ -1002,6 +1006,9 @@ class _LibraryColumns extends StatelessWidget {
 
   final Widget identity;
   final Widget sources;
+
+  /// Only in a wide pane, where the row has room for it.
+  final Widget score;
   final Widget games;
   final Widget lastSync;
   final Widget? actions;
@@ -1033,6 +1040,7 @@ class _LibraryColumns extends StatelessWidget {
                         ),
               ),
               if (showSources) Expanded(flex: 2, child: sources),
+              if (bounds.maxWidth >= 1100) SizedBox(width: 160, child: score),
               SizedBox(
                 width: 96,
                 child:
@@ -1147,6 +1155,7 @@ class _PlayerLibraryRow extends StatelessWidget {
             ],
           ),
           sources: PlayerWorkspaceSourcesCell(player: player),
+          score: _LibraryScore(player: player),
           games: Text(
             _formatInt(player.totalGames),
             textAlign: TextAlign.right,
@@ -1294,6 +1303,48 @@ class _FacetDot extends StatelessWidget {
           fontWeight: FontWeight.w700,
           height: 1,
         ),
+      ),
+    );
+  }
+}
+
+/// The player's results over every downloaded game, as the bar their
+/// profile opens with.
+class _LibraryScore extends StatelessWidget {
+  const _LibraryScore({required this.player});
+
+  final PlayerWorkspacePlayer player;
+
+  @override
+  Widget build(BuildContext context) {
+    final tally = PlayerResultTally(
+      wins: player.winCount,
+      draws: player.drawCount,
+      losses: player.lossCount,
+    );
+    if (tally.games == 0) return const SizedBox.shrink();
+    return DesktopTooltip(
+      message:
+          '${_formatInt(tally.wins)} wins\n'
+          '${_formatInt(tally.draws)} draws\n'
+          '${_formatInt(tally.losses)} losses',
+      child: Row(
+        children: [
+          Expanded(child: PlayerScoreBar(tally: tally, height: 4)),
+          SizedBox(
+            width: 48,
+            child: Text(
+              _formatPercent(tally.score),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
