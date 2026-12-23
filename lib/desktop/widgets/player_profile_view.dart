@@ -3344,7 +3344,6 @@ class _RecentEventsPanel extends ConsumerWidget {
               : Column(
                 children: [
                   for (var i = 0; i < visible.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 5),
                     _RecentEventRow(
                       event: visible[i],
                       onTap: switch (cards[visible[i].tourId]) {
@@ -3387,23 +3386,20 @@ class _RecentEventRowState extends State<_RecentEventRow> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 9),
+            height: 48,
             decoration: BoxDecoration(
               color: context.chessColors.hover.withValues(
-                alpha: _hover ? 0.78 : 0.42,
+                alpha: _hover ? 0.78 : 0,
               ),
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color:
-                    _hover
-                        ? context.chessColors.accent.withValues(alpha: 0.24)
-                        : context.chessColors.divider.withValues(alpha: 0.58),
+              border: Border(
+                top: BorderSide(color: context.chessColors.divider),
               ),
             ),
             child: Row(
               children: [
                 Expanded(
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -3412,8 +3408,8 @@ class _RecentEventRowState extends State<_RecentEventRow> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: context.chessColors.foreground,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -3425,8 +3421,8 @@ class _RecentEventRowState extends State<_RecentEventRow> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: context.chessColors.muted,
-                          fontSize: 10,
+                          color: context.chessColors.metadata,
+                          fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -3434,37 +3430,29 @@ class _RecentEventRowState extends State<_RecentEventRow> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: context.chessColors.foreground.withValues(
-                      alpha: 0.055,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    score == null
-                        ? '$games games'
-                        : '${_fmtScoreValue(score)}/$games',
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
+                Text(
+                  score == null
+                      ? '$games games'
+                      : '${_fmtScoreValue(score)}/$games',
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (widget.onTap != null) ...[
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: context.chessColors.secondary,
-                  ),
-                ],
+                // Keeps the scores in one column when only some events open.
+                SizedBox(
+                  width: 22,
+                  child:
+                      widget.onTap == null
+                          ? null
+                          : Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: context.chessColors.secondary,
+                          ),
+                ),
               ],
             ),
           ),
@@ -3490,7 +3478,7 @@ class _OverviewPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      padding: const EdgeInsets.fromLTRB(16, 11, 16, 10),
       decoration: BoxDecoration(
         color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
@@ -3516,8 +3504,8 @@ class _OverviewPanel extends StatelessWidget {
                         actionLabel!,
                         style: TextStyle(
                           color: context.chessColors.accent,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -3525,7 +3513,7 @@ class _OverviewPanel extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 17),
           child,
         ],
       ),
@@ -4167,10 +4155,9 @@ class _OpeningTable extends StatelessWidget {
         children: [
           const _SectionTitle(
             title: 'Opening results',
-            subtitle:
-                'Frequently played openings ranked relative to this player',
+            subtitle: 'Among this player’s most played openings',
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           BucketedLayoutBuilder<bool>(
             bucket: (constraints) => constraints.maxWidth < 720,
             builder: (context, narrow) {
@@ -4204,7 +4191,7 @@ class _OpeningTable extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(child: best),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 28),
                   Expanded(child: worst),
                 ],
               );
@@ -4276,49 +4263,44 @@ class _OpeningResultGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
-      decoration: BoxDecoration(
-        color: context.chessColors.hover.withValues(alpha: 0.48),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.18)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 1, 4, 7),
-            child: Row(
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Text(
+    final heading = TextStyle(
+      color: context.chessColors.metadata,
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 7),
+          child: Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
                   title,
-                  style: TextStyle(
+                  style: heading.copyWith(
                     color: context.chessColors.secondary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
+              ),
+              Text('Games and score', style: heading),
+            ],
           ),
-          for (final stat in stats)
-            _OpeningRow(
-              stat: stat,
-              selected: selected.code?.toUpperCase() == stat.eco.toUpperCase(),
-              onTap: () => onSelect(stat.eco),
-            ),
-        ],
-      ),
+        ),
+        for (final stat in stats)
+          _OpeningRow(
+            stat: stat,
+            selected: selected.code?.toUpperCase() == stat.eco.toUpperCase(),
+            onTap: () => onSelect(stat.eco),
+          ),
+      ],
     );
   }
 }
@@ -4342,9 +4324,12 @@ class _OpeningRow extends StatelessWidget {
             ? context.chessColors.statusGreen
             : (scorePct <= 0.45
                 ? context.chessColors.error
-                : context.chessColors.muted);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+                : context.chessColors.secondary);
+    final name = stat.openingName ?? '—';
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
+      ),
       child: ClickCursor(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -4353,46 +4338,38 @@ class _OpeningRow extends StatelessWidget {
             message:
                 selected
                     ? 'Clear ${stat.eco} opening filter'
-                    : 'Filter games by ${stat.eco}',
+                    : 'Filter games by ${stat.eco} $name',
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              height: 39,
               decoration: BoxDecoration(
                 color:
                     selected
                         ? context.chessColors.accent.withValues(alpha: 0.1)
                         : Colors.transparent,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color:
-                      selected
-                          ? context.chessColors.accent.withValues(alpha: 0.42)
-                          : Colors.transparent,
-                ),
               ),
               child: Row(
                 children: [
                   SizedBox(
-                    width: phone ? 34 : 56,
+                    width: phone ? 38 : 44,
                     child: Text(
                       stat.eco,
                       style: TextStyle(
                         color: context.chessColors.accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   Expanded(
                     child: Text(
-                      stat.openingName ?? '—',
+                      name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.chessColors.foreground,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
@@ -4404,27 +4381,27 @@ class _OpeningRow extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: TextStyle(
                         color: context.chessColors.secondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   SizedBox(
-                    width: phone ? 36 : 72,
+                    width: phone ? 36 : 60,
                     child: _OpeningResultBar(stat: stat),
                   ),
                   const SizedBox(width: 10),
                   SizedBox(
-                    width: phone ? 32 : 44,
+                    width: 36,
                     child: Text(
                       '${(scorePct * 100).toStringAsFixed(0)}%',
                       textAlign: TextAlign.right,
                       style: TextStyle(
                         color: scoreColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
