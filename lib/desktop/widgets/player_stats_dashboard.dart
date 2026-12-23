@@ -1534,7 +1534,7 @@ class _ResultCounts extends StatelessWidget {
       );
     }
     return Text(
-      'W ${_formatInt(tally.wins)}   D ${_formatInt(tally.draws)}   L ${_formatInt(tally.losses)}',
+      '${_formatInt(tally.wins)} won   ${_formatInt(tally.draws)} drawn   ${_formatInt(tally.losses)} lost',
       semanticsLabel:
           '${tally.wins} wins, ${tally.draws} draws, ${tally.losses} losses',
       style: _captionStyle(context),
