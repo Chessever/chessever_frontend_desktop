@@ -39,6 +39,7 @@ class SiteGiftPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final composer = useMemoized(GlobalKey.new);
+    final fields = useMemoized(GlobalKey.new);
     final season = seasonLookOn(ref.watch(sitePremiumClockProvider)());
     final page = context.chessColors.background;
     return ColoredBox(
@@ -70,7 +71,10 @@ class SiteGiftPage extends HookConsumerWidget {
                     child: _Opening(
                       wide: wide,
                       write: () {
-                        final target = composer.currentContext;
+                        // On a phone the card stands above the fields: go
+                        // straight to where the writing happens.
+                        final target =
+                            (wide ? composer : fields).currentContext;
                         if (target == null) return;
                         unawaited(
                           Scrollable.ensureVisible(
@@ -104,7 +108,7 @@ class SiteGiftPage extends HookConsumerWidget {
                       else
                         FTheme(
                           data: context.chessColors.forui,
-                          child: _GiftComposer(wide: wide),
+                          child: _GiftComposer(wide: wide, fields: fields),
                         ),
                       SizedBox(height: wide ? 64 : 48),
                       const SiteFactsView(facts: kGiftFacts),
@@ -378,8 +382,11 @@ String _clock(int hour) => switch (hour) {
 };
 
 class _GiftComposer extends HookConsumerWidget {
-  const _GiftComposer({required this.wide});
+  const _GiftComposer({required this.wide, required this.fields});
   final bool wide;
+
+  /// Marks the first step, for the opening's button.
+  final GlobalKey fields;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -556,6 +563,7 @@ class _GiftComposer extends HookConsumerWidget {
     }
 
     final words = Column(
+      key: fields,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
