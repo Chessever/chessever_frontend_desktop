@@ -7384,7 +7384,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     rating: _ratingText(md, 'BlackElo'),
                   ),
                 ),
-                const SizedBox(width: _kPreviewColGap),
+                const SizedBox(width: _kPreviewColEventGap),
                 Expanded(
                   flex: _kPreviewColEvent,
                   child: Text(
@@ -12145,6 +12145,10 @@ const double _kPreviewColEco = 52.0;
 const double _kPreviewColDate = 82.0;
 const double _kPreviewColGap = 8.0;
 
+/// Black's rating ends where the event name starts; the wider gap keeps them
+/// apart.
+const double _kPreviewColEventGap = 20.0;
+
 /// Below this width the Event and ECO columns step aside so both player
 /// cells keep room for a name and rating instead of drawing over the result.
 const double _kPreviewDetailColumnsMinWidth = 620.0;
@@ -12159,6 +12163,11 @@ const EdgeInsets _kPreviewTableCellPadding = EdgeInsets.fromLTRB(
   10,
 );
 
+/// The header starts after the bar every row carries on its left edge.
+final EdgeInsets _kPreviewTableHeaderPadding =
+    _kPreviewTableCellPadding +
+    const EdgeInsets.only(left: _kGamesTableRowBarWidth);
+
 /// Each player column's width in a table [tableWidth] wide that shows Event.
 double _previewPlayerColumnWidth(double tableWidth) {
   final shared =
@@ -12167,7 +12176,9 @@ double _previewPlayerColumnWidth(double tableWidth) {
       _kPreviewColResult -
       _kPreviewColEco -
       _kPreviewColDate -
-      _kPreviewColGap * 5;
+      _kGamesTableRowBarWidth -
+      _kPreviewColEventGap -
+      _kPreviewColGap * 4;
   return math.min(_kPreviewColPlayerMax, shared * _kPreviewColPlayerShare);
 }
 
@@ -12203,7 +12214,7 @@ class _TwicTableHeader extends StatelessWidget {
     if (!showDate) {
       // Phone width: rows stack white over black.
       return Container(
-        padding: _kPreviewTableCellPadding,
+        padding: _kPreviewTableHeaderPadding,
         color: context.chessColors.hover.withValues(alpha: 0.4),
         child: Row(
           children: [
@@ -12218,7 +12229,7 @@ class _TwicTableHeader extends StatelessWidget {
       );
     }
     return Container(
-      padding: _kPreviewTableCellPadding,
+      padding: _kPreviewTableHeaderPadding,
       color: context.chessColors.hover.withValues(alpha: 0.4),
       child: Row(
         children: [
@@ -12230,11 +12241,14 @@ class _TwicTableHeader extends StatelessWidget {
           ),
           const SizedBox(width: _kPreviewColGap),
           _previewPlayerColumn(width: playerWidth, child: label('Black')),
-          const SizedBox(width: _kPreviewColGap),
+          SizedBox(width: showDetails ? _kPreviewColEventGap : _kPreviewColGap),
           if (showDetails) ...[
             Expanded(flex: _kPreviewColEvent, child: label('Event')),
             const SizedBox(width: _kPreviewColGap),
-            SizedBox(width: _kPreviewColEco, child: label('ECO')),
+            SizedBox(
+              width: _kPreviewColEco,
+              child: Center(child: label('ECO')),
+            ),
             const SizedBox(width: _kPreviewColGap),
           ],
           if (showDate)
@@ -12423,7 +12437,9 @@ class _TwicTableRowState extends State<_TwicTableRow>
             abbreviate: false,
           ),
         ),
-        const SizedBox(width: _kPreviewColGap),
+        SizedBox(
+          width: widget.showDetails ? _kPreviewColEventGap : _kPreviewColGap,
+        ),
         if (widget.showDetails) ...[
           Expanded(
             child: Text(
