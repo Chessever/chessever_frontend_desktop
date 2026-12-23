@@ -43,8 +43,8 @@ enum HolidayPhase {
   };
 }
 
-/// Whether the site wears its winter look at [now]: the strip, the snow, the
-/// night on the gift and Premium pages. It starts and ends with the season,
+/// Whether the site wears its winter look at [now]: the strip and
+/// the night on the gift and Premium pages. It starts and ends with the season,
 /// and `chessever-season` in web/index.html turns all of it off at once.
 /// Prices and the sale never depend on it.
 bool seasonLookOn(DateTime now) =>
@@ -60,47 +60,6 @@ bool newYearLookOn(DateTime now) {
   final here = now.toLocal();
   return seasonLookOn(now) &&
       (here.month == 1 || (here.month == 12 && here.day >= 29));
-}
-
-/// Builds with the season's look on or off, and turns it off by itself on a
-/// page left open past the season's end.
-class SeasonBuilder extends StatefulWidget {
-  const SeasonBuilder({super.key, required this.builder});
-
-  final Widget Function(BuildContext context, bool on) builder;
-
-  @override
-  State<SeasonBuilder> createState() => _SeasonBuilderState();
-}
-
-class _SeasonBuilderState extends State<SeasonBuilder> {
-  Timer? _end;
-  late bool _on;
-
-  @override
-  void initState() {
-    super.initState();
-    _check();
-  }
-
-  void _check() {
-    final now = DateTime.now();
-    _on = seasonLookOn(now);
-    if (!_on) return;
-    final left = HolidayPhase.end.difference(now);
-    // Browser timeouts use signed 32-bit milliseconds.
-    const longest = Duration(days: 24);
-    _end = Timer(left > longest ? longest : left, () => setState(_check));
-  }
-
-  @override
-  void dispose() {
-    _end?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, _on);
 }
 
 /// The strip's height on a wide window.
