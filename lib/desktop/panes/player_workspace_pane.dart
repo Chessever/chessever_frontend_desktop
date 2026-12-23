@@ -2454,12 +2454,21 @@ class _AccountRow extends StatelessWidget {
                       ? '${playerSourceGameCountLabel(current.effectiveAvailableGameCount)} available'
                       : null,
             ),
-          if (online)
-            Text(
-              current.downloadPreferences.describe(
-                dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
+          if (online &&
+              (!working ||
+                  downloaded ||
+                  current.downloadPreferences.isFiltered))
+            Padding(
+              padding: EdgeInsets.only(top: downloaded ? 0 : 6),
+              child: Text(
+                current.downloadPreferences.describe(
+                  dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
+                ),
+                style: detail.copyWith(
+                  fontSize: 12,
+                  color: context.chessColors.hint,
+                ),
               ),
-              style: detail,
             ),
           if (online &&
               current.downloadPreferences !=
@@ -2605,35 +2614,39 @@ class _AccountRow extends StatelessWidget {
               );
             },
           ),
-          _SourceImportProgress(
-            account: current,
-            topGap: 12,
-            fallback:
-                operation == null
-                    ? null
-                    : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _OperationProgress(operation: operation!),
-                        if (showNotice) ...[
-                          const SizedBox(height: 7),
-                          Text(
-                            playerWorkspaceLichessDownloadNotice(
-                              current,
-                              operation!,
+          Padding(
+            // Under the account's name, not under its mark.
+            padding: const EdgeInsets.only(left: 42),
+            child: _SourceImportProgress(
+              account: current,
+              topGap: 12,
+              fallback:
+                  operation == null
+                      ? null
+                      : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _OperationProgress(operation: operation!),
+                          if (showNotice) ...[
+                            const SizedBox(height: 7),
+                            Text(
+                              playerWorkspaceLichessDownloadNotice(
+                                current,
+                                operation!,
+                              ),
+                              style: detail,
                             ),
-                            style: detail,
-                          ),
+                          ],
+                          if (onCancel != null)
+                            DesktopDialogButton(
+                              label: 'Stop',
+                              icon: Icons.stop_rounded,
+                              tone: DesktopDialogButtonTone.ghost,
+                              onPress: onCancel,
+                            ),
                         ],
-                        if (onCancel != null)
-                          DesktopDialogButton(
-                            label: 'Stop',
-                            icon: Icons.stop_rounded,
-                            tone: DesktopDialogButtonTone.ghost,
-                            onPress: onCancel,
-                          ),
-                      ],
-                    ),
+                      ),
+            ),
           ),
           if (!working && current?.error != null)
             Text(
