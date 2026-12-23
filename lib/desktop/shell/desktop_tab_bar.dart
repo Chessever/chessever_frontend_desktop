@@ -1633,13 +1633,13 @@ class _TabChipState extends ConsumerState<_TabChip>
   }
 }
 
-/// Title row for a Board tab bound to a specific game. Chrome-style
-/// layout — flags anchor the edges, names share the middle and ellipsize
-/// from their inside ends, the close button pins to the far right. The
+/// Title row for a Board tab bound to a specific game. Both sides read
+/// flag, title, name, with equal gaps around the score between them; the
+/// names ellipsize and the close button pins to the far right. The
 /// eval indicator lives on the chip's bottom edge (rendered by the
 /// parent), not in this row, so the names get the full title width.
 ///
-/// ┌── 🇺🇸 Carlsen           Nakamura 🇮🇳   × ──┐
+/// ┌──── 🇳🇴 GM Carlsen – 🇺🇸 GM Nakamura   × ──┐
 /// │ ████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  ← parent renders eval strip
 /// └────────────────────────────────────────────┘
 class _GameTabChipContent extends StatelessWidget {
@@ -1882,16 +1882,15 @@ class _GameTabChipContent extends StatelessWidget {
           if (whitePair != null)
             Flexible(child: pairSide(whitePair, alignEnd: true))
           else ...[
-            if (showFlags && whitePair == null) ...[
+            if (showFlags && whiteHasFlag)
               BackfilledFederationFlag(
                 federation: args.whiteFederation,
                 fideId: args.whiteFideId,
                 width: 18,
                 height: 12,
                 borderRadius: BorderRadius.circular(2),
+                gapAfter: 6,
               ),
-              const SizedBox(width: 6),
-            ],
             if (showTitles && whiteHasTitle) ...[
               Text(args.whiteTitle, style: titleStyle),
               const SizedBox(width: 4),
@@ -1912,6 +1911,15 @@ class _GameTabChipContent extends StatelessWidget {
           if (blackPair != null)
             Flexible(child: pairSide(blackPair, alignEnd: false))
           else ...[
+            if (showFlags && blackHasFlag)
+              BackfilledFederationFlag(
+                federation: args.blackFederation,
+                fideId: args.blackFideId,
+                width: 18,
+                height: 12,
+                borderRadius: BorderRadius.circular(2),
+                gapAfter: 6,
+              ),
             if (showTitles && blackHasTitle) ...[
               Text(args.blackTitle, style: titleStyle),
               const SizedBox(width: 4),
@@ -1925,16 +1933,6 @@ class _GameTabChipContent extends StatelessWidget {
                 style: nameStyle,
               ),
             ),
-            if (showFlags && blackPair == null) ...[
-              const SizedBox(width: 6),
-              BackfilledFederationFlag(
-                federation: args.blackFederation,
-                fideId: args.blackFideId,
-                width: 18,
-                height: 12,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ],
           ],
         ];
 
