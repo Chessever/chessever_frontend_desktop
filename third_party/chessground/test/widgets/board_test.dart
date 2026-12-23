@@ -4794,6 +4794,67 @@ void main() {
     );
   });
 
+  group('DragPieceLayer', () {
+    // Presses e2 with a mouse, drags to [to] and returns what the layer saw.
+    Future<_FakeDragPieceLayer> drag(
+      WidgetTester tester, {
+      Square? to,
+      bool ready = true,
+    }) async {
+      final asset =
+          const ChessboardSettings().pieceAssets[Piece.whitePawn.kind]!;
+      ChessgroundImages.instance.add(asset, await _createFakeImage(45, 45));
+      final layer = _FakeDragPieceLayer(ready: ready);
+      DragPieceLayer.instance = layer;
+      addTearDown(() {
+        DragPieceLayer.instance = null;
+        ChessgroundImages.instance.evict(asset);
+      });
+      await tester.pumpWidget(
+        const _TestApp(initialPlayerSide: PlayerSide.both),
+      );
+      await TestAsyncUtils.guard<void>(() async {
+        final from = squareOffset(tester, Square.e2);
+        final gesture = await tester.startGesture(
+          from,
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveTo(from - const Offset(0, 20));
+        await tester.pump();
+        expect(layer.letGoCount, 0);
+        if (to == null) {
+          await gesture.cancel();
+        } else {
+          await gesture.moveTo(squareOffset(tester, to));
+          await tester.pump();
+          await gesture.up();
+        }
+      });
+      await tester.pumpAndSettle();
+      return layer;
+    }
+
+    testWidgets('a drag it draws still plays the move', (tester) async {
+      final layer = await drag(tester, to: Square.e4);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+      expect((layer.pickedUp, layer.letGoCount), (1, 1));
+    });
+
+    testWidgets('gives the piece back when the drag is cancelled', (
+      tester,
+    ) async {
+      final layer = await drag(tester);
+      expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+      expect((layer.pickedUp, layer.letGoCount), (1, 1));
+    });
+
+    testWidgets('the board draws the piece when it cannot', (tester) async {
+      final layer = await drag(tester, to: Square.e4, ready: false);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+      expect((layer.pickedUp, layer.letGoCount), (1, 0));
+    });
+  });
+
   group('no unnecessary rebuilds', () {
     testWidgets('selecting a piece does not rebuild the board widget', (
       WidgetTester tester,
@@ -5210,4 +5271,30 @@ Future<Color> _renderedColorAt(
     return Color.fromARGB(bytes[i + 3], bytes[i], bytes[i + 1], bytes[i + 2]);
   });
   return color!;
+}
+
+class _FakeDragPieceLayer implements DragPieceLayer, DraggedPiece {
+  _FakeDragPieceLayer({required this.ready});
+
+  final bool ready;
+  int pickedUp = 0;
+  int letGoCount = 0;
+
+  @override
+  void prepare(PieceAssets assets, double devicePixelRatio) {}
+
+  @override
+  DraggedPiece? pickUp({
+    required AssetImage asset,
+    required int viewId,
+    required Offset pointer,
+    required double size,
+    required bool upsideDown,
+  }) {
+    pickedUp++;
+    return ready ? this : null;
+  }
+
+  @override
+  void letGo() => letGoCount++;
 }
