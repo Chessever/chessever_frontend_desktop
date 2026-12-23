@@ -71,6 +71,46 @@
       if (phase) document.documentElement.classList.add('holiday-preview');
     })();
   </script>
+  <script id="chessever-shader-prep">
+    // The first time the browser meets a new kind of drawing it compiles a
+    // shader, and the picture stops for 50-120 ms. shader-prep/worker.js does
+    // that beside the download, once per browser version (an update empties
+    // the browser's store) and per list. Only where it was measured to help:
+    // Chromium on an Apple silicon Mac. docs/agents/web.md.
+    (function () {
+      // scripts/shader_prep.mjs writes the list's id here. Empty is off.
+      var list = "";
+      var KEY = "chessever.shader-prep";
+      try {
+        var agent = navigator.userAgentData;
+        if (!list || !agent || agent.mobile || agent.platform !== "macOS" ||
+            navigator.hardwareConcurrency < 8 || navigator.deviceMemory < 8 ||
+            (navigator.connection && navigator.connection.saveData) ||
+            !window.Worker || !window.OffscreenCanvas) return;
+        agent.getHighEntropyValues(["architecture", "fullVersionList"]).then(function (values) {
+          if (values.architecture !== "arm") return;
+          var browser = values.fullVersionList.filter(function (entry) {
+            return entry.brand === "Chromium";
+          })[0].version;
+          var mark = list + " " + browser;
+          // "<list> <browser>", and "@<time>" if it could not run: not again before then.
+          var note = (localStorage.getItem(KEY) || "").split("@");
+          if (note[0] === mark && !(Date.now() > Number(note[1]))) return;
+          // Noted before it starts, so a tab closed or crashed half way does
+          // not repeat it. Without storage it would run on every visit: this
+          // line throws and it never runs.
+          localStorage.setItem(KEY, mark);
+          var tomorrow = function () {
+            localStorage.setItem(KEY, mark + "@" + (Date.now() + 24 * 60 * 60 * 1000));
+          };
+          var worker = new Worker("shader-prep/worker.js");
+          worker.onmessage = function (event) { if (event.data === "later") tomorrow(); };
+          worker.onerror = function (event) { event.preventDefault(); worker.terminate(); tomorrow(); };
+          worker.postMessage(list);
+        }).catch(function () {});
+      } catch (_) { /* The app draws without it, as before. */ }
+    })();
+  </script>
   <link rel="manifest" href="manifest.json">
   <script id="chessever-early-boot">
     // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart

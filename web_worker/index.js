@@ -507,6 +507,11 @@ function missingBuildAsset() {
 async function serveAsset(request, env, documentPath) {
   const path = new URL(request.url).pathname;
   if (path.startsWith(BR_PREFIX)) return missingBuildAsset();
+  // Off switch for the shader preparation (web/shader-prep), as a Worker secret
+  // so that it needs no build: docs/agents/web.md.
+  if (path === '/shader-prep/list.json' && env.SHADER_PREP === 'off') {
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
   const boot = isBootAsset(path);
   const variant = boot && await brotliVariant(request, env.ASSETS);
   const asset = variant || await env.ASSETS.fetch(request);
