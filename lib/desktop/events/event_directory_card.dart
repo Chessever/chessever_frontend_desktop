@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:intl/intl.dart';
@@ -262,9 +264,7 @@ class EventDirectoryCard extends StatelessWidget {
     String? status,
   ) {
     final colors = context.chessColors;
-    final location = eventLocationLabel(card.location);
-    final level = _datesAndLevel(card, now);
-    final quiet = TextStyle(color: colors.secondary, fontSize: 13, height: 1.4);
+    final height = (width - 2) / posterAspect;
     return Padding(
       padding: const EdgeInsets.all(1),
       child: Row(
@@ -281,7 +281,7 @@ class EventDirectoryCard extends StatelessWidget {
                 constraints: BoxConstraints(
                   minWidth: width - 1,
                   maxWidth: width - 1,
-                  minHeight: (width - 2) / posterAspect,
+                  minHeight: height,
                 ),
                 child: Stack(
                   children: [
@@ -297,54 +297,29 @@ class EventDirectoryCard extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    card.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.foreground,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                    ),
-                  ),
-                  if (level.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(level, style: quiet),
-                  ],
-                  if (location.isNotEmpty)
-                    Text(
-                      location,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: quiet,
-                    ),
-                  if (isLive) ...[
-                    const SizedBox(height: 8),
-                    LiveIndicator.chip(detail: card.round),
-                  ] else if (card.winner case final winner?) ...[
-                    const SizedBox(height: 6),
-                    _WinnerLine(winner, fontSize: 13),
-                  ] else if (status != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: quiet.copyWith(
-                        color: colors.active,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+            child: _SpreadWords(
+              card: card,
+              level: _datesAndLevel(card, now),
+              width: width,
+              height: height,
+              status:
+                  isLive
+                      ? LiveIndicator.chip(detail: card.round)
+                      : switch (card.winner) {
+                        final winner? => _WinnerLine(winner, fontSize: 13),
+                        null when status != null => Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.active,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            height: 1.4,
+                          ),
+                        ),
+                        null => null,
+                      },
             ),
           ),
         ],
@@ -371,6 +346,94 @@ class EventDirectoryCard extends StatelessWidget {
           wholeBelow: 1.45,
           failed: fallback,
         );
+  }
+}
+
+/// The words beside the poster of a double-width card. They keep to the
+/// poster's [height], which would otherwise grow and crop the picture: a long
+/// name takes up to three lines, and the place what the name leaves.
+class _SpreadWords extends StatelessWidget {
+  const _SpreadWords({
+    required this.card,
+    required this.level,
+    required this.width,
+    required this.height,
+    this.status,
+  });
+
+  final EventCardData card;
+  final String level;
+  final double width;
+  final double height;
+  final Widget? status;
+
+  static const _inset = EdgeInsets.symmetric(horizontal: 18, vertical: 10);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final place = eventLocationLabel(card.location);
+    final name = TextStyle(
+      color: colors.foreground,
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      height: 1.25,
+    );
+    final quiet = TextStyle(color: colors.secondary, fontSize: 13, height: 1.4);
+    final scaler = MediaQuery.textScalerOf(context);
+    double line(TextStyle style) =>
+        scaler.scale(style.fontSize!) * style.height!;
+    // At a normal text size, count what fits; larger text grows the card.
+    var (nameLines, placeLines) = (3, 2);
+    if (scaler.scale(14) <= 18) {
+      final words = TextPainter(
+        text: TextSpan(
+          text: card.title,
+          style: DefaultTextStyle.of(context).style.merge(name),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout(maxWidth: width + 16 - _inset.horizontal);
+      final room =
+          height -
+          _inset.vertical -
+          (level.isEmpty ? 0 : 6 + line(quiet)) -
+          (status == null ? 0 : 28);
+      final forName = room - (place.isEmpty ? 0 : line(quiet));
+      nameLines = math.min(
+        words.computeLineMetrics().length,
+        (forName ~/ line(name)).clamp(1, 3),
+      );
+      placeLines = ((room - nameLines * line(name)) ~/ line(quiet)).clamp(1, 2);
+      words.dispose();
+    }
+    return Padding(
+      padding: _inset,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            card.title,
+            maxLines: nameLines,
+            overflow: TextOverflow.ellipsis,
+            style: name,
+          ),
+          if (level.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(level, style: quiet),
+          ],
+          if (place.isNotEmpty)
+            Text(
+              place,
+              maxLines: placeLines,
+              overflow: TextOverflow.ellipsis,
+              style: quiet,
+            ),
+          if (status case final status?) ...[const SizedBox(height: 8), status],
+        ],
+      ),
+    );
   }
 }
 
