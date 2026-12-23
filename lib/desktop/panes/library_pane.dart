@@ -12099,14 +12099,8 @@ class _TwicGamesTable extends StatelessWidget {
                               );
                             }
                             final game = state.games[i];
-                            return Container(
+                            return SizedBox(
                               height: _kDatabaseWorkspaceTwicRowExtent,
-                              color:
-                                  i.isOdd
-                                      ? context.chessColors.hover.withValues(
-                                        alpha: 0.35,
-                                      )
-                                      : null,
                               child: _TwicTableRow(
                                 game: game,
                                 showDetails: showDetails,
