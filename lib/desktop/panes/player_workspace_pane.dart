@@ -901,7 +901,17 @@ class _PlayerLibraryHome extends HookWidget {
                       padding: side.copyWith(bottom: 24),
                       child:
                           cleanQuery.isEmpty
-                              ? _LibraryEmpty(onAddPlayer: onAddPlayer)
+                              ? _SourcesEmpty(
+                                title: 'Prepare for your next opponent',
+                                body:
+                                    'Find a player on ChessEver or add them by name. Connect Lichess and Chess.com accounts or import a PGN from their profile.',
+                                action: DesktopToolbarPillButton(
+                                  label: 'Add player',
+                                  icon: Icons.add_rounded,
+                                  tone: DesktopToolbarPillTone.primary,
+                                  onPress: onAddPlayer,
+                                ),
+                              )
                               : cleanQuery.length < 2
                               ? const _InlineEmpty(
                                 icon: Icons.search_outlined,
@@ -924,12 +934,18 @@ class _PlayerLibraryHome extends HookWidget {
   }
 }
 
-/// The list before its first player: what the page is for and where the
-/// games come from, in the phone page's words.
-class _LibraryEmpty extends StatelessWidget {
-  const _LibraryEmpty({required this.onAddPlayer});
+/// A page with nothing on it yet: where games come from, what to do and one
+/// button that does it.
+class _SourcesEmpty extends StatelessWidget {
+  const _SourcesEmpty({
+    required this.title,
+    required this.body,
+    required this.action,
+  });
 
-  final VoidCallback onAddPlayer;
+  final String title;
+  final String body;
+  final Widget action;
 
   @override
   Widget build(BuildContext context) {
@@ -952,7 +968,7 @@ class _LibraryEmpty extends StatelessWidget {
               ),
               const SizedBox(height: PageGrid.space6),
               Text(
-                'Prepare for your next opponent',
+                title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: context.chessColors.foreground,
@@ -963,7 +979,7 @@ class _LibraryEmpty extends StatelessWidget {
               ),
               const SizedBox(height: PageGrid.space2),
               Text(
-                'Find a player on ChessEver or add them by name. Connect Lichess and Chess.com accounts or import a PGN from their profile.',
+                body,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: context.chessColors.secondary,
@@ -972,12 +988,7 @@ class _LibraryEmpty extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: PageGrid.space6),
-              DesktopToolbarPillButton(
-                label: 'Add player',
-                icon: Icons.add_rounded,
-                tone: DesktopToolbarPillTone.primary,
-                onPress: onAddPlayer,
-              ),
+              action,
             ],
           ),
         ),
@@ -3479,6 +3490,22 @@ class _DownloadGamesView extends ConsumerWidget {
     final active = accounts.any(
       (a) => _operationForAccount(operations, a) != null,
     );
+    if (accounts.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(PageGrid.space6),
+        child: _SourcesEmpty(
+          title: 'Add games to this profile',
+          body:
+              'Connect an account or import a PGN to see openings, results and ratings.',
+          action: DesktopToolbarPillButton(
+            label: 'Go to Accounts',
+            icon: Icons.arrow_forward_rounded,
+            tone: DesktopToolbarPillTone.primary,
+            onPress: onGoToAccounts,
+          ),
+        ),
+      );
+    }
     return DesktopScrollHost(
       child: ListView(
         padding: EdgeInsets.fromLTRB(
@@ -3489,32 +3516,17 @@ class _DownloadGamesView extends ConsumerWidget {
         ),
         children: [
           _WorkspaceSectionHeading(
-            title:
-                active
-                    ? 'Downloading games'
-                    : accounts.isEmpty
-                    ? 'Add games to this profile'
-                    : 'Choose games to download',
+            title: active ? 'Downloading games' : 'Choose games to download',
             description:
                 active
                     ? 'Games will appear here as soon as they’re ready.'
-                    : accounts.isEmpty
-                    ? 'Connect an account or import a PGN to see openings, results and ratings.'
                     : 'Download games to see openings, results and ratings on this device.',
-            action:
-                accounts.isEmpty
-                    ? DesktopToolbarPillButton(
-                      label: 'Go to Accounts',
-                      icon: Icons.arrow_forward_rounded,
-                      tone: DesktopToolbarPillTone.primary,
-                      onPress: onGoToAccounts,
-                    )
-                    : DesktopDialogButton(
-                      label: 'Manage accounts',
-                      icon: Icons.arrow_forward_rounded,
-                      tone: DesktopDialogButtonTone.ghost,
-                      onPress: onGoToAccounts,
-                    ),
+            action: DesktopDialogButton(
+              label: 'Manage accounts',
+              icon: Icons.arrow_forward_rounded,
+              tone: DesktopDialogButtonTone.ghost,
+              onPress: onGoToAccounts,
+            ),
           ),
           for (final account in accounts)
             _AccountRow(
