@@ -4065,6 +4065,8 @@ class _EventCollapsedBar extends StatelessWidget {
         (context, tint) => CollapsedHeaderBar(
           title: card.title,
           height: 60,
+          // The title's own hover edge takes the other 4.
+          horizontalPadding: 20,
           // The event keeps its colour while its page is read.
           color: tint?.surface(context.chessColors),
           revealLabel: 'Show event details',
