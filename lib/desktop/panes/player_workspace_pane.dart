@@ -2581,22 +2581,38 @@ class _AccountRow extends StatelessWidget {
       children: [
         if (connected) ...[
           if (downloaded) ...[
-            Text(
-              current.gameCount == current.effectiveAvailableGameCount
-                  ? playerSourceGameCountLabel(current.gameCount)
-                  : playerWorkspaceAccountGamesLabel(current),
-              style: detail.copyWith(
-                fontWeight: FontWeight.w600,
-                color: context.chessColors.foreground,
+            Text.rich(
+              TextSpan(
+                text:
+                    current.gameCount == current.effectiveAvailableGameCount
+                        ? playerSourceGameCountLabel(current.gameCount)
+                        : playerWorkspaceAccountGamesLabel(current),
+                children: [
+                  if (current.lastSyncAtMs != null)
+                    TextSpan(
+                      text:
+                          '   synced ${_formatRelativeSync(current.lastSyncAtMs).toLowerCase()}',
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                ],
               ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: _sourceCountStyle(context),
             ),
-            if (current.lastSyncAtMs != null)
-              Text(
-                'Last sync  ${_formatDate(current.lastSyncAtMs)}',
-                style: detail,
-              ),
             if (!working && playerWorkspaceShowsIdleDownloadProgress(current))
-              _DownloadProgress(account: current),
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 2),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: _DownloadProgress(account: current),
+                ),
+              ),
           ] else if (!working)
             _SourcePreviewLines(
               account: current,
@@ -2611,7 +2627,7 @@ class _AccountRow extends StatelessWidget {
                   downloaded ||
                   current.downloadPreferences.isFiltered))
             Padding(
-              padding: EdgeInsets.only(top: downloaded ? 0 : 6),
+              padding: const EdgeInsets.only(top: 6),
               child: Text(
                 current.downloadPreferences.describe(
                   dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
@@ -2628,13 +2644,21 @@ class _AccountRow extends StatelessWidget {
               current.pgnPath != null)
             Text('New options apply on the next download.', style: detail),
           if (actions != null && current.ratings.isNotEmpty)
-            Wrap(
-              spacing: 14,
-              runSpacing: 4,
-              children: [
-                for (final rating in current.ratings.entries.take(8))
-                  Text('${rating.key}  ${rating.value}', style: detail),
-              ],
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  for (final rating in current.ratings.entries.take(8))
+                    _InlineRatingFact(
+                      rating: _RatingFact(
+                        label: rating.key,
+                        value: rating.value,
+                      ),
+                    ),
+                ],
+              ),
             ),
         ],
       ],
