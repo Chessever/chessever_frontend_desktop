@@ -17,6 +17,7 @@ import 'promotion.dart';
 import 'shape.dart';
 import 'board_annotation.dart';
 import 'static_board.dart';
+import '../drag_piece_layer.dart';
 import '../images.dart';
 import '../models.dart';
 import '../premove.dart';
@@ -533,7 +534,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _imagesLoaded = ChessgroundImages.instance.isAllLoaded(
       widget.settings.pieceAssets,
     );
-    if (!_imagesLoaded) _loadImages(widget.settings.pieceAssets);
+    if (_imagesLoaded) {
+      _prepareDragPieces(widget.settings.pieceAssets);
+    } else {
+      _loadImages(widget.settings.pieceAssets);
+    }
     _highlightImagesLoaded = _areHighlightImagesLoaded();
     if (!_highlightImagesLoaded) _loadHighlightImages();
   }
@@ -546,7 +551,19 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         ?.devicePixelRatio;
     await ChessgroundImages.instance.loadAll(assets, devicePixelRatio: dpr);
     if (mounted) setState(() => _imagesLoaded = true);
+    _prepareDragPieces(assets);
   }
+
+  void _prepareDragPieces(PieceAssets assets) => DragPieceLayer.instance
+      ?.prepare(
+        assets,
+        WidgetsBinding
+                .instance
+                .platformDispatcher
+                .implicitView
+                ?.devicePixelRatio ??
+            1,
+      );
 
   bool _areHighlightImagesLoaded() {
     final colorScheme = widget.settings.colorScheme;
@@ -693,7 +710,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       _imagesLoaded = ChessgroundImages.instance.isAllLoaded(
         widget.settings.pieceAssets,
       );
-      if (!_imagesLoaded) _loadImages(widget.settings.pieceAssets);
+      if (_imagesLoaded) {
+        _prepareDragPieces(widget.settings.pieceAssets);
+      } else {
+        _loadImages(widget.settings.pieceAssets);
+      }
     }
 
     if (oldBoard.settings.colorScheme != widget.settings.colorScheme) {
@@ -1614,8 +1635,20 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       final image = ChessgroundImages.instance.get(asset);
       final upsideDown = _isUpsideDown(piece.color);
 
+      // Only for a mouse: touch shows a larger piece beside the finger.
+      final drawnOutside = isMousePointer && image != null
+          ? DragPieceLayer.instance?.pickUp(
+              asset: asset,
+              viewId: View.of(context).viewId,
+              pointer: currentPosition ?? origin.position,
+              size: feedbackSize,
+              upsideDown: upsideDown,
+            )
+          : null;
+
       _dragAvatar = _DragAvatar(
         overlayState: Overlay.of(context, debugRequiredFor: widget),
+        drawnOutside: drawnOutside,
         initialPosition: currentPosition ?? origin.position,
         initialTargetPosition: _squareTargetGlobalOffset(
           origin.localPosition,
@@ -1836,8 +1869,12 @@ class _DragAvatar {
   late final OverlayEntry _pieceEntry;
   late final OverlayEntry _squareTargetEntry;
 
+  /// Set while a [DragPieceLayer] shows the piece instead of [_pieceEntry].
+  final DraggedPiece? drawnOutside;
+
   _DragAvatar({
     required this.overlayState,
+    this.drawnOutside,
     required Offset initialPosition,
     Offset? initialTargetPosition,
     required ui.Image? image,
@@ -1918,7 +1955,7 @@ class _DragAvatar {
       ),
     );
     overlayState.insert(_squareTargetEntry);
-    overlayState.insert(_pieceEntry);
+    if (drawnOutside == null) overlayState.insert(_pieceEntry);
   }
 
   bool _finished = false;
@@ -1946,7 +1983,11 @@ class _DragAvatar {
   void _finishDrag() {
     if (_finished) return;
     _finished = true;
-    _pieceEntry.remove();
+    if (drawnOutside case final piece?) {
+      piece.letGo();
+    } else {
+      _pieceEntry.remove();
+    }
     _squareTargetEntry.remove();
     // OverlayEntry.remove() unmounts its ValueListenableBuilder on the next
     // frame; defer notifier disposal until after that frame so removeListener
