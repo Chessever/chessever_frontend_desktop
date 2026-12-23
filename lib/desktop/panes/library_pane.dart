@@ -14507,17 +14507,20 @@ const _kGamesTableColumnGap = 10.0;
 /// A player column narrower than this drops a lesser column instead.
 const _kGamesTableFitPlayerWidth = 104.0;
 
+/// A player column narrower than this drops "Saved" first: when the reader
+/// saved a game matters less than who played it.
+const _kGamesTableNamePlayerWidth = 150.0;
+
 /// Room for a long name with its flag and title. Past this the event name
 /// takes the spare width.
 const _kGamesTableRoomyPlayerWidth = 236.0;
 const _kGamesTableEventMaxWidth = 640.0;
 
-/// What a narrowing table gives up, first to last. Number, players and
-/// result always stay.
+/// What a narrowing table gives up after "Saved", first to last. Number,
+/// players and result always stay.
 const _gamesTableFitDropOrder = <List<_GamesTableColumn>>[
   [_GamesTableColumn.event],
   [_GamesTableColumn.whiteElo, _GamesTableColumn.blackElo],
-  [_GamesTableColumn.saved],
   [_GamesTableColumn.date],
   [_GamesTableColumn.eco],
 ];
@@ -14541,10 +14544,13 @@ _fitGamesTableColumns(List<_GamesTableColumn> columns, double width) {
 
   final order = List<_GamesTableColumn>.of(columns);
   int players() => order.where(isPlayer).length;
+  bool fits(double playerWidth) =>
+      fixedWidth(order) + players() * playerWidth <= width;
+  if (!fits(_kGamesTableNamePlayerWidth)) {
+    order.remove(_GamesTableColumn.saved);
+  }
   for (final dropped in _gamesTableFitDropOrder) {
-    if (fixedWidth(order) + players() * _kGamesTableFitPlayerWidth <= width) {
-      break;
-    }
+    if (fits(_kGamesTableFitPlayerWidth)) break;
     order.removeWhere(dropped.contains);
   }
   final count = players();
