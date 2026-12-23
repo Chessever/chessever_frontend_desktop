@@ -104,28 +104,52 @@ Widget _hubArt(
   );
 }
 
-/// Tile height and the gap between tiles (Home v3).
+/// Height of a wide tile and the gap between tiles.
 const double kDiscoveryTileHeight = 100;
 const double kDiscoveryTileGap = 12;
 
 /// Space under the grid before the toolbar.
-const double kDiscoveryGridBottomGap = 14;
+const double kDiscoveryGridBottomGap = 10;
 
 /// A phone tile's width over its height, where the art is composed (the
 /// phone's `HubSeatedSceneBackdrop.pairedAspect`). The picture keeps these
 /// proportions on the tile's right, cropped as the phone crops it.
 const double _kTileArtAspect = 174 / 108;
 
-/// Below this width the grid wraps to two columns.
+/// From this width the eight tiles share one row, in the phone's own
+/// proportions, so Home opens on its events. Narrower, the grid is four by
+/// two, then two by four.
+const double _kOneRowFrom = 980;
 const double _kTwoColumnBelow = 640;
+
+/// How the grid lays its tiles out at [width].
+({int columns, double tileWidth, double tileHeight}) _discoveryLayout(
+  double width,
+) {
+  final columns =
+      width >= _kOneRowFrom
+          ? _kGridEntries.length
+          : width >= _kTwoColumnBelow
+          ? 4
+          : 2;
+  final tileWidth = (width - kDiscoveryTileGap * (columns - 1)) / columns;
+  return (
+    columns: columns,
+    tileWidth: tileWidth,
+    tileHeight:
+        columns == _kGridEntries.length
+            ? (tileWidth / _kTileArtAspect).clamp(72.0, kDiscoveryTileHeight)
+            : kDiscoveryTileHeight,
+  );
+}
 
 /// Height the grid occupies (tiles, gaps, bottom gap) at [width]. Home folds
 /// it into the toolbar dock only when the list below can still scroll after
 /// gaining this much room.
 double desktopDiscoveryGridHeight(double width) {
-  final columns = width >= _kTwoColumnBelow ? 4 : 2;
+  final (:columns, tileWidth: _, :tileHeight) = _discoveryLayout(width);
   final rows = (_kGridEntries.length / columns).ceil();
-  return rows * kDiscoveryTileHeight +
+  return rows * tileHeight +
       (rows - 1) * kDiscoveryTileGap +
       kDiscoveryGridBottomGap;
 }
@@ -134,8 +158,7 @@ double desktopDiscoveryGridHeight(double width) {
 /// the web app has no Miniatures tile, dock chip or route.
 const bool discoveryIncludesMiniatures = !kIsWeb;
 
-/// The grid's tiles in reading order: four by two on a wide Home, two by
-/// four on a narrow one, always this order.
+/// The grid's tiles in reading order, however many rows they take.
 const List<_DiscoveryEntry> _kGridEntries = [
   _DiscoveryEntry.favorites,
   _DiscoveryEntry.countrymen,
@@ -196,11 +219,12 @@ enum _DiscoveryEntry {
   };
 }
 
-/// Home's Discovery: eight equal tiles, four by two (two by four on a
-/// narrow Home), in [_kGridEntries]' order.
+/// Home's Discovery: eight equal tiles in [_kGridEntries]' order, on one row
+/// where they fit.
 ///
-/// Each tile carries the phone's art on its right, faded into the tile from
-/// the left, with the name bottom-left. Favorites shows the reader's starred
+/// In one row a tile is the phone's: its art behind, the name at its foot. A
+/// wider tile keeps the art on its right, faded into the tile from the left.
+/// Favorites shows the reader's starred
 /// players and Countrymen their federation's flag. When the list below
 /// scrolls, Home folds this grid into [DesktopDiscoveryDock] in the toolbar.
 class DesktopCollectionCards extends StatelessWidget {
@@ -214,10 +238,9 @@ class DesktopCollectionCards extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: kDiscoveryGridBottomGap),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final columns = width >= _kTwoColumnBelow ? 4 : 2;
-          final tileWidth =
-              (width - kDiscoveryTileGap * (columns - 1)) / columns;
+          final (:columns, :tileWidth, :tileHeight) = _discoveryLayout(
+            constraints.maxWidth,
+          );
           const entries = _kGridEntries;
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -225,7 +248,7 @@ class DesktopCollectionCards extends StatelessWidget {
               for (var start = 0; start < entries.length; start += columns) ...[
                 if (start > 0) const SizedBox(height: kDiscoveryTileGap),
                 SizedBox(
-                  height: kDiscoveryTileHeight,
+                  height: tileHeight,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -237,6 +260,7 @@ class DesktopCollectionCards extends StatelessWidget {
                                   ? _DiscoveryTile(
                                     entry: entries[i],
                                     width: tileWidth,
+                                    height: tileHeight,
                                     onTap: entries[i].action(actions),
                                   )
                                   : const SizedBox.shrink(),
@@ -472,12 +496,17 @@ class _DiscoveryTile extends StatefulWidget {
   const _DiscoveryTile({
     required this.entry,
     required this.width,
+    required this.height,
     required this.onTap,
   });
 
   final _DiscoveryEntry entry;
   final double width;
+  final double height;
   final VoidCallback onTap;
+
+  /// The art fills the tile, and the name stands on it.
+  bool get overArt => width / height < 2.1;
 
   @override
   State<_DiscoveryTile> createState() => _DiscoveryTileState();
@@ -493,7 +522,8 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(14);
+    final overArt = widget.overArt;
+    final radius = BorderRadius.circular(overArt ? 12 : 14);
     final edge =
         _focused
             ? context.chessColors.accent
@@ -535,13 +565,17 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                       _TileArt(
                         entry: widget.entry,
                         width: widget.width,
+                        height: widget.height,
+                        fills: overArt,
                         hovered: _hovered,
                       ),
-                      _TileFade(highlighted: _hovered || _focused),
+                      overArt
+                          ? const _TileFootFade()
+                          : _TileFade(highlighted: _hovered || _focused),
                       Positioned(
-                        left: 16,
-                        bottom: 13,
-                        right: 16,
+                        left: overArt ? 12 : 16,
+                        bottom: overArt ? 9 : 13,
+                        right: overArt ? 8 : 16,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -552,9 +586,9 @@ class _DiscoveryTileState extends State<_DiscoveryTile> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: context.chessColors.navigationTitle,
-                                fontSize: 16,
+                                fontSize: overArt ? 14 : 16,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 0.2,
+                                letterSpacing: overArt ? 0 : 0.2,
                               ),
                             ),
                             // Your download, while it runs (contract 5.1).
@@ -626,15 +660,47 @@ class _TileFade extends StatelessWidget {
   }
 }
 
+/// Settles the foot of a tile its art fills into the plain surface, for the
+/// name to stand on (the phone's tile fade).
+class _TileFootFade extends StatelessWidget {
+  const _TileFootFade();
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.chessColors.navigationSurface;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            surface.withAlpha(0x00),
+            surface.withAlpha(0x26),
+            surface.withAlpha(0xD9),
+            surface,
+          ],
+          stops: const [0.2, 0.42, 0.74, 0.92],
+        ),
+      ),
+    );
+  }
+}
+
 class _TileArt extends ConsumerWidget {
   const _TileArt({
     required this.entry,
     required this.width,
+    required this.height,
+    required this.fills,
     required this.hovered,
   });
 
   final _DiscoveryEntry entry;
   final double width;
+  final double height;
+
+  /// The art covers the tile instead of standing on its right.
+  final bool fills;
   final bool hovered;
 
   @override
@@ -650,7 +716,7 @@ class _TileArt extends ConsumerWidget {
           right: 0,
           top: 0,
           bottom: 0,
-          width: width * 0.64,
+          width: width * (fills ? 1 : 0.64),
           child: DesktopFavoritesMosaic(
             useFavorites: !readOnly,
             animate: hovered,
@@ -662,7 +728,7 @@ class _TileArt extends ConsumerWidget {
           right: 0,
           top: 0,
           bottom: 0,
-          width: width * 0.66,
+          width: width * (fills ? 1 : 0.66),
           child: _FeatherLeft(
             child: DesktopCountryFlagBackground(readOnlyPresentation: readOnly),
           ),
@@ -672,16 +738,15 @@ class _TileArt extends ConsumerWidget {
         // Seated on the tile's right at full height, as the phone seats it
         // on a wide card: the subject keeps the phone's scale and crop, and
         // the picture's own ground carries the rest of the tile.
-        final artWidth = math.min(
-          width,
-          kDiscoveryTileHeight * _kTileArtAspect,
-        );
+        final artWidth =
+            fills ? width : math.min(width, height * _kTileArtAspect);
         return Positioned(
           right: 0,
           top: 0,
           bottom: 0,
           width: artWidth,
           child: _FeatherLeft(
+            enabled: !fills,
             // Transform paint can extend past a Stack even when its layout
             // fits. Keep the zoom behind the stationary fade at every scale.
             child: ClipRect(
@@ -707,12 +772,14 @@ class _TileArt extends ConsumerWidget {
 /// Fades a picture into the opaque tile surface toward its left edge using
 /// a foreground gradient instead of a `ShaderMask(BlendMode.dstIn)` saveLayer.
 class _FeatherLeft extends StatelessWidget {
-  const _FeatherLeft({required this.child});
+  const _FeatherLeft({required this.child, this.enabled = true});
 
   final Widget child;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
+    if (!enabled) return child;
     final surface = context.chessColors.navigationSurface;
     final gradient = LinearGradient(
       colors: [
