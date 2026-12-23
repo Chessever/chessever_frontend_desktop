@@ -9196,7 +9196,7 @@ class _HeaderCellState extends State<_HeaderCell>
             ? context.chessColors.accent
             : (_hovered
                 ? context.chessColors.foreground
-                : context.chessColors.muted);
+                : context.chessColors.metadata);
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
@@ -12159,7 +12159,7 @@ class _TwicTableHeader extends StatelessWidget {
     Widget label(String text, {bool alignEnd = false}) => Text(
       text,
       style: TextStyle(
-        color: context.chessColors.muted,
+        color: context.chessColors.metadata,
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.4,
@@ -12438,7 +12438,7 @@ class _TwicTableRowState extends State<_TwicTableRow>
               dateLabel,
               textAlign: TextAlign.right,
               style: TextStyle(
-                color: context.chessColors.muted,
+                color: context.chessColors.metadata,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -14204,7 +14204,7 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.chessColors.muted,
+                    color: context.chessColors.metadata,
                     fontSize: 12,
                   ),
                 ),
@@ -14599,7 +14599,7 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
             widget.index.toString(),
             textAlign: TextAlign.right,
             style: TextStyle(
-              color: context.chessColors.muted,
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -14645,7 +14645,7 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
             saved,
             textAlign: TextAlign.right,
             style: TextStyle(
-              color: context.chessColors.muted,
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
