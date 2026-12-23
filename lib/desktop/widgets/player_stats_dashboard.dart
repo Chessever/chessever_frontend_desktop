@@ -740,15 +740,15 @@ class _StatsBody extends StatelessWidget {
         itemBuilder: (context, index) {
           if (index == 0) return toolbar;
           return Padding(
-            padding: EdgeInsets.symmetric(horizontal: inset),
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space4),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: context.chessColors.divider),
-                ),
+                color: context.chessColors.panel,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: PageGrid.space6),
+                padding: const EdgeInsets.all(PageGrid.space6),
                 child: AnimatedOpacity(
                   opacity: loading ? 0.55 : 1,
                   duration: const Duration(milliseconds: 160),
