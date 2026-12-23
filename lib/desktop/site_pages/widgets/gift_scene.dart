@@ -17,6 +17,7 @@ class GiftScene extends StatefulWidget {
     required this.skyHeight,
     required this.page,
     required this.fireworks,
+    required this.words,
   });
 
   /// Night above the art, where the page's title sits.
@@ -27,6 +28,10 @@ class GiftScene extends StatefulWidget {
 
   /// New Year's fireworks; without them only the snow falls.
   final bool fireworks;
+
+  /// Where the title is written. No star or flake is drawn there, where it
+  /// would read as punctuation.
+  final Rect words;
 
   static const sky = Color(0xFF0E171D);
   static const _artWidth = 480;
@@ -172,7 +177,7 @@ class _GiftSceneState extends State<GiftScene> with WidgetsBindingObserver {
                 children: [
                   RepaintBoundary(
                     child: CustomPaint(
-                      painter: _StarsPainter(frame),
+                      painter: _StarsPainter(frame, widget.words),
                       foregroundPainter: _EdgePainter(frame, widget.page),
                       child: Stack(
                         children: [
@@ -203,6 +208,7 @@ class _GiftSceneState extends State<GiftScene> with WidgetsBindingObserver {
                         _step,
                         _launched,
                         fireworks: widget.fireworks,
+                        words: widget.words,
                       ),
                     ),
                   ),
@@ -277,8 +283,9 @@ const _bulbs = [
 const _treeLights = [(52, 87), (50, 95), (55, 100), (47, 106), (59, 108)];
 
 class _StarsPainter extends CustomPainter {
-  const _StarsPainter(this.frame);
+  const _StarsPainter(this.frame, this.words);
   final _Frame frame;
+  final Rect words;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -290,12 +297,14 @@ class _StarsPainter extends CustomPainter {
     for (var i = 0; i < size.width * frame.top / (s * s * 420); i++) {
       final x = random.nextInt((size.width / s).ceil()) * s;
       final y = random.nextInt((frame.top / s).ceil()) * s;
+      if (words.contains(Offset(x, y))) continue;
       canvas.drawRect(Rect.fromLTWH(x, y, s, s), star);
     }
   }
 
   @override
-  bool shouldRepaint(_StarsPainter old) => old.frame != frame;
+  bool shouldRepaint(_StarsPainter old) =>
+      old.frame != frame || old.words != words;
 }
 
 /// Breaks the last rows of snow into the page, pixel by pixel.
@@ -341,13 +350,19 @@ void _dots(Canvas canvas, List<Offset> points, Color color, double size) {
 }
 
 class _NightPainter extends CustomPainter {
-  _NightPainter(this.frame, this.step, this.launched, {required this.fireworks})
-    : super(repaint: step);
+  _NightPainter(
+    this.frame,
+    this.step,
+    this.launched, {
+    required this.fireworks,
+    required this.words,
+  }) : super(repaint: step);
 
   final _Frame frame;
   final ValueNotifier<int> step;
   final List<_Shell> launched;
   final bool fireworks;
+  final Rect words;
 
   Offset _at(num x, num y) => Offset(
     frame.left + (x.floor() + .5) * frame.scale,
@@ -452,9 +467,8 @@ class _NightPainter extends CustomPainter {
       final sway = random.nextDouble() * 6.3;
       final x = random.nextDouble() * columns + math.sin(now * .03 + sway) * 3;
       final y = (random.nextDouble() * rows + now * speed) % rows;
-      (speed > .62 ? near : far).add(
-        Offset((x.floor() + .5) * s, (y.floor() + .5) * s),
-      );
+      final at = Offset((x.floor() + .5) * s, (y.floor() + .5) * s);
+      if (!words.contains(at)) (speed > .62 ? near : far).add(at);
     }
     _dots(canvas, far, _snow.withValues(alpha: .5), s);
     _dots(canvas, near, _snow.withValues(alpha: .9), s);
@@ -462,5 +476,5 @@ class _NightPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_NightPainter old) =>
-      old.frame != frame || old.fireworks != fireworks;
+      old.frame != frame || old.fireworks != fireworks || old.words != words;
 }

@@ -58,6 +58,12 @@ class SiteGiftPage extends HookConsumerWidget {
                     fireworks:
                         phase == HolidayPhase.sale ||
                         phase == HolidayPhase.gift,
+                    words: Rect.fromLTWH(
+                      inset - 8,
+                      0,
+                      wide ? 520 : box.maxWidth,
+                      wide ? 236 : 260,
+                    ),
                   ),
                   Positioned(
                     left: inset,
@@ -293,9 +299,10 @@ class _GiftPrice extends ConsumerWidget {
             TextSpan(
               text: price,
               children: [
+                if (sale) const TextSpan(text: '  '),
                 if (sale)
                   TextSpan(
-                    text: '  ${_money(annual)}',
+                    text: _money(annual),
                     style: TextStyle(
                       color: quiet,
                       fontSize: size * .68,
@@ -940,9 +947,9 @@ class _MomentPicker extends StatelessWidget {
           child: Row(
             spacing: 12,
             children: [
-              // A square of the board: empty, or taken.
               DecoratedBox(
                 decoration: BoxDecoration(
+                  shape: BoxShape.circle,
                   border: Border.all(
                     color: on ? colors.accent : colors.secondary,
                     width: 1.5,
@@ -954,7 +961,12 @@ class _MomentPicker extends StatelessWidget {
                       on
                           ? Padding(
                             padding: const EdgeInsets.all(3.5),
-                            child: ColoredBox(color: colors.accent),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors.accent,
+                              ),
+                            ),
                           )
                           : null,
                 ),
