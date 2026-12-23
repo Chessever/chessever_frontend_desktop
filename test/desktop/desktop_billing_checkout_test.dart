@@ -219,6 +219,17 @@ void main() {
         mine.terms('month', first: 'A', regular: 'B', now: now),
         contains('charged A on December 26, then B/month.'),
       );
+      // A code left to type is never quoted as if it were applied.
+      expect(
+        mine.terms(
+          'month',
+          first: 'A',
+          regular: 'B',
+          now: now,
+          codeToEnter: 'SALE',
+        ),
+        contains('charged A with the code SALE (B without it) on December 26'),
+      );
       expect(visitor.action('year', plan: 'Annual'), 'Continue with Annual');
       expect(visitor.lead('year'), contains('for new subscribers'));
       expect(
