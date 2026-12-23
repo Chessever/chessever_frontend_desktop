@@ -4607,11 +4607,11 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (!widget.readOnlyPresentation) setup,
                         Padding(
                           padding: const EdgeInsets.fromLTRB(4, 0, 4, 20),
                           child: cards,
                         ),
+                        if (!widget.readOnlyPresentation) setup,
                         if (status != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 20),

@@ -266,15 +266,7 @@ final webSetupPlayersProvider = FutureProvider.autoDispose
           globalLimit: 20,
         );
       } else {
-        // Names are stored "Carlsen, Magnus": ask for "magnus carlsen" too.
-        final words = query.split(RegExp(r'[\s,]+'));
         rows = await players.searchPlayers(query: query, pageSize: 30);
-        if (rows.isEmpty && words.length > 1) {
-          rows = await players.searchPlayers(
-            query: '${words.last}, ${words.take(words.length - 1).join(' ')}',
-            pageSize: 30,
-          );
-        }
       }
       return [
         for (final row in rows)
