@@ -8,6 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/share/collection_card.dart';
+import 'package:chessever/desktop/share/share_picture.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
@@ -202,13 +205,15 @@ class CollectionShareButton extends StatelessWidget {
   }
 }
 
-enum CollectionShareAction { share, copyLink }
+enum CollectionShareAction { share, copyLink, copyImage, saveImage }
 
-/// The two ways to send a collection, as entries any collection menu can
+/// The ways to send a collection, as entries any collection menu can
 /// list; [runCollectionShareAction] carries out the one picked.
 List<DesktopContextMenuEntry<T>> collectionShareMenuEntries<T>({
   required T share,
   required T copyLink,
+  required T copyImage,
+  required T saveImage,
 }) => [
   DesktopContextMenuItem(
     value: share,
@@ -219,6 +224,16 @@ List<DesktopContextMenuEntry<T>> collectionShareMenuEntries<T>({
     value: copyLink,
     icon: Icons.copy_rounded,
     label: 'Copy collection link',
+  ),
+  DesktopContextMenuItem(
+    value: copyImage,
+    icon: Icons.image_outlined,
+    label: 'Copy image',
+  ),
+  DesktopContextMenuItem(
+    value: saveImage,
+    icon: Icons.save_alt_rounded,
+    label: 'Save image...',
   ),
 ];
 
@@ -237,6 +252,15 @@ Future<void> runCollectionShareAction(
         copiedLabel: 'Collection link copied to clipboard',
         missingLabel: 'This collection has no shareable link.',
       );
+    case CollectionShareAction.copyImage:
+    case CollectionShareAction.saveImage:
+      await exportSharePicture(
+        context,
+        poster: () => collectionSharePoster(context, collection),
+        fileName: collection.title,
+        placement: WebPlacement.collection,
+        save: action == CollectionShareAction.saveImage,
+      );
   }
 }
 
@@ -253,6 +277,8 @@ Future<void> showCollectionShareMenu(
     entries: collectionShareMenuEntries(
       share: CollectionShareAction.share,
       copyLink: CollectionShareAction.copyLink,
+      copyImage: CollectionShareAction.copyImage,
+      saveImage: CollectionShareAction.saveImage,
     ),
   );
   if (action == null || !context.mounted) return;
