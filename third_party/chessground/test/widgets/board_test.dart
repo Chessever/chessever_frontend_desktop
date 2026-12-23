@@ -750,7 +750,8 @@ void main() {
         tester,
       ) async {
         var beside = 0;
-        // The board sits inside a larger area with a button on its left.
+        // The board has a button on its left and a drag handle on its right.
+        var dragged = 0;
         Widget page({Widget? cover}) => MaterialApp(
           home: Stack(
             children: [
@@ -761,12 +762,17 @@ void main() {
                     children: [
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTapDown: (_) => beside++,
+                        onTap: () => beside++,
                         child: const SizedBox(width: 30, height: boardSize),
                       ),
                       const _TestApp(
                         initialPlayerSide: PlayerSide.both,
                         settings: magnet,
+                      ),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onPanEnd: (_) => dragged++,
+                        child: const SizedBox(width: 30, height: boardSize),
                       ),
                     ],
                   ),
@@ -797,12 +803,17 @@ void main() {
         // Too far below the board.
         await drag(const Offset(6.5, 8.6), const Offset(5.5, 5.5));
         expect(pieces(tester), contains(Square.g1));
-        // Right of h2, where nothing listens; left of a2, the button does.
-        await drag(const Offset(8.2, 6.5), const Offset(7.5, 4.5));
-        expect(pieces(tester), contains(Square.h4));
-        await drag(const Offset(-0.2, 6.5), const Offset(0.5, 4.5));
+        // The button keeps its click, but a drag from it moves the a pawn.
+        await drag(const Offset(-0.2, 6.5), const Offset(-0.2, 6.5));
         expect(pieces(tester), contains(Square.a2));
         expect(beside, 1);
+        await drag(const Offset(-0.2, 6.5), const Offset(0.5, 4.5));
+        expect(pieces(tester), contains(Square.a4));
+        expect(beside, 1);
+        // The handle keeps its drag.
+        await drag(const Offset(8.2, 6.5), const Offset(7.5, 4.5));
+        expect(pieces(tester), contains(Square.h2));
+        expect(dragged, 1);
         // Something covers the board.
         await drag(
           const Offset(6.5, 8.25),

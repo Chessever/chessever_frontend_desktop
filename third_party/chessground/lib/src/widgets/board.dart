@@ -181,6 +181,9 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// Pointer pressed just outside the board that may drag a piece at its edge.
   int? _outsidePointer;
 
+  /// This board's stake in the gesture arena for [_outsidePointer].
+  _OutsidePress? _outsidePress;
+
   /// Whether [_routeOutsidePointer] is registered.
   bool _watchesOutside = false;
 
@@ -874,6 +877,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         (details.position - origin.position).distance / widget.squareSize;
     if (travel < (minTravelSquares ?? kPickupMagnetDragSquares)) return;
     _nearbyPiece = null;
+    // It is a drag now: claim it from the taps of whatever was pressed.
+    if (_outsidePress?.claim() == false) return;
     final piece = pieces[square];
     // A press outside the board leaves a selection alone until it is a drag.
     if ((selected != null && _outsidePointer == null) ||
@@ -961,8 +966,23 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       router.addGlobalRoute(_routeOutsidePointer);
     } else {
       router.removeGlobalRoute(_routeOutsidePointer);
-      _outsidePointer = null;
+      _releaseOutsidePress();
     }
+  }
+
+  void _releaseOutsidePress() {
+    _outsidePointer = null;
+    _outsidePress?.release();
+    _outsidePress = null;
+  }
+
+  /// Another widget won the press outside the board, such as a resize grip.
+  void _loseOutsidePress() {
+    _outsidePointer = null;
+    _outsidePress = null;
+    _currentPointerDownEvent = null;
+    _forgetNearbyPiece();
+    _clearPointerSamples();
   }
 
   /// Lets a drag pressed just outside the board pick up a piece at its edge.
@@ -999,33 +1019,36 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         if (square == null || !_isPressFree(local, box)) {
           return;
         }
+        _releaseOutsidePress();
         _outsidePointer = event.pointer;
+        _outsidePress = _OutsidePress(event.pointer, onLost: _loseOutsidePress);
         _currentPointerDownEvent = local;
         _resetPointerSamples(local);
         _forgetNearbyPiece();
         _nearbyPiece = square;
       case PointerMoveEvent():
         if (local.buttons & kSecondaryButton != 0) {
-          _outsidePointer = null;
           if (_currentPointerDownEvent?.pointer == event.pointer) {
             _cancelGesture();
           }
+          _releaseOutsidePress();
           return;
         }
         _onPointerMove(local);
       case PointerUpEvent():
         _onPointerUp(local);
-        _outsidePointer = null;
+        _releaseOutsidePress();
       case PointerCancelEvent():
         _onPointerCancel(local);
-        _outsidePointer = null;
+        _releaseOutsidePress();
       default:
     }
   }
 
-  /// Whether a press beside the board belongs to nobody else: the board is
-  /// what shows at its nearest edge, and nothing under the pointer that is not
-  /// around the board as well reacts to a press.
+  /// Whether the board may compete for a press beside it: the board is what
+  /// shows at its nearest edge, and nothing under the pointer follows raw
+  /// pointer events, as another board does. Widgets with gesture recognizers
+  /// are met in the gesture arena instead.
   bool _isPressFree(PointerDownEvent event, RenderBox box) {
     final edge = Offset(
       event.localPosition.dx.clamp(1, box.size.width - 1),
@@ -1056,8 +1079,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       // Meeting at the overlay means that something floats over this spot.
       if (target == overlay) return false;
       if (around.contains(target)) return true;
-      if (target is! RenderObject ||
-          (target is RenderPointerListener && target.onPointerDown != null)) {
+      if (target is RenderPointerListener &&
+          (target.onPointerMove != null || target.onPointerUp != null)) {
         return false;
       }
     }
@@ -1238,6 +1261,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
 
     // keep a reference to the current pointer down event to handle simultaneous
     // pointer events
+    _releaseOutsidePress();
     _currentPointerDownEvent = details;
     _resetPointerSamples(details);
     _forgetNearbyPiece();
@@ -1762,6 +1786,42 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       return true;
     }
     return false;
+  }
+}
+
+/// Competes for a press outside the board, so that a widget there keeps its
+/// taps and its own drags while a drag towards the board can move a piece.
+class _OutsidePress extends GestureArenaMember {
+  _OutsidePress(int pointer, {required this.onLost}) {
+    _entry = GestureBinding.instance.gestureArena.add(pointer, this);
+  }
+
+  final VoidCallback onLost;
+  late final GestureArenaEntry _entry;
+  bool _won = false;
+  bool _over = false;
+
+  /// Takes the press. Returns false when it already belongs to another widget.
+  bool claim() {
+    if (!_won && !_over) _entry.resolve(GestureDisposition.accepted);
+    return _won;
+  }
+
+  /// Gives the press up without reporting it as lost.
+  void release() {
+    if (_over) return;
+    _over = true;
+    if (!_won) _entry.resolve(GestureDisposition.rejected);
+  }
+
+  @override
+  void acceptGesture(int pointer) => _won = true;
+
+  @override
+  void rejectGesture(int pointer) {
+    if (_over) return;
+    _over = true;
+    onLost();
   }
 }
 

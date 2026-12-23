@@ -217,8 +217,8 @@ class ChessboardSettings {
   /// empty square keeps its usual meaning. Nothing is picked up when two
   /// pieces are about equally close.
   ///
-  /// This includes presses just outside the board, unless a widget there
-  /// listens for them.
+  /// This includes presses just outside the board. A widget there keeps its
+  /// taps and its own drags.
   final bool enablePickupMagnet;
 
   /// Whether the pawn can be promoted to a king (for example in Antichess).

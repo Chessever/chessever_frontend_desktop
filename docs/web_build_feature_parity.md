@@ -235,10 +235,11 @@ slow drags of the wrong piece and a drop on the pressed square never move
 anything, and a slow release snaps from 0.7 squares instead of 0.85.
 `enablePickupMagnet` in `DesktopChessBoard` is the off switch.
 
-Since 23.19.107 the same reach extends past the board's edge, where the pieces
-of the first and last rank and the a- and h-file stand. The board takes such a
-press only if it is itself visible at that edge and no other widget under the
-pointer listens for presses, so buttons, links and the resize grip keep theirs.
+Since 23.19.108 the same reach extends past the board's edge, where the pieces
+of the first and last rank and the a- and h-file stand. The board competes for
+such a press in the gesture arena and claims it only once it is a drag, so the
+player rows beside it keep their clicks and the resize grip keeps its drag. It
+does not compete when something covers the board at that edge.
 
 ### Wheel scrolling and browser scroll limits (22.64.21)
 
