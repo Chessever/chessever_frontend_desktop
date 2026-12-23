@@ -271,7 +271,7 @@ class _LifePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final age = memorialAge(player.birthDate, player.deathDate);
     return _MemorialPanel(
-      title: 'Life',
+      title: 'At a glance',
       child: Column(
         children: [
           _FactRow(
@@ -335,36 +335,19 @@ class _RecordPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            spacing: 8,
             children: [
               for (final (label, count, color) in [
-                ('Wins', stats.wins, context.chessColors.statusGreen),
-                ('Draws', stats.draws, context.chessColors.draw),
-                ('Losses', stats.losses, context.chessColors.error),
+                ('Won', stats.wins, context.chessColors.statusGreen),
+                ('Draw', stats.draws, context.chessColors.draw),
+                ('Lost', stats.losses, context.chessColors.error),
               ])
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        formatCompactCount(count),
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 22,
-                          height: 1.1,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          color: context.chessColors.metadata,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  child: _RecordTile(
+                    label: label,
+                    count: count,
+                    total: stats.totalGames,
+                    color: color,
                   ),
                 ),
             ],
@@ -404,6 +387,72 @@ class _RecordPanel extends StatelessWidget {
               last: true,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// The profile Overview's result tile, without its filter.
+class _RecordTile extends StatelessWidget {
+  const _RecordTile({
+    required this.label,
+    required this.count,
+    required this.total,
+    required this.color,
+  });
+
+  final String label;
+  final int count;
+  final int total;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = context.chessColors.isLight;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: light ? .06 : .12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          children: [
+            Text(
+              total == 0 ? '–' : '${(count / total * 100).toStringAsFixed(1)}%',
+              style: TextStyle(
+                color: color,
+                fontSize: 18,
+                height: 1,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text.rich(
+              TextSpan(
+                text: '$label  ',
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+                children: [
+                  TextSpan(
+                    text: formatCompactCount(count),
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
