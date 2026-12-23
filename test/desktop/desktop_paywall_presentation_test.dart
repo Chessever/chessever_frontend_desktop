@@ -11,7 +11,7 @@ import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
-import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
@@ -93,6 +93,7 @@ void main() {
     Size size = const Size(1040, 920),
     double scale = 1,
     bool visitor = false,
+    PremiumTrial? trial,
     DateTime? now,
     bool saleApplied = false,
     SitePremiumCheckout checkout = const SitePremiumCheckout(),
@@ -113,7 +114,7 @@ void main() {
           desktopPricingProvider.overrideWith(
             (_) async => pendingPrice ?? DesktopPricing.resolveForCountry('US'),
           ),
-          desktopTrialEligibilityProvider.overrideWith((_) async => false),
+          premiumTrialProvider.overrideWith((_) async => trial),
           storeRatingsProvider.overrideWith((_) async => ratings),
           saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
           // Outside the holiday sale unless a test asks for it.

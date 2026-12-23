@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -135,38 +136,97 @@ void main() {
     });
   }
 
-  for (final trialDays in [0, 7]) {
-    test('legacy promotions are ignored with $trialDays trial days', () async {
-      final billing = service();
-      response =
-          (request) async => http.Response(
-            jsonEncode({
-              'intro_offer': {'eligible': true, 'interval': 'month'},
-              if (request.method == 'GET')
-                'trial_eligible': trialDays > 0
-              else ...{
-                'url': 'https://checkout.stripe.com/c/pay/test-fixture',
-                'trial_days': trialDays,
-              },
-            }),
-            200,
-          );
-      expect(await billing.fetchTrialEligibility(), trialDays > 0);
-      final checkout = await billing.createCheckoutSession(
-        tier: 1,
-        interval: 'month',
-      );
-      expect(refreshes, [false, true]);
-      expect(requests.map((request) => request.method), ['GET', 'POST']);
-      expect(requests.first.url.query, isEmpty);
-      expect(jsonDecode(requests.last.body), {
-        'tier': 1,
-        'interval': 'month',
-        'return_to': 'desktop',
-      });
-      expect(checkout.trialDays, trialDays);
+  group('free trial', () {
+    http.Response answer(Map<String, Object?> body, [int status = 200]) =>
+        http.Response(jsonEncode(body), status);
+    const offer = {'monthly_days': 3, 'annual_days': 7};
+
+    test('is shown only when the server grants it to this account', () async {
+      final cases = <Map<String, Object?>, bool>{
+        {'trial_offer': offer, 'trial_available': true}: true,
+        {'trial_offer': offer, 'trial_available': false}: false,
+        // The server could not tell, is switched off, or is an older one.
+        {'trial_offer': offer, 'trial_available': null}: false,
+        {'trial_offer': null, 'trial_available': false}: false,
+        {'trial_eligible': true, 'trial_days': 3}: false,
+      };
+      for (final MapEntry(key: body, value: shown) in cases.entries) {
+        response = (_) async => answer(body);
+        final trial = await service().fetchPremiumTrial(signedIn: true);
+        expect(trial != null, shown, reason: '$body');
+      }
+      response = (_) async => answer({}, 503);
+      expect(await service().fetchPremiumTrial(signedIn: true), isNull);
     });
-  }
+
+    test('a visitor asks without an account and gets no promise', () async {
+      session = null;
+      response = (_) async => answer({'trial_offer': offer});
+      final trial = await service().fetchPremiumTrial(signedIn: false);
+      expect(requests.single.url.query, 'offer=1');
+      expect(requests.single.headers.containsKey('authorization'), isFalse);
+      expect([trial!.confirmed, trial.daysFor('lifetime')], [false, 0]);
+    });
+
+    test('checkout learns what was shown; a refusal opens nothing', () async {
+      response =
+          (_) async => answer({
+            'url': 'https://checkout.stripe.com/c/pay/test-fixture',
+            'trial_days': 7,
+          });
+      Future<DesktopCheckoutSession> buy() => service().createCheckoutSession(
+        tier: 1,
+        interval: 'year',
+        trialDays: 7,
+      );
+      expect((await buy()).trialDays, 7);
+      expect(
+        (jsonDecode(requests.single.body) as Map)['expected_trial_days'],
+        7,
+      );
+      response =
+          (_) async => answer({
+            'error': 'trial_unavailable',
+            'message': 'Already used.',
+          }, 409);
+      await expectLater(
+        buy(),
+        throwsA(
+          isA<PremiumTrialRefused>().having(
+            (error) => error.message,
+            'message',
+            startsWith('Already used. You were not charged.'),
+          ),
+        ),
+      );
+    });
+
+    test('names the first payment, its date and what follows', () {
+      final now = DateTime(2026, 12, 23, 12);
+      const mine = PremiumTrial(monthlyDays: 3, annualDays: 7, confirmed: true);
+      const visitor = PremiumTrial(
+        monthlyDays: 3,
+        annualDays: 7,
+        confirmed: false,
+      );
+      expect(mine.action('year', plan: 'Annual'), 'Start 7-day free trial');
+      expect(
+        mine.terms('year', first: 'A', regular: 'A', now: now),
+        'Pay nothing today. Your card is charged A on December 30, then every '
+        'year. Cancel in your account before December 30 and you pay nothing.',
+      );
+      expect(
+        mine.terms('month', first: 'A', regular: 'B', now: now),
+        contains('charged A on December 26, then B/month.'),
+      );
+      expect(visitor.action('year', plan: 'Annual'), 'Continue with Annual');
+      expect(visitor.lead('year'), contains('for new subscribers'));
+      expect(
+        visitor.terms('year', first: 'A', regular: 'A', now: now),
+        isNot(contains('December')),
+      );
+    });
+  });
 
   test('a changed price fails checkout without retrying', () async {
     response =

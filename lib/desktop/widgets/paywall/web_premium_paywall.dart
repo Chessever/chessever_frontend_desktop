@@ -327,7 +327,6 @@ class WebPremiumPlans extends StatelessWidget {
     required this.onChanged,
     this.sale = false,
     this.savings = 0,
-    this.trialNote,
     this.unpriced,
   });
 
@@ -341,7 +340,6 @@ class WebPremiumPlans extends StatelessWidget {
 
   /// What Annual saves over twelve regular months, in percent.
   final int savings;
-  final String? trialNote;
 
   /// Shown in the price's place while [quotes] is null.
   final Widget? unpriced;
@@ -401,13 +399,6 @@ class WebPremiumPlans extends StatelessWidget {
                 'Checking local prices…',
                 style: TextStyle(color: tone.quiet, fontSize: 14, height: 1.5),
               ),
-        if (trialNote != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            trialNote!,
-            style: TextStyle(color: tone.quiet, fontSize: 13, height: 1.4),
-          ),
-        ],
       ],
     );
   }

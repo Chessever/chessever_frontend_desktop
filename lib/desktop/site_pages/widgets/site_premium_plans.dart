@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
@@ -315,6 +316,10 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       );
       return;
     }
+    // What the page promises now. Signing in may change who may have it, and
+    // checkout then refuses rather than billing at once.
+    var trialDays =
+        ref.read(premiumTrialProvider).valueOrNull?.daysFor(interval) ?? 0;
     setState(() {
       _signingIn = checkout.accountId == null;
       _busy = true;
@@ -340,6 +345,14 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       }
       final account = checkout.accountId;
       if (account == null) throw PremiumCheckoutProblem.signedOut;
+      if (trialDays == 0) {
+        // A quick tap can come before the answer; nobody loses a trial to it.
+        final trial = await ref
+            .read(premiumTrialProvider.future)
+            .timeout(const Duration(seconds: 3), onTimeout: () => null);
+        if (!_stillHere()) return;
+        if (trial?.confirmed == true) trialDays = trial!.daysFor(interval);
+      }
       if (!await openSitePremiumCheckout(
         checkout: checkout,
         account: account,
@@ -347,8 +360,20 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
         prices: _checkoutPrices(),
         now: ref.read(sitePremiumClockProvider)(),
         stillHere: _stillHere,
+        trialDays: trialDays,
       )) {
         return;
+      }
+    } on PremiumTrialRefused catch (refused) {
+      clearPendingPremiumPlan();
+      if (mounted) {
+        final account = checkout.accountId;
+        if (account != null) {
+          ref
+              .read(premiumTrialRefusedProvider.notifier)
+              .update((seen) => {...seen, account});
+        }
+        _problem = refused.message;
       }
     } catch (error) {
       clearPendingPremiumPlan();
@@ -485,6 +510,9 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
               regular: regular,
               money: DesktopPricing.formatUsd,
               sale: onSale,
+              trial:
+                  buying ? ref.watch(premiumTrialProvider).valueOrNull : null,
+              now: now,
             );
     final savings = prices.valueOrNull?.pricing.annualSavingsPercent ?? 0;
     final notice =
@@ -565,9 +593,9 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
           seats: seats.valueOrNull,
           // Never name an amount the payment page would not open with.
           buyLabel:
-              quote == null || enterCode
+              quote == null || (enterCode && quote.trialDays == 0)
                   ? 'Get ${_plan.title}'
-                  : 'Get ${_plan.title} for ${quote.price}',
+                  : quote.action(_plan.title),
         ),
         if (buying) ...[
           const SizedBox(height: 11),

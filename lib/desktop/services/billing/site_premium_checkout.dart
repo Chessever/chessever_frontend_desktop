@@ -4,6 +4,7 @@ import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/web/holiday_strip.dart';
@@ -57,6 +58,15 @@ bool _refusedPromoCode(String body) {
   }
 }
 
+PremiumTrialRefused? _trialRefusal(http.Response response) {
+  if (response.statusCode != 409) return null;
+  try {
+    return PremiumTrialRefused.fromAnswer(409, jsonDecode(response.body));
+  } on FormatException {
+    return null;
+  }
+}
+
 class SitePremiumCheckout {
   const SitePremiumCheckout();
 
@@ -98,12 +108,16 @@ class SitePremiumCheckout {
   ///
   /// [saleCode] asks checkout to apply a running campaign's code to a monthly
   /// or annual plan. A partner's code from [attribution] takes its place.
+  ///
+  /// [trialDays] is the trial the page showed. Checkout grants exactly that or
+  /// this throws [PremiumTrialRefused]; it never bills at once instead.
   Future<Uri> create({
     required String account,
     required String interval,
     required PremiumAttribution attribution,
     required bool Function() stillHere,
     String? saleCode,
+    int trialDays = 0,
   }) async {
     void checkAccount() {
       if (accountId != account) throw PremiumCheckoutProblem.signedOut;
@@ -143,6 +157,7 @@ class SitePremiumCheckout {
             if (saleCode != null && interval != 'lifetime' && !applied.hasPromo)
               'promo_code': saleCode.toLowerCase(),
             ...applied.checkoutFields,
+            if (trialDays > 0) 'expected_trial_days': trialDays,
           });
     final response = await send(request).timeout(const Duration(seconds: 20));
     checkAccount();
@@ -154,6 +169,7 @@ class SitePremiumCheckout {
       );
     }
     if (response.statusCode == 401) throw PremiumCheckoutProblem.signedOut;
+    if (_trialRefusal(response) case final refused?) throw refused;
     if (interval == 'lifetime') {
       if (response.statusCode == 409) {
         throw const PremiumCheckoutProblem(
@@ -194,6 +210,7 @@ Future<bool> openSitePremiumCheckout({
   required SitePremiumPrices? prices,
   required DateTime now,
   required bool Function() stillHere,
+  int trialDays = 0,
 }) async {
   final attribution = readPremiumAttribution();
   final Uri url;
@@ -203,6 +220,7 @@ Future<bool> openSitePremiumCheckout({
       interval: interval,
       attribution: attribution,
       stillHere: stillHere,
+      trialDays: trialDays,
       saleCode:
           HolidayPhase.at(now) == HolidayPhase.sale
               ? HolidayPhase.saleCode

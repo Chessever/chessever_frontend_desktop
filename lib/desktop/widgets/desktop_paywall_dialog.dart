@@ -28,7 +28,7 @@ import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
-import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
@@ -314,11 +314,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   bool _closing = false;
   String? _error;
 
-  /// A created Checkout Session held back because the trial it was sold
-  /// with turned out not to be granted. Same shape as the website's
-  /// pending checkout: the session exists in Stripe either way, and
-  /// declining just never opens it.
-  DesktopCheckoutSession? _pendingTrialCheckout;
+  Timer? _declineTimer;
   StreamSubscription<EntitlementSnapshot>? _pollSub;
 
   @override
@@ -330,6 +326,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
 
   @override
   void dispose() {
+    _declineTimer?.cancel();
     unawaited(_pollSub?.cancel());
     super.dispose();
   }
@@ -558,7 +555,15 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         prices: ref.read(sitePremiumPricesProvider).valueOrNull,
         now: ref.read(sitePremiumClockProvider)(),
         stillHere: () => mounted && !_closing,
+        trialDays:
+            ref.read(premiumTrialProvider).valueOrNull?.daysFor(_interval) ?? 0,
       );
+    } on PremiumTrialRefused catch (refused) {
+      clearPendingPremiumPlan();
+      if (mounted) {
+        _refuseTrial();
+        _error = refused.message;
+      }
     } catch (error) {
       clearPendingPremiumPlan();
       WebEvent.checkoutError.track(WebPlacement.premium);
@@ -623,17 +628,24 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       surface: widget.surface,
       interval: _interval,
     );
-    // Whether THIS purchase was sold as a trial, read before the round trip.
-    final soldAsTrial = DesktopPricing.offersTrial(
-      ref.read(desktopTrialEligibilityOverrideProvider) ??
-          ref.read(desktopTrialEligibilityProvider).valueOrNull,
-    );
+    final trialDays =
+        ref.read(premiumTrialProvider).valueOrNull?.daysFor(_interval) ?? 0;
     final DesktopCheckoutSession created;
     try {
       created = await DesktopBillingService.instance.createCheckoutSession(
         tier: pricing.pricing.tier,
         interval: _interval,
+        trialDays: trialDays,
       );
+    } on PremiumTrialRefused catch (refused) {
+      if (mounted) {
+        _refuseTrial();
+        setState(() {
+          _phase = _PaywallPhase.idle;
+          _error = refused.message;
+        });
+      }
+      return;
     } catch (_) {
       DesktopAccessAnalytics.operationalError(
         widget.decision,
@@ -650,20 +662,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       return;
     }
     if (!mounted) return;
-    // We promised a trial and Stripe is not giving one: either this person
-    // has already had theirs, or an eligibility read failed and fell
-    // closed. Opening the browser anyway would charge someone who clicked a
-    // button that said "free", so stop and let them choose — the same stop
-    // chessever.com/premium makes. The columns above re-render without the
-    // trial first, so the notice explains a change already on screen.
-    if (soldAsTrial && created.trialDays == 0) {
-      ref.read(desktopTrialEligibilityOverrideProvider.notifier).state = false;
-      setState(() {
-        _phase = _PaywallPhase.idle;
-        _pendingTrialCheckout = created;
-      });
-      return;
-    }
     await _openSessionAndPoll(created);
   }
 
@@ -689,8 +687,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if (!mounted) return;
     setState(() {
       _phase = _PaywallPhase.awaitingCheckout;
-      _pendingTrialCheckout = null;
     });
+    if (created.trialDays > 0) _watchForDecline();
     await _pollSub?.cancel();
     _pollSub = DesktopBillingService.instance
         .pollAfterCheckout(created.authToken)
@@ -711,11 +709,35 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         );
   }
 
-  Future<void> _confirmPendingTrialCheckout() async {
-    final pending = _pendingTrialCheckout;
-    if (pending == null || _phase != _PaywallPhase.idle) return;
-    setState(() => _phase = _PaywallPhase.openingCheckout);
-    await _openSessionAndPoll(pending);
+  /// A trial can end right after checkout, when its card has had one before.
+  /// Premium then never arrives, so ask why instead of waiting in silence.
+  void _watchForDecline() {
+    _declineTimer?.cancel();
+    var left = 18;
+    _declineTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
+      if (!mounted || _phase == _PaywallPhase.idle || left-- == 0) {
+        timer.cancel();
+        return;
+      }
+      final reason = await DesktopBillingService.instance.fetchTrialDecline();
+      if (reason == null || !mounted || !timer.isActive) return;
+      timer.cancel();
+      await _pollSub?.cancel();
+      if (!mounted) return;
+      _refuseTrial();
+      setState(() {
+        _phase = _PaywallPhase.idle;
+        _error = premiumTrialDeclinedMessage(reason);
+      });
+    });
+  }
+
+  void _refuseTrial() {
+    final account = ref.read(desktopEntitlementProvider).accountId;
+    if (account == null) return;
+    ref
+        .read(premiumTrialRefusedProvider.notifier)
+        .update((seen) => {...seen, account});
   }
 
   @override
@@ -896,9 +918,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
     final pricingState = ref.watch(desktopPricingProvider);
     final pricing = pricingState.valueOrNull;
-    final showsTrial = DesktopPricing.offersTrial(
-      effectiveTrialEligibility(ref),
-    );
     if (_phase == _PaywallPhase.awaitingCheckout) {
       return [
         const _Progress(
@@ -916,9 +935,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ),
       ];
     }
-    final pendingTrial = _pendingTrialCheckout;
     final checkout = ref.watch(sitePremiumCheckoutProvider);
-    final idle = _phase == _PaywallPhase.idle && pendingTrial == null;
+    final idle = _phase == _PaywallPhase.idle;
     // The browser sells at the website's own regional quote. A desktop build
     // opens its own checkout, which takes no sale code, so it never quotes
     // the sale.
@@ -938,6 +956,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       regular: amount,
       sale: sale,
       money: (value) => DesktopPricing.formatAmount(value, currency),
+      trial: ref.watch(premiumTrialProvider).valueOrNull,
+      now: ref.watch(sitePremiumClockProvider)(),
     );
     final quotes =
         tier == null
@@ -958,10 +978,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         interval: _interval,
         sale: sale,
         savings: tier?.annualSavingsPercent ?? 0,
-        trialNote:
-            showsTrial && DesktopPricing.trialDays > 0
-                ? '${DesktopPricing.trialDays} days free before your first payment.'
-                : null,
         unpriced:
             sitePrices?.hasError == true && !sitePrices!.isLoading
                 ? _PriceProblem(
@@ -997,9 +1013,9 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 : checkout == null && pricing == null
                 ? 'Loading prices'
                 // Never name an amount the payment page would not open with.
-                : selected == null || enterCode
+                : selected == null || (enterCode && selected.trialDays == 0)
                 ? 'Get $plan'
-                : 'Get $plan for ${selected.price}',
+                : selected.action(plan),
         onPress:
             !canCheckout
                 ? null
@@ -1019,7 +1035,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       return const [];
     }
     final tone = PremiumTone.of(context);
-    final pendingTrial = _pendingTrialCheckout;
     final checkout = ref.watch(sitePremiumCheckoutProvider);
     final visitor = ref.watch(webVisitorProvider);
     return [
@@ -1043,14 +1058,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
           _phase == _PaywallPhase.idle &&
           widget.permitsAdOffer)
         _adOffer(ref.watch(desktopEntitlementProvider)),
-      if (pendingTrial != null) ...[
-        const SizedBox(height: 16),
-        _PendingTrialConfirm(
-          busy: _phase != _PaywallPhase.idle,
-          onConfirm: _confirmPendingTrialCheckout,
-          onDismiss: () => setState(() => _pendingTrialCheckout = null),
-        ),
-      ],
     ];
   }
 }
@@ -1111,73 +1118,6 @@ class _Header extends StatelessWidget {
           onPress: () => Navigator.of(context).maybePop(),
         ),
       ],
-    );
-  }
-}
-
-/// The withheld-trial stop: same copy as chessever.com/premium's pending
-/// checkout. The plan columns above have already re-rendered without the
-/// trial, so this explains a change the user can see.
-class _PendingTrialConfirm extends StatelessWidget {
-  const _PendingTrialConfirm({
-    required this.busy,
-    required this.onConfirm,
-    required this.onDismiss,
-  });
-
-  final bool busy;
-  final VoidCallback onConfirm;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.chessColors.background,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: context.chessColors.divider),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            "You've already used your free trial",
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Continuing starts your subscription today at the price shown above.',
-            style: TextStyle(
-              color: context.chessColors.secondary,
-              fontSize: 12.5,
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              DesktopDialogButton(
-                label: busy ? 'Opening checkout' : 'Continue to checkout',
-                tone: DesktopDialogButtonTone.primary,
-                onPress: busy ? null : onConfirm,
-              ),
-              DesktopDialogButton(
-                label: 'Not now',
-                tone: DesktopDialogButtonTone.ghost,
-                onPress: busy ? null : onDismiss,
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -893,12 +894,29 @@ class PremiumQuote {
     required this.regular,
     required this.money,
     bool sale = false,
+    this.trial,
+    this.now,
   }) : discounted = sale && interval != 'lifetime';
 
   final String interval;
   final double regular;
   final String Function(double amount) money;
   final bool discounted;
+
+  /// The free trial this reader may be shown, counted from [now].
+  final PremiumTrial? trial;
+  final DateTime? now;
+
+  int get trialDays => now == null ? 0 : trial?.daysFor(interval) ?? 0;
+
+  /// Stands over the price during a trial offer.
+  String? get lead => trialDays == 0 ? null : trial!.lead(interval);
+
+  /// The button's words for [plan], such as "Annual".
+  String action(String plan) =>
+      trialDays == 0
+          ? 'Get $plan for $price'
+          : trial!.action(interval, plan: plan);
 
   double get charge =>
       discounted ? SitePremiumPrices.holidayPrice(regular) : regular;
@@ -916,7 +934,14 @@ class PremiumQuote {
   };
 
   String get terms =>
-      interval == 'lifetime'
+      trialDays > 0
+          ? trial!.terms(
+            interval,
+            first: price,
+            regular: money(regular),
+            now: now!,
+          )
+          : interval == 'lifetime'
           ? 'One payment. Final sale.'
           : discounted
           ? 'Then ${money(regular)}/$_period. Cancel anytime.'
@@ -942,6 +967,20 @@ class PremiumPrice extends StatelessWidget {
     crossAxisAlignment:
         centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
     children: [
+      if (quote.lead case final lead?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            lead,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            style: TextStyle(
+              color: tone.ink,
+              fontSize: 19,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
       FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
