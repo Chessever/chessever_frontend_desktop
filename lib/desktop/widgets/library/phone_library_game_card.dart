@@ -74,6 +74,9 @@ class PhoneLibraryGameCard extends StatelessWidget {
     final played = date ?? row.bucketDate;
     final score = row.gameStatus.displayText;
     final tags = _orderedTags();
+    // Tags and the lock get a line of their own; without them the menu sits
+    // on the event line instead of holding an empty one open.
+    final secondLine = tags.isNotEmpty || (analysis != null && locked);
     const radius = Radius.circular(12);
     final more = DesktopTappable(
       onPress: onMore,
@@ -138,8 +141,8 @@ class PhoneLibraryGameCard extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   7,
-                  analysis == null ? 0 : 4,
-                  analysis == null ? 0 : 7,
+                  secondLine ? 4 : 0,
+                  secondLine ? 7 : 0,
                   0,
                 ),
                 child: DefaultTextStyle.merge(
@@ -173,12 +176,12 @@ class PhoneLibraryGameCard extends StatelessWidget {
                           '${played.day.toString().padLeft(2, '0')}/${played.month.toString().padLeft(2, '0')}/${played.year}',
                         ),
                       ],
-                      if (analysis == null) more,
+                      if (!secondLine) more,
                     ],
                   ),
                 ),
               ),
-              if (analysis != null)
+              if (secondLine)
                 Padding(
                   padding: const EdgeInsets.only(left: 7, bottom: 2),
                   child: Row(
