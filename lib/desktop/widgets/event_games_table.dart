@@ -70,9 +70,11 @@ import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
 import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/desktop/widgets/desktop_underline_tab.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/round_header_card.dart';
@@ -3070,7 +3072,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                     if (isEventRail)
                       Container(
                         height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        // The first label stands over the rows' flags.
+                        padding: const EdgeInsets.only(left: 11, right: 12),
                         decoration: BoxDecoration(
                           border: Border(
                             bottom: BorderSide(
@@ -6751,16 +6754,24 @@ class _EventGamePlayerLine extends StatelessWidget {
     final clockSeconds =
         isWhite ? game.whiteClockSeconds : game.blackClockSeconds;
     final result = _eventGamePlayerResult(game.status, isWhite: isWhite);
+    final phone = isCompactWebLayout(context);
     final trailingStyle = TextStyle(
       color:
           result != null
-              ? _eventGameResultColor(context.chessColors, result)
+              ? phone
+                  ? _eventGameResultColor(context.chessColors, result)
+                  // As on the game cards: the winner's side is the bright one.
+                  : switch (result) {
+                    '1' => context.chessColors.foreground,
+                    '0' => context.chessColors.subduedText(darkAlpha: .4),
+                    _ => context.chessColors.secondary,
+                  }
               : clockSeconds != null && clockActive
               ? context.chessColors.accent
               : context.chessColors.secondary,
       fontSize: 12.5,
       fontWeight:
-          result == null && clockSeconds != null && clockActive
+          result == '1' || result == null && clockSeconds != null && clockActive
               ? FontWeight.w700
               : FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -6780,6 +6791,7 @@ class _EventGamePlayerLine extends StatelessWidget {
             title: isWhite ? game.whiteTitle : game.blackTitle,
             rating: isWhite ? game.whiteRating : game.blackRating,
             selected: selected,
+            dimmed: !phone && result == '0',
             pair: pair,
           ),
         ),
@@ -6797,7 +6809,9 @@ class _EventGamePlayerLine extends StatelessWidget {
             key: Key(
               'event-game-${game.id}-${isWhite ? 'white' : 'black'}-trailing',
             ),
-            width: 64,
+            // Room for a clock while one can show. A finished game's score is
+            // a glyph or two, and the name gets the rest.
+            width: result != null ? 24 : 64,
             style: trailingStyle,
             child:
                 result != null
@@ -8846,119 +8860,22 @@ class _BoardEventRailTabs extends StatelessWidget {
   final ValueChanged<_BoardEventRailView> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
       children: [
-        for (final view in _BoardEventRailView.values) ...[
-          if (view != _BoardEventRailView.games) const SizedBox(width: 8),
-          Flexible(
-            flex: view == _BoardEventRailView.games ? 4 : 5,
-            child: _BoardEventRailTab(
-              view: view,
-              selected: selected == view,
-              onPressed: () => onChanged(view),
-            ),
+        for (final view in _BoardEventRailView.values)
+          DesktopUnderlineTab(
+            label: switch (view) {
+              _BoardEventRailView.games => 'Games',
+              _BoardEventRailView.standings => 'Standings',
+            },
+            selected: selected == view,
+            onPress: () => onChanged(view),
           ),
-        ],
       ],
-    );
-  }
-}
-
-class _BoardEventRailTab extends StatefulWidget {
-  const _BoardEventRailTab({
-    required this.view,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final _BoardEventRailView view;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  State<_BoardEventRailTab> createState() => _BoardEventRailTabState();
-}
-
-class _BoardEventRailTabState extends State<_BoardEventRailTab> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  String get _label => switch (widget.view) {
-    _BoardEventRailView.games => 'Games',
-    _BoardEventRailView.standings => 'Standings',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final active = widget.selected || _hovered || _focused;
-    final weight = widget.selected ? FontWeight.w700 : FontWeight.w600;
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: _label,
-      child: Focus(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent) return KeyEventResult.ignored;
-          if (event.logicalKey == LogicalKeyboardKey.enter ||
-              event.logicalKey == LogicalKeyboardKey.space) {
-            widget.onPressed();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: ClickCursor(
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onPressed,
-              child: AnimatedContainer(
-                key: ValueKey('event-rail-fill-${widget.view.name}'),
-                duration: const Duration(milliseconds: 100),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
-                decoration: BoxDecoration(
-                  color:
-                      _hovered ? context.chessColors.hover : Colors.transparent,
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 2,
-                      color:
-                          widget.selected || _focused
-                              ? context.chessColors.accent
-                              : Colors.transparent,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color:
-                            active
-                                ? context.chessColors.foreground
-                                : context.chessColors.secondary,
-                        fontSize: 13.5,
-                        fontWeight: weight,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class _EmptyEventRoundStatusRow extends StatelessWidget {
@@ -9442,12 +9359,13 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
+    final compact = isCompactWebLayout(context);
     final subtitle =
         group.startsAt == null
             ? ''
-            : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
-
-    final compact = isCompactWebLayout(context);
+            : compact
+            ? DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal())
+            : roundHeadingTime(group.startsAt);
     final reduce = !compact && MediaQuery.disableAnimationsOf(context);
     final header = ClickCursor(
       child: MouseRegion(
@@ -9506,6 +9424,16 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                         : _hovered
                         ? 1.0
                         : 0.0;
+                if (!compact) {
+                  return Container(
+                    padding: const EdgeInsets.fromLTRB(11, 8, 8, 8),
+                    decoration: BoxDecoration(
+                      color: _hovered ? context.chessColors.hover : null,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: child,
+                  );
+                }
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -9556,7 +9484,7 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: context.chessColors.foreground,
-                                  fontSize: 13,
+                                  fontSize: compact ? 13 : 14,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -9913,9 +9841,12 @@ class _PlayerCell extends StatelessWidget {
     required this.title,
     required this.rating,
     required this.selected,
+    this.dimmed = false,
     this.pair,
   });
 
+  /// The side that lost, a step behind the winner.
+  final bool dimmed;
   final String? databaseSide;
   final String name;
   final String federation;
@@ -9940,7 +9871,9 @@ class _PlayerCell extends StatelessWidget {
     final pair = this.pair;
     final nameStyle = TextStyle(
       color:
-          selected
+          dimmed
+              ? context.chessColors.subduedText(darkAlpha: selected ? .7 : .58)
+              : selected
               ? context.chessColors.foreground
               : context.chessColors.foreground.withValues(alpha: 0.94),
       fontSize: 13,
@@ -9998,12 +9931,19 @@ class _PlayerCell extends StatelessWidget {
                       const SizedBox(width: 4),
                     ],
                     Flexible(
-                      child: Text(
-                        playerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: nameStyle,
-                      ),
+                      child:
+                          databaseSide == null && !isCompactWebLayout(context)
+                              ? DesktopCompactPlayerNameText(
+                                name: name,
+                                style: nameStyle,
+                                writtenFirst: true,
+                              )
+                              : Text(
+                                playerName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: nameStyle,
+                              ),
                     ),
                   ],
                 ),

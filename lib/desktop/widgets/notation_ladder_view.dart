@@ -4845,8 +4845,9 @@ class _LadderChipState extends State<_LadderChip>
           widget.san,
           style: TextStyle(
             color: sanColor,
-            fontFamily:
-                phone ? DefaultTextStyle.of(context).style.fontFamily : null,
+            // RichText inherits nothing; without this the moves fall back to
+            // the engine font (Roboto on the web) beside the app's own.
+            fontFamily: DefaultTextStyle.of(context).style.fontFamily,
             fontSize: sanFontSize,
             fontWeight: sanWeight,
             fontStyle: isDeepVariation ? FontStyle.italic : FontStyle.normal,

@@ -106,7 +106,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
       );
     }
     final colors = context.chessColors;
-    final time = _roundHeadingTime(widget.round.startsAt);
+    final time = roundHeadingTime(widget.round.startsAt);
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
@@ -231,7 +231,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
 /// When a round starts, as its heading says it: "Today, 15:15", else the day
 /// ("Tue 22 Dec, 15:15"), with the year only when it is not this one. In the
 /// reader's time zone.
-String _roundHeadingTime(DateTime? startsAt) {
+String roundHeadingTime(DateTime? startsAt) {
   if (startsAt == null) return '';
   final at = startsAt.toLocal();
   final today = DateTime.now();
