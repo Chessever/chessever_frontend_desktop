@@ -704,17 +704,29 @@ class _StatsBody extends StatelessWidget {
                         ],
                   ),
         ),
-      if (snapshot.years.length >= 2)
-        _YearsPanel(
-          years: snapshot.years,
-          timeControls: snapshot.timeControls,
-          onYear: (y) => _emitGames(PlayerOverviewFilterFacet.year, year: y),
-          onTimeControl:
-              (cat) =>
-                  _emitGames(PlayerOverviewFilterFacet.timeControl, tc: cat),
+      if (snapshot.years.length >= 2 || _hasLengths(snapshot.lengthBuckets))
+        _SectionPair(
+          first:
+              snapshot.years.length < 2
+                  ? null
+                  : _YearsPanel(
+                    years: snapshot.years,
+                    timeControls: snapshot.timeControls,
+                    onYear:
+                        (y) =>
+                            _emitGames(PlayerOverviewFilterFacet.year, year: y),
+                    onTimeControl:
+                        (cat) => _emitGames(
+                          PlayerOverviewFilterFacet.timeControl,
+                          tc: cat,
+                        ),
+                  ),
+          second:
+              _hasLengths(snapshot.lengthBuckets)
+                  ? _LengthPanel(buckets: snapshot.lengthBuckets)
+                  : null,
+          firstFlex: 2,
         ),
-      if (_hasLengths(snapshot.lengthBuckets))
-        _LengthPanel(buckets: snapshot.lengthBuckets),
     ];
     final inset = PageInset.of(context);
     return DesktopScrollHost(
@@ -1664,6 +1676,10 @@ class _YearsPanelState extends State<_YearsPanel> {
                                     child: CustomPaint(
                                       painter: _GamesByYearChartPainter(
                                         palette: context.chessColors,
+                                        fontFamily:
+                                            DefaultTextStyle.of(
+                                              context,
+                                            ).style.fontFamily,
                                         series: series,
                                         axisMax: axisMax,
                                         ticks: ticks,
@@ -1896,6 +1912,7 @@ class _GamesByYearChartPainter extends CustomPainter {
   final ChessColors palette;
   _GamesByYearChartPainter({
     required this.palette,
+    required this.fontFamily,
     required this.series,
     required this.axisMax,
     required this.ticks,
@@ -1910,6 +1927,8 @@ class _GamesByYearChartPainter extends CustomPainter {
     required this.hoverLabelColor,
   });
 
+  /// A [TextPainter] has no inherited font of its own.
+  final String? fontFamily;
   final List<PlayerYearChartPoint> series;
   final int axisMax;
   final List<int> ticks;
@@ -2025,6 +2044,7 @@ class _GamesByYearChartPainter extends CustomPainter {
         text: TextSpan(
           text: label,
           style: TextStyle(
+            fontFamily: fontFamily,
             color:
                 hovered ? hoverLabelColor : labelColor.withValues(alpha: 0.92),
             fontSize: dense ? 9 : 10,
@@ -2046,7 +2066,10 @@ class _GamesByYearChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GamesByYearChartPainter oldDelegate) {
-    if (oldDelegate.palette != palette) return true;
+    if (oldDelegate.palette != palette ||
+        oldDelegate.fontFamily != fontFamily) {
+      return true;
+    }
     return oldDelegate.axisMax != axisMax ||
         oldDelegate.hoveredYear != hoveredYear ||
         oldDelegate.labelBand != labelBand ||
@@ -2245,28 +2268,85 @@ class _LengthPanel extends StatelessWidget {
     final maxCount = buckets
         .map((b) => b.count)
         .fold<int>(1, (a, b) => a > b ? a : b);
+    final total = buckets.fold<int>(0, (sum, bucket) => sum + bucket.count);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionTitle('Game length (moves)'),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 116,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final bucket in buckets)
-                Expanded(
-                  child: _HistogramBar(bucket: bucket, maxCount: maxCount),
-                ),
-            ],
+        const _SectionTitle('Game length'),
+        const SizedBox(height: 8),
+        for (final bucket in buckets)
+          _LengthRow(
+            bucket: bucket,
+            share: bucket.count / math.max(total, 1),
+            fill: bucket.count / maxCount,
           ),
-        ),
       ],
     );
   }
 }
 
+/// `21–30 moves ▇▇▇▇▇▇  781  18%`: read down like the lists above it.
+class _LengthRow extends StatelessWidget {
+  const _LengthRow({
+    required this.bucket,
+    required this.share,
+    required this.fill,
+  });
+
+  final PlayerLengthBucket bucket;
+  final double share;
+  final double fill;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 36,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text('${bucket.label} moves', style: _captionStyle(context)),
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: bucket.count == 0 ? 0 : fill.clamp(0.01, 1.0),
+                child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: context.chessColors.accent,
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 52,
+            child: Text(
+              _formatInt(bucket.count),
+              textAlign: TextAlign.right,
+              style: _numberStyle(context),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            child: Text(
+              '${(share * 100).round()}%',
+              textAlign: TextAlign.right,
+              style: _captionStyle(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The phone page's column in its own game-length chart.
 class _HistogramBar extends StatelessWidget {
   const _HistogramBar({required this.bucket, required this.maxCount});
 
