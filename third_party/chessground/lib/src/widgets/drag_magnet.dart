@@ -291,6 +291,19 @@ Square? resolvePickupSquare({
   return clear ? nearest : null;
 }
 
+/// Whether a press at board-local [offset] is close enough to [square] to
+/// have been meant for it.
+bool isWithinPickupReach({
+  required Offset offset,
+  required Square square,
+  required Offset Function(Square square) squareCenter,
+  required double squareSize,
+}) {
+  final delta = squareCenter(square) - offset;
+  final limit = (0.5 + kPickupMagnetReachSquares) * squareSize;
+  return delta.dx.abs() <= limit && delta.dy.abs() <= limit;
+}
+
 /// Speed (squares per second) a release needs to count as a flick that was
 /// let go a little short of its target.
 const double kShortFlickSpeedSquaresPerSecond = 6;

@@ -867,6 +867,46 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     );
   }
 
+  /// The piece a fast flick was meant for when it was pressed on the piece
+  /// beside it: the release is exactly on a legal square of that neighbour and
+  /// the pressed piece cannot go there. Null when the release was slow, or
+  /// when no or several neighbours fit.
+  Square? _flickedNeighbour(PointerUpEvent details) {
+    final origin = _currentPointerDownEvent;
+    final square = widget.offsetSquare(details.localPosition);
+    if (!widget.settings.enablePickupMagnet ||
+        origin == null ||
+        square == null ||
+        square == selected ||
+        _selectedDragDestinations().contains(square)) {
+      return null;
+    }
+    final intent = dragIntentFor(
+      releaseOffset: details.localPosition,
+      timeStamp: details.timeStamp,
+      samples: _pointerSamples,
+      squareSize: widget.squareSize,
+    );
+    if (!intent.isFast) return null;
+    Square? neighbour;
+    for (final MapEntry(:key, :value) in pieces.entries) {
+      if (key == selected ||
+          !_isMovable(value) ||
+          !_canMoveTo(key, square) ||
+          !isWithinPickupReach(
+            offset: origin.localPosition,
+            square: key,
+            squareCenter: _squareCenter,
+            squareSize: widget.squareSize,
+          )) {
+        continue;
+      }
+      if (neighbour != null) return null;
+      neighbour = key;
+    }
+    return neighbour;
+  }
+
   void _forgetNearbyPiece() {
     _nearbyPiece = null;
     _nearbyPressSquare = null;
@@ -1098,7 +1138,10 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         offset: details.localPosition,
         grabbable: [
           for (final MapEntry(:key, :value) in pieces.entries)
-            if (_isMovable(value) || _isPremovable(value)) key,
+            if ((_isMovable(value) &&
+                    (_controller.game.validMoves[key]?.isNotEmpty ?? false)) ||
+                _isPremovable(value))
+              key,
         ],
         squareCenter: _squareCenter,
         squareSize: widget.squareSize,
@@ -1276,6 +1319,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     final bool syntheticDrag = _dragAvatar == null && _isFastFlickDrag(details);
     if (_dragAvatar != null || syntheticDrag) {
       bool shouldDeselect = true;
+      final neighbour = _flickedNeighbour(details);
+      if (neighbour != null) _setSelection(neighbour);
 
       final dropSquare = _resolveDragSquare(
         details.localPosition,

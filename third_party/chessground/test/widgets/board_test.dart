@@ -730,6 +730,22 @@ void main() {
         expect(pieces(tester), containsAll([Square.e2, Square.f2]));
       });
 
+      testWidgets('a fast flick pressed on the wrong pawn moves its neighbour', (
+        tester,
+      ) async {
+        // Pressed just inside d2, released on e4, where only e2 can go.
+        const from = Offset(3.9, 6.5);
+        const to = Offset(4.5, 4.5);
+        await drag(tester, from, to, stepMs: 15);
+        expect(pieces(tester), containsAll([Square.e4, Square.d2]));
+        // Slowly, it is a drag of the d pawn that misses.
+        await drag(tester, from, to, stepMs: 700);
+        expect(pieces(tester), containsAll([Square.e2, Square.d2]));
+        // From the far side of d2 the e pawn was not meant.
+        await drag(tester, const Offset(3.3, 6.5), to, stepMs: 15);
+        expect(pieces(tester), contains(Square.e2));
+      });
+
       testWidgets('a click or a drop on the pressed square moves nothing', (
         tester,
       ) async {
