@@ -1046,45 +1046,60 @@ class _DirectoryResults extends HookConsumerWidget {
               compact ? 1 : math.max(1, (width + gap) ~/ (264 + gap));
           final posterWidth =
               columns == 1 ? null : (width - gap * (columns - 1)) / columns;
-          Widget rows(
-            List<EventCardData> cards,
-            int across, {
-            bool spread = false,
-          }) => SliverList.builder(
-            addAutomaticKeepAlives: false,
-            itemCount: (cards.length / across).ceil(),
-            itemBuilder:
-                (context, index) => Padding(
-                  padding: EdgeInsets.only(bottom: gap),
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: gap,
-                      children: [
-                        for (
-                          int i = index * across;
-                          i < (index + 1) * across;
-                          i++
-                        )
-                          Expanded(
-                            child:
-                                i >= cards.length
-                                    ? const SizedBox.shrink()
-                                    : EventDirectoryCard(
-                                      card: cards[i],
-                                      live: cards[i].isLiveAmong(liveIds),
-                                      compact: compact,
-                                      posterWidth: posterWidth,
-                                      spread: spread,
-                                      now: now,
-                                      onOpen: () => select(cards[i]),
-                                    ),
-                          ),
-                      ],
+          Widget rows(List<EventCardData> cards, {bool spread = false}) {
+            final across = spread ? columns ~/ 2 : columns;
+            return SliverList.builder(
+              addAutomaticKeepAlives: false,
+              itemCount: (cards.length / across).ceil(),
+              itemBuilder:
+                  (context, index) => Padding(
+                    padding: EdgeInsets.only(bottom: gap),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: gap,
+                        children: [
+                          for (final card in cards
+                              .skip(index * across)
+                              .take(across))
+                            SizedBox(
+                              width:
+                                  spread
+                                      ? posterWidth! * 2 + gap
+                                      : posterWidth ?? width,
+                              child: EventDirectoryCard(
+                                card: card,
+                                live: card.isLiveAmong(liveIds),
+                                compact: compact,
+                                posterWidth: posterWidth,
+                                spread: spread,
+                                now: now,
+                                onOpen: () => select(card),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-          );
+            );
+          }
+
+          // Whole rows of posters, then the few left over at two columns
+          // each, so no line is left half empty. A list still [growing] keeps
+          // them single: its next page fills the line.
+          List<Widget> section(
+            List<EventCardData> cards, {
+            required bool growing,
+          }) {
+            final left = cards.length % columns;
+            final spread = left > 0 && left * 2 <= columns && !growing;
+            final whole = spread ? cards.length - left : cards.length;
+            return [
+              if (whole > 0) rows(cards.sublist(0, whole)),
+              if (spread) rows(cards.sublist(whole), spread: true),
+            ];
+          }
+
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
@@ -1203,12 +1218,10 @@ class _DirectoryResults extends HookConsumerWidget {
                             ),
                           ),
                         ),
-                      if (columns >= 2 && value.length * 2 <= columns)
-                        // Too few for a row: each takes two columns, so the
-                        // page never opens on a half-empty line.
-                        rows(value, columns ~/ 2, spread: true)
-                      else
-                        rows(value, columns),
+                      ...section(
+                        value,
+                        growing: showMore && key == groups.keys.last,
+                      ),
                     ],
                     if (latestResults)
                       SliverToBoxAdapter(
