@@ -219,6 +219,8 @@ class _DeterminateFill extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: SizedBox(
                 width: w,
+                // An empty box takes the least height it may: say it.
+                height: height,
                 child: DecoratedBox(
                   decoration: BoxDecoration(color: color, borderRadius: radius),
                 ),
@@ -296,6 +298,7 @@ class _TravellingFillState extends State<_TravellingFill>
         final segment = width * 0.3;
         final bar = SizedBox(
           width: segment,
+          height: constraints.maxHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
