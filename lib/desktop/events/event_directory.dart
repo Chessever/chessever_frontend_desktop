@@ -434,6 +434,8 @@ class DesktopEventsPane extends HookConsumerWidget {
             // under it, the list on the page grid. It folds into one line
             // while the list scrolls.
             PageScaffold(
+              // A wall of posters uses the room a big screen has.
+              maxContentWidth: _maxDirectoryWidth,
               title: 'Events',
               controller: fold,
               collapsible: true,
@@ -1041,14 +1043,23 @@ class _DirectoryResults extends HookConsumerWidget {
           final inset = compact ? 0.0 : PageInset.of(context);
           final gap = compact ? 9.0 : PageGrid.space4;
           final width = bounds.maxWidth - 2 * inset;
-          // Posters as wide as they stay easy to read, four to a full page.
+          // Posters as wide as they stay easy to read: four to a regular page,
+          // and larger ones, five or more, past it.
+          final minPoster = width > PageGrid.maxContentWidth ? 320.0 : 264.0;
           final columns =
-              compact ? 1 : math.max(1, (width + gap) ~/ (264 + gap));
+              compact ? 1 : math.max(1, (width + gap) ~/ (minPoster + gap));
           final posterWidth =
               columns == 1 ? null : (width - gap * (columns - 1)) / columns;
           Widget rows(List<EventCardData> cards, {bool spread = false}) {
-            final across = spread ? columns ~/ 2 : columns;
-            final spreadWidth = spread ? posterWidth! * 2 + gap : null;
+            // The few left over share the whole line. One alone takes two
+            // columns, or half of a wide page.
+            final across = spread ? math.max(2, cards.length) : columns;
+            final spreadWidth =
+                !spread
+                    ? null
+                    : columns < 4
+                    ? posterWidth! * 2 + gap
+                    : (width - gap * (across - 1)) / across;
             return SliverList.builder(
               addAutomaticKeepAlives: false,
               itemCount: (cards.length / across).ceil(),
@@ -1082,9 +1093,9 @@ class _DirectoryResults extends HookConsumerWidget {
             );
           }
 
-          // Whole rows of posters, then the few left over at two columns
-          // each, so no line is left half empty. A list still [growing] keeps
-          // them single: its next page fills the line.
+          // Whole rows of posters, then the few left over as wide cards that
+          // share the last line, so none is left half empty. A list still
+          // [growing] keeps them single: its next page fills the line.
           List<Widget> section(
             List<EventCardData> cards, {
             required bool growing,
@@ -1440,3 +1451,7 @@ Widget _directoryPill({
 
 /// The header controls share the app's segmented-tab height (Home's too).
 const double _kDirectoryControlHeight = 38;
+
+/// Widest the list grows: a big monitor is filled, an ultrawide one is not
+/// stretched past what the eye can scan.
+const double _maxDirectoryWidth = 2400;
