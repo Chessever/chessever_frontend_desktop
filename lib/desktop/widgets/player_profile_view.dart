@@ -1203,10 +1203,7 @@ class _RatingOverviewRow extends StatelessWidget {
             change: rapid?.change,
             trend: rapid?.series ?? const [],
             historyLoading: historyLoading,
-            accent: _ratingHistoryAccent(
-              context.chessColors,
-              FideRatingHistoryType.rapid,
-            ),
+            accent: const Color(0xFFF4B942),
             selected: selected == GameTimeControlFilter.rapid,
             onTap: () => onSelect(GameTimeControlFilter.rapid),
           ),
@@ -1221,10 +1218,7 @@ class _RatingOverviewRow extends StatelessWidget {
             change: blitz?.change,
             trend: blitz?.series ?? const [],
             historyLoading: historyLoading,
-            accent: _ratingHistoryAccent(
-              context.chessColors,
-              FideRatingHistoryType.blitz,
-            ),
+            accent: const Color(0xFFD16DF0),
             selected: selected == GameTimeControlFilter.blitz,
             onTap: () => onSelect(GameTimeControlFilter.blitz),
           ),
@@ -1460,7 +1454,11 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                                 ? null
                                 : _InteractiveRatingSparkline(
                                   points: widget.trend,
-                                  color: widget.accent,
+                                  color: _ratingTrendColor(
+                                    context,
+                                    widget.change,
+                                    widget.accent,
+                                  ),
                                 ),
                       ),
                     ),
