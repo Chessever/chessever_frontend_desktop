@@ -23,7 +23,7 @@ class EventDirectoryCard extends StatelessWidget {
     required this.now,
     this.live,
     this.posterWidth,
-    this.spread = false,
+    this.spreadWidth,
   });
 
   /// The shape broadcast posters are made in, so they show whole.
@@ -32,8 +32,9 @@ class EventDirectoryCard extends StatelessWidget {
   /// The width of a grid card. Null draws the row with a small cover.
   final double? posterWidth;
 
-  /// Across two columns of the grid, with the name beside the poster.
-  final bool spread;
+  /// The width of a card across two columns of the grid, with the name beside
+  /// the poster. Null keeps it to one.
+  final double? spreadWidth;
 
   final EventCardData card;
 
@@ -56,7 +57,9 @@ class EventDirectoryCard extends StatelessWidget {
     if (posterWidth case final width?) {
       return _surface(
         context,
-        (spread ? _spread : _poster)(context, width, isLive, status),
+        spreadWidth == null
+            ? _poster(context, width, isLive, status)
+            : _spread(context, width, isLive, status),
       );
     }
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
@@ -300,7 +303,8 @@ class EventDirectoryCard extends StatelessWidget {
             child: _SpreadWords(
               card: card,
               level: _datesAndLevel(card, now),
-              width: width,
+              // What the edge and the poster leave.
+              width: spreadWidth! - 2 - (width - 1),
               height: height,
               status:
                   isLive
@@ -343,6 +347,7 @@ class EventDirectoryCard extends StatelessWidget {
               width * MediaQuery.devicePixelRatioOf(context),
             ),
           ),
+          // A 3:2 flag or photograph still fills the box.
           wholeBelow: 1.45,
           fadeIn: true,
           failed: fallback,
@@ -394,7 +399,7 @@ class _SpreadWords extends StatelessWidget {
         ),
         textDirection: Directionality.of(context),
         textScaler: scaler,
-      )..layout(maxWidth: width + 16 - _inset.horizontal);
+      )..layout(maxWidth: width - _inset.horizontal);
       final room =
           height -
           _inset.vertical -
@@ -441,7 +446,13 @@ class _SpreadWords extends StatelessWidget {
 /// A card while the list is on its way, in the shape it will take: the poster's
 /// plate and the name, dates and round under or beside it.
 class EventDirectoryCardPending extends StatelessWidget {
-  const EventDirectoryCardPending({super.key, this.posterWidth});
+  const EventDirectoryCardPending({
+    super.key,
+    required this.compact,
+    this.posterWidth,
+  });
+
+  final bool compact;
 
   /// As [EventDirectoryCard.posterWidth].
   final double? posterWidth;
@@ -468,13 +479,17 @@ class EventDirectoryCardPending extends StatelessWidget {
       ),
       child:
           posterWidth == null
-              ? const Padding(
-                padding: EdgeInsets.all(6),
+              ? Padding(
+                padding: EdgeInsets.all(compact ? 6 : 10),
                 child: Row(
                   children: [
-                    Bone(width: 128, height: 64, uniRadius: 6),
-                    SizedBox(width: 10),
-                    Flexible(child: lines),
+                    Bone(
+                      width: compact ? 128 : 200,
+                      height: compact ? 64 : 100,
+                      uniRadius: 6,
+                    ),
+                    SizedBox(width: compact ? 10 : 14),
+                    const Flexible(child: lines),
                   ],
                 ),
               )

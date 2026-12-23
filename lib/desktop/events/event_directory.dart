@@ -1048,6 +1048,7 @@ class _DirectoryResults extends HookConsumerWidget {
               columns == 1 ? null : (width - gap * (columns - 1)) / columns;
           Widget rows(List<EventCardData> cards, {bool spread = false}) {
             final across = spread ? columns ~/ 2 : columns;
+            final spreadWidth = spread ? posterWidth! * 2 + gap : null;
             return SliverList.builder(
               addAutomaticKeepAlives: false,
               itemCount: (cards.length / across).ceil(),
@@ -1063,16 +1064,13 @@ class _DirectoryResults extends HookConsumerWidget {
                               .skip(index * across)
                               .take(across))
                             SizedBox(
-                              width:
-                                  spread
-                                      ? posterWidth! * 2 + gap
-                                      : posterWidth ?? width,
+                              width: spreadWidth ?? posterWidth ?? width,
                               child: EventDirectoryCard(
                                 card: card,
                                 live: card.isLiveAmong(liveIds),
                                 compact: compact,
                                 posterWidth: posterWidth,
-                                spread: spread,
+                                spreadWidth: spreadWidth,
                                 now: now,
                                 onOpen: () => select(card),
                               ),
@@ -1329,6 +1327,7 @@ class _DirectoryLoading extends StatelessWidget {
                       for (var column = 0; column < columns; column++)
                         Expanded(
                           child: EventDirectoryCardPending(
+                            compact: compact,
                             posterWidth: posterWidth,
                           ),
                         ),
