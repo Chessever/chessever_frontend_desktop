@@ -115,7 +115,7 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
-  const friend = /^\/r\/([a-f0-9]{32})\/?$/.exec(path);
+  const friend = /^\/r\/([2-9a-hj-km-np-z]{8}|[a-f0-9]{32})\/?$/.exec(path);
   if (friend && ['GET', 'HEAD'].includes(request.method)) {
     return env.RANKINGS_SITE.fetch(new Request(
       url.origin + '/api/friends/click?code=' + friend[1], request));

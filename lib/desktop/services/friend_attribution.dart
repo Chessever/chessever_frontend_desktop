@@ -30,7 +30,10 @@ class FriendAttribution {
     }
     final parts = uri.pathSegments;
     if (parts.length != 2) return false;
-    if (parts.first == 'r' && RegExp(r'^[a-f0-9]{32}$').hasMatch(parts.last)) {
+    if (parts.first == 'r' &&
+        RegExp(
+          r'^(?:[2-9a-hj-km-np-z]{8}|[a-f0-9]{32})$',
+        ).hasMatch(parts.last)) {
       unawaited(_click(parts.last));
       return true;
     }
