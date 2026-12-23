@@ -183,24 +183,35 @@ class EventHeroArtwork extends HookWidget {
 }
 
 /// [image] filling its box, or whole when it is narrower than [wholeBelow]
-/// (width over height) and a crop would cut its name.
+/// (width over height) and a crop would cut its name. With [fadeIn], a picture
+/// that was not in memory yet eases in instead of popping onto the page.
 Widget eventBanner(
   ImageProvider image, {
   Widget? loading,
   required Widget failed,
   double wholeBelow = _WholeNarrowPicture.photograph,
+  bool fadeIn = false,
 }) => Image(
   image: image,
   fit: BoxFit.cover,
-  frameBuilder:
-      (_, child, frame, _) =>
-          frame == null
-              ? loading ?? child
-              : _WholeNarrowPicture(
-                image: image,
-                maxAspect: wholeBelow,
-                child: child,
-              ),
+  frameBuilder: (context, child, frame, inMemory) {
+    if (frame == null) return loading ?? child;
+    final picture = _WholeNarrowPicture(
+      image: image,
+      maxAspect: wholeBelow,
+      child: child,
+    );
+    if (!fadeIn || inMemory || MediaQuery.disableAnimationsOf(context)) {
+      return picture;
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+      child: picture,
+    );
+  },
   errorBuilder: (_, _, _) => failed,
 );
 

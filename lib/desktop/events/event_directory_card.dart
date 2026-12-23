@@ -344,6 +344,7 @@ class EventDirectoryCard extends StatelessWidget {
             ),
           ),
           wholeBelow: 1.45,
+          fadeIn: true,
           failed: fallback,
         );
   }
