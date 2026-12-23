@@ -730,18 +730,19 @@ class _Header extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        DesktopTooltip(
-          message: summary,
-          child: Text(
-            _formatInt(count),
-            style: TextStyle(
-              color: context.chessColors.hint,
-              fontSize: 18,
-              fontWeight: FontWeight.w500,
-              fontFeatures: [FontFeature.tabularFigures()],
+        if (count > 0)
+          DesktopTooltip(
+            message: summary,
+            child: Text(
+              _formatInt(count),
+              style: TextStyle(
+                color: context.chessColors.hint,
+                fontSize: 18,
+                fontWeight: FontWeight.w500,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-        ),
       ],
     );
     return Padding(
@@ -900,12 +901,7 @@ class _PlayerLibraryHome extends HookWidget {
                       padding: side.copyWith(bottom: 24),
                       child:
                           cleanQuery.isEmpty
-                              ? const _InlineEmpty(
-                                icon: Icons.person_search_outlined,
-                                title: 'No saved players',
-                                subtitle:
-                                    'Search ChessEver by name or add a player manually.',
-                              )
+                              ? _LibraryEmpty(onAddPlayer: onAddPlayer)
                               : cleanQuery.length < 2
                               ? const _InlineEmpty(
                                 icon: Icons.search_outlined,
@@ -924,6 +920,68 @@ class _PlayerLibraryHome extends HookWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The list before its first player: what the page is for and where the
+/// games come from, in the phone page's words.
+class _LibraryEmpty extends StatelessWidget {
+  const _LibraryEmpty({required this.onAddPlayer});
+
+  final VoidCallback onAddPlayer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: const Alignment(0, -0.4),
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 18,
+                children: [
+                  for (final source in playerWorkspaceSourceRailOrder)
+                    if (source != PlayerWorkspaceSource.combined)
+                      PlayerSourceMark(source: source, size: 34),
+                ],
+              ),
+              const SizedBox(height: PageGrid.space6),
+              Text(
+                'Prepare for your next opponent',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                ),
+              ),
+              const SizedBox(height: PageGrid.space2),
+              Text(
+                'Find a player on ChessEver or add them by name. Connect Lichess and Chess.com accounts or import a PGN from their profile.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 14,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: PageGrid.space6),
+              DesktopDialogButton(
+                label: 'Add player',
+                icon: Icons.add_rounded,
+                tone: DesktopDialogButtonTone.primary,
+                onPress: onAddPlayer,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -5796,7 +5854,7 @@ class _RenamePlayerDialogState extends State<_RenamePlayerDialog> {
   Widget build(BuildContext context) {
     return FDialog.raw(
       animation: widget.animation,
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: const BoxConstraints(maxWidth: 480),
       builder: (context, _) {
         return _PrepDialogBody(
           child: Column(
@@ -6014,7 +6072,7 @@ class _ConnectAccountDialogState extends State<_ConnectAccountDialog> {
   Widget build(BuildContext context) {
     return FDialog.raw(
       animation: widget.animation,
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: const BoxConstraints(maxWidth: 480),
       builder: (context, _) {
         return _PrepDialogBody(
           child: Column(
