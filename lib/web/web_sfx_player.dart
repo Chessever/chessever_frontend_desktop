@@ -9,8 +9,10 @@ import 'package:web/web.dart' as web;
 /// Decoded sounds play through Web Audio, which starts them on the audio
 /// thread the moment a piece lands: about 15 ms from drop to sound. An
 /// `<audio>` element rewinds and restarts on the main thread, right when the
-/// board is busy with the move, and took 50 to 70 ms. The elements stay as the
-/// fallback for a sound that is not decoded yet.
+/// board is busy with the move, and took 50 to 70 ms. The elements still play
+/// every sound that Web Audio cannot start right now: one that is not decoded
+/// yet, or while the context is asleep, interrupted or stuck. A late sound is
+/// better than none.
 ///
 /// flutter_soloud's web build busy-waits on the main thread unless the page is
 /// cross-origin isolated; every move sound froze the board for up to a second.
@@ -19,15 +21,23 @@ class WebSfxPlayer {
   /// not keep the audio device busy. The next press wakes it again.
   static const Duration _idleBeforeSuspend = Duration(minutes: 1);
 
-  /// A sound that could not start within this time is dropped: a late one
-  /// belongs to a move long gone.
-  static const Duration _maxWake = Duration(milliseconds: 250);
+  /// A context that has not come back this long after a wake-up is replaced.
+  static const Duration _stuckAfter = Duration(seconds: 1);
+
+  /// How long a context may show the same clock before it counts as stuck:
+  /// longer than the pause between two of its updates, shorter than a drag.
+  static const Duration _clockGrace = Duration(milliseconds: 40);
 
   final Map<String, web.HTMLAudioElement> _elements = {};
   final Map<String, web.AudioBuffer> _buffers = {};
   final Set<String> _loading = {};
   web.AudioContext? _context;
   Timer? _idle;
+  Timer? _rescue;
+
+  /// The context's clock when it was last looked at, and when that was.
+  double _clock = -1;
+  DateTime _clockSeen = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Downloads and decodes [assetPaths] at the visitor's first press or key, so
   /// the first move plays without a delay. A browser plays no sound before
@@ -71,15 +81,45 @@ class WebSfxPlayer {
         context = _context = web.AudioContext(
           web.AudioContextOptions(latencyHint: 'interactive'.toJS),
         );
+        _clock = -1;
       }
       if (context.state != 'running') {
         unawaited(context.resume().toDart.then((_) {}, onError: (Object _) {}));
+        _replaceIfStuck(context);
+      } else {
+        // Note the clock at the press: by the drop it must have moved.
+        _isLive(context);
       }
       _suspendWhenIdle();
       return context;
     } catch (_) {
       return null;
     }
+  }
+
+  /// Whether [context] is really producing sound. One whose output device went
+  /// away can say `running` while its clock stands still.
+  bool _isLive(web.AudioContext context) {
+    if (context.state != 'running') return false;
+    final now = DateTime.now();
+    final clock = context.currentTime;
+    if (clock != _clock) {
+      _clock = clock;
+      _clockSeen = now;
+      return true;
+    }
+    return now.difference(_clockSeen) < _clockGrace;
+  }
+
+  void _replaceIfStuck(web.AudioContext context) {
+    if (_rescue?.isActive ?? false) return;
+    _rescue = Timer(_stuckAfter, () {
+      if (!identical(context, _context) || _isLive(context)) return;
+      // The next press starts a new one. Decoded sounds work in any context.
+      _context = null;
+      if (context.state == 'closed') return;
+      unawaited(context.close().toDart.then((_) {}, onError: (Object _) {}));
+    });
   }
 
   void _suspendWhenIdle() {
@@ -115,24 +155,21 @@ class WebSfxPlayer {
   void play(String assetPath, double volume) {
     final level = volume.clamp(0.0, 1.0).toDouble();
     final buffer = _buffers[assetPath];
-    final context = buffer == null || !_gestured ? null : _wake();
-    if (buffer == null || context == null) {
-      _playElement(assetPath, level);
-      return;
+    final context = _context;
+    if (buffer != null && context != null && _isLive(context)) {
+      try {
+        _start(context, buffer, level);
+        _suspendWhenIdle();
+        return;
+      } catch (_) {
+        // The element plays it.
+      }
     }
-    if (context.state == 'running') {
-      _start(context, buffer, level);
-      return;
+    _playElement(assetPath, level);
+    if (_gestured && context != null) {
+      _wake();
+      _replaceIfStuck(context);
     }
-    // Asleep: a move that arrived on its own after a quiet while.
-    final asked = DateTime.now();
-    unawaited(
-      context.resume().toDart.then((_) {
-        if (DateTime.now().difference(asked) < _maxWake) {
-          _start(context, buffer, level);
-        }
-      }, onError: (Object _) {}),
-    );
   }
 
   void _start(web.AudioContext context, web.AudioBuffer buffer, double level) {
