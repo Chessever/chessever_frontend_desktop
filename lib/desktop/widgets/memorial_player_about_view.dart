@@ -614,6 +614,14 @@ String formatMemorialProfileDate(String? value) {
   return '${months[month - 1]} $day, $year';
 }
 
+/// A Memorial player's years for the profile header, such as "1943 – 2008".
+String? memorialLifespan(String? born, String? died) {
+  String? year(String? date) =>
+      RegExp(r'^\d{4}').firstMatch(date?.trim() ?? '')?[0];
+  final from = year(born), to = year(died);
+  return from == null || to == null ? null : '$from – $to';
+}
+
 /// The player's age at death, when both dates are known to the day.
 @visibleForTesting
 int? memorialAge(String? born, String? died) {

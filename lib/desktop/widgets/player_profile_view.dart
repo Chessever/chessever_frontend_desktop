@@ -595,6 +595,13 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     final published = editorial?.valueOrNull;
     final birthday =
         published?.birthYear?.toString() ?? activeProfile?.birthday;
+    final remembered =
+        hasMemorialIdentity
+            ? ref
+                .watch(memorialPlayerOverviewProvider(memorialIdentity!))
+                .valueOrNull
+                ?.player
+            : null;
 
     void selectTimeControl(GameTimeControlFilter timeControl) {
       final next =
@@ -616,6 +623,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       fideId: effectiveFideId,
       memorialSourceIdentity: widget.args.memorialSourceIdentity,
       birthday: birthday,
+      lifespan: memorialLifespan(remembered?.birthDate, remembered?.deathDate),
       accounts: published?.accounts ?? const [],
       totalGames: twicSummaryAsync.valueOrNull?.totalGames,
       isSummaryLoading: twicSummaryAsync.isLoading,
@@ -769,6 +777,7 @@ class _Header extends StatelessWidget {
     required this.fideId,
     this.memorialSourceIdentity,
     required this.birthday,
+    this.lifespan,
     required this.accounts,
     required this.totalGames,
     required this.isSummaryLoading,
@@ -793,6 +802,9 @@ class _Header extends StatelessWidget {
   final int? fideId;
   final String? memorialSourceIdentity;
   final String? birthday;
+
+  /// A Memorial player's years, such as "1943 – 2008".
+  final String? lifespan;
   final List<PlayerPublicAccount> accounts;
   final int? totalGames;
   final bool isSummaryLoading;
@@ -817,7 +829,7 @@ class _Header extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 98),
       padding: const EdgeInsets.symmetric(
         horizontal: _profileEdge,
-        vertical: 12,
+        vertical: 14,
       ),
       decoration: BoxDecoration(color: context.chessColors.background),
       child: Row(
@@ -827,9 +839,9 @@ class _Header extends StatelessWidget {
             fideId: fideId,
             name: name,
             memorialSourceIdentity: memorialSourceIdentity,
-            size: 68,
+            size: 76,
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 16),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -842,9 +854,9 @@ class _Header extends StatelessWidget {
                         title!,
                         style: TextStyle(
                           color: context.chessColors.accent,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.25,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.35,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -856,7 +868,7 @@ class _Header extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: context.chessColors.foreground,
-                          fontSize: 20,
+                          fontSize: 24,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.35,
                         ),
@@ -864,42 +876,49 @@ class _Header extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 7),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (flag != null)
-                      _HeaderMeta(
-                        label: federation?.toUpperCase() ?? countryCode,
-                        child: flag,
+                const SizedBox(height: 6),
+                LayoutBuilder(
+                  builder:
+                      (context, constraints) => Wrap(
+                        spacing: 16,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (flag != null)
+                            _HeaderMeta(
+                              label: federation?.toUpperCase() ?? countryCode,
+                              child: flag,
+                            ),
+                          if (fideId != null && fideId! > 0)
+                            _HeaderMeta(label: 'FIDE $fideId'),
+                          if (lifespan case final years?)
+                            _HeaderMeta(label: years)
+                          else if ((birthday ?? '').trim().isNotEmpty)
+                            _HeaderMeta(label: 'Born ${birthday!.trim()}'),
+                          // The Games tab right below has the count too.
+                          if (constraints.maxWidth >= 440)
+                            if ((totalGames ?? 0) > 0)
+                              _HeaderMeta(
+                                label:
+                                    '${formatCompactCount(totalGames!)} games',
+                              )
+                            else if (isSummaryLoading)
+                              SizedBox.square(
+                                dimension: 11,
+                                child: DesktopSpinner(
+                                  strokeWidth: 1.4,
+                                  valueColor: AlwaysStoppedAnimation(
+                                    context.chessColors.accent,
+                                  ),
+                                ),
+                              ),
+                          if (accounts.isNotEmpty)
+                            PlayerLinksButton(
+                              name: _formatDisplayName(name),
+                              accounts: accounts,
+                            ),
+                        ],
                       ),
-                    if (fideId != null && fideId! > 0)
-                      _HeaderMeta(label: 'FIDE $fideId'),
-                    if ((birthday ?? '').trim().isNotEmpty)
-                      _HeaderMeta(label: 'Born ${birthday!.trim()}'),
-                    if (totalGames != null && totalGames! > 0)
-                      _HeaderMeta(
-                        label: '${formatCompactCount(totalGames!)} games',
-                      )
-                    else if (isSummaryLoading)
-                      SizedBox(
-                        width: 11,
-                        height: 11,
-                        child: DesktopSpinner(
-                          strokeWidth: 1.4,
-                          valueColor: AlwaysStoppedAnimation(
-                            context.chessColors.accent,
-                          ),
-                        ),
-                      ),
-                    if (accounts.isNotEmpty)
-                      PlayerLinksButton(
-                        name: _formatDisplayName(name),
-                        accounts: accounts,
-                      ),
-                  ],
                 ),
               ],
             ),
@@ -992,9 +1011,9 @@ class _HeaderMeta extends StatelessWidget {
           label,
           style: TextStyle(
             color: context.chessColors.secondary,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontSize: isCompactWebLayout(context) ? 11.5 : 13,
+            fontWeight: FontWeight.w500,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],
