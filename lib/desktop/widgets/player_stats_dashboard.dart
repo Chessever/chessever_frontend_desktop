@@ -858,10 +858,12 @@ class _ScoreSummary extends StatelessWidget {
         value: snapshot.averageOpponentRating?.toString() ?? '—',
       ),
     ];
+    // Every label sits on one line across the strip, with its value under it.
     final record = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _Metric(label: 'Score', value: _percent(tally), prominent: true),
-        const SizedBox(width: 20),
+        const SizedBox(width: 28),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -878,7 +880,7 @@ class _ScoreSummary extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 9),
+              const SizedBox(height: 10),
               PlayerScoreBar(tally: tally, height: 8),
               const SizedBox(height: 4),
               // The hover fill's own padding sits outside the bar's edge, so
@@ -913,15 +915,17 @@ class _ScoreSummary extends StatelessWidget {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 980;
         final ratingRow = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [for (final rating in ratings) Expanded(child: rating)],
         );
         if (wide) {
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: record),
               const SizedBox(width: 28),
               SizedBox(
-                height: 52,
+                height: 60,
                 child: VerticalDivider(
                   width: 1,
                   color: context.chessColors.divider,
@@ -977,8 +981,9 @@ class _Metric extends StatelessWidget {
           value,
           style: TextStyle(
             color: context.chessColors.foreground,
-            fontSize: prominent ? 32 : 23,
-            height: 1.1,
+            fontSize: prominent ? 34 : 26,
+            height: 1.15,
+            letterSpacing: -0.4,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
