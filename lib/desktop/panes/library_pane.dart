@@ -13473,6 +13473,11 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
       );
     }
 
+    final iconKind =
+        args.isSubscribed
+            ? _DatabaseBoardIconKind.subscribedDatabase
+            : _DatabaseBoardIconKind.cloudDatabase;
+
     return _databaseWorkspaceClipboardShortcuts(
       onCopy: copySelectedSaved,
       onPaste: args.isSubscribed ? null : pasteIntoWorkspaceFolder,
@@ -13513,7 +13518,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
           resetKey: args.folderId,
           collapsedBar: CollapsedHeaderBar(
             title: args.title,
-            leading: const _DatabaseWorkspaceBarIcon(),
+            leading: _DatabaseIconWell(kind: iconKind, size: 26),
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
             horizontalPadding: 18,
@@ -13523,6 +13528,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _DatabaseWorkspaceHeader(
+                kind: iconKind,
                 title: args.title,
                 subtitle: '${all.length} ${all.length == 1 ? 'game' : 'games'}',
                 badge:
@@ -14000,7 +14006,10 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
         child: CollapsingHeaderLayout(
           collapsedBar: CollapsedHeaderBar(
             title: 'ChessEver',
-            leading: const _DatabaseWorkspaceBarIcon(),
+            leading: const _DatabaseIconWell(
+              kind: _DatabaseBoardIconKind.twic,
+              size: 26,
+            ),
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
             horizontalPadding: 18,
@@ -14011,6 +14020,7 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _DatabaseWorkspaceHeader(
+                kind: _DatabaseBoardIconKind.twic,
                 title: 'ChessEver',
                 subtitle: subtitle,
                 badge: 'System database',
@@ -14158,6 +14168,7 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
     required this.badge,
     this.trailing,
     this.icon = Icons.table_chart_outlined,
+    this.kind,
   });
 
   final String title;
@@ -14166,25 +14177,31 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
   final Widget? trailing;
   final IconData icon;
 
+  /// Shows the icon this database has in Library Home, instead of [icon].
+  final _DatabaseBoardIconKind? kind;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 18, 14),
       child: Row(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: context.chessColors.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: context.chessColors.accent.withValues(alpha: 0.35),
+          if (kind case final kind?)
+            _DatabaseIconWell(kind: kind)
+          else
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: context.chessColors.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: context.chessColors.accent.withValues(alpha: 0.35),
+                ),
               ),
+              child: Icon(icon, color: context.chessColors.accent, size: 18),
             ),
-            child: Icon(icon, color: context.chessColors.accent, size: 18),
-          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -14301,27 +14318,33 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
   }
 }
 
-/// The icon well of [_DatabaseWorkspaceHeader], sized for the bar the
-/// header folds into while the table scrolls.
-class _DatabaseWorkspaceBarIcon extends StatelessWidget {
-  const _DatabaseWorkspaceBarIcon();
+/// The icon a database has in Library Home, in a tinted well: in the
+/// header, and smaller in the bar the header folds into.
+class _DatabaseIconWell extends StatelessWidget {
+  const _DatabaseIconWell({required this.kind, this.size = 36});
 
-  static const IconData icon = Icons.table_chart_outlined;
+  final _DatabaseBoardIconKind kind;
+  final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: 26,
-    height: 26,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: context.chessColors.accent.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(
-        color: context.chessColors.accent.withValues(alpha: 0.35),
+  Widget build(BuildContext context) {
+    final chrome = _LibraryKindChrome.forKind(kind, context.chessColors);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: chrome.wellFill,
+        borderRadius: BorderRadius.circular(size * 0.22),
+        border: Border.all(color: chrome.wellBorder),
       ),
-    ),
-    child: Icon(icon, color: context.chessColors.accent, size: 14),
-  );
+      child: _DatabaseBoardIcon(
+        kind: kind,
+        color: chrome.accent,
+        size: size * 0.56,
+      ),
+    );
+  }
 }
 
 /// Shared row decoration for every desktop library database table
