@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -19,6 +20,7 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 export 'package:chessever/desktop/panes/settings/settings_system_sections.dart'
@@ -398,7 +400,7 @@ class _SettingsIndex extends ConsumerWidget {
             Padding(
               padding: EdgeInsets.only(left: 10, bottom: 14),
               child: SizedBox(
-                height: 32,
+                height: math.max(32, webTextLineHeight(context, 20, 1.5)),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(

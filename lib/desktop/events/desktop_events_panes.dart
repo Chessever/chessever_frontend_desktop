@@ -82,6 +82,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 part 'event_directory.dart';
@@ -2016,9 +2017,12 @@ class _EventOption extends StatelessWidget {
         menuWidth: menuWidth,
       ),
     );
+    // The label sits on the field's top edge. Enlarged, it grows upwards so
+    // it never covers the value under it.
+    final labelGrowth = 11 * 1.5 * (webTextGrowth(context) - 1);
     return Stack(
       children: [
-        Padding(padding: const EdgeInsets.only(top: 7), child: select),
+        Padding(padding: EdgeInsets.only(top: 7 + labelGrowth), child: select),
         PositionedDirectional(
           top: 0,
           start: 12,
