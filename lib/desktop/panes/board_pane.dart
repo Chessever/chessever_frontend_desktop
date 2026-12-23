@@ -12203,12 +12203,14 @@ class _BoardArea extends ConsumerWidget {
               );
               final maxBoardSize = math.min(hLimit, vLimit);
               // A board bound by the column's width leaves height over; the
-              // player rows use some of it. They never cost the board a pixel.
+              // player rows use some of it. They never cost the board a pixel,
+              // and a narrow board keeps the smaller rows, where a long name
+              // stays whole.
               final rowGrowth =
                   hasHeaders &&
                           !compact &&
                           !pictureInPicture &&
-                          hLimit >= 460 &&
+                          hLimit >= 540 &&
                           vLimit - hLimit >= 2 * _roomyRowGrowth
                       ? _roomyRowGrowth
                       : 0.0;

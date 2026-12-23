@@ -4015,20 +4015,24 @@ class _PgnMetadataHeader extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (image != null && !dense)
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: EventHeroArtwork(
-                  image: image,
-                  width: artworkWidth,
-                  aspect: 2,
-                  location: null,
+          LayoutBuilder(
+            builder:
+                (context, constraints) => Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: EventHeroArtwork(
+                        image: image,
+                        // A narrow column leaves the event's name more room.
+                        width: constraints.maxWidth < 240 ? 60 : artworkWidth,
+                        aspect: 2,
+                        location: null,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: heading),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: heading),
-            ],
           )
         else
           heading,
