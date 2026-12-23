@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// A heading on an event's desktop pages.
@@ -18,11 +19,8 @@ class EventReadingHeading extends StatelessWidget {
     header: true,
     child: Text(
       text,
-      style: TextStyle(
+      style: PageTitleRow.sectionStyle.copyWith(
         color: context.chessColors.foreground,
-        fontSize: 18,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
       ),
     ),
   );

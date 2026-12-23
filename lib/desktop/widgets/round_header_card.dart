@@ -8,6 +8,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart'
     show scrollHoverSuppressed;
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -145,12 +146,8 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
                           widget.round.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: PageTitleRow.sectionStyle.copyWith(
                             color: colors.foreground,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -.2,
-                            height: 1.2,
                           ),
                         ),
                       ),
