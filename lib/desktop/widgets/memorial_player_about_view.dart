@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -616,7 +618,12 @@ class _CareerHighlight extends StatelessWidget {
               ),
               const SizedBox(width: 14),
               SizedBox(
-                width: yearWidth,
+                width:
+                    yearWidth *
+                    math.max(
+                      1,
+                      MediaQuery.textScalerOf(context).scale(14) / 14,
+                    ),
                 child: Text(
                   highlight.year,
                   style: TextStyle(

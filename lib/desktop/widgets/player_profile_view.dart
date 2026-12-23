@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
@@ -1296,7 +1297,7 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                   final s = v.dy.clamp(0.0, 1.0);
                   final extraBorder = 0.2 * s;
                   return Container(
-                    height: 112,
+                    height: _grown(context, 112),
                     padding: EdgeInsets.fromLTRB(
                       16 - extraBorder,
                       14 - extraBorder,
@@ -3399,7 +3400,7 @@ class _RecentEventRowState extends State<_RecentEventRow> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOutCubic,
-            height: 48,
+            height: _grown(context, 48),
             decoration: BoxDecoration(
               color: context.chessColors.hover.withValues(
                 alpha: _hover ? 0.78 : 0,
@@ -4366,7 +4367,7 @@ class _OpeningRow extends StatelessWidget {
                     ? 'Clear ${stat.eco} opening filter'
                     : 'Filter games by ${stat.eco} $name',
             child: Container(
-              height: 39,
+              height: _grown(context, 39),
               decoration: BoxDecoration(
                 color:
                     selected
@@ -4376,7 +4377,7 @@ class _OpeningRow extends StatelessWidget {
               child: Row(
                 children: [
                   SizedBox(
-                    width: phone ? 38 : 44,
+                    width: _grown(context, phone ? 38 : 44),
                     child: Text(
                       stat.eco,
                       style: TextStyle(
@@ -4401,7 +4402,7 @@ class _OpeningRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   SizedBox(
-                    width: 36,
+                    width: _grown(context, 36),
                     child: Text(
                       '${stat.count}',
                       textAlign: TextAlign.right,
@@ -4420,7 +4421,7 @@ class _OpeningRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   SizedBox(
-                    width: 36,
+                    width: _grown(context, 36),
                     child: Text(
                       '${(scorePct * 100).toStringAsFixed(0)}%',
                       textAlign: TextAlign.right,
@@ -4478,6 +4479,11 @@ class _OpeningResultBar extends StatelessWidget {
     );
   }
 }
+
+/// A [size] that grows with the reader's text size, so labels stay whole when
+/// the browser enlarges text.
+double _grown(BuildContext context, double size) =>
+    size * math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title, this.subtitle});
