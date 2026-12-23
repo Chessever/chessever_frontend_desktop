@@ -13522,7 +13522,6 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                 onSearchChanged: (v) => query.value = v,
                 onSearchClear: () => query.value = '',
               ),
-              Divider(height: 1, color: context.chessColors.divider),
             ],
           ),
           body:
@@ -14036,7 +14035,6 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                   query: searchQuery.value,
                   onSelect: showPlayerGames,
                 ),
-              Divider(height: 1, color: context.chessColors.divider),
             ],
           ),
           body:
