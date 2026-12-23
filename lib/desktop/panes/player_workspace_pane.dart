@@ -839,10 +839,10 @@ class _PlayerLibraryHome extends HookWidget {
       return 'Games: ${_formatInt(games)}\nDatabases: ${_formatInt(databases)}'
           '\nSources: ${_formatInt(sources)}';
     }, [players]);
-    final add = DesktopDialogButton(
+    final add = DesktopToolbarPillButton(
       label: 'Add player',
       icon: Icons.add_rounded,
-      tone: DesktopDialogButtonTone.primary,
+      tone: DesktopToolbarPillTone.primary,
       onPress: onAddPlayer,
     );
     return LayoutBuilder(
@@ -972,10 +972,10 @@ class _LibraryEmpty extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: PageGrid.space6),
-              DesktopDialogButton(
+              DesktopToolbarPillButton(
                 label: 'Add player',
                 icon: Icons.add_rounded,
-                tone: DesktopDialogButtonTone.primary,
+                tone: DesktopToolbarPillTone.primary,
                 onPress: onAddPlayer,
               ),
             ],
@@ -1682,10 +1682,10 @@ class _ChessEverLibraryMatches extends HookWidget {
                 final player = players[index];
                 return _ChessEverPlayerMatch(
                   player: player,
-                  action: DesktopDialogButton(
+                  action: DesktopToolbarPillButton(
                     label: 'Add & connect',
                     icon: Icons.add_link_outlined,
-                    tone: DesktopDialogButtonTone.primary,
+                    tone: DesktopToolbarPillTone.primary,
                     onPress: onAdd == null ? null : () => onAdd!(player),
                   ),
                 );
@@ -1780,10 +1780,10 @@ class _PlayerSourceRail extends ConsumerWidget {
         children: [
           _WorkspaceSectionHeading(
             title: 'Connected accounts',
-            action: DesktopDialogButton(
+            action: DesktopToolbarPillButton(
               label: 'Add account',
               icon: Icons.add_rounded,
-              tone: DesktopDialogButtonTone.primary,
+              tone: DesktopToolbarPillTone.primary,
               onPress:
                   () => unawaited(_showAddAccountChoiceDialog(context, ref)),
             ),
@@ -2664,39 +2664,38 @@ class _AccountRow extends StatelessWidget {
         ],
       ],
     );
+    final (actionLabel, actionIcon) = switch ((connected, downloaded)) {
+      _ when manual => (
+        connected ? 'Import more PGN' : 'Import PGN',
+        Icons.note_add_outlined,
+      ),
+      (false, _) => ('Add account', Icons.add_rounded),
+      (true, true) => ('Sync new games', Icons.sync_rounded),
+      (true, false) => ('Download games', Icons.download_rounded),
+    };
+    final onAction =
+        manual || !connected ? () => actions!.onAddAccount(source) : onDownload;
     final controls = Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
       runSpacing: 4,
       children: [
         if (!working)
-          DesktopDialogButton(
-            key: !connected ? ValueKey('connect-${source.name}') : null,
-            label:
-                manual
-                    ? (connected ? 'Import more PGN' : 'Import PGN')
-                    : !connected
-                    ? 'Add account'
-                    : downloaded
-                    ? 'Sync new games'
-                    : 'Download games',
-            icon:
-                manual
-                    ? Icons.note_add_outlined
-                    : !connected
-                    ? Icons.add_rounded
-                    : downloaded
-                    ? Icons.sync_rounded
-                    : Icons.download_rounded,
-            tone:
-                connected && !downloaded
-                    ? DesktopDialogButtonTone.primary
-                    : DesktopDialogButtonTone.ghost,
-            onPress:
-                manual || !connected
-                    ? () => actions!.onAddAccount(source)
-                    : onDownload,
-          ),
+          if (connected && !downloaded)
+            DesktopToolbarPillButton(
+              label: actionLabel,
+              icon: actionIcon,
+              tone: DesktopToolbarPillTone.primary,
+              onPress: onAction,
+            )
+          else
+            DesktopDialogButton(
+              key: !connected ? ValueKey('connect-${source.name}') : null,
+              label: actionLabel,
+              icon: actionIcon,
+              tone: DesktopDialogButtonTone.ghost,
+              onPress: onAction,
+            ),
         if (actions != null) ...[
           if (connected && !working) ...[
             const SizedBox(width: 8),
@@ -3502,15 +3501,20 @@ class _DownloadGamesView extends ConsumerWidget {
                     : accounts.isEmpty
                     ? 'Connect an account or import a PGN to see openings, results and ratings.'
                     : 'Download games to see openings, results and ratings on this device.',
-            action: DesktopDialogButton(
-              label: accounts.isEmpty ? 'Go to Accounts' : 'Manage accounts',
-              tone:
-                  accounts.isEmpty
-                      ? DesktopDialogButtonTone.primary
-                      : DesktopDialogButtonTone.ghost,
-              icon: Icons.arrow_forward_rounded,
-              onPress: onGoToAccounts,
-            ),
+            action:
+                accounts.isEmpty
+                    ? DesktopToolbarPillButton(
+                      label: 'Go to Accounts',
+                      icon: Icons.arrow_forward_rounded,
+                      tone: DesktopToolbarPillTone.primary,
+                      onPress: onGoToAccounts,
+                    )
+                    : DesktopDialogButton(
+                      label: 'Manage accounts',
+                      icon: Icons.arrow_forward_rounded,
+                      tone: DesktopDialogButtonTone.ghost,
+                      onPress: onGoToAccounts,
+                    ),
           ),
           for (final account in accounts)
             _AccountRow(
@@ -4317,10 +4321,10 @@ class _InlineEmpty extends StatelessWidget {
             final action =
                 actionLabel == null
                     ? null
-                    : DesktopDialogButton(
+                    : DesktopToolbarPillButton(
                       label: actionLabel!,
                       icon: Icons.arrow_forward_rounded,
-                      tone: DesktopDialogButtonTone.primary,
+                      tone: DesktopToolbarPillTone.primary,
                       onPress: onAction,
                     );
 
