@@ -206,6 +206,8 @@ class PlayerAboutHeading extends StatelessWidget {
   );
 }
 
+final _eco = RegExp(r'^[A-E]\d\d');
+
 /// The player's results in the ChessEver database.
 class PlayerAboutRecord extends StatelessWidget {
   const PlayerAboutRecord({super.key, required this.analytics});
@@ -233,7 +235,11 @@ class PlayerAboutRecord extends StatelessWidget {
 
     final stats = value.resultStats;
     final sides = value.colorStats;
-    final topOpening = value.openingStats.firstOrNull;
+    // Chess960 and incomplete games are counted under an unknown opening.
+    final topOpening =
+        value.openingStats
+            .where((opening) => _eco.hasMatch(opening.eco))
+            .firstOrNull;
     return PlayerAboutPanel(
       title: 'Chess record',
       child: Column(
