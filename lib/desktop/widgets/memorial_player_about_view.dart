@@ -244,6 +244,9 @@ class _BiographyPanel extends StatelessWidget {
             for (final (index, highlight) in highlights.indexed)
               _CareerHighlight(
                 highlight: highlight,
+                // Some entries span years ("1950s–1970s").
+                yearWidth:
+                    highlights.any((item) => item.year.length > 5) ? 92 : 48,
                 last: index == highlights.length - 1,
               ),
           ],
@@ -272,6 +275,7 @@ class _LifePanel extends StatelessWidget {
       child: Column(
         children: [
           _FactRow(
+            first: true,
             label: 'Born',
             value: formatMemorialProfileDate(player.birthDate),
             detail: about?.birthPlace,
@@ -447,18 +451,20 @@ class _FactRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.detail,
+    this.first = false,
     this.last = false,
   });
 
   final String label;
   final String value;
   final String? detail;
+  final bool first;
   final bool last;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.only(top: 10, bottom: last ? 0 : 10),
+      padding: EdgeInsets.only(top: first ? 0 : 10, bottom: last ? 0 : 10),
       decoration:
           last
               ? null
@@ -516,44 +522,77 @@ class _FactRow extends StatelessWidget {
   }
 }
 
+/// One step on the career timeline. The line runs from dot to dot.
 class _CareerHighlight extends StatelessWidget {
-  const _CareerHighlight({required this.highlight, required this.last});
+  const _CareerHighlight({
+    required this.highlight,
+    required this.yearWidth,
+    required this.last,
+  });
 
   final MemorialPlayerAchievement highlight;
+  final double yearWidth;
   final bool last;
+
+  static const _dotTop = 6.0;
+  static const _dot = 8.0;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : 13),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 84,
-            child: Text(
-              highlight.year,
-              style: TextStyle(
-                color: context.chessColors.accent,
-                fontSize: 13.5,
-                height: 1.45,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+    return Stack(
+      children: [
+        if (!last)
+          Positioned(
+            left: _dot / 2 - 0.5,
+            top: _dotTop + _dot + 3,
+            bottom: 3 - _dotTop,
+            width: 1,
+            child: ColoredBox(
+              color: context.chessColors.foreground.withValues(alpha: 0.2),
             ),
           ),
-          Expanded(
-            child: Text(
-              highlight.label,
-              style: TextStyle(
-                color: context.chessColors.secondary,
-                fontSize: 13.5,
-                height: 1.45,
+        Padding(
+          padding: EdgeInsets.only(bottom: last ? 0 : 16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: _dot,
+                height: _dot,
+                margin: const EdgeInsets.only(top: _dotTop),
+                decoration: BoxDecoration(
+                  color: context.chessColors.accent,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
+              const SizedBox(width: 14),
+              SizedBox(
+                width: yearWidth,
+                child: Text(
+                  highlight.year,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 14,
+                    height: 1.45,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  highlight.label,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
