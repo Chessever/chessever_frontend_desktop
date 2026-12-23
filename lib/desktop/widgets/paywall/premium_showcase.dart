@@ -52,6 +52,22 @@ class PremiumTone {
     required this.deal,
   });
 
+  /// The dark theme, and a paywall's picture or the welcome in either theme.
+  static const scene = PremiumTone(
+    accent: Color(0xFF2CC4F2),
+    onAccent: Color(0xFF06202B),
+    ink: Colors.white,
+    quiet: Color(0xFFB9C6CF),
+    tile: Color(0x12FFFFFF),
+    edge: Color(0x00FFFFFF),
+    plot: Color(0x47000000),
+    track: Color(0x1AFFFFFF),
+    selected: Colors.white,
+    onSelected: Color(0xFF0B1A24),
+    emphasis: Color(0xFFBFEFFC),
+    deal: Color(0xFFF6C37A),
+  );
+
   /// The paywall and the everyday Premium page.
   factory PremiumTone.of(BuildContext context) {
     final colors = context.chessColors;
@@ -72,22 +88,6 @@ class PremiumTone {
         )
         : scene;
   }
-
-  /// On a [PremiumScene], which is dark in both themes.
-  static const scene = PremiumTone(
-    accent: Color(0xFF2CC4F2),
-    onAccent: Color(0xFF06202B),
-    ink: Colors.white,
-    quiet: Color(0xFFB9C6CF),
-    tile: Color(0x12FFFFFF),
-    edge: Color(0x00FFFFFF),
-    plot: Color(0x47000000),
-    track: Color(0x1AFFFFFF),
-    selected: Colors.white,
-    onSelected: Color(0xFF0B1A24),
-    emphasis: Color(0xFFBFEFFC),
-    deal: Color(0xFFF6C37A),
-  );
 
   /// The sale's colours, matching the site's holiday strip.
   factory PremiumTone.holiday(BuildContext context) =>

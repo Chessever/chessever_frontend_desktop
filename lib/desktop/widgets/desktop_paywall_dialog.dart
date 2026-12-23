@@ -23,9 +23,12 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_checkout_waiting.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_welcome.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
@@ -938,12 +941,31 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         shown.outcome == DesktopAccess.quotaExceeded) {
       final general =
           copy.planTitle == null && copy.title == 'Choose your plan';
+      final scene = PaywallScene.of(
+        shown.reason,
+        widget.accessContext,
+        ownCountry: ref.watch(temporaryCountryProvider) == null,
+      );
+      final (headline, emphasis) =
+          scene.title ??
+          // A plan overview names no feature to lead with.
+          (general
+              ? ('Every tool,', 'one plan.')
+              : ('${copy.planTitle ?? copy.title},', 'and a lot more.'));
       return WebPremiumPaywall(
-        // A plan overview names no feature to lead with.
-        headline: general ? 'Every tool' : copy.planTitle ?? copy.title,
-        emphasis: general ? 'one plan.' : 'and a lot more.',
+        headline: headline,
+        emphasis: emphasis,
+        scene: scene,
+        country:
+            scene.subject == PaywallSubject.flag
+                ? ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
+                : null,
+        players:
+            scene.subject == PaywallSubject.lineup
+                ? ref.watch(favoritePlayersProviderNew).valueOrNull ?? const []
+                : const [],
         capacity: copy.capacityLine,
-        detail: copy.planDetail,
+        detail: scene.line ?? copy.planDetail,
         reason: shown.reason,
         footer: _pricingFooter(),
         children: [
@@ -979,6 +1001,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
               ),
             ),
           ],
+          if (ref.watch(sitePremiumCheckoutProvider) != null &&
+              _phase == _PaywallPhase.idle &&
+              widget.permitsAdOffer)
+            _adOffer(ref.watch(desktopEntitlementProvider)),
         ],
       );
     }
@@ -1067,6 +1093,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if (!entitlement.hasPermanentAccount) {
       return WebPremiumAdOffer(
         label: 'Sign in to watch an ad',
+        message: '10 free minutes. Ends if you reload the page.',
         onPress: _signIn,
       );
     }
@@ -1076,7 +1103,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
               ? (_rewardMessage == null ? 'Loading ad…' : 'Checking reward…')
               : ref.read(collectionRewardFlowProvider)?.pending == true
               ? 'Check reward'
-              : 'Watch an ad',
+              : 'Watch an ad for 10 free minutes',
+      busy: _requestingReward,
       message: _rewardMessage,
       onPress: _requestingReward ? null : _watchAd,
     );
@@ -1238,14 +1266,13 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     ];
   }
 
-  /// What follows the offer: proof, membership help and the ad.
+  /// What follows the offer: proof and membership help.
   List<Widget> _pricingFooter() {
     if ((!kIsWeb && isMacAppStore) ||
         _phase == _PaywallPhase.awaitingCheckout) {
       return const [];
     }
     final tone = PremiumTone.of(context);
-    final checkout = ref.watch(sitePremiumCheckoutProvider);
     final visitor = ref.watch(webVisitorProvider);
     return [
       PremiumStoreRatings(
@@ -1264,10 +1291,6 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? (visitor ? _signIn : _refresh)
                 : null,
       ),
-      if (checkout != null &&
-          _phase == _PaywallPhase.idle &&
-          widget.permitsAdOffer)
-        _adOffer(ref.watch(desktopEntitlementProvider)),
     ];
   }
 }

@@ -13,7 +13,7 @@ import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/paywall/premium_scene.dart';
+import 'package:chessever/desktop/widgets/paywall/welcome_art.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -64,7 +64,7 @@ Future<bool> showPremiumWelcome(
       // A paid membership is not dismissed by a stray click.
       barrierDismissible: false,
       barrierLabel: 'Welcome to Premium',
-      barrierColor: PremiumScene.promoted.tint,
+      barrierColor: WelcomeArt.tint,
       pageBuilder:
           (context, _, _) => PremiumWelcome(
             membership: membership,
@@ -122,7 +122,6 @@ class PremiumWelcome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const scene = PremiumScene.promoted;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter): onDone,
@@ -131,7 +130,7 @@ class PremiumWelcome extends StatelessWidget {
       child: Focus(
         autofocus: true,
         child: Material(
-          color: scene.tint,
+          color: WelcomeArt.tint,
           child: LayoutBuilder(
             builder: (context, box) {
               final wide =
@@ -159,7 +158,7 @@ class PremiumWelcome extends StatelessWidget {
           top: 0,
           bottom: 0,
           width: art,
-          child: const PremiumScenePanel(PremiumScene.promoted),
+          child: const WelcomePanel(),
         ),
         Positioned.fill(
           right: side + art * .86,
@@ -205,12 +204,7 @@ class PremiumWelcome extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: PremiumSceneBackdrop(
-            PremiumScene.promoted,
-            lift: .12,
-            fadeFrom: art * .62,
-            fadeTo: art,
-          ),
+          child: WelcomeBackdrop(lift: .12, fadeFrom: art * .62, fadeTo: art),
         ),
         Positioned.fill(
           child: DesktopScrollHost(

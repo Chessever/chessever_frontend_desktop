@@ -1,43 +1,24 @@
 import 'package:flutter/material.dart';
 
-import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 
-/// The phone's chess scenes. They are dark in both themes, so words and
-/// controls on them always use [PremiumTone.scene].
-enum PremiumScene {
-  lineup(Color(0xFF081224), 'assets/premium/premium_lineup.webp'),
-  fallenKing(Color(0xFF140C16), 'assets/premium/premium_fallen.webp'),
-  board(Color(0xFF031018), 'assets/premium/premium_board.webp'),
-  promoted(Color(0xFF0A1426), 'assets/premium/premium_welcome.webp');
-
-  const PremiumScene(this.tint, this.asset);
-
+/// The phone's welcome picture: the pawn that became a queen. Dark in both
+/// themes, so words and controls on it use [PremiumTone.scene]. The paywall has
+/// pictures of its own (paywall_scene.dart).
+abstract final class WelcomeArt {
   /// The scene's darkest tone: the page under it and what it fades into.
-  final Color tint;
-  final String asset;
-
+  static const tint = Color(0xFF0A1426);
+  static const asset = 'assets/premium/premium_welcome.webp';
   static const width = 780.0;
   static const height = 1688.0;
-
-  /// The scene that fits what the reader tapped, as on the phone.
-  static PremiumScene forReason(DesktopAccessReason? reason) =>
-      switch (reason) {
-        DesktopAccessReason.quotaFavoritePlayers => lineup,
-        DesktopAccessReason.premiumEventDiscovery ||
-        DesktopAccessReason.premiumCommunityLikesNotToday ||
-        DesktopAccessReason.premiumMiniatureNotToday => fallenKing,
-        _ => board,
-      };
 }
 
-/// Draws [scene] across the box from its top, [lift] of its width cut off the
+/// Draws the picture across the box from its top, [lift] of its width cut off the
 /// sky, and fades it into its own tint between [fadeFrom] and [fadeTo]
 /// (pixels), where the words begin.
-class PremiumSceneBackdrop extends StatelessWidget {
-  const PremiumSceneBackdrop(
-    this.scene, {
+class WelcomeBackdrop extends StatelessWidget {
+  const WelcomeBackdrop({
     super.key,
     required this.fadeFrom,
     required this.fadeTo,
@@ -45,7 +26,6 @@ class PremiumSceneBackdrop extends StatelessWidget {
     this.veil = .93,
   });
 
-  final PremiumScene scene;
   final double fadeFrom;
   final double fadeTo;
   final double lift;
@@ -63,14 +43,14 @@ class PremiumSceneBackdrop extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ColoredBox(color: scene.tint),
+              ColoredBox(color: WelcomeArt.tint),
               Positioned(
                 left: 0,
                 top: -size.width * lift,
                 width: size.width,
-                height: size.width * PremiumScene.height / PremiumScene.width,
+                height: size.width * WelcomeArt.height / WelcomeArt.width,
                 child: Image.asset(
-                  scene.asset,
+                  WelcomeArt.asset,
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.medium,
                 ),
@@ -82,10 +62,10 @@ class PremiumSceneBackdrop extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     stops: [0, at(fadeFrom), at(fadeTo), 1],
                     colors: [
-                      scene.tint.withValues(alpha: 0),
-                      scene.tint.withValues(alpha: 0),
-                      scene.tint.withValues(alpha: veil),
-                      scene.tint,
+                      WelcomeArt.tint.withValues(alpha: 0),
+                      WelcomeArt.tint.withValues(alpha: 0),
+                      WelcomeArt.tint.withValues(alpha: veil),
+                      WelcomeArt.tint,
                     ],
                   ),
                 ),
@@ -100,10 +80,8 @@ class PremiumSceneBackdrop extends StatelessWidget {
 
 /// The scene beside the words on a wide screen: as tall as the window, never
 /// drawn wider than it stays sharp, and dissolved into the page on both sides.
-class PremiumScenePanel extends StatelessWidget {
-  const PremiumScenePanel(this.scene, {super.key});
-
-  final PremiumScene scene;
+class WelcomePanel extends StatelessWidget {
+  const WelcomePanel({super.key});
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -129,7 +107,7 @@ class PremiumScenePanel extends StatelessWidget {
         children: [
           _Settle(
             child: Image.asset(
-              scene.asset,
+              WelcomeArt.asset,
               fit: BoxFit.cover,
               alignment: const Alignment(0, -.72),
               filterQuality: FilterQuality.medium,
@@ -142,9 +120,9 @@ class PremiumScenePanel extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 stops: const [0, .62, 1],
                 colors: [
-                  scene.tint.withValues(alpha: 0),
-                  scene.tint.withValues(alpha: 0),
-                  scene.tint,
+                  WelcomeArt.tint.withValues(alpha: 0),
+                  WelcomeArt.tint.withValues(alpha: 0),
+                  WelcomeArt.tint,
                 ],
               ),
             ),
