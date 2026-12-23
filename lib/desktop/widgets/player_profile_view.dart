@@ -3641,10 +3641,7 @@ class _ProfileResultDistribution extends StatelessWidget {
       child: SizedBox(
         height: 7,
         child: Row(
-          crossAxisAlignment:
-              isCompactWebLayout(context)
-                  ? CrossAxisAlignment.stretch
-                  : CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (stats.wins > 0)
               Expanded(
@@ -4330,10 +4327,7 @@ class _OpeningResultBar extends StatelessWidget {
       child: SizedBox(
         height: 6,
         child: Row(
-          crossAxisAlignment:
-              isCompactWebLayout(context)
-                  ? CrossAxisAlignment.stretch
-                  : CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (stat.wins > 0)
               Expanded(
