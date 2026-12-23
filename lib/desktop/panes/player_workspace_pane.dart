@@ -1157,18 +1157,25 @@ class _PlayerLibraryRow extends StatelessWidget {
           sources: PlayerWorkspaceSourcesCell(player: player),
           score: _LibraryScore(player: player),
           games: Text(
-            _formatInt(player.totalGames),
+            player.totalGames > 0 ? _formatInt(player.totalGames) : '—',
+            semanticsLabel: '${_formatInt(player.totalGames)} games',
             textAlign: TextAlign.right,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.chessColors.foreground,
+              color:
+                  player.totalGames > 0
+                      ? context.chessColors.foreground
+                      : context.chessColors.hint,
               fontSize: 14,
               fontWeight: FontWeight.w600,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          lastSync: _LastSyncCell(ms: player.lastSyncAtMs),
+          lastSync: _LastSyncCell(
+            ms: player.lastSyncAtMs,
+            waiting: player.connectedSourceCount > 0,
+          ),
           actions: DesktopOverflowMenu(
             tooltip: 'Player actions',
             actions: [
@@ -1351,14 +1358,19 @@ class _LibraryScore extends StatelessWidget {
 }
 
 class _LastSyncCell extends StatelessWidget {
-  const _LastSyncCell({required this.ms});
+  const _LastSyncCell({required this.ms, this.waiting = false});
 
   final int? ms;
 
+  /// Accounts are connected, but none of their games are here yet.
+  final bool waiting;
+
   @override
   Widget build(BuildContext context) {
-    final relative = _formatRelativeSync(ms);
-    final exact = (ms ?? 0) > 0 ? _formatDate(ms) : '';
+    final synced = (ms ?? 0) > 0;
+    final relative =
+        !synced && waiting ? 'Not downloaded' : _formatRelativeSync(ms);
+    final exact = synced ? _formatDate(ms) : '';
     return DesktopTooltip(
       message: exact == relative ? '' : exact,
       child: Text(
