@@ -381,14 +381,17 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
               child: Row(
                 children: [
                   _viewTabs(view),
-                  const Spacer(),
-                  Flexible(
-                    child: DesktopSearchField(
-                      controller: _searchController,
-                      focusNode: _searchFocus,
-                      hintText: 'Search players, events, openings',
-                      onChanged: _onSearchChanged,
-                      onClear: _clearSearch,
+                  const SizedBox(width: PageGrid.space2),
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: DesktopSearchField(
+                        controller: _searchController,
+                        focusNode: _searchFocus,
+                        hintText: 'Search players, events, openings',
+                        onChanged: _onSearchChanged,
+                        onClear: _clearSearch,
+                      ),
                     ),
                   ),
                 ],

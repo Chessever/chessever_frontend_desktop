@@ -316,10 +316,13 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
                     if (type == PremiumGamesType.miniatures)
                       _miniaturesSectionTabs(miniaturesSection),
                     if (showGamesList) ...[
-                      if (type == PremiumGamesType.miniatures)
-                        const DesktopMiniaturesFilterButton()
-                      else
-                        DesktopPremiumGamesFilterButton(type: type),
+                      Center(
+                        widthFactor: 1,
+                        child:
+                            type == PremiumGamesType.miniatures
+                                ? const DesktopMiniaturesFilterButton()
+                                : DesktopPremiumGamesFilterButton(type: type),
+                      ),
                       const GameViewModeToggle(
                         buttonSize: PageGrid.controlHeight,
                         segmented: true,
