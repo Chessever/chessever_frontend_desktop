@@ -23,6 +23,7 @@ import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/desktop/events/event_news.dart';
 import 'package:chessever/desktop/events/event_player_navigation.dart';
+import 'package:chessever/desktop/events/event_reading.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
 import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
@@ -3255,6 +3256,15 @@ class _EventEntries extends ConsumerWidget {
       'schedule': ['Date', 'Time', 'Round / activity'],
     };
 
+    if (!isCompactWebLayout(context)) {
+      return _desktopPage(
+        context,
+        leading: leading,
+        groups: groups,
+        headings: headings,
+        tableHeaders: tableHeaders,
+      );
+    }
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 40),
       child: Center(
@@ -3368,6 +3378,200 @@ class _EventEntries extends ConsumerWidget {
     );
   }
 
+  /// The desktop page: text at a readable width, short facts beside it, and
+  /// the schedule by day.
+  Widget _desktopPage(
+    BuildContext context, {
+    required Widget? leading,
+    required Map<String, List<Map<String, dynamic>>> groups,
+    required Map<String, String> headings,
+    required Map<String, List<String>> tableHeaders,
+  }) {
+    String description(Map<String, dynamic> entry) =>
+        entry['description'] as String? ?? '';
+    final facts = <Map<String, dynamic>>[];
+    final passages = <Map<String, dynamic>>[];
+    for (final fact in groups['facts'] ?? const <Map<String, dynamic>>[]) {
+      final short =
+          description(fact).length <= EventReadingFact.maxLength ||
+          fact['href'] != null;
+      (short ? facts : passages).add(fact);
+    }
+    final overview = groups['overview'] ?? const <Map<String, dynamic>>[];
+    final links = groups['links'] ?? const <Map<String, dynamic>>[];
+    final edition = section == EventSection.about ? selectedEditionLabel : null;
+    const paragraphGap = SizedBox(height: 12);
+    const sectionGap = SizedBox(height: 32);
+    final lead = [
+      if (overview.isNotEmpty) ...[
+        EventReadingHeading(headings['overview']!),
+        const SizedBox(height: 10),
+        for (final item in overview) ...[
+          _passage(context, description(item)),
+          paragraphGap,
+        ],
+        const SizedBox(height: 20),
+      ],
+    ];
+    final beside = [
+      if (facts.isNotEmpty) ...[
+        EventReadingHeading(headings['facts']!),
+        const SizedBox(height: 14),
+        for (final fact in facts)
+          fact['href'] == null
+              ? EventReadingFact(
+                label: fact['title'] as String? ?? '',
+                value: description(fact),
+              )
+              : _readingLink(context, fact),
+        const SizedBox(height: 16),
+      ],
+      if (section == EventSection.about)
+        if (nextEditionLabel case final label?) ...[
+          const EventReadingHeading('Next confirmed edition'),
+          const SizedBox(height: 6),
+          _editionLink(context, label, nextEditionHref),
+          const SizedBox(height: 20),
+        ],
+      if (section == EventSection.about)
+        if (latestSeriesWinner case final winner?) ...[
+          const EventReadingHeading('Latest documented winner'),
+          const SizedBox(height: 10),
+          Text(
+            '${winner['name']}',
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          _editionLink(
+            context,
+            'Results for ${winner['date']}',
+            winner['href'] as String?,
+          ),
+          const SizedBox(height: 20),
+        ],
+      if (links.isNotEmpty) ...[
+        EventReadingHeading(headings['links']!),
+        const SizedBox(height: 6),
+        for (final link in links) _readingLink(context, link),
+        const SizedBox(height: 20),
+      ],
+      ...related,
+    ];
+    final more = [
+      for (final passage in passages) ...[
+        EventReadingHeading(passage['title'] as String? ?? ''),
+        const SizedBox(height: 10),
+        _passage(context, description(passage)),
+        sectionGap,
+      ],
+      for (final MapEntry(:key, :value) in groups.entries)
+        if (!const {'overview', 'facts', 'links'}.contains(key)) ...[
+          // The tab above already says Schedule.
+          if (headings[key] case final heading?
+              when key != 'schedule' || heading != 'Schedule') ...[
+            EventReadingHeading(heading),
+            const SizedBox(height: 10),
+          ],
+          if (key == 'schedule')
+            _program(context, value)
+          else if (tableHeaders[key] case final headers?)
+            _eventTable(context, key, headers, value)
+          else
+            for (final item in value) ...[
+              item['href'] == null
+                  ? _eventText(context, item['title'] as String? ?? '')
+                  : _readingLink(context, item),
+              if (description(item).isNotEmpty)
+                _eventText(context, description(item), muted: true),
+              paragraphGap,
+            ],
+          sectionGap,
+        ],
+      if (edition case final label?) _eventText(context, label),
+    ];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (leading != null) ...[leading, const SizedBox(height: 28)],
+          EventReadingColumns(lead: lead, facts: beside, more: more),
+        ],
+      ),
+    );
+  }
+
+  Widget _passage(BuildContext context, String text) => SelectableText(
+    text,
+    style: TextStyle(
+      color: context.chessColors.foreground,
+      fontSize: 16,
+      height: 1.6,
+    ),
+  );
+
+  Widget _readingLink(BuildContext context, Map<String, dynamic> entry) {
+    final href = entry['href'] as String? ?? '';
+    return EventReadingLink(
+      label: entry['title'] as String? ?? '',
+      external: !_opensHere(href),
+      onPress: () => unawaited(_open(context, href)),
+    );
+  }
+
+  Widget _editionLink(BuildContext context, String label, String? href) =>
+      href == null
+          ? Text(
+            label,
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          )
+          : EventReadingLink(
+            label: label,
+            external: !_opensHere(href),
+            onPress: () => unawaited(_open(context, href)),
+          );
+
+  static bool _opensHere(String href) {
+    final host = Uri.tryParse(href)?.host;
+    return host != null &&
+        const {'', 'chessever.com', 'www.chessever.com'}.contains(host);
+  }
+
+  Widget _program(BuildContext context, List<Map<String, dynamic>> entries) =>
+      EventProgram(
+        rows: [
+          for (final entry in entries)
+            () {
+              final cells = localScheduleCells(
+                (entry['cells'] as List?)?.cast<String>() ??
+                    ['', '', entry['title'] as String? ?? ''],
+              );
+              String cell(int index) =>
+                  index < cells.length ? cells[index] : '';
+              final round = entry['round'] as String?;
+              final href = entry['href'] as String? ?? '';
+              return EventProgramRow(
+                day: cell(0),
+                time: cell(1),
+                title: cell(2),
+                open:
+                    round != null
+                        ? () => onRound(round)
+                        : href.isNotEmpty
+                        ? () => unawaited(_open(context, href))
+                        : null,
+              );
+            }(),
+        ],
+      );
+
   Widget _eventText(BuildContext context, String text, {bool muted = false}) =>
       SelectableText(
         text,
@@ -3428,12 +3632,16 @@ class _EventEntries extends ConsumerWidget {
   ) {
     final edge = BorderSide(color: context.chessColors.divider);
     final linkColumn = group == 'schedule' ? 2 : 0;
+    final boxed = isCompactWebLayout(context);
+    final side = boxed ? edge : BorderSide.none;
+    // Without a box, the first column stands on the page's own edge.
+    double inset(int column) => boxed || column > 0 ? 12 : 0;
     return Table(
       border: TableBorder(
-        top: edge,
+        top: side,
         bottom: edge,
-        left: edge,
-        right: edge,
+        left: side,
+        right: side,
         horizontalInside: edge,
       ),
       columnWidths: switch (group) {
@@ -3458,14 +3666,12 @@ class _EventEntries extends ConsumerWidget {
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
         TableRow(
-          decoration: BoxDecoration(color: context.chessColors.panel),
+          decoration:
+              boxed ? BoxDecoration(color: context.chessColors.panel) : null,
           children: [
-            for (final header in headers)
+            for (final (index, header) in headers.indexed)
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
+                padding: EdgeInsets.fromLTRB(inset(index), 8, 12, 8),
                 child: Text(header, style: _eventMetaStyle(context)),
               ),
           ],
@@ -3496,10 +3702,7 @@ class _EventEntries extends ConsumerWidget {
                     };
                     final label = index < display.length ? display[index] : '';
                     return Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
+                      padding: EdgeInsets.fromLTRB(inset(index), 7, 12, 7),
                       child:
                           index == linkColumn
                               ? _eventCell(context, entry, label)
