@@ -117,12 +117,18 @@ extension PremiumTrialWords on PremiumTrial {
 
   /// What is charged, when, what follows and how to stop it. [first] is the
   /// first payment and [regular] every later one, both already formatted.
+  /// [codeToEnter] is a sale code the buyer must still type at checkout:
+  /// without it the first payment is the regular one, and this says so.
   String terms(
     String interval, {
     required String first,
     required String regular,
     required DateTime now,
+    String? codeToEnter,
   }) {
+    if (codeToEnter != null && first != regular) {
+      first = '$first with the code $codeToEnter ($regular without it)';
+    }
     final period = interval == 'year' ? 'year' : 'month';
     if (!confirmed) {
       final price =

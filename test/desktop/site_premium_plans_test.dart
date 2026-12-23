@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
@@ -46,6 +47,7 @@ void main() {
     bool saleApplied = false,
     StoreRatings ratings = (ios: null, android: null),
     ValueNotifier<bool>? visible,
+    PremiumTrial? trial,
   }) async {
     final opened = <Uri>[];
     tester.view.devicePixelRatio = 1;
@@ -62,6 +64,10 @@ void main() {
             (_) async => inventory == null ? 91 : await inventory(),
           ),
           storeRatingsProvider.overrideWith((_) async => ratings),
+          premiumTrialProvider.overrideWith(
+            (ref) async =>
+                ref.watch(premiumTrialRefusedProvider).isEmpty ? trial : null,
+          ),
           saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
           if (checkout != null)
             sitePremiumCheckoutProvider.overrideWithValue(checkout),
@@ -139,6 +145,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('A trial is bought as shown, or not at all', (t) async {
+    const trial = PremiumTrial(monthlyDays: 3, annualDays: 7, confirmed: true);
+    final checkout = _Checkout();
+    await show(t, const Size(390, 760), checkout: checkout, trial: trial);
+    Object? asked() =>
+        (jsonDecode(checkout.requests.last.body) as Map)['expected_trial_days'];
+    await buy(t);
+    expect(asked(), 7);
+    await tap(t, 'Monthly');
+    await buy(t);
+    expect(asked(), 3);
+    expect(checkout.opened, hasLength(2));
+
+    // The server knows better: nothing opens, and the plain price returns.
+    checkout
+      ..status = 409
+      ..reply = {'error': 'trial_unavailable', 'message': 'Already used.'};
+    await buy(t);
+    expect(checkout.opened, hasLength(2));
+    expect(find.textContaining('You were not charged'), findsOneWidget);
+    checkout
+      ..status = 200
+      ..reply = null;
+    await buy(t);
+    expect(asked(), isNull);
+    expect(checkout.opened, hasLength(3));
+  });
 
   testWidgets('Sold-out Lifetime seats disable only that purchase', (t) async {
     final checkout = _Checkout();
