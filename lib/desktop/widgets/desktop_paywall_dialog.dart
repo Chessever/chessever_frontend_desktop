@@ -334,6 +334,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   bool _checkingPayment = false;
   bool _slowPayment = false;
   bool _polling = false;
+  bool _reopened = false;
   String? _notice;
   StreamSubscription<PremiumCheckoutReturn>? _returns;
   Timer? _leaving;
@@ -702,6 +703,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         });
       }
       return;
+    } on DesktopCheckoutException catch (refused) {
+      // The server's own reason, such as an account that already has Premium.
+      if (mounted) {
+        setState(() {
+          _phase = _PaywallPhase.idle;
+          _error = refused.message;
+        });
+        unawaited(_readMembership());
+      }
+      return;
     } catch (_) {
       DesktopAccessAnalytics.operationalError(
         widget.decision,
@@ -822,6 +833,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     final open = _checkout;
     if (open == null) return _backToPlans();
     await _openSessionAndPoll(open.session);
+    if (mounted) setState(() => _reopened = true);
+  }
+
+  Future<void> _startOver() async {
+    // Paid at the last moment: no second checkout then.
+    await _checkPayment();
+    if (!mounted || _closing || ref.read(subscriptionProvider).isSubscribed) {
+      return;
+    }
+    PremiumPurchases.instance.forgetCheckout(
+      ref.read(desktopEntitlementProvider).accountId,
+    );
+    _reopened = false;
+    _notice = null;
+    await _purchase(ref.read(desktopPricingProvider).valueOrNull);
   }
 
   void _backToPlans({String? notice}) {
@@ -1102,6 +1128,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
           onReopen: () => unawaited(_reopenCheckout()),
           onCheck: () => unawaited(_checkPayment()),
           onBack: _backToPlans,
+          onStartOver:
+              _reopened || _slowPayment ? () => unawaited(_startOver()) : null,
         ),
       ];
     }

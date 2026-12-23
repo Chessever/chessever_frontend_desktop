@@ -69,6 +69,9 @@ class PremiumPurchases {
     purchase._checkout = (plan: plan, session: session, at: _now());
   }
 
+  /// Stripe closed this checkout, so the next one is new.
+  void forgetCheckout(String? account) => of(account)?._checkout = null;
+
   /// Ends the purchase once [account]'s membership is active. Null when none
   /// was under way or it was welcomed already, so a welcome shows once.
   PremiumPurchase? complete(String? account) {

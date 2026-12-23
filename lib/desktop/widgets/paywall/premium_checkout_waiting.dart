@@ -18,6 +18,7 @@ class PremiumCheckoutWaiting extends StatelessWidget {
     required this.onReopen,
     required this.onCheck,
     required this.onBack,
+    this.onStartOver,
     this.message,
   });
 
@@ -31,6 +32,10 @@ class PremiumCheckoutWaiting extends StatelessWidget {
   final VoidCallback onReopen;
   final VoidCallback onCheck;
   final VoidCallback onBack;
+
+  /// Set once the reader had to open the page again: Stripe may have closed
+  /// it by then, and only a new checkout helps.
+  final VoidCallback? onStartOver;
 
   @override
   Widget build(BuildContext context) {
@@ -138,6 +143,13 @@ class PremiumCheckoutWaiting extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 6),
+        if (onStartOver != null)
+          DesktopDialogButton(
+            label: 'The page has expired? Start again',
+            tone: DesktopDialogButtonTone.ghost,
+            fillWidth: true,
+            onPress: checking ? null : onStartOver,
+          ),
         DesktopDialogButton(
           label: 'Back to plans',
           tone: DesktopDialogButtonTone.ghost,
