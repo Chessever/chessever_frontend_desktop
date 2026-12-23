@@ -13905,28 +13905,20 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
       onApply: applyAdvanced,
     );
 
-    // The header's Filters button, and a second instance for the bar the
-    // header folds into (which also shows how many are active).
-    Widget filtersButton({bool compact = false}) => DesktopTooltip(
-      message:
+    // The header's Filters button, also shown in the bar the header folds
+    // into. Same pill as Advanced beside it.
+    final filtersButton = DesktopToolbarPillButton(
+      label: filterCount == 0 ? 'Filters' : 'Filters · $filterCount',
+      icon: Icons.tune_rounded,
+      tone:
+          filterCount == 0
+              ? DesktopToolbarPillTone.neutral
+              : DesktopToolbarPillTone.primary,
+      tooltip:
           filterCount == 0
               ? 'Filter this database'
               : '$filterCount filter${filterCount == 1 ? '' : 's'} active',
-      child: FButton(
-        style:
-            filterCount == 0 ? FButtonStyle.outline() : FButtonStyle.primary(),
-        onPress: openFilters,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.tune_rounded, size: 13),
-            const SizedBox(width: 6),
-            Text(
-              compact && filterCount > 0 ? 'Filters · $filterCount' : 'Filters',
-            ),
-          ],
-        ),
-      ),
+      onPress: () => unawaited(openFilters()),
     );
 
     void copySelectedTwic() {
@@ -13984,9 +13976,7 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
             horizontalPadding: 18,
-            trailing: [
-              advanced.isActive ? advancedButton : filtersButton(compact: true),
-            ],
+            trailing: [advanced.isActive ? advancedButton : filtersButton],
           ),
           header: Column(
             mainAxisSize: MainAxisSize.min,
@@ -14013,7 +14003,7 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                     advancedButton,
                     if (!advanced.isActive) ...[
                       const SizedBox(width: 8),
-                      filtersButton(),
+                      filtersButton,
                     ],
                   ],
                 ),
