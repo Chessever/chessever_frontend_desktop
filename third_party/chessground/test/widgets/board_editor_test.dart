@@ -411,8 +411,8 @@ void main() {
       expect(await drag(aboveE2, const Offset(1.1, 4.5)), ['e2-b4']);
       // Just outside the board means the edge square, further out removes.
       const a4 = Offset(0.5, 4.5);
-      expect(await drag(a4, const Offset(-0.3, 2.5)), ['a4-a6']);
-      expect(await drag(a4, const Offset(-0.7, 2.5)), ['-a4']);
+      expect(await drag(a4, const Offset(-0.1, 2.5)), ['a4-a6']);
+      expect(await drag(a4, const Offset(-0.2, 2.5)), ['-a4']);
     });
 
     testWidgets('piece draggable uses pointer drag anchor strategy', (

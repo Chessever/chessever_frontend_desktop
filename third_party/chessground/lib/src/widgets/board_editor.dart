@@ -108,6 +108,11 @@ class ChessboardEditor extends StatefulWidget with ChessboardGeometry {
   State<ChessboardEditor> createState() => _BoardEditorState();
 }
 
+/// How far (in squares) outside the board a piece may be let go and still land
+/// on the edge square. Small, because dragging a piece off the board is how it
+/// is removed.
+const double _kEdgeDropSquares = 0.15;
+
 class _BoardEditorState extends State<ChessboardEditor> {
   Square? draggedPieceOrigin;
 
@@ -191,7 +196,7 @@ class _BoardEditorState extends State<ChessboardEditor> {
       local.dx.clamp(1, widget.size - 1),
       local.dy.clamp(1, widget.size - 1),
     );
-    final reach = kPickupMagnetReachSquares * widget.squareSize;
+    final reach = _kEdgeDropSquares * widget.squareSize;
     return (local - inside).distance <= reach
         ? widget.offsetSquare(inside)
         : null;
