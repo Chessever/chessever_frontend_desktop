@@ -100,6 +100,10 @@ const String _kStartFen =
 /// Inner padding of a board card's player lines.
 const double _kGridCardPadding = 12;
 
+/// A board card narrower than this closes up its player lines, so a name keeps
+/// the room to be read whole.
+const double _kTightBoardCard = 250;
+
 /// The eval rail beside a board card's board, and the line that holds a player
 /// above and below it.
 const double desktopBoardCardRailWidth = 14;
@@ -1433,6 +1437,7 @@ class _CardPlayerLine extends StatelessWidget {
     required this.isWhite,
     required this.locked,
     this.board = false,
+    this.tight = false,
   });
 
   final GameCardData data;
@@ -1441,6 +1446,9 @@ class _CardPlayerLine extends StatelessWidget {
 
   /// On a board card, which keeps the rating beside a running clock.
   final bool board;
+
+  /// On a board card with little width ([_kTightBoardCard]).
+  final bool tight;
 
   @override
   Widget build(BuildContext context) {
@@ -1460,7 +1468,8 @@ class _CardPlayerLine extends StatelessWidget {
             : context.chessColors.foreground;
     final nameStyle = TextStyle(
       color: nameColor,
-      fontSize: 13,
+      fontSize: tight ? 12.5 : 13,
+      letterSpacing: tight ? -.1 : null,
       fontWeight: won ? FontWeight.w700 : FontWeight.w600,
     );
     final pair = data.pairFor(isWhite: isWhite);
@@ -1483,11 +1492,11 @@ class _CardPlayerLine extends StatelessWidget {
             BackfilledFederationFlag(
               federation: isWhite ? data.whiteFederation : data.blackFederation,
               fideId: isWhite ? data.whiteFideId : data.blackFideId,
-              width: 18,
-              height: 12,
+              width: tight ? 16 : 18,
+              height: tight ? 11 : 12,
               borderRadius: BorderRadius.circular(2),
             ),
-            const SizedBox(width: 8),
+            SizedBox(width: tight ? 6 : 8),
             if (title.isNotEmpty) ...[
               DesktopPlainPlayerTitle(
                 title: title,
@@ -1497,7 +1506,7 @@ class _CardPlayerLine extends StatelessWidget {
                         ? context.chessColors.secondary
                         : context.chessColors.accent,
               ),
-              const SizedBox(width: 5),
+              SizedBox(width: tight ? 4 : 5),
             ],
           ],
           // Name and rating share one Expanded slot, so whatever their
@@ -1539,13 +1548,13 @@ class _CardPlayerLine extends StatelessWidget {
                 ),
                 // A running clock needs the room; the rating yields to it.
                 if (rating > 0 && (board || clock == null)) ...[
-                  const SizedBox(width: 6),
+                  SizedBox(width: tight ? 5 : 6),
                   Text(
                     '$rating',
                     maxLines: 1,
                     style: TextStyle(
                       color: context.chessColors.subduedText(darkAlpha: 0.45),
-                      fontSize: 11.5,
+                      fontSize: tight ? 11 : 11.5,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -1555,9 +1564,9 @@ class _CardPlayerLine extends StatelessWidget {
           ),
           if (clock != null) ...[const SizedBox(width: 8), clock],
           if (result.isNotEmpty) ...[
-            const SizedBox(width: 8),
+            SizedBox(width: tight ? 6 : 8),
             SizedBox(
-              width: 18,
+              width: tight ? 13 : 18,
               child: Text(
                 result,
                 maxLines: 1,
@@ -1676,17 +1685,19 @@ class _GridLayout extends StatelessWidget {
           final side = math.min(width - rail, height - 2 * 30);
           if (side <= 0) return const SizedBox.shrink();
           final flush = side + rail >= width - 1;
+          final tight = width < _kTightBoardCard;
           Widget line(bool isWhite) => SizedBox(
             height: (height - side) / 2,
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kGridCardPadding,
+              padding: EdgeInsets.symmetric(
+                horizontal: tight ? 9 : _kGridCardPadding,
               ),
               child: _CardPlayerLine(
                 data: data,
                 isWhite: isWhite,
                 locked: locked,
                 board: true,
+                tight: tight,
               ),
             ),
           );
