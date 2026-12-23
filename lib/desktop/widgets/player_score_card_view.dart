@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'package:chessever/desktop/services/team_share_url.dart';
+import 'package:chessever/desktop/share/player_event_card.dart';
+import 'package:chessever/desktop/share/share_picture.dart';
+import 'package:chessever/desktop/share/share_poster.dart' show loadSharePhoto;
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
@@ -1935,6 +1940,16 @@ class _ScoreCardSummary extends StatelessWidget {
             onPress: onOpenProfile,
             fillWidth: true,
           ),
+          if (hasEventContext && results.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Builder(
+              builder:
+                  (context) => SharePictureButton(
+                    fillWidth: true,
+                    onShare: (position) => _share(context, position),
+                  ),
+            ),
+          ],
         ] else
           // One profile per member who has a FIDE id.
           for (final member in pair.members)
@@ -1969,6 +1984,96 @@ class _ScoreCardSummary extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The player's run through this event, as a link or a picture.
+  void _share(BuildContext context, Offset position) {
+    final url = _shareUrl();
+    showSharePictureMenu(
+      context,
+      position: position,
+      hasLink: url != null,
+      link: () => url,
+      fileName: '${player.name} $eventTitle',
+      placement: WebPlacement.player,
+      poster: () async {
+        final perf = _computePerformance();
+        final photo = await loadSharePhoto(
+          context,
+          FidePhotoService.getPhotoUrlOrNull(player.fideId?.toString()),
+        );
+        return PlayerEventShareImageCard(
+          width: kSharePictureWidth,
+          player: player,
+          photo: photo,
+          eventName: eventTitle.isEmpty ? null : eventTitle,
+          performanceRating: perf?.performance,
+          eventScore: perf?.score,
+          eventTotalGames: perf?.games,
+          ratingDiff: perf?.ratingDiff,
+          rating: player.score > 0 ? player.score : null,
+          rows: [for (final result in results) _shareRow(result)],
+        );
+      },
+    );
+  }
+
+  PlayerEventShareGameRow _shareRow(PlayerScoreCardResult result) {
+    final points = result.points;
+    final game = result.game;
+    final official = result.official;
+    final opponent =
+        result.playerIsWhite ? game?.blackPlayer : game?.whitePlayer;
+    return PlayerEventShareGameRow(
+      roundLabel: result.roundNumber?.toString(),
+      countryCode: opponent?.federation ?? official?.opponentFed ?? '',
+      title: opponent?.title ?? official?.opponentTitle,
+      name: opponent?.name ?? official?.opponentName ?? '',
+      rating: opponent?.rating ?? official?.opponentRating?.toInt() ?? 0,
+      ratingChange: null,
+      result:
+          points == null
+              ? '–'
+              : points == 0.5
+              ? '½'
+              : points == points.truncate()
+              ? '${points.truncate()}'
+              : '$points',
+      outcome:
+          points == null
+              ? PlayerEventGameOutcome.other
+              : points >= 1
+              ? PlayerEventGameOutcome.win
+              : points > 0
+              ? PlayerEventGameOutcome.draw
+              : PlayerEventGameOutcome.loss,
+      isWhite: result.playerIsWhite,
+      isUnplayed: result.nonPlayed,
+    );
+  }
+
+  /// The public page of this run: the event's address with the player's id.
+  String? _shareUrl() {
+    final fideId = player.fideId ?? 0;
+    if (fideId <= 0) return null;
+    for (final result in results) {
+      final game = result.game;
+      if (game == null ||
+          !isDesktopUrlBackedTourIdentity(
+            tourId: game.tourId,
+            tourSlug: game.tourSlug,
+          )) {
+        continue;
+      }
+      final event = buildDesktopEventShareUrl(
+        id: game.tourId,
+        title: eventTitle,
+        tourId: game.tourId,
+        tourSlug: game.tourSlug,
+      );
+      return '$event/player/$fideId';
+    }
+    return null;
   }
 
   _PerformanceData? _computePerformance() {
