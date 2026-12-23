@@ -9,6 +9,8 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -65,6 +67,26 @@ Widget _data(
             ),
           ),
     );
+
+/// The accounts the server last said have rewards, so Settings opens with the
+/// section in place the second time.
+final _withRewards = <String>{};
+
+/// Whether this account has rewards. False until the server says so.
+bool useRewardsAvailable(WidgetRef ref) {
+  final owner = _useOwner();
+  if (owner == null) return false;
+  final data =
+      ref
+          .watch(_dashboard((owner: owner, view: 'summary', offset: 0)))
+          .valueOrNull;
+  if (data != null) {
+    data['available'] == false
+        ? _withRewards.remove(owner)
+        : _withRewards.add(owner);
+  }
+  return _withRewards.contains(owner);
+}
 
 class RewardSummary extends HookConsumerWidget {
   const RewardSummary({super.key, this.profile = false});
@@ -185,6 +207,142 @@ class _History extends HookConsumerWidget {
       offset: offset.value,
     );
     final colors = context.chessColors;
+    void refresh() => ref.invalidate(_dashboard(query));
+    final content = _data(ref, query, (data) {
+      final rows = (data['rows'] as List).cast<Map<String, dynamic>>();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Overview(points: points, data: data),
+          if (!points || (rows.isEmpty && offset.value == 0)) ...[
+            const SizedBox(height: 18),
+            SettingsGroup(
+              children: [
+                _LinkRow(code: data['code'] as String),
+                if (!points && data['sending'] == true)
+                  _Invite(
+                    onSent: () {
+                      offset.value = 0;
+                      ref.invalidate(_dashboard);
+                    },
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 26),
+          Text(
+            points ? 'Points history' : 'Friends and invitations',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: colors.foreground,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SettingsGroup(
+            children: [
+              if (rows.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(26),
+                  child: Column(
+                    children: [
+                      Icon(
+                        points
+                            ? Icons.emoji_events_outlined
+                            : Icons.people_outline_rounded,
+                        size: 32,
+                        color: colors.accent,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        offset.value > 0
+                            ? 'End of history'
+                            : points
+                            ? 'No points earned yet'
+                            : 'No invitations yet',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: colors.foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (offset.value == 0) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          points
+                              ? 'Share your link above to earn your first 100 points.'
+                              : 'Email invitations appear here right away. People who use your link appear after they join.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: colors.secondary,
+                            fontSize: 13,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              for (final row in rows) _Activity(row: row),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            children: [
+              if (offset.value > 0)
+                DesktopDialogButton(
+                  label: 'Newer',
+                  onPress: () => offset.value -= 25,
+                ),
+              if (rows.length == 25)
+                DesktopDialogButton(
+                  label: 'Older',
+                  onPress: () => offset.value += 25,
+                ),
+            ],
+          ),
+        ],
+      );
+    });
+    if (!isCompactWebLayout(context)) {
+      // The app's page: the title on the shared grid, the history under it in
+      // a short column that starts on the same edge.
+      return ColoredBox(
+        color: colors.background,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PageHeader(
+              inset: PageGrid.gutter,
+              title: points ? 'Gamification points' : 'Referrals',
+              stackTabsBelow: 0,
+              actions: [
+                DesktopDialogIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: 'Refresh',
+                  onPress: refresh,
+                ),
+              ],
+            ),
+            Expanded(
+              child: ListView(
+                padding: PageGrid.sides(context, bottom: 28),
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: content,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return ColoredBox(
       color: colors.background,
       child: Align(
@@ -210,109 +368,12 @@ class _History extends HookConsumerWidget {
                   DesktopDialogIconButton(
                     icon: Icons.refresh_rounded,
                     tooltip: 'Refresh',
-                    onPress: () => ref.invalidate(_dashboard(query)),
+                    onPress: refresh,
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              _data(ref, query, (data) {
-                final rows =
-                    (data['rows'] as List).cast<Map<String, dynamic>>();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Overview(points: points, data: data),
-                    if (!points || (rows.isEmpty && offset.value == 0)) ...[
-                      const SizedBox(height: 18),
-                      SettingsGroup(
-                        children: [
-                          _LinkRow(code: data['code'] as String),
-                          if (!points && data['sending'] == true)
-                            _Invite(
-                              onSent: () {
-                                offset.value = 0;
-                                ref.invalidate(_dashboard);
-                              },
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 26),
-                    Text(
-                      points ? 'Points history' : 'Friends and invitations',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: colors.foreground,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SettingsGroup(
-                      children: [
-                        if (rows.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(26),
-                            child: Column(
-                              children: [
-                                Icon(
-                                  points
-                                      ? Icons.emoji_events_outlined
-                                      : Icons.people_outline_rounded,
-                                  size: 32,
-                                  color: colors.accent,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  offset.value > 0
-                                      ? 'End of history'
-                                      : points
-                                      ? 'No points earned yet'
-                                      : 'No invitations yet',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: colors.foreground,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (offset.value == 0) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    points
-                                        ? 'Share your link above to earn your first 100 points.'
-                                        : 'Email invitations appear here right away. People who use your link appear after they join.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: colors.secondary,
-                                      fontSize: 13,
-                                      height: 1.45,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        for (final row in rows) _Activity(row: row),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 12,
-                      children: [
-                        if (offset.value > 0)
-                          DesktopDialogButton(
-                            label: 'Newer',
-                            onPress: () => offset.value -= 25,
-                          ),
-                        if (rows.length == 25)
-                          DesktopDialogButton(
-                            label: 'Older',
-                            onPress: () => offset.value += 25,
-                          ),
-                      ],
-                    ),
-                  ],
-                );
-              }),
+              content,
             ],
           ),
         ),
