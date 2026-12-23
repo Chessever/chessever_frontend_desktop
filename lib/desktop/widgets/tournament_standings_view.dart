@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/share/standings_share_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -533,19 +534,31 @@ String _resultForPlayer(GameStatus status, bool playedWhite) {
 
 /// Finds players in the standings table of [tabId]. The text is kept with the
 /// tab, so it survives a trip to a game and back.
-DesktopSearchField standingsFilterField(
+///
+/// Beside it, the table can be shared.
+Widget standingsFilterField(
   WidgetRef ref,
   String tabId,
   TextEditingController controller, {
   FocusNode? focusNode,
+  StandingsTable table = StandingsTable.players,
 }) {
   final query = tournamentDetailStandingsSearchByTabIdProvider(tabId).notifier;
-  return DesktopSearchField(
-    controller: controller,
-    focusNode: focusNode,
-    hintText: 'Find a player',
-    onChanged: (text) => ref.read(query).state = text,
-    onClear: () => ref.read(query).state = '',
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(
+        child: DesktopSearchField(
+          controller: controller,
+          focusNode: focusNode,
+          hintText: 'Find a player',
+          onChanged: (text) => ref.read(query).state = text,
+          onClear: () => ref.read(query).state = '',
+        ),
+      ),
+      const SizedBox(width: 8),
+      StandingsShareButton(table: table),
+    ],
   );
 }
 
@@ -564,8 +577,12 @@ class TournamentStandingsView extends HookConsumerWidget {
     this.compact = false,
     this.eventSearch,
     this.phoneQuery,
+    this.teamEvent = false,
     this.showFilter = true,
   });
+
+  /// Whether this is the individual table of a team event.
+  final bool teamEvent;
 
   /// False when the page's own header holds [standingsFilterField].
   final bool showFilter;
@@ -696,7 +713,15 @@ class TournamentStandingsView extends HookConsumerWidget {
             padding: PageGrid.sides(context, top: 12, bottom: 4),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: standingsFilterField(ref, tabId, searchController),
+              child: standingsFilterField(
+                ref,
+                tabId,
+                searchController,
+                table:
+                    teamEvent
+                        ? StandingsTable.teamPlayers
+                        : StandingsTable.players,
+              ),
             ),
           ),
         Expanded(
