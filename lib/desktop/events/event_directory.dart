@@ -1163,9 +1163,13 @@ class _DirectoryResults extends HookConsumerWidget {
                         ),
                       )
                     else if (pages.isEmpty)
-                      const SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: _EventsLoading(),
+                      SliverFillRemaining(
+                        child: _DirectoryLoading(
+                          compact: compact,
+                          columns: columns,
+                          posterWidth: posterWidth,
+                          gap: gap,
+                        ),
                       )
                     else if (groups.isEmpty)
                       SliverFillRemaining(
@@ -1276,6 +1280,67 @@ class _DirectoryResults extends HookConsumerWidget {
       child: content,
     );
   }
+}
+
+/// The outline of the list that is coming: a heading and the first cards, so
+/// the page never opens on an empty screen.
+class _DirectoryLoading extends StatelessWidget {
+  const _DirectoryLoading({
+    required this.compact,
+    required this.columns,
+    required this.posterWidth,
+    required this.gap,
+  });
+
+  final bool compact;
+  final int columns;
+  final double? posterWidth;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading events',
+    child: ExcludeSemantics(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Skeletonizer(
+          effect: ShimmerEffect(
+            baseColor: context.chessColors.hover,
+            highlightColor: context.chessColors.raised,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 2 : 0,
+                  compact ? 9 : PageGrid.space3,
+                  0,
+                  compact ? 12 : PageGrid.space4,
+                ),
+                child: const Bone(width: 128, height: 16, uniRadius: 4),
+              ),
+              for (var row = 0; row < (columns == 1 ? 8 : 4); row++)
+                Padding(
+                  padding: EdgeInsets.only(bottom: gap),
+                  child: Row(
+                    spacing: gap,
+                    children: [
+                      for (var column = 0; column < columns; column++)
+                        Expanded(
+                          child: EventDirectoryCardPending(
+                            posterWidth: posterWidth,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A phone list with its floating Live first ([live], null without one) and

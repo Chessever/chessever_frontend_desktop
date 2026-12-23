@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:intl/intl.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
@@ -370,6 +371,72 @@ class EventDirectoryCard extends StatelessWidget {
           wholeBelow: 1.45,
           failed: fallback,
         );
+  }
+}
+
+/// A card while the list is on its way, in the shape it will take: the poster's
+/// plate and the name, dates and round under or beside it.
+class EventDirectoryCardPending extends StatelessWidget {
+  const EventDirectoryCardPending({super.key, this.posterWidth});
+
+  /// As [EventDirectoryCard.posterWidth].
+  final double? posterWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    const lines = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Bone(width: 168, height: 15, uniRadius: 4),
+        SizedBox(height: 9),
+        Bone(width: 112, height: 11, uniRadius: 4),
+        SizedBox(height: 8),
+        Bone(width: 136, height: 11, uniRadius: 4),
+      ],
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.panel,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        border: Border.all(color: colors.edge),
+      ),
+      child:
+          posterWidth == null
+              ? const Padding(
+                padding: EdgeInsets.all(6),
+                child: Row(
+                  children: [
+                    Bone(width: 128, height: 64, uniRadius: 6),
+                    SizedBox(width: 10),
+                    Flexible(child: lines),
+                  ],
+                ),
+              )
+              : const Padding(
+                padding: EdgeInsets.all(1),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: EventDirectoryCard.posterAspect,
+                      child: Bone(
+                        width: double.infinity,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(11),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(13, 13, 13, 16),
+                      child: lines,
+                    ),
+                  ],
+                ),
+              ),
+    );
   }
 }
 
