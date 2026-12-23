@@ -1407,7 +1407,7 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                                 if (widget.change case final change?) ...[
                                   const SizedBox(width: 8),
                                   Text(
-                                    signedRatingChange(change),
+                                    _signedRatingChange(change),
                                     style: TextStyle(
                                       color: _ratingTrendColor(
                                         context,
@@ -1509,8 +1509,7 @@ class _RatingCardFootnote extends StatelessWidget {
 }
 
 /// "+53", "−6" with a real minus sign, or "±0".
-@visibleForTesting
-String signedRatingChange(int change) => switch (change) {
+String _signedRatingChange(int change) => switch (change) {
   > 0 => '+$change',
   0 => '±0',
   _ => '−${-change}',
@@ -2051,8 +2050,7 @@ int closestRatingPointIndex(
 
 /// Round ratings for the chart's grid lines between [low] and [high], at most
 /// [most] intervals apart.
-@visibleForTesting
-List<int> ratingChartTicks(double low, double high, int most) {
+List<int> _ratingChartTicks(double low, double high, int most) {
   final step = const [
     5, 10, 20, 25, 50, 100, 200, 250, 500, //
   ].firstWhere((step) => (high - low) / step <= most, orElse: () => 1000);
@@ -2096,7 +2094,7 @@ class _RatingHistoryChartPainter extends CustomPainter {
           ..strokeWidth = 0.8;
     canvas.drawLine(plot.bottomLeft, plot.bottomRight, gridPaint);
 
-    for (final value in ratingChartTicks(
+    for (final value in _ratingChartTicks(
       domainMin,
       domainMax,
       (plot.height / 40).round().clamp(3, 6),

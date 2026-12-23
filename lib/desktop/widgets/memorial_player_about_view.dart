@@ -720,6 +720,8 @@ int? memorialAge(String? born, String? died) {
   final from = DateTime.tryParse(born!.trim());
   final to = DateTime.tryParse(died!.trim());
   if (from == null || to == null || !to.isAfter(from)) return null;
+  // January 1 often stands for a birthday nobody recorded.
+  if (from.month == 1 && from.day == 1) return null;
   final beforeBirthday =
       to.month < from.month || to.month == from.month && to.day < from.day;
   return to.year - from.year - (beforeBirthday ? 1 : 0);
