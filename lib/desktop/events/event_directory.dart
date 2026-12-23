@@ -1039,9 +1039,65 @@ class _DirectoryResults extends HookConsumerWidget {
         builder: (context, bounds) {
           // Wide pages span the pane and keep the cards on the page grid.
           final inset = compact ? 0.0 : PageInset.of(context);
+          final gap = compact ? 9.0 : PageGrid.space4;
+          final width = bounds.maxWidth - 2 * inset;
+          // Posters as wide as they stay easy to read, four to a full page.
           final columns =
-              !compact && bounds.maxWidth - 2 * inset >= 760 ? 2 : 1;
-          final gap = compact ? 9.0 : 14.0;
+              compact ? 1 : math.max(1, (width + gap) ~/ (264 + gap));
+          final posterWidth =
+              columns == 1 ? null : (width - gap * (columns - 1)) / columns;
+          Widget rows(List<EventCardData> cards, {bool spread = false}) {
+            final across = spread ? columns ~/ 2 : columns;
+            final spreadWidth = spread ? posterWidth! * 2 + gap : null;
+            return SliverList.builder(
+              addAutomaticKeepAlives: false,
+              itemCount: (cards.length / across).ceil(),
+              itemBuilder:
+                  (context, index) => Padding(
+                    padding: EdgeInsets.only(bottom: gap),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: gap,
+                        children: [
+                          for (final card in cards
+                              .skip(index * across)
+                              .take(across))
+                            SizedBox(
+                              width: spreadWidth ?? posterWidth ?? width,
+                              child: EventDirectoryCard(
+                                card: card,
+                                live: card.isLiveAmong(liveIds),
+                                compact: compact,
+                                posterWidth: posterWidth,
+                                spreadWidth: spreadWidth,
+                                now: now,
+                                onOpen: () => select(card),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+            );
+          }
+
+          // Whole rows of posters, then the few left over at two columns
+          // each, so no line is left half empty. A list still [growing] keeps
+          // them single: its next page fills the line.
+          List<Widget> section(
+            List<EventCardData> cards, {
+            required bool growing,
+          }) {
+            final left = cards.length % columns;
+            final spread = left > 0 && left * 2 <= columns && !growing;
+            final whole = spread ? cards.length - left : cards.length;
+            return [
+              if (whole > 0) rows(cards.sublist(0, whole)),
+              if (spread) rows(cards.sublist(whole), spread: true),
+            ];
+          }
+
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
@@ -1105,9 +1161,13 @@ class _DirectoryResults extends HookConsumerWidget {
                         ),
                       )
                     else if (pages.isEmpty)
-                      const SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: _EventsLoading(),
+                      SliverFillRemaining(
+                        child: _DirectoryLoading(
+                          compact: compact,
+                          columns: columns,
+                          posterWidth: posterWidth,
+                          gap: gap,
+                        ),
                       )
                     else if (groups.isEmpty)
                       SliverFillRemaining(
@@ -1160,37 +1220,9 @@ class _DirectoryResults extends HookConsumerWidget {
                             ),
                           ),
                         ),
-                      SliverList.builder(
-                        addAutomaticKeepAlives: false,
-                        itemCount: (value.length / columns).ceil(),
-                        itemBuilder:
-                            (context, index) => Padding(
-                              padding: EdgeInsets.only(bottom: gap),
-                              child: Row(
-                                spacing: gap,
-                                children: [
-                                  for (
-                                    int i = index * columns;
-                                    i < (index + 1) * columns;
-                                    i++
-                                  )
-                                    Expanded(
-                                      child:
-                                          i >= value.length
-                                              ? const SizedBox.shrink()
-                                              : EventDirectoryCard(
-                                                card: value[i],
-                                                live: value[i].isLiveAmong(
-                                                  liveIds,
-                                                ),
-                                                compact: compact,
-                                                now: now,
-                                                onOpen: () => select(value[i]),
-                                              ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                      ...section(
+                        value,
+                        growing: showMore && key == groups.keys.last,
                       ),
                     ],
                     if (latestResults)
@@ -1246,6 +1278,68 @@ class _DirectoryResults extends HookConsumerWidget {
       child: content,
     );
   }
+}
+
+/// The outline of the list that is coming: a heading and the first cards, so
+/// the page never opens on an empty screen.
+class _DirectoryLoading extends StatelessWidget {
+  const _DirectoryLoading({
+    required this.compact,
+    required this.columns,
+    required this.posterWidth,
+    required this.gap,
+  });
+
+  final bool compact;
+  final int columns;
+  final double? posterWidth;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading events',
+    child: ExcludeSemantics(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Skeletonizer(
+          effect: ShimmerEffect(
+            baseColor: context.chessColors.hover,
+            highlightColor: context.chessColors.raised,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 2 : 0,
+                  compact ? 9 : PageGrid.space3,
+                  0,
+                  compact ? 12 : PageGrid.space4,
+                ),
+                child: const Bone(width: 128, height: 16, uniRadius: 4),
+              ),
+              for (var row = 0; row < (columns == 1 ? 8 : 4); row++)
+                Padding(
+                  padding: EdgeInsets.only(bottom: gap),
+                  child: Row(
+                    spacing: gap,
+                    children: [
+                      for (var column = 0; column < columns; column++)
+                        Expanded(
+                          child: EventDirectoryCardPending(
+                            compact: compact,
+                            posterWidth: posterWidth,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A phone list with its floating Live first ([live], null without one) and
