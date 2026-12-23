@@ -8857,13 +8857,15 @@ extension _GamesTableColumnMeta on _GamesTableColumn {
     _GamesTableColumn.saved => _SortKey.saved,
   };
 
-  bool get alignEnd => switch (this) {
+  /// Where the heading sits: over the column's values.
+  MainAxisAlignment get headerAlignment => switch (this) {
     _GamesTableColumn.number ||
     _GamesTableColumn.whiteElo ||
-    _GamesTableColumn.result ||
     _GamesTableColumn.blackElo ||
-    _GamesTableColumn.saved => true,
-    _ => false,
+    _GamesTableColumn.saved => MainAxisAlignment.end,
+    _GamesTableColumn.result ||
+    _GamesTableColumn.eco => MainAxisAlignment.center,
+    _ => MainAxisAlignment.start,
   };
 }
 
@@ -9043,7 +9045,7 @@ class _GamesTableHeader extends StatelessWidget {
             key_: column.sortKey,
             sort: sort,
             onSortChange: onSortChange,
-            alignEnd: column.alignEnd,
+            alignment: column.headerAlignment,
           ),
         ),
       );
@@ -9171,14 +9173,14 @@ class _HeaderCell extends StatefulWidget {
     required this.key_,
     required this.sort,
     required this.onSortChange,
-    this.alignEnd = false,
+    this.alignment = MainAxisAlignment.start,
   });
 
   final String label;
   final _SortKey key_;
   final _SortConfig sort;
   final ValueChanged<_SortConfig> onSortChange;
-  final bool alignEnd;
+  final MainAxisAlignment alignment;
 
   @override
   State<_HeaderCell> createState() => _HeaderCellState();
@@ -9209,10 +9211,7 @@ class _HeaderCellState extends State<_HeaderCell>
             color: color,
             builder:
                 (context, color, _) => Row(
-                  mainAxisAlignment:
-                      widget.alignEnd
-                          ? MainAxisAlignment.end
-                          : MainAxisAlignment.start,
+                  mainAxisAlignment: widget.alignment,
                   children: [
                     // Columns are user-resizable, so a label must give way inside its
                     // own cell instead of spilling past it: a header sliced by the
