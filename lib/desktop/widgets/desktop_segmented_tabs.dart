@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -99,7 +100,8 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment:
-            height > _kSegmentedTabsHeight
+            height > _kSegmentedTabsHeight ||
+                    _segmentVerticalPadding(context) < _kSegmentVerticalPadding
                 ? CrossAxisAlignment.stretch
                 : CrossAxisAlignment.center,
         children: [
@@ -344,12 +346,31 @@ class _StableWeightLabel extends StatelessWidget {
   }
 }
 
+/// A segment's padding above and below its label at the default text size.
+const double _kSegmentVerticalPadding = 7;
+
+/// The label's line height at the default text size: 12 px at the inherited
+/// 1.5 line height.
+const double _kSegmentLineHeight = 18;
+
+/// The vertical padding of a segment. The frame keeps its height so it stays
+/// level with the controls beside it, so when the browser enlarges text the
+/// label takes its room from this padding instead of being cut off.
+double _segmentVerticalPadding(BuildContext context) {
+  final line = webTextLineHeight(context, 12, 1.5);
+  if (line <= _kSegmentLineHeight) return _kSegmentVerticalPadding;
+  // Inside the frame: its 3 px padding and 1 px border on both sides.
+  const room = _kSegmentedTabsHeight - 8;
+  return ((room - line) / 2).clamp(0.0, _kSegmentVerticalPadding);
+}
+
 FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle(
   BuildContext context, {
   required bool selected,
   bool wrap = false,
   bool compact = false,
 }) {
+  final vertical = _segmentVerticalPadding(context);
   return FButtonStyle.ghost(
     (style) => style.copyWith(
       decoration:
@@ -363,7 +384,7 @@ FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle(
                     ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
                     : EdgeInsets.symmetric(
                       horizontal: compact ? 8 : 12,
-                      vertical: 7,
+                      vertical: vertical,
                     ),
             spacing: compact ? 0 : (wrap ? 6 : 7),
             textStyle: _segmentTextStyle(context, selected: selected),
@@ -371,7 +392,7 @@ FBaseButtonStyle Function(FButtonStyle style) desktopSegmentButtonStyle(
           ),
       iconContentStyle:
           (content) => content.copyWith(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: vertical),
             iconStyle: _segmentIconStyle(context, selected: selected),
           ),
     ),

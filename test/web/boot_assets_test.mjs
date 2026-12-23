@@ -146,3 +146,10 @@ test('a partial response preserves the range and never reads compressed bytes', 
   assert.equal(res.headers.get('Vary'), 'Accept-Encoding');
   assert.equal(await res.text(), 'data');
 });
+
+test('the shader preparation can be switched off without a build', async () => {
+  const files = env(async () => Response.json({ id: 'list1' }));
+  const list = (extra) => worker.fetch(request('/shader-prep/list.json'), { ...files, ...extra }, ctx);
+  assert.deepEqual(await (await list()).json(), { id: 'list1' });
+  assert.equal((await list({ SHADER_PREP: 'off' })).status, 204);
+});
