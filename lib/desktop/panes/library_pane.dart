@@ -8941,7 +8941,7 @@ class _GamesTableColumnFlexes {
       result: clampWidth(result ?? this.result, 44, 110),
       black: clampWidth(black ?? this.black, 82, 280),
       blackElo: clampWidth(blackElo ?? this.blackElo, 44, 110),
-      event: clampWidth(event ?? this.event, 70, 260),
+      event: clampWidth(event ?? this.event, 70, _kGamesTableEventMaxWidth),
       eco: clampWidth(eco ?? this.eco, 44, 110),
       date: clampWidth(date ?? this.date, 64, 150),
       saved: clampWidth(saved ?? this.saved, 64, 150),
@@ -13599,6 +13599,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
                     message: 'Try another term or clear the search.',
                   )
                   : _DatabaseSavedGamesTable(
+                    fitToWidth: true,
                     rows: filtered,
                     sort: sort.value,
                     selectedId: selectedId.value,
@@ -14506,6 +14507,11 @@ const _kGamesTableColumnGap = 10.0;
 /// A player column narrower than this drops a lesser column instead.
 const _kGamesTableFitPlayerWidth = 104.0;
 
+/// Room for a long name with its flag and title. Past this the event name
+/// takes the spare width.
+const _kGamesTableRoomyPlayerWidth = 236.0;
+const _kGamesTableEventMaxWidth = 640.0;
+
 /// What a narrowing table gives up, first to last. Number, players and
 /// result always stay.
 const _gamesTableFitDropOrder = <List<_GamesTableColumn>>[
@@ -14517,7 +14523,7 @@ const _gamesTableFitDropOrder = <List<_GamesTableColumn>>[
 ];
 
 /// [columns] as they fit into [width]: which stay, and how wide the two
-/// player columns are so the row ends at the table's edge.
+/// player columns and the event are so the row ends at the table's edge.
 ({List<_GamesTableColumn> order, _GamesTableColumnFlexes flexes})
 _fitGamesTableColumns(List<_GamesTableColumn> columns, double width) {
   const base = _GamesTableColumnFlexes();
@@ -14543,11 +14549,19 @@ _fitGamesTableColumns(List<_GamesTableColumn> columns, double width) {
   }
   final count = players();
   if (count == 0 || !width.isFinite) return (order: order, flexes: base);
-  final playerWidth = (width - fixedWidth(order)) / count;
+  final spare = width - fixedWidth(order);
+  final playerWidth =
+      order.contains(_GamesTableColumn.event)
+          ? math.min(spare / count, _kGamesTableRoomyPlayerWidth)
+          : spare / count;
   return (
     order: order,
-    // copyWith keeps a player column between its own limits.
-    flexes: base.copyWith(white: playerWidth, black: playerWidth),
+    // copyWith keeps each column between its own limits.
+    flexes: base.copyWith(
+      white: playerWidth,
+      black: playerWidth,
+      event: base.event + spare - playerWidth * count,
+    ),
   );
 }
 
