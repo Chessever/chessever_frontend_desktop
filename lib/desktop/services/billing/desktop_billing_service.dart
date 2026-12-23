@@ -56,7 +56,13 @@ class DesktopBillingService {
        _appStoreOverride = appStore,
        _web = web;
 
-  static final DesktopBillingService instance = DesktopBillingService._();
+  static DesktopBillingService _instance = DesktopBillingService._();
+  static DesktopBillingService get instance => _instance;
+
+  /// Stands in for the live service, so no test can reach a real checkout.
+  @visibleForTesting
+  static set debugInstance(DesktopBillingService? value) =>
+      _instance = value ?? DesktopBillingService._();
   final http.Client _http;
   final Future<Session?> Function({required bool forceRefresh})?
   _activeSessionOverride;
