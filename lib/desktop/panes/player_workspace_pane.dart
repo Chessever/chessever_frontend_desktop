@@ -4480,9 +4480,9 @@ String? _tempoIconAssetForLabel(String label) {
     return PngAsset.classicalIcon;
   }
   if (normalized.contains('rapid')) return PngAsset.rapidIcon;
-  if (normalized.contains('blitz') || normalized.contains('bullet')) {
-    return PngAsset.blitzIcon;
-  }
+  if (normalized.contains('ultra')) return PngAsset.ultraBulletIcon;
+  if (normalized.contains('bullet')) return PngAsset.bulletIcon;
+  if (normalized.contains('blitz')) return PngAsset.blitzIcon;
   return null;
 }
 
@@ -4528,13 +4528,13 @@ class _InlineRatingFact extends StatelessWidget {
         _TempoIcon(label: rating.label, size: 13),
         const SizedBox(width: 4),
         Text(
-          '${rating.value} ${rating.label}',
+          '${rating.label} ${rating.value}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: context.chessColors.secondary,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
             height: 1.2,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
