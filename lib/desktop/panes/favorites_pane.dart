@@ -128,48 +128,33 @@ class FavoritesPane extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // The Games controls sit right after the title, so the list
-          // starts one row higher. A narrow pane wraps the tabs, then the
-          // controls, onto their own lines instead of overflowing.
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 8,
+          Row(
             children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 20,
-                runSpacing: 8,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.favorite_rounded,
-                        size: 18,
-                        color: context.chessColors.error,
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'Favorites',
-                        style: TextStyle(
-                          color: context.chessColors.foreground,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          height: 1,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (selectedMode == FavoritesScreenMode.games)
-                    const _FavoritesGamesControls(),
-                ],
+              Icon(
+                Icons.favorite_rounded,
+                size: 20,
+                color: context.chessColors.error,
               ),
-              _FavoritesModeTabs(selected: selectedMode, onChanged: selectMode),
+              const SizedBox(width: 10),
+              Text(
+                'Favorites',
+                style: PageTitleRow.titleStyle.copyWith(
+                  color: context.chessColors.foreground,
+                ),
+              ),
+              if (selectedMode == FavoritesScreenMode.games) ...[
+                const Spacer(),
+                const GameViewModeToggle(),
+              ],
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          _FavoritesModeTabs(selected: selectedMode, onChanged: selectMode),
+          if (selectedMode == FavoritesScreenMode.games) ...[
+            const SizedBox(height: 10),
+            const _FavoritesGamesControls(),
+          ],
+          const SizedBox(height: 10),
           search,
           if (selectedMode == FavoritesScreenMode.games)
             const _FavoritesPlayerStrip(wide: false),
@@ -488,7 +473,7 @@ class _FavoritesGamesControls extends ConsumerWidget {
     );
     final classicalOnly =
         state.filter.timeControl == GameTimeControlFilter.classical;
-    return Row(
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         DesktopLiveFirstButton(
@@ -533,10 +518,17 @@ class _FavoritesGamesControls extends ConsumerWidget {
                 .applyFilter(result);
           },
         ),
-        const SizedBox(width: 12),
-        const GameViewModeToggle(),
+        // A phone has it beside the title.
+        if (!isCompactWebLayout(context)) ...[
+          const SizedBox(width: 12),
+          const GameViewModeToggle(),
+        ],
       ],
     );
+    // Wider than a phone: there the line scrolls instead of running off it.
+    return isCompactWebLayout(context)
+        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: row)
+        : row;
   }
 }
 

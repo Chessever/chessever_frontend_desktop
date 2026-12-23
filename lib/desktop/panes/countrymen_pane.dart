@@ -412,7 +412,7 @@ class _CountrymenGamesControls extends ConsumerWidget {
     );
     final classicalOnly =
         state.filter.timeControl == GameTimeControlFilter.classical;
-    return Row(
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         DesktopLiveFirstButton(
@@ -461,6 +461,10 @@ class _CountrymenGamesControls extends ConsumerWidget {
         const GameViewModeToggle(),
       ],
     );
+    // Wider than a phone: there the line scrolls instead of running off it.
+    return isCompactWebLayout(context)
+        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: row)
+        : row;
   }
 }
 
