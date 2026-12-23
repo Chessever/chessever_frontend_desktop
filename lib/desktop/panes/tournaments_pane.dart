@@ -2866,8 +2866,6 @@ class _TournamentEventGrid extends StatelessWidget {
           return ListView.builder(
             key: storageKey,
             controller: scrollController,
-            // The ring round the chosen card paints outside its bounds.
-            clipBehavior: Clip.none,
             physics: const DesktopScrollPhysics(),
             padding: padding,
             itemCount: _EventRow.countFor(tournaments.length, columns),
