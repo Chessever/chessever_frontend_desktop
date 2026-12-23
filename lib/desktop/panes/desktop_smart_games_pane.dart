@@ -5,6 +5,9 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -173,6 +176,112 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
         type != PremiumGamesType.miniatures ||
         miniaturesSection == DesktopMiniaturesSection.games;
 
+    void refresh() {
+      if (showGamesList) {
+        ref.read(premiumGamesProvider(type).notifier).refresh();
+        return;
+      }
+      unawaited(ref.read(desktopMiniaturePlayersProvider.notifier).refresh());
+      ref.invalidate(desktopMiniaturePlayerRecordProvider);
+      ref.invalidate(desktopMiniaturePlayerGamesProvider);
+    }
+
+    Widget phoneHeader() => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: PageGrid.sides(context, top: 24, bottom: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      copy.title,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      copy.subtitle,
+                      style: TextStyle(
+                        color: context.chessColors.subduedText(darkAlpha: 0.68),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Header controls act on what is on screen: the games list on
+              // Games, the leaderboard on Players, nothing on About.
+              if (showGamesList ||
+                  miniaturesSection == DesktopMiniaturesSection.players)
+                DesktopTooltip(
+                  message: showGamesList ? 'Refresh' : 'Refresh players',
+                  child: FButton.icon(
+                    style: FButtonStyle.ghost(),
+                    onPress: refresh,
+                    child: const Icon(Icons.refresh_rounded),
+                  ),
+                ),
+              if (showGamesList) ...[
+                const SizedBox(width: 8),
+                const GameViewModeToggle(),
+              ],
+            ],
+          ),
+        ),
+        if (type == PremiumGamesType.miniatures)
+          Padding(
+            padding: PageGrid.sides(context, bottom: 14),
+            child: Row(children: [_miniaturesSectionTabs(miniaturesSection)]),
+          ),
+        if (showGamesList)
+          Padding(
+            padding: PageGrid.sides(context, bottom: 14),
+            child:
+                type == PremiumGamesType.miniatures
+                    ? Row(
+                      children: [
+                        Expanded(
+                          child: DesktopSearchField(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
+                            hintText: 'Player, event, opening or ECO',
+                            onChanged: (value) => _onSearchChanged(type, value),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const DesktopMiniaturesFilterButton(),
+                      ],
+                    )
+                    : Row(
+                      children: [
+                        Expanded(
+                          child: DesktopSearchField(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
+                            hintText: 'Player, event, opening, ECO',
+                            onChanged: (value) => _onSearchChanged(type, value),
+                            onClear: () {
+                              _searchController.clear();
+                              _onSearchChanged(type, '');
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        DesktopPremiumGamesFilterButton(type: type),
+                      ],
+                    ),
+          ),
+      ],
+    );
+
     // The title, the Miniatures section switch and the search row fold into
     // a one-line bar (title, sections, view mode, search) while the games
     // list scrolls, as Home's Discovery grid folds into its toolbar.
@@ -196,121 +305,51 @@ class _DesktopSmartGamesPaneState extends ConsumerState<DesktopSmartGamesPane> {
           trailingMinWidth: 640,
           searchFocus: showGamesList ? _searchFocus : null,
         ),
-        header: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          copy.title,
-                          style: TextStyle(
-                            color: context.chessColors.foreground,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          copy.subtitle,
-                          style: TextStyle(
-                            color: context.chessColors.subduedText(
-                              darkAlpha: 0.68,
-                            ),
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Header controls act on what is on screen: the games list on
-                  // Games, the leaderboard on Players, nothing on About.
-                  if (showGamesList ||
-                      miniaturesSection == DesktopMiniaturesSection.players)
-                    DesktopTooltip(
-                      message: showGamesList ? 'Refresh' : 'Refresh players',
-                      child: FButton.icon(
-                        style: FButtonStyle.ghost(),
-                        onPress: () {
-                          if (showGamesList) {
-                            ref
-                                .read(premiumGamesProvider(type).notifier)
-                                .refresh();
-                            return;
-                          }
-                          unawaited(
-                            ref
-                                .read(desktopMiniaturePlayersProvider.notifier)
-                                .refresh(),
-                          );
-                          ref.invalidate(desktopMiniaturePlayerRecordProvider);
-                          ref.invalidate(desktopMiniaturePlayerGamesProvider);
-                        },
-                        child: const Icon(Icons.refresh_rounded),
+        header:
+            isCompactWebLayout(context)
+                ? phoneHeader()
+                : PageHeader(
+                  inset: PageGrid.gutter,
+                  title: copy.title,
+                  subtitle: copy.subtitle,
+                  controls: [
+                    if (type == PremiumGamesType.miniatures)
+                      _miniaturesSectionTabs(miniaturesSection),
+                    if (showGamesList) ...[
+                      Center(
+                        widthFactor: 1,
+                        child:
+                            type == PremiumGamesType.miniatures
+                                ? const DesktopMiniaturesFilterButton()
+                                : DesktopPremiumGamesFilterButton(type: type),
                       ),
-                    ),
-                  if (showGamesList) ...[
-                    const SizedBox(width: 8),
-                    const GameViewModeToggle(),
+                      const GameViewModeToggle(
+                        buttonSize: PageGrid.controlHeight,
+                        segmented: true,
+                      ),
+                    ],
+                    if (showGamesList ||
+                        miniaturesSection == DesktopMiniaturesSection.players)
+                      DesktopSegmentIconButton(
+                        icon: Icons.refresh_rounded,
+                        label: showGamesList ? 'Refresh' : 'Refresh players',
+                        onPress: refresh,
+                      ),
                   ],
-                ],
-              ),
-            ),
-            if (type == PremiumGamesType.miniatures)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-                child: Row(
-                  children: [_miniaturesSectionTabs(miniaturesSection)],
+                  search:
+                      !showGamesList
+                          ? null
+                          : DesktopSearchField(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
+                            hintText: 'Player, event, opening or ECO',
+                            onChanged: (value) => _onSearchChanged(type, value),
+                            onClear: () {
+                              _searchController.clear();
+                              _onSearchChanged(type, '');
+                            },
+                          ),
                 ),
-              ),
-            if (showGamesList)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-                child:
-                    type == PremiumGamesType.miniatures
-                        ? Row(
-                          children: [
-                            Expanded(
-                              child: DesktopSearchField(
-                                controller: _searchController,
-                                focusNode: _searchFocus,
-                                hintText: 'Player, event, opening or ECO',
-                                onChanged:
-                                    (value) => _onSearchChanged(type, value),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const DesktopMiniaturesFilterButton(),
-                          ],
-                        )
-                        : Row(
-                          children: [
-                            Expanded(
-                              child: DesktopSearchField(
-                                controller: _searchController,
-                                focusNode: _searchFocus,
-                                hintText: 'Player, event, opening, ECO',
-                                onChanged:
-                                    (value) => _onSearchChanged(type, value),
-                                onClear: () {
-                                  _searchController.clear();
-                                  _onSearchChanged(type, '');
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            DesktopPremiumGamesFilterButton(type: type),
-                          ],
-                        ),
-              ),
-          ],
-        ),
         body:
             !showGamesList
                 ? miniaturesSection == DesktopMiniaturesSection.players
@@ -698,11 +737,10 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
           slivers: [
             for (final (index, section) in sections.indexed) ...[
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  index == 0 ? 4 : 16,
-                  24,
-                  _sectionGap,
+                padding: PageGrid.sides(
+                  context,
+                  top: index == 0 ? 4 : 16,
+                  bottom: _sectionGap,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: DesktopGameSectionHeading(
@@ -724,7 +762,7 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
               ),
               if (isTable)
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: PageGrid.sides(context),
                   sliver: _SmartGamesTable(
                     type: widget.type,
                     lockedAtRest: lockedAtRest,
@@ -742,7 +780,7 @@ class _SmartGamesListState extends ConsumerState<_SmartGamesList>
                 )
               else
                 DesktopGameCardsSliverFlow(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: PageGrid.sides(context),
                   layout: layout,
                   onColumnsResolved: (c) => _keyboardColumns = c,
                   itemCount: section.games.length,
@@ -1484,14 +1522,14 @@ class _SmartGamesLoadingSkeleton extends StatelessWidget {
             child: CustomScrollView(
               physics: const DesktopScrollPhysics(),
               slivers: [
-                const SliverPadding(
-                  padding: EdgeInsets.fromLTRB(24, 4, 24, 8),
+                SliverPadding(
+                  padding: PageGrid.sides(context, top: 4, bottom: 8),
                   sliver: SliverToBoxAdapter(
                     child: _SmartSkeletonSectionHeader(),
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: PageGrid.sides(context),
                   sliver: SliverGrid(
                     gridDelegate: DesktopBoardCardGridDelegate(
                       crossAxisCount: columns,
@@ -1502,14 +1540,14 @@ class _SmartGamesLoadingSkeleton extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SliverPadding(
-                  padding: EdgeInsets.fromLTRB(24, 16, 24, 8),
+                SliverPadding(
+                  padding: PageGrid.sides(context, top: 16, bottom: 8),
                   sliver: SliverToBoxAdapter(
                     child: _SmartSkeletonSectionHeader(),
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: PageGrid.sides(context),
                   sliver: SliverGrid(
                     gridDelegate: DesktopBoardCardGridDelegate(
                       crossAxisCount: columns,
@@ -1614,7 +1652,7 @@ class _InlineLoader extends StatelessWidget {
         highlightColor: context.chessColors.raised,
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
+        padding: PageGrid.sides(context, top: 14, bottom: 20),
         child: SizedBox(
           height: 88,
           child: Row(

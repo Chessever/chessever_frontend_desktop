@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -2531,7 +2532,6 @@ class _ProfileCollapsedBar extends StatelessWidget {
     return CollapsedHeaderBar(
       title: _Header._formatDisplayName(profile.name),
       revealLabel: 'Show player details',
-      horizontalPadding: 20,
       titleMaxWidth: 300,
       leading:
           flag == null && title.isEmpty
@@ -2569,7 +2569,7 @@ class _ProfileCollapsedBar extends StatelessWidget {
 
 /// The desktop profile's side edge: the header, the tab labels and the
 /// Games search row all start on it.
-const double _profileEdge = 20;
+const double _profileEdge = PageGrid.gutter;
 
 /// A desktop tab's label inset inside its underline.
 const double _tabLabelInset = 14;
@@ -2975,7 +2975,7 @@ class _AboutBody extends ConsumerWidget {
         padding:
             phone
                 ? const EdgeInsets.fromLTRB(20, 12, 20, 76)
-                : const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                : PageGrid.sides(context, top: 16, bottom: 24, phone: 20),
         child: PlayerProfileStrayClickGuard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5453,7 +5453,7 @@ class _SelectionToolbar extends StatelessWidget {
     return FTheme(
       data: context.chessColors.forui,
       child: Container(
-        margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+        margin: PageGrid.sides(context, bottom: 10, phone: 20),
         padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
           color: context.chessColors.accent.withValues(alpha: 0.1),
@@ -6717,7 +6717,7 @@ class _GroupedGamesListState extends ConsumerState<_GroupedGamesList> {
               padding:
                   isCompactWebLayout(context)
                       ? const EdgeInsets.fromLTRB(12, 4, 12, 76)
-                      : const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                      : PageGrid.sides(context, top: 4, bottom: 16, phone: 20),
               sliver: SliverMainAxisGroup(
                 slivers: [
                   for (var index = 0; index < widget.sections.length; index++)
@@ -7469,7 +7469,7 @@ class _EventsBodyState extends ConsumerState<_EventsBody> {
             padding:
                 isCompactWebLayout(context)
                     ? const EdgeInsets.fromLTRB(12, 12, 12, 76)
-                    : const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    : PageGrid.sides(context, top: 12, bottom: 24, phone: 20),
             itemCount: events.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, index) {

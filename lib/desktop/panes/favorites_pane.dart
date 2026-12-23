@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -92,6 +94,88 @@ class FavoritesPane extends HookConsumerWidget {
       ref.read(selectedFavoritesModeProvider.notifier).update((_) => mode);
     }
 
+    // Each tab keeps its own search (and focus node), switched with the same
+    // fade as the list below it.
+    final search = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder:
+          (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            fit: StackFit.passthrough,
+            children: [...previous, if (current != null) current],
+          ),
+      child: switch (selectedMode) {
+        FavoritesScreenMode.favorites => _FavoritePlayersSearch(
+          key: const ValueKey('favorite-players-search'),
+          focusNode: searchFocus[FavoritesScreenMode.favorites]!,
+          query: favoritePlayersQuery,
+        ),
+        FavoritesScreenMode.games => _FavoritesGamesSearch(
+          key: const ValueKey('games-search'),
+          focusNode: searchFocus[FavoritesScreenMode.games]!,
+        ),
+        FavoritesScreenMode.players => _WorldPlayersSearch(
+          key: const ValueKey('players-search'),
+          focusNode: searchFocus[FavoritesScreenMode.players]!,
+        ),
+      },
+    );
+    Widget phoneHeader() => Padding(
+      padding: PageGrid.sides(context, top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // The Games controls sit right after the title, so the list
+          // starts one row higher. A narrow pane wraps the tabs, then the
+          // controls, onto their own lines instead of overflowing.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 20,
+                runSpacing: 8,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.favorite_rounded,
+                        size: 18,
+                        color: context.chessColors.error,
+                      ),
+                      SizedBox(width: 10),
+                      Text(
+                        'Favorites',
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          height: 1,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (selectedMode == FavoritesScreenMode.games)
+                    const _FavoritesGamesControls(),
+                ],
+              ),
+              _FavoritesModeTabs(selected: selectedMode, onChanged: selectMode),
+            ],
+          ),
+          const SizedBox(height: 16),
+          search,
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+
     // The title row, the tab's search and the player filter strip fold away
     // while the list scrolls (Home's collapse); the bar keeps the title, the
     // tabs, Live first and Filters on Games, and a search button.
@@ -105,91 +189,29 @@ class FavoritesPane extends HookConsumerWidget {
           searchFocus: searchFocus[selectedMode]!,
           searchHint: _favoritesSearchHint(selectedMode),
         ),
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // The Games controls sit right after the title, so the list
-              // starts one row higher. A narrow pane wraps the tabs, then the
-              // controls, onto their own lines instead of overflowing.
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 16,
-                runSpacing: 8,
-                children: [
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 20,
-                    runSpacing: 8,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.favorite_rounded,
-                            size: 18,
-                            color: context.chessColors.error,
-                          ),
-                          SizedBox(width: 10),
-                          Text(
-                            'Favorites',
-                            style: TextStyle(
-                              color: context.chessColors.foreground,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              height: 1,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (selectedMode == FavoritesScreenMode.games)
-                        const _FavoritesGamesControls(),
-                    ],
+        header:
+            isCompactWebLayout(context)
+                ? phoneHeader()
+                : PageHeader(
+                  inset: PageGrid.gutter,
+                  title: 'Favorites',
+                  leading: Icon(
+                    Icons.favorite_rounded,
+                    size: 20,
+                    color: context.chessColors.error,
                   ),
-                  _FavoritesModeTabs(
-                    selected: selectedMode,
-                    onChanged: selectMode,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // Each tab keeps its own search (and focus node), switched with
-              // the same fade as the list below it.
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                layoutBuilder:
-                    (current, previous) => Stack(
-                      alignment: Alignment.topCenter,
-                      fit: StackFit.passthrough,
-                      children: [...previous, if (current != null) current],
+                  controls: [
+                    _FavoritesModeTabs(
+                      selected: selectedMode,
+                      onChanged: selectMode,
                     ),
-                child: switch (selectedMode) {
-                  FavoritesScreenMode.favorites => _FavoritePlayersSearch(
-                    key: const ValueKey('favorite-players-search'),
-                    focusNode: searchFocus[FavoritesScreenMode.favorites]!,
-                    query: favoritePlayersQuery,
-                  ),
-                  FavoritesScreenMode.games => _FavoritesGamesSearch(
-                    key: const ValueKey('games-search'),
-                    focusNode: searchFocus[FavoritesScreenMode.games]!,
-                  ),
-                  FavoritesScreenMode.players => _WorldPlayersSearch(
-                    key: const ValueKey('players-search'),
-                    focusNode: searchFocus[FavoritesScreenMode.players]!,
-                  ),
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
-          ),
-        ),
+                    if (selectedMode == FavoritesScreenMode.games)
+                      const _FavoritesGamesControls(),
+                  ],
+                  search: search,
+                ),
         body: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          padding: PageGrid.sides(context, bottom: 24),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
             switchInCurve: Curves.easeOutCubic,

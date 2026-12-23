@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/desktop/widgets/official_player_result_row.dart';
 import 'package:chessever/services/official_round_results.dart';
@@ -1627,7 +1628,7 @@ class _Header extends ConsumerWidget {
     }
     return Container(
       height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: PageGrid.sides(context, top: 8, bottom: 8, phone: 20),
       decoration: BoxDecoration(color: context.chessColors.background),
       child: Row(
         children: [
@@ -2764,7 +2765,7 @@ class _GamesHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      padding: PageGrid.sides(context, top: 12, bottom: 12, phone: 20),
       child: Row(
         children: [
           Text(
@@ -2893,7 +2894,7 @@ class _GameRowState extends State<_GameRow> {
               padding:
                   compact
                       ? const EdgeInsets.symmetric(horizontal: 12, vertical: 13)
-                      : const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                      : PageGrid.sides(context, top: 8, bottom: 8, phone: 20),
               decoration: BoxDecoration(
                 color: bg,
                 border: Border(

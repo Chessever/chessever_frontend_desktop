@@ -1087,6 +1087,13 @@ const double _kGamesColumn = 64;
 const double _kLikesColumn = 72;
 const double _kProfileColumn = 40;
 
+/// The number columns take a wide page's extra room ([PageGrid.columnGrowth]).
+double _numbersGrowth(double width) => PageGrid.columnGrowth(
+  width,
+  _kRatingColumn + _kGamesColumn + _kLikesColumn,
+  fixedWidth: _kRankColumn + 14 + _kProfileColumn,
+);
+
 class _PlayerColumnsHeader extends StatelessWidget {
   const _PlayerColumnsHeader();
 
@@ -1098,6 +1105,14 @@ class _PlayerColumnsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder:
+          (context, bounds) =>
+              _columns(context, _numbersGrowth(bounds.maxWidth)),
+    );
+  }
+
+  Widget _columns(BuildContext context, double growth) {
     return Padding(
       padding: EdgeInsets.fromLTRB(3, 0, 0, 0),
       child: Row(
@@ -1113,7 +1128,7 @@ class _PlayerColumnsHeader extends StatelessWidget {
           SizedBox(width: 14),
           Expanded(child: Text('Player', style: _style(context))),
           SizedBox(
-            width: _kRatingColumn,
+            width: _kRatingColumn * growth,
             child: Text(
               'Rating',
               textAlign: TextAlign.right,
@@ -1121,7 +1136,7 @@ class _PlayerColumnsHeader extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: _kGamesColumn,
+            width: _kGamesColumn * growth,
             child: Text(
               'Games',
               textAlign: TextAlign.right,
@@ -1129,7 +1144,7 @@ class _PlayerColumnsHeader extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: _kLikesColumn,
+            width: _kLikesColumn * growth,
             child: Text(
               'Likes',
               textAlign: TextAlign.right,
@@ -1272,7 +1287,6 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
         ],
       );
     }
-    const tabular = [FontFeature.tabularFigures()];
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -1297,104 +1311,115 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
         child: DesktopKeyboardAction(
           excludeChildFocus: false,
           onPress: widget.onPick,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 40),
-            decoration: librarySelectedRowDecoration(
-              context,
-              selected: widget.selected,
-              hovered: _hovered,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: _kRankColumn,
-                  child: Text(
-                    '${row.rank}',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: context.chessColors.muted,
-                      fontSize: 12,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: LibraryTablePlayerCell(
-                    name: p.name,
-                    federation: p.countryCode,
-                    fideId: p.fideId,
-                    title: p.title,
-                    abbreviate: false,
-                  ),
-                ),
-                SizedBox(
-                  width: _kRatingColumn,
-                  child: Text(
-                    p.rating > 0 ? '${p.rating}' : '',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _kGamesColumn,
-                  child: Text(
-                    '${row.games}',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: context.chessColors.secondary,
-                      fontSize: 12,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _kLikesColumn,
-                  child: Text(
-                    compactLikeCount(row.likes),
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _kProfileColumn,
-                  child: Center(
-                    child: DesktopTooltip(
-                      message: 'Open profile',
-                      child: FTheme(
-                        data: context.chessColors.forui,
-                        child: FButton.icon(
-                          style: FButtonStyle.ghost(),
-                          onPress: _openProfile,
-                          child: Icon(
-                            Icons.north_east_rounded,
-                            size: 16,
-                            color:
-                                _hovered || widget.selected
-                                    ? context.chessColors.foreground
-                                    : context.chessColors.secondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          child: LayoutBuilder(
+            builder:
+                (context, bounds) =>
+                    _numbers(context, _numbersGrowth(bounds.maxWidth)),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _numbers(BuildContext context, double growth) {
+    final row = widget.row;
+    final p = row.player;
+    const tabular = [FontFeature.tabularFigures()];
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.easeOutCubic,
+      constraints: const BoxConstraints(minHeight: 40),
+      decoration: librarySelectedRowDecoration(
+        context,
+        selected: widget.selected,
+        hovered: _hovered,
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _kRankColumn,
+            child: Text(
+              '${row.rank}',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.muted,
+                fontSize: 12,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: LibraryTablePlayerCell(
+              name: p.name,
+              federation: p.countryCode,
+              fideId: p.fideId,
+              title: p.title,
+              abbreviate: false,
+            ),
+          ),
+          SizedBox(
+            width: _kRatingColumn * growth,
+            child: Text(
+              p.rating > 0 ? '${p.rating}' : '',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kGamesColumn * growth,
+            child: Text(
+              '${row.games}',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kLikesColumn * growth,
+            child: Text(
+              compactLikeCount(row.likes),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kProfileColumn,
+            child: Center(
+              child: DesktopTooltip(
+                message: 'Open profile',
+                child: FTheme(
+                  data: context.chessColors.forui,
+                  child: FButton.icon(
+                    style: FButtonStyle.ghost(),
+                    onPress: _openProfile,
+                    child: Icon(
+                      Icons.north_east_rounded,
+                      size: 16,
+                      color:
+                          _hovered || widget.selected
+                              ? context.chessColors.foreground
+                              : context.chessColors.secondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart' show formatNewsDate;
@@ -61,9 +62,9 @@ class EventNewsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final stories = entries.map(_parseStory).nonNulls.toList(growable: false);
     final phone = isCompactWebLayout(context);
-    final side = phone ? 14.0 : 24.0;
+    final side = phone ? 14.0 : PageGrid.gutter;
     return Align(
-      alignment: Alignment.topCenter,
+      alignment: AlignmentDirectional.topStart,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 880),
         child: ListView.builder(

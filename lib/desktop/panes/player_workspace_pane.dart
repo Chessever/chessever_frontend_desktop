@@ -699,77 +699,6 @@ class PlayerWorkspacePane extends HookConsumerWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.count,
-    required this.summary,
-    required this.search,
-    required this.add,
-  });
-
-  final int count;
-  final String summary;
-  final Widget search;
-  final Widget add;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = Row(
-      children: [
-        Flexible(
-          child: Text(
-            'Players',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        if (count > 0)
-          DesktopTooltip(
-            message: summary,
-            child: Text(
-              _formatInt(count),
-              style: TextStyle(
-                color: context.chessColors.hint,
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-      ],
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: 32, bottom: 22),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stacked = constraints.maxWidth < 640;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: title),
-                  if (!stacked) search,
-                  const SizedBox(width: 12),
-                  add,
-                ],
-              ),
-              if (stacked) ...[const SizedBox(height: 14), search],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
 class _PlayerLibraryHome extends HookWidget {
   const _PlayerLibraryHome({
     required this.players,
@@ -853,33 +782,48 @@ class _PlayerLibraryHome extends HookWidget {
           value: inset,
           child: CollapsingHeaderLayout(
             backgroundColor: context.chessColors.background,
-            header: Padding(
-              padding: side,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(
-                    count: players.length,
-                    summary: summary,
-                    add: add,
-                    search: DesktopSearchField(
-                      controller: searchController,
-                      focusNode: searchFocus,
-                      hintText: 'Search players',
-                      hintColor: context.chessColors.hint,
-                      onChanged: (value) {
-                        addError.value = null;
-                        query.value = value;
-                      },
-                    ),
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  inset: inset,
+                  title: 'Players',
+                  titleTrailing:
+                      players.isEmpty
+                          ? null
+                          : DesktopTooltip(
+                            message: summary,
+                            child: Text(
+                              _formatInt(players.length),
+                              style: TextStyle(
+                                color: context.chessColors.hint,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                  controls: [add],
+                  search: DesktopSearchField(
+                    controller: searchController,
+                    focusNode: searchFocus,
+                    hintText: 'Search players',
+                    hintColor: context.chessColors.hint,
+                    onChanged: (value) {
+                      addError.value = null;
+                      query.value = value;
+                    },
                   ),
-                  for (final message in [error, addError.value])
-                    if (message != null) ...[
-                      _LibraryErrorBanner(message: message),
-                      const SizedBox(height: 12),
-                    ],
-                ],
-              ),
+                ),
+                for (final message in [error, addError.value])
+                  if (message != null)
+                    Padding(
+                      padding: side.copyWith(bottom: 12),
+                      child: _LibraryErrorBanner(message: message),
+                    ),
+              ],
             ),
             collapsedBar: CollapsedHeaderBar(
               title: 'Players',
@@ -1089,6 +1033,8 @@ class _LibraryColumns extends StatelessWidget {
         final wide = bounds.maxWidth >= 900;
         final showSync = bounds.maxWidth >= 700;
         final showSources = bounds.maxWidth >= 560;
+        // A wider page spreads every column alike.
+        final grow = math.max(1.0, bounds.maxWidth / PageGrid.wideContent);
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
@@ -1109,9 +1055,17 @@ class _LibraryColumns extends StatelessWidget {
                         ),
               ),
               if (showSources) Expanded(flex: 2, child: sources),
-              if (bounds.maxWidth >= 1100) SizedBox(width: 160, child: score),
+              if (bounds.maxWidth >= 1100)
+                SizedBox(
+                  width: 160 * grow,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    heightFactor: 1,
+                    child: SizedBox(width: 160, child: score),
+                  ),
+                ),
               SizedBox(
-                width: 96,
+                width: 96 * grow,
                 child:
                     showSync || actions == null
                         ? games
@@ -1124,7 +1078,8 @@ class _LibraryColumns extends StatelessWidget {
                           ],
                         ),
               ),
-              if (showSync) SizedBox(width: wide ? 124 : 104, child: lastSync),
+              if (showSync)
+                SizedBox(width: wide ? 124 * grow : 104, child: lastSync),
               SizedBox(width: 32, child: actions),
             ],
           ),

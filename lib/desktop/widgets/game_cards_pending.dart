@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/utils/tournament_event_grid_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -10,7 +11,7 @@ class GameCardsPending extends StatelessWidget {
   const GameCardsPending({
     super.key,
     required this.layout,
-    this.padding = const EdgeInsets.fromLTRB(24, 0, 24, 0),
+    this.padding = const EdgeInsets.symmetric(horizontal: PageGrid.gutter),
     this.headingHeight = 48,
   });
 

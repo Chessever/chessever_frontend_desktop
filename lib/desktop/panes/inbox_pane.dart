@@ -116,7 +116,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                     ? 0.0
                     : phone
                     ? PageGrid.space4
-                    : PageGrid.headerTop;
+                    : PageGrid.titleRowTop;
             // Keep the count, refresh action and notices with the list. Its
             // selection fill extends just beyond the text on both sides.
             final contentWidth = width - 2 * inset;

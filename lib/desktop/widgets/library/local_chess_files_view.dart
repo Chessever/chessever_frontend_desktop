@@ -907,7 +907,7 @@ class LocalChessFilesView extends ConsumerWidget {
                     horizontal: PageInset.of(context),
                     vertical: 12,
                   )
-                  : const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                  : PageGrid.sides(context, top: 10, bottom: 8, phone: 20),
           child: Row(
             children: [
               Expanded(
@@ -1441,7 +1441,7 @@ class _LocalChildrenStrip extends StatelessWidget {
         child: ListView.separated(
           physics: const DesktopScrollPhysics(),
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+          padding: PageGrid.sides(context, top: 2, bottom: 12, phone: 20),
           itemCount: folder.children.length,
           separatorBuilder: (_, __) => const SizedBox(width: 8),
           itemBuilder: (context, i) {
@@ -2145,7 +2145,7 @@ class _LocalGamesTable extends HookConsumerWidget {
             padding:
                 compactPadding
                     ? EdgeInsets.symmetric(horizontal: PageInset.of(context))
-                    : const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    : PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
             child: Column(
               children: [
                 Expanded(

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
     show tournamentDetailAboutScrollByTabIdProvider;
@@ -307,7 +308,7 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
       child: SingleChildScrollView(
         controller: _controller,
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.all(24),
+        padding: PageGrid.sides(context, top: 24, bottom: 24),
         child: Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(

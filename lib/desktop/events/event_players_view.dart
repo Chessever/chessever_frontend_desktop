@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -36,9 +37,12 @@ class EventPlayersView extends StatelessWidget {
                 '${players.hasCountBySection ? ' in this section' : ''}';
     return LayoutBuilder(
       builder: (context, constraints) {
-        final margin = math.max(
-          phone ? 12.0 : 24.0,
-          (constraints.maxWidth - 840) / 2,
+        final margin = phone ? 12.0 : PageGrid.gutter;
+        // A name and its rating stay close: a wide page lists the players in
+        // columns instead of stretching one.
+        final columns = math.max(
+          1,
+          (constraints.maxWidth - 2 * margin) ~/ _columnWidth,
         );
         return CustomScrollView(
           slivers: [
@@ -58,6 +62,7 @@ class EventPlayersView extends StatelessWidget {
                     ),
                   for (final section in players.sections)
                     _PlayerSection(
+                      columns: columns,
                       section: section,
                       pending: pending,
                       onOpen: (player) => onOpen(section, player),
@@ -108,12 +113,17 @@ class _Heading extends StatelessWidget {
   );
 }
 
+/// The least width of a column of players.
+const double _columnWidth = 420;
+
 class _PlayerSection extends StatelessWidget {
   const _PlayerSection({
+    required this.columns,
     required this.section,
     required this.onOpen,
     required this.pending,
   });
+  final int columns;
   final EventPlayerSection section;
   final ValueChanged<EventPlayer> onOpen;
   final EventPlayer? pending;
@@ -142,13 +152,28 @@ class _PlayerSection extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               sliver: SliverList.separated(
-                itemCount: players.length,
-                itemBuilder:
-                    (_, index) => _PlayerRow(
-                      player: players[index],
-                      onOpen: onOpen,
-                      loading: identical(pending, players[index]),
-                    ),
+                itemCount: (players.length / columns).ceil(),
+                itemBuilder: (_, line) {
+                  Widget row(int index) => _PlayerRow(
+                    player: players[index],
+                    onOpen: onOpen,
+                    loading: identical(pending, players[index]),
+                  );
+                  if (columns == 1) return row(line);
+                  // Read across, so the seeding stays in order.
+                  return Row(
+                    spacing: PageGrid.space6,
+                    children: [
+                      for (var c = 0; c < columns; c++)
+                        Expanded(
+                          child:
+                              line * columns + c < players.length
+                                  ? row(line * columns + c)
+                                  : const SizedBox.shrink(),
+                        ),
+                    ],
+                  );
+                },
                 separatorBuilder:
                     (_, _) => Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),

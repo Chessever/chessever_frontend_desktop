@@ -581,6 +581,12 @@ class _CreatorTable extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       final compact = bounds.maxWidth < _kCreatorTableMinWidth;
+      final growth = PageGrid.columnGrowth(
+        bounds.maxWidth,
+        CreatorMetric.values.fold(0, (sum, key) => sum + key.width),
+        // The row's padding, rank, chevron and gaps.
+        fixedWidth: 24 + 32 + 36 + 14.0 * (CreatorMetric.values.length + 2),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -593,6 +599,7 @@ class _CreatorTable extends StatelessWidget {
               child: _line(
                 context,
                 compact: false,
+                growth: growth,
                 rank: Text('#', style: _label(context)),
                 identity: Text('Creator', style: _label(context)),
                 metric:
@@ -634,7 +641,7 @@ class _CreatorTable extends StatelessWidget {
               ),
             ),
           for (final (index, row) in rows.take(_kRowsAtOnce).indexed)
-            ..._row(context, index, row, compact: compact),
+            ..._row(context, index, row, compact: compact, growth: growth),
           for (
             var start = _kRowsAtOnce;
             start < rows.length;
@@ -656,7 +663,13 @@ class _CreatorTable extends StatelessWidget {
                         index < math.min(start + _kRowsPerFrame, rows.length);
                         index++
                       )
-                        ..._row(context, index, rows[index], compact: compact),
+                        ..._row(
+                          context,
+                          index,
+                          rows[index],
+                          compact: compact,
+                          growth: growth,
+                        ),
                     ],
                   ),
             ),
@@ -664,6 +677,7 @@ class _CreatorTable extends StatelessWidget {
             _line(
               context,
               compact: compact,
+              growth: growth,
               rank: const _Bar(width: 12, height: 10),
               identity: _IdentityPlaceholder(compact: compact, seed: index),
               metric:
@@ -691,6 +705,7 @@ class _CreatorTable extends StatelessWidget {
     int index,
     CreatorRow row, {
     required bool compact,
+    required double growth,
   }) => [
     // The whole row opens the profile, as a Rankings row does; the
     // chevron, live and country links inside it keep their own.
@@ -700,6 +715,7 @@ class _CreatorTable extends StatelessWidget {
       child: _line(
         context,
         compact: compact,
+        growth: growth,
         rank: Text(
           '${index + 1}',
           style: _tableNumber.copyWith(
@@ -759,6 +775,7 @@ class _CreatorTable extends StatelessWidget {
     required Widget Function(CreatorMetric) metric,
     required Widget end,
     bool header = false,
+    required double growth,
   }) => Container(
     constraints: BoxConstraints(minHeight: header ? 44 : 70),
     padding: EdgeInsets.symmetric(
@@ -777,7 +794,7 @@ class _CreatorTable extends StatelessWidget {
           SizedBox(width: 70, child: metric(sort.metric))
         else
           for (final key in CreatorMetric.values)
-            SizedBox(width: key.width, child: metric(key)),
+            SizedBox(width: key.width * growth, child: metric(key)),
         SizedBox(width: 36, child: end),
       ],
     ),

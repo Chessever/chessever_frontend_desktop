@@ -435,7 +435,6 @@ class DesktopEventsPane extends HookConsumerWidget {
             // while the list scrolls.
             PageScaffold(
               // A wall of posters uses the room a big screen has.
-              maxContentWidth: _maxDirectoryWidth,
               title: 'Events',
               controller: fold,
               collapsible: true,
@@ -1045,7 +1044,7 @@ class _DirectoryResults extends HookConsumerWidget {
           final width = bounds.maxWidth - 2 * inset;
           // Posters as wide as they stay easy to read: four to a regular page,
           // and larger ones, five or more, past it.
-          final minPoster = width > PageGrid.maxContentWidth ? 320.0 : 264.0;
+          final minPoster = width > _kLargePosterWidth ? 320.0 : 264.0;
           final columns =
               compact ? 1 : math.max(1, (width + gap) ~/ (minPoster + gap));
           final posterWidth =
@@ -1452,6 +1451,5 @@ Widget _directoryPill({
 /// The header controls share the app's segmented-tab height (Home's too).
 const double _kDirectoryControlHeight = 38;
 
-/// Widest the list grows: a big monitor is filled, an ultrawide one is not
-/// stretched past what the eye can scan.
-const double _maxDirectoryWidth = 2400;
+/// Past this content width the posters get larger.
+const double _kLargePosterWidth = 1320;
