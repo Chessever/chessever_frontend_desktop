@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/share/standings_share_button.dart';
 import 'package:chessever/desktop/state/active_team.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -66,6 +67,25 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
         tours == null || tours.isEmpty
             ? null
             : tours.first.tour.info.playerStandingSections;
+    final tabs = DesktopSegmentedTabs<DesktopTeamStandingsMode>(
+      expand: phone,
+      height: phone ? 44 : 38,
+      tabs: const [
+        DesktopSegmentedTab(
+          value: DesktopTeamStandingsMode.teams,
+          label: 'Teams',
+        ),
+        DesktopSegmentedTab(
+          value: DesktopTeamStandingsMode.players,
+          label: 'Players',
+        ),
+      ],
+      selected: mode,
+      onChanged:
+          (next) =>
+              ref.read(teamStandingsModeByTabIdProvider(tabId).notifier).state =
+                  next,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -74,30 +94,14 @@ class DesktopTeamStandingsSection extends ConsumerWidget {
               phone
                   ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
                   : const EdgeInsets.fromLTRB(24, 12, 24, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: DesktopSegmentedTabs<DesktopTeamStandingsMode>(
-              expand: phone,
-              height: phone ? 44 : 38,
-              tabs: const [
-                DesktopSegmentedTab(
-                  value: DesktopTeamStandingsMode.teams,
-                  label: 'Teams',
-                ),
-                DesktopSegmentedTab(
-                  value: DesktopTeamStandingsMode.players,
-                  label: 'Players',
-                ),
+          child: Row(
+            children: [
+              if (phone) Expanded(child: tabs) else tabs,
+              if (!phone && mode == DesktopTeamStandingsMode.teams) ...[
+                const Spacer(),
+                const StandingsShareButton(table: StandingsTable.teams),
               ],
-              selected: mode,
-              onChanged:
-                  (next) =>
-                      ref
-                          .read(
-                            teamStandingsModeByTabIdProvider(tabId).notifier,
-                          )
-                          .state = next,
-            ),
+            ],
           ),
         ),
         if (mode == DesktopTeamStandingsMode.teams &&
