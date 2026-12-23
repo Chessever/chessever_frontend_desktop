@@ -1650,6 +1650,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                           const BoardTabGamesContinuation.countrymen(),
                       layout: layout,
                       selected:
+                          !isCompactWebLayout(context) &&
                           selection?.groupId == group.key &&
                           selection?.gameId == game.gameId,
                       viewSource: ChessboardView.countryman,

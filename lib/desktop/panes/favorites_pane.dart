@@ -861,6 +861,7 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList>
                       layout: layout,
                       allGames: widget.games,
                       selected:
+                          !isCompactWebLayout(context) &&
                           selection?.groupId == group.key &&
                           selection?.gameId == game.gameId,
                     ),
