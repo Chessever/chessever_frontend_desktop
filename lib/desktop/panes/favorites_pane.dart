@@ -171,6 +171,8 @@ class FavoritesPane extends HookConsumerWidget {
           ),
           const SizedBox(height: 16),
           search,
+          if (selectedMode == FavoritesScreenMode.games)
+            const _FavoritesPlayerStrip(wide: false),
           const SizedBox(height: 12),
         ],
       ),
@@ -192,23 +194,31 @@ class FavoritesPane extends HookConsumerWidget {
         header:
             isCompactWebLayout(context)
                 ? phoneHeader()
-                : PageHeader(
-                  inset: PageGrid.gutter,
-                  title: 'Favorites',
-                  leading: Icon(
-                    Icons.favorite_rounded,
-                    size: 20,
-                    color: context.chessColors.error,
-                  ),
-                  controls: [
-                    _FavoritesModeTabs(
-                      selected: selectedMode,
-                      onChanged: selectMode,
+                : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PageHeader(
+                      inset: PageGrid.gutter,
+                      title: 'Favorites',
+                      leading: Icon(
+                        Icons.favorite_rounded,
+                        size: 20,
+                        color: context.chessColors.error,
+                      ),
+                      controls: [
+                        _FavoritesModeTabs(
+                          selected: selectedMode,
+                          onChanged: selectMode,
+                        ),
+                        if (selectedMode == FavoritesScreenMode.games)
+                          const _FavoritesGamesControls(),
+                      ],
+                      search: search,
                     ),
                     if (selectedMode == FavoritesScreenMode.games)
-                      const _FavoritesGamesControls(),
+                      const _FavoritesPlayerStrip(wide: true),
                   ],
-                  search: search,
                 ),
         body: Padding(
           padding: PageGrid.sides(context, bottom: 24),
@@ -540,8 +550,6 @@ class _FavoritesGamesSearch extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(favoritesCombinedGamesProvider);
-    final favoritePlayersAsync = ref.watch(favoritePlayersNotifierProvider);
-    final favoritePlayers = favoritePlayersAsync.valueOrNull?.players ?? [];
     final searchController = useTextEditingController(text: state.searchQuery);
     final debounceTimer = useRef<Timer?>(null);
 
@@ -586,23 +594,41 @@ class _FavoritesGamesSearch extends HookConsumerWidget {
             ),
           ],
         ),
-        if (favoritePlayers.length > 1 && !state.isSearching) ...[
-          const SizedBox(height: 10),
-          _FavoritePlayerFilterStrip(
-            players: favoritePlayers,
-            selectedFideIds: state.selectedFideIds,
-            onToggle:
-                (fideId) => ref
-                    .read(favoritesCombinedGamesProvider.notifier)
-                    .togglePlayerFilter(fideId),
-            onClear:
-                () =>
-                    ref
-                        .read(favoritesCombinedGamesProvider.notifier)
-                        .clearPlayerFilters(),
-          ),
-        ],
       ],
+    );
+  }
+}
+
+/// The favorite players as a line of faces: pressing one keeps that player's
+/// games. A line of its own on every width; inside the toolbar's search slot
+/// it was cut to one control's height.
+class _FavoritesPlayerStrip extends ConsumerWidget {
+  const _FavoritesPlayerStrip({required this.wide});
+
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(favoritesCombinedGamesProvider);
+    final players =
+        ref.watch(favoritePlayersNotifierProvider).valueOrNull?.players ??
+        const <PlayerStandingModel>[];
+    if (state.isSearching ||
+        players.where((p) => p.fideId != null).length <= 1) {
+      return const SizedBox.shrink();
+    }
+    final notifier = ref.read(favoritesCombinedGamesProvider.notifier);
+    return Padding(
+      padding:
+          wide
+              ? PageGrid.sides(context, bottom: PageGrid.space4)
+              : const EdgeInsets.only(top: 10),
+      child: _FavoritePlayerFilterStrip(
+        players: players,
+        selectedFideIds: state.selectedFideIds,
+        onToggle: notifier.togglePlayerFilter,
+        onClear: notifier.clearPlayerFilters,
+      ),
     );
   }
 }
@@ -930,7 +956,7 @@ class _FavoritePlayerFilterStrip extends StatelessWidget {
             final selected = selectedFideIds.contains(fideId);
             return _PlayerFilterChip(
               label: _shortName(player.name),
-              federation: player.countryCode,
+              player: player,
               selected: selected,
               onTap: () => onToggle(fideId),
             );
@@ -946,12 +972,14 @@ class _PlayerFilterChip extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.federation,
+    this.player,
     this.icon,
   });
 
   final String label;
-  final String? federation;
+
+  /// Whose face the chip shows.
+  final PlayerStandingModel? player;
   final IconData? icon;
   final bool selected;
   final VoidCallback onTap;
@@ -976,11 +1004,14 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            padding: EdgeInsets.only(
+              left: widget.player == null ? 10 : 4,
+              right: 13,
+            ),
             decoration: BoxDecoration(
               color:
                   selected
-                      ? context.chessColors.error.withValues(alpha: 0.88)
+                      ? context.chessColors.accent.withValues(alpha: 0.16)
                       : _hovered
                       ? context.chessColors.hover
                       : context.chessColors.panel,
@@ -988,7 +1019,7 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
               border: Border.all(
                 color:
                     selected
-                        ? context.chessColors.error
+                        ? context.chessColors.accent
                         : _hovered
                         ? context.chessColors.accent.withValues(alpha: 0.42)
                         : context.chessColors.divider,
@@ -1004,14 +1035,9 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                     size: 13,
                   ),
                   const SizedBox(width: 5),
-                ] else if ((widget.federation ?? '').isNotEmpty) ...[
-                  FederationFlag(
-                    federation: widget.federation!,
-                    width: 16,
-                    height: 11,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  const SizedBox(width: 6),
+                ] else if (widget.player case final player?) ...[
+                  _PlayerAvatar(player: player, size: 28, circular: true),
+                  const SizedBox(width: 8),
                 ],
                 // The chip always reserves the bold (selected) label width,
                 // so selecting a chip never widens it and shoves its
@@ -1038,9 +1064,9 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                             widget.label,
                             style: TextStyle(
                               color: color,
-                              fontSize: 11.5,
+                              fontSize: 13,
                               fontWeight:
-                                  selected ? FontWeight.w800 : FontWeight.w600,
+                                  selected ? FontWeight.w700 : FontWeight.w500,
                             ),
                           ),
                     ),
@@ -1449,16 +1475,23 @@ class _PlayerTileState extends ConsumerState<_PlayerTile> {
 }
 
 class _PlayerAvatar extends StatelessWidget {
-  const _PlayerAvatar({required this.player, required this.size});
+  const _PlayerAvatar({
+    required this.player,
+    required this.size,
+    this.circular = false,
+  });
 
   final PlayerStandingModel player;
   final double size;
+
+  /// A round face without the flag, for a chip.
+  final bool circular;
 
   @override
   Widget build(BuildContext context) {
     final initials = _initials(player.name);
     final fed = player.countryCode.trim();
-    final hasFed = fed.isNotEmpty && fed.toUpperCase() != 'FID';
+    final hasFed = !circular && fed.isNotEmpty && fed.toUpperCase() != 'FID';
 
     return SizedBox(
       width: size,
@@ -1479,7 +1512,7 @@ class _PlayerAvatar extends StatelessWidget {
                   ),
                   initials: initials,
                   size: size,
-                  borderRadius: 10,
+                  borderRadius: circular ? size / 2 : 10,
                   // Title badge is shown next to the name; suppress on the
                   // avatar itself so a 48px tile doesn't double-stamp the
                   // GM/IM glyph.
@@ -1760,9 +1793,9 @@ double _boldLabelWidth(BuildContext context, String label) {
   final painter = TextPainter(
     text: TextSpan(
       text: label,
-      style: DefaultTextStyle.of(context).style.merge(
-        const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-      ),
+      style: DefaultTextStyle.of(
+        context,
+      ).style.merge(const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
     ),
     maxLines: 1,
     textDirection: Directionality.of(context),
