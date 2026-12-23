@@ -241,6 +241,10 @@ such a press in the gesture arena and claims it only once it is a drag, so the
 player rows beside it keep their clicks and the resize grip keeps its drag. It
 does not compete when something covers the board at that edge.
 
+Since 24.0.5 the board editor picks up a piece pressed from beside it too. A
+piece let go within the same 0.4 squares outside its board lands on the edge
+square; further out it is removed, as before.
+
 ### Wheel scrolling and browser scroll limits (22.64.21)
 
 The wheel animation in `DesktopScrollController` follows Chromium's own smooth

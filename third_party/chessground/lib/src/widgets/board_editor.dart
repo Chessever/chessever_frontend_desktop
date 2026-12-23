@@ -1,7 +1,10 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:chessground/src/widgets/geometry.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
 
+import 'drag_magnet.dart';
 import '../board_settings.dart';
 import '../images.dart';
 import '../models.dart';
@@ -107,15 +110,91 @@ class ChessboardEditor extends StatefulWidget with ChessboardGeometry {
 
 class _BoardEditorState extends State<ChessboardEditor> {
   Square? draggedPieceOrigin;
+
+  /// Empty square a drag was pressed on beside the piece it picked up. Dropping
+  /// the piece there leaves it where it was.
+  Square? _pressedBeside;
+
+  /// Pointers held down anywhere. Presses beside a piece are redirected to it
+  /// only while none is: later hit tests look for the square to drop on.
+  final Set<int> _pointersDown = {};
+
+  final _boardKey = GlobalKey();
   bool _isPanning = false;
   Square? _lastEditedSquare;
 
   @override
   void initState() {
     super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_trackPointer);
     if (!ChessgroundImages.instance.isAllLoaded(widget.settings.pieceAssets)) {
       _loadImages(widget.settings.pieceAssets);
     }
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
+    super.dispose();
+  }
+
+  void _trackPointer(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      final local = _toBoard(event.position);
+      final beside = local == null || _pointersDown.isNotEmpty
+          ? null
+          : _nearbyPiece(local);
+      _pressedBeside = beside == null ? null : widget.offsetSquare(local!);
+      _pointersDown.add(event.pointer);
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _pointersDown.remove(event.pointer);
+    }
+  }
+
+  Offset? _toBoard(Offset global) {
+    final box = _boardKey.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.globalToLocal(global) : null;
+  }
+
+  Offset _center(Square square) =>
+      widget.squareOffset(square) +
+      Offset(widget.squareSize / 2, widget.squareSize / 2);
+
+  /// The piece a press at [local] on an empty square was meant for.
+  Square? _nearbyPiece(Offset local) {
+    if (!widget.settings.enablePickupMagnet ||
+        widget.pointerMode != EditorPointerMode.drag) {
+      return null;
+    }
+    final square = widget.offsetSquare(local);
+    if (square == null || widget.pieces.containsKey(square)) return null;
+    return resolvePickupSquare(
+      offset: local,
+      grabbable: widget.pieces.keys,
+      squareCenter: _center,
+      squareSize: widget.squareSize,
+    );
+  }
+
+  /// Sends a press beside a piece to that piece.
+  Offset? _redirect(Offset local) {
+    if (_pointersDown.isNotEmpty) return null;
+    final piece = _nearbyPiece(local);
+    return piece == null ? null : _center(piece);
+  }
+
+  /// The edge square a piece let go just outside the board was meant for.
+  Square? _edgeSquare(Offset global) {
+    final local = _toBoard(global);
+    if (local == null || !widget.settings.enablePickupMagnet) return null;
+    final inside = Offset(
+      local.dx.clamp(1, widget.size - 1),
+      local.dy.clamp(1, widget.size - 1),
+    );
+    final reach = kPickupMagnetReachSquares * widget.squareSize;
+    return (local - inside).distance <= reach
+        ? widget.offsetSquare(inside)
+        : null;
   }
 
   @override
@@ -179,8 +258,13 @@ class _BoardEditorState extends State<ChessboardEditor> {
                     ),
                     childWhenDragging: const SizedBox.shrink(),
                     onDragStarted: () => draggedPieceOrigin = square,
-                    onDraggableCanceled: (_, _) {
-                      widget.onDiscardedPiece?.call(square);
+                    onDraggableCanceled: (_, offset) {
+                      final edge = _edgeSquare(offset);
+                      if (edge != null) {
+                        widget.onDroppedPiece?.call(square, edge, piece);
+                      } else {
+                        widget.onDiscardedPiece?.call(square);
+                      }
                       draggedPieceOrigin = null;
                     },
                     child: PieceWidget(
@@ -199,6 +283,10 @@ class _BoardEditorState extends State<ChessboardEditor> {
             );
           },
           onAcceptWithDetails: (details) {
+            if (draggedPieceOrigin != null && square == _pressedBeside) {
+              draggedPieceOrigin = null;
+              return;
+            }
             widget.onDroppedPiece?.call(
               draggedPieceOrigin,
               square,
@@ -260,7 +348,17 @@ class _BoardEditorState extends State<ChessboardEditor> {
               )
             else
               ...highlightedBackground,
-            ...squareWidgets,
+            Positioned.fill(
+              child: _HitRedirect(
+                key: _boardKey,
+                redirect: _redirect,
+                child: Stack(
+                  alignment: Alignment.topLeft,
+                  clipBehavior: Clip.none,
+                  children: squareWidgets,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -315,6 +413,44 @@ class _BoardEditorState extends State<ChessboardEditor> {
   void _onPanEndOrCancel() {
     _isPanning = false;
     _lastEditedSquare = null;
+  }
+}
+
+/// Hit tests its child at another position when [redirect] gives one.
+class _HitRedirect extends SingleChildRenderObjectWidget {
+  const _HitRedirect({
+    required this.redirect,
+    required super.child,
+    super.key,
+  });
+
+  final Offset? Function(Offset position) redirect;
+
+  @override
+  _RenderHitRedirect createRenderObject(BuildContext context) =>
+      _RenderHitRedirect(redirect);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderHitRedirect renderObject,
+  ) => renderObject.redirect = redirect;
+}
+
+class _RenderHitRedirect extends RenderProxyBox {
+  _RenderHitRedirect(this.redirect);
+
+  Offset? Function(Offset position) redirect;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final target = redirect(position);
+    if (target == null) return super.hitTest(result, position: position);
+    return result.addWithPaintOffset(
+      offset: position - target,
+      position: position,
+      hitTest: (result, position) => super.hitTest(result, position: position),
+    );
   }
 }
 
