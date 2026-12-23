@@ -1202,45 +1202,78 @@ class _PlayerFacets extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            if (hasCountry) ...[
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: FederationFlag(
-                  federation: country,
-                  width: 17,
-                  height: 12,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+      child: _IdentityFacets(
+        country: country,
+        rating: rating == null ? null : '${rating.value}',
+        ratingLabel: rating?.label,
+        fideId: fideId,
+      ),
+    );
+  }
+}
+
+/// `flag NOR · 2839 · FIDE 1503014` on one line.
+class _IdentityFacets extends StatelessWidget {
+  const _IdentityFacets({
+    this.country,
+    this.rating,
+    this.ratingLabel,
+    this.fideId,
+  });
+
+  final String? country;
+  final String? rating;
+
+  /// The rating's time control, drawn as its mark.
+  final String? ratingLabel;
+  final String? fideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final country = this.country ?? '';
+    final fideId = this.fideId ?? '';
+    final hasCountry = country.isNotEmpty;
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (hasCountry) ...[
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: FederationFlag(
+                federation: country,
+                width: 17,
+                height: 12,
+                borderRadius: BorderRadius.circular(2),
               ),
-              TextSpan(text: '  ${country.toUpperCase()}'),
-            ],
-            if (rating != null) ...[
-              if (hasCountry) const TextSpan(text: '  ·  '),
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: _TempoIcon(label: rating.label, size: 13),
-              ),
-              TextSpan(text: ' ${rating.value}'),
-            ],
-            if (hasFide)
-              TextSpan(
-                text:
-                    '${hasCountry || rating != null ? '  ·  ' : ''}FIDE $fideId',
-                style: TextStyle(color: context.chessColors.hint),
-              ),
+            ),
+            TextSpan(text: '  ${country.toUpperCase()}'),
           ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: context.chessColors.secondary,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
+          if (rating != null) ...[
+            if (hasCountry) const TextSpan(text: '  ·  '),
+            if (ratingLabel case final label?) ...[
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: _TempoIcon(label: label, size: 13),
+              ),
+              const TextSpan(text: ' '),
+            ],
+            TextSpan(text: rating),
+          ],
+          if (fideId.isNotEmpty)
+            TextSpan(
+              text:
+                  '${hasCountry || rating != null ? '  ·  ' : ''}FIDE $fideId',
+              style: TextStyle(color: context.chessColors.hint),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -1511,24 +1544,22 @@ class _ChessEverLibraryMatches extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
-          child: Text(
-            'From ChessEver',
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontWeight: FontWeight.w800,
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: context.chessColors.divider),
             ),
           ),
+          child: const _TableHeaderLabel('From ChessEver'),
         ),
         Expanded(
           child: DesktopScrollHost(
-            child: ListView.separated(
+            child: ListView.builder(
               itemCount: players.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final player = players[index];
-                return _ChessEverPlayerResult(
+                return _ChessEverPlayerMatch(
                   player: player,
                   action: DesktopDialogButton(
                     label: 'Add & connect',
@@ -7211,6 +7242,74 @@ class _AddPlayerDialogState extends ConsumerState<_AddPlayerDialog> {
           ),
         );
       },
+    );
+  }
+}
+
+/// A ChessEver match in the Players list, on the same grid as a saved player.
+class _ChessEverPlayerMatch extends StatelessWidget {
+  const _ChessEverPlayerMatch({required this.player, required this.action});
+
+  final GamebasePlayer player;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = player.title?.trim() ?? '';
+    final country = player.fed.trim();
+    final fide = player.fideId.trim();
+    final rating = player.highestRating;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
+      ),
+      child: Row(
+        children: [
+          _FidePhotoAvatar(
+            fideId: int.tryParse(fide),
+            initials: _initials(player.displayName),
+            size: 42,
+            borderRadius: 21,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (title.isNotEmpty) ...[
+                      DesktopPlayerTitleChip(title: title, compact: true),
+                      const SizedBox(width: 7),
+                    ],
+                    Flexible(
+                      child: Text(
+                        player.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                _IdentityFacets(
+                  country: country,
+                  rating: rating == null ? null : '$rating',
+                  fideId: fide,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          action,
+        ],
+      ),
     );
   }
 }
