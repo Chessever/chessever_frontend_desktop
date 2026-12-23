@@ -1042,15 +1042,12 @@ class _CollectionsBar extends StatelessWidget {
         builder:
             (context, constraints) => Row(
               children: [
-                SizedBox(
-                  width: 28,
-                  child: Icon(
-                    Icons.auto_stories_outlined,
-                    size: 17,
-                    color: context.chessColors.accent,
-                  ),
+                Icon(
+                  Icons.auto_stories_outlined,
+                  size: 17,
+                  color: context.chessColors.accent,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 9),
                 if (insideAuthor) ...[
                   DesktopHeaderIconButton(
                     icon: Icons.arrow_back_rounded,
@@ -1353,12 +1350,21 @@ class _CatalogList extends HookConsumerWidget {
 
     return Container(
       color: context.chessColors.background,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CollectionCatalogHeader(sort: sort, onSort: onSort),
-          Expanded(child: body),
-        ],
+      // The table starts and ends on the page grid, under its toolbar.
+      child: LayoutBuilder(
+        builder:
+            (context, bounds) => Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: bounds.maxWidth < 620 ? 0 : PageGrid.gutter,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CollectionCatalogHeader(sort: sort, onSort: onSort),
+                  Expanded(child: body),
+                ],
+              ),
+            ),
       ),
     );
   }

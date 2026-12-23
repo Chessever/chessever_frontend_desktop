@@ -16075,14 +16075,22 @@ class LibraryHomeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: context.chessColors.panel,
-        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
-      ),
-      child: child,
+    return LayoutBuilder(
+      builder:
+          (context, bounds) => Container(
+            height: 48,
+            padding: EdgeInsets.symmetric(
+              horizontal: bounds.maxWidth < 620 ? 8 : PageGrid.gutter,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: context.chessColors.panel,
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.divider),
+              ),
+            ),
+            child: child,
+          ),
     );
   }
 }
