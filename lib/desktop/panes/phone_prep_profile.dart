@@ -413,18 +413,32 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     }
 
     final compact = short || _folded;
+    // The user's own profile page already shows this name above.
+    final named = widget.layout.embedded && _isOwnName(ref, player);
     return PhoneEventSwipe(
       tabs: tabs,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
+          if (!named) header,
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PhoneEventStrip(tabs: tabs),
+                if (named)
+                  Row(
+                    children: [
+                      Expanded(child: PhoneEventStrip(tabs: tabs)),
+                      PhoneEventButton(
+                        label: 'Profile options',
+                        icon: const Icon(Icons.more_horiz_rounded),
+                        onPress: _options,
+                      ),
+                    ],
+                  )
+                else
+                  PhoneEventStrip(tabs: tabs),
                 if (!compact &&
                     _section != PlayerProfileSection.events &&
                     (_section == PlayerProfileSection.overview || !fide))
