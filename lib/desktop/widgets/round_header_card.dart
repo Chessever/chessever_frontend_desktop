@@ -229,7 +229,7 @@ class _RoundHeaderCardState extends State<RoundHeaderCard> {
 }
 
 /// When a round starts, as its heading says it: "Today, 15:15", else the day
-/// ("Tue 22 Dec, 15:15"), with the year only when it is not this one. In the
+/// ("Tue Dec 22, 15:15"), with the year only when it is not this one. In the
 /// reader's time zone.
 String roundHeadingTime(DateTime? startsAt) {
   if (startsAt == null) return '';
@@ -247,7 +247,9 @@ String roundHeadingTime(DateTime? startsAt) {
     -1 => 'Yesterday',
     0 => 'Today',
     1 => 'Tomorrow',
-    _ => DateFormat(at.year == today.year ? 'EEE d MMM' : 'd MMM y').format(at),
+    _ => DateFormat(
+      at.year == today.year ? 'EEE MMM d' : 'MMM d, y',
+    ).format(at),
   };
   return '$day, $clock';
 }
