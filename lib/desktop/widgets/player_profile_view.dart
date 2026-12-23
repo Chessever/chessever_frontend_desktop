@@ -3674,7 +3674,10 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionTitle(title: title, subtitle: '$total completed games'),
+        _SectionTitle(
+          title: title,
+          subtitle: '${formatCompactCount(total)} completed games',
+        ),
         const SizedBox(height: 12),
         Row(
           children: [
@@ -3690,8 +3693,11 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
         const SizedBox(height: 10),
         Row(
           children: [
-            _MicroStat(label: 'Total games', value: '$total'),
-            const SizedBox(width: 14),
+            _MicroStat(
+              label: 'Score',
+              value: '${(stats.score * 100).toStringAsFixed(1)}%',
+            ),
+            const SizedBox(width: 16),
             if ((avgOpponentRating ?? 0) > 0)
               _MicroStat(label: 'Avg opponent', value: '$avgOpponentRating'),
             const Spacer(),
@@ -3719,15 +3725,16 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
 }
 
 class _ProfileResultDistribution extends StatelessWidget {
-  const _ProfileResultDistribution({required this.stats});
+  const _ProfileResultDistribution({required this.stats, this.height = 7});
 
   final ResultStatistics stats;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     if (stats.totalGames <= 0) {
       return Container(
-        height: 7,
+        height: height,
         decoration: BoxDecoration(
           color: context.chessColors.divider,
           borderRadius: BorderRadius.circular(999),
@@ -3737,7 +3744,7 @@ class _ProfileResultDistribution extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: SizedBox(
-        height: 7,
+        height: height,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -3774,19 +3781,18 @@ class _RecentFormStrip extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'FORM',
+          'Form',
           style: TextStyle(
-            color: context.chessColors.muted,
-            fontSize: 9,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.55,
+            color: context.chessColors.metadata,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(width: 7),
         for (final result in form) ...[
           Container(
-            width: 8,
-            height: 8,
+            width: 9,
+            height: 9,
             decoration: BoxDecoration(
               color:
                   result >= 0.75
@@ -3830,7 +3836,7 @@ class _ResultPill extends StatelessWidget {
           message: selected ? 'Clear result filter' : 'Filter games by $label',
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             decoration: BoxDecoration(
               color: color.withValues(
                 alpha:
@@ -3838,7 +3844,7 @@ class _ResultPill extends StatelessWidget {
                         ? (selected ? .12 : .06)
                         : (selected ? .2 : .12),
               ),
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: color.withValues(alpha: selected ? 0.72 : 0.4),
               ),
@@ -3853,9 +3859,9 @@ class _ResultPill extends StatelessWidget {
                       '${(pct * 100).toStringAsFixed(1)}%',
                       style: TextStyle(
                         color: color,
-                        fontSize: 16,
+                        fontSize: 18,
                         height: 1,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -3867,17 +3873,17 @@ class _ResultPill extends StatelessWidget {
                           label,
                           style: TextStyle(
                             color: context.chessColors.secondary,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         Text(
-                          '$value',
+                          formatCompactCount(value),
                           style: TextStyle(
                             color: context.chessColors.foreground,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -4003,8 +4009,9 @@ class _ColorCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: isWhite ? Colors.white : Colors.black,
                         shape: BoxShape.circle,
+                        // The white disc needs an edge on a light panel too.
                         border:
-                            isWhite
+                            isWhite && !context.chessColors.isLight
                                 ? null
                                 : Border.all(
                                   color: context.chessColors.foreground
@@ -4017,42 +4024,63 @@ class _ColorCard extends StatelessWidget {
                       isWhite ? 'As White' : 'As Black',
                       style: TextStyle(
                         color: context.chessColors.foreground,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${formatCompactCount(games)} games',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.chessColors.metadata,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
                     Text(
                       '${(score * 100).toStringAsFixed(0)}%',
                       style: TextStyle(
-                        color: context.chessColors.accent,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        color: context.chessColors.foreground,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
+                _ProfileResultDistribution(
+                  stats: ResultStatistics(
+                    totalGames: games,
+                    wins: wins,
+                    draws: draws,
+                    losses: losses,
+                  ),
+                  height: 5,
+                ),
+                const SizedBox(height: 9),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
+                  spacing: 14,
+                  runSpacing: 4,
                   children: [
-                    _MicroStat(label: 'Games', value: '$games'),
                     _MicroStat(
-                      label: 'W',
-                      value: '$wins',
+                      label: 'Won',
+                      value: formatCompactCount(wins),
                       color: context.chessColors.accent,
                     ),
                     _MicroStat(
-                      label: 'D',
-                      value: '$draws',
+                      label: 'Draw',
+                      value: formatCompactCount(draws),
                       color: context.chessColors.draw,
                     ),
                     _MicroStat(
-                      label: 'L',
-                      value: '$losses',
+                      label: 'Lost',
+                      value: formatCompactCount(losses),
                       color: context.chessColors.error,
                     ),
                   ],
@@ -4080,19 +4108,18 @@ class _MicroStat extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            color: context.chessColors.muted,
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
+            color: context.chessColors.metadata,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
           ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 5),
         Text(
           value,
           style: TextStyle(
             color: color ?? context.chessColors.foreground,
             fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -4464,7 +4491,7 @@ class _SectionTitle extends StatelessWidget {
           title,
           style: TextStyle(
             color: context.chessColors.foreground,
-            fontSize: 13,
+            fontSize: 14.5,
             fontWeight: FontWeight.w700,
             letterSpacing: -0.1,
           ),
@@ -4474,8 +4501,8 @@ class _SectionTitle extends StatelessWidget {
           Text(
             subtitle!,
             style: TextStyle(
-              color: context.chessColors.muted,
-              fontSize: 11,
+              color: context.chessColors.metadata,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
           ),
