@@ -13527,33 +13527,40 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _DatabaseWorkspaceHeader(
-                kind: iconKind,
-                title: args.title,
-                subtitle: '${all.length} ${all.length == 1 ? 'game' : 'games'}',
-                badge:
-                    args.isSubscribed ? 'Subscribed database' : 'My database',
-                trailing:
-                    !args.isSubscribed &&
-                            publicationFolder != null &&
-                            libraryFolderCanPublish(publicationFolder)
-                        ? DesktopDialogIconButton(
-                          icon: Icons.publish_rounded,
-                          tooltip: 'Publish / edit collection',
-                          onPress:
-                              () => showLibraryBookDialog(
-                                context,
-                                folder: publicationFolder,
-                              ),
-                        )
-                        : null,
-              ),
-              _DatabaseWorkspaceToolbar(
-                controller: searchController,
-                focusNode: searchFocusNode,
-                hintText: 'Players, events, openings, ECO',
-                onSearchChanged: (v) => query.value = v,
-                onSearchClear: () => query.value = '',
+              _DatabaseWorkspaceTop(
+                header:
+                    (controls) => _DatabaseWorkspaceHeader(
+                      controls: controls,
+                      kind: iconKind,
+                      title: args.title,
+                      subtitle:
+                          '${all.length} ${all.length == 1 ? 'game' : 'games'}',
+                      badge:
+                          args.isSubscribed
+                              ? 'Subscribed database'
+                              : 'My database',
+                      trailing:
+                          !args.isSubscribed &&
+                                  publicationFolder != null &&
+                                  libraryFolderCanPublish(publicationFolder)
+                              ? DesktopDialogIconButton(
+                                icon: Icons.publish_rounded,
+                                tooltip: 'Publish / edit collection',
+                                onPress:
+                                    () => showLibraryBookDialog(
+                                      context,
+                                      folder: publicationFolder,
+                                    ),
+                              )
+                              : null,
+                    ),
+                toolbar: _DatabaseWorkspaceToolbar(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  hintText: 'Players, events, openings, ECO',
+                  onSearchChanged: (v) => query.value = v,
+                  onSearchClear: () => query.value = '',
+                ),
               ),
             ],
           ),
@@ -14019,31 +14026,35 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _DatabaseWorkspaceHeader(
-                kind: _DatabaseBoardIconKind.twic,
-                title: 'ChessEver',
-                subtitle: subtitle,
-                badge: 'System database',
-              ),
-              _DatabaseWorkspaceToolbar(
-                controller: searchController,
-                focusNode: searchFocusNode,
-                hintText: 'Players, events, openings, ECO',
-                searchMaxWidth: kDatabaseSearchFieldWidth,
-                onSearchChanged: onSearchChanged,
-                onSearchClear: () {
-                  debounce.value?.cancel();
-                  searchQuery.value = '';
-                },
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    advancedButton,
-                    if (!advanced.isActive) ...[
-                      const SizedBox(width: 8),
-                      filtersButton,
+              _DatabaseWorkspaceTop(
+                header:
+                    (controls) => _DatabaseWorkspaceHeader(
+                      controls: controls,
+                      kind: _DatabaseBoardIconKind.twic,
+                      title: 'ChessEver',
+                      subtitle: subtitle,
+                      badge: 'System database',
+                    ),
+                toolbar: _DatabaseWorkspaceToolbar(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  hintText: 'Players, events, openings, ECO',
+                  searchMaxWidth: kDatabaseSearchFieldWidth,
+                  onSearchChanged: onSearchChanged,
+                  onSearchClear: () {
+                    debounce.value?.cancel();
+                    searchQuery.value = '';
+                  },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      advancedButton,
+                      if (!advanced.isActive) ...[
+                        const SizedBox(width: 8),
+                        filtersButton,
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               if (advanced.isActive)
@@ -14169,6 +14180,7 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
     this.trailing,
     this.icon = Icons.table_chart_outlined,
     this.kind,
+    this.controls,
   });
 
   final String title;
@@ -14180,10 +14192,13 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
   /// Shows the icon this database has in Library Home, instead of [icon].
   final _DatabaseBoardIconKind? kind;
 
+  /// The search row, when it shares the title's line.
+  final Widget? controls;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 18, 14),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
       child: Row(
         children: [
           if (kind case final kind?)
@@ -14256,11 +14271,39 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
               ],
             ),
           ),
+          if (controls != null) ...[const SizedBox(width: 20), controls!],
           if (trailing != null) ...[const SizedBox(width: 12), trailing!],
         ],
       ),
     );
   }
+}
+
+/// The width from which the search row shares the title's line.
+const double _kDatabaseWorkspaceOneRowWidth = 900.0;
+
+/// A database's title and search: one row where there is room, two where
+/// there is not.
+class _DatabaseWorkspaceTop extends StatelessWidget {
+  const _DatabaseWorkspaceTop({required this.header, required this.toolbar});
+
+  final Widget Function(Widget? controls) header;
+  final _DatabaseWorkspaceToolbar toolbar;
+
+  @override
+  Widget build(BuildContext context) => BucketedLayoutBuilder<bool>(
+    bucket:
+        (constraints) => constraints.maxWidth >= _kDatabaseWorkspaceOneRowWidth,
+    builder:
+        (context, oneRow) =>
+            oneRow
+                ? header(toolbar.inline())
+                : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [header(null), toolbar],
+                ),
+  );
 }
 
 class _DatabaseWorkspaceToolbar extends StatelessWidget {
@@ -14287,15 +14330,26 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
   /// left instead of the field filling the row.
   final double? searchMaxWidth;
 
+  Widget _field() => DesktopSearchField(
+    controller: controller,
+    focusNode: focusNode,
+    hintText: hintText,
+    onChanged: onSearchChanged,
+    onClear: onSearchClear,
+  );
+
+  /// The same controls without the row's own padding, for the title's line.
+  Widget inline() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(width: kDatabaseSearchFieldWidth, child: _field()),
+      if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    final field = DesktopSearchField(
-      controller: controller,
-      focusNode: focusNode,
-      hintText: hintText,
-      onChanged: onSearchChanged,
-      onClear: onSearchClear,
-    );
+    final field = _field();
     final maxWidth = searchMaxWidth;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 18, 10),
