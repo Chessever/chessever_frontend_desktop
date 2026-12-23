@@ -3653,7 +3653,7 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
       _ResultPill(
         label: 'Won',
         value: stats.wins,
-        color: context.chessColors.accent,
+        color: context.chessColors.statusGreen,
         pct: winPct,
         selected: selected == PlayerResultFilter.win,
         onTap: () => onSelect(PlayerResultFilter.win),
@@ -3756,7 +3756,7 @@ class _ProfileResultDistribution extends StatelessWidget {
             if (stats.wins > 0)
               Expanded(
                 flex: stats.wins,
-                child: ColoredBox(color: context.chessColors.accent),
+                child: ColoredBox(color: context.chessColors.statusGreen),
               ),
             if (stats.draws > 0)
               Expanded(
@@ -3801,7 +3801,7 @@ class _RecentFormStrip extends StatelessWidget {
             decoration: BoxDecoration(
               color:
                   result >= 0.75
-                      ? context.chessColors.accent
+                      ? context.chessColors.statusGreen
                       : (result <= 0.25
                           ? context.chessColors.error
                           : const Color(0xFF747B8D)),
@@ -4076,7 +4076,7 @@ class _ColorCard extends StatelessWidget {
                     _MicroStat(
                       label: 'Won',
                       value: formatCompactCount(wins),
-                      color: context.chessColors.accent,
+                      color: context.chessColors.statusGreen,
                     ),
                     _MicroStat(
                       label: 'Draw',
@@ -4451,7 +4451,7 @@ class _OpeningResultBar extends StatelessWidget {
             if (stat.wins > 0)
               Expanded(
                 flex: stat.wins,
-                child: ColoredBox(color: context.chessColors.accent),
+                child: ColoredBox(color: context.chessColors.statusGreen),
               ),
             if (stat.draws > 0)
               Expanded(

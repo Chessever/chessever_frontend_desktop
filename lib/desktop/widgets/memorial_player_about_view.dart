@@ -333,7 +333,7 @@ class _RecordPanel extends StatelessWidget {
           Row(
             children: [
               for (final (label, count, color) in [
-                ('Wins', stats.wins, context.chessColors.accent),
+                ('Wins', stats.wins, context.chessColors.statusGreen),
                 ('Draws', stats.draws, context.chessColors.draw),
                 ('Losses', stats.losses, context.chessColors.error),
               ])
@@ -428,7 +428,7 @@ class _RecordBar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (count, color) in [
-              (wins, context.chessColors.accent),
+              (wins, context.chessColors.statusGreen),
               (draws, const Color(0xFF6D7487)),
               (losses, context.chessColors.error),
             ])
