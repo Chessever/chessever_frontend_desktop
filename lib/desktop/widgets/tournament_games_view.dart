@@ -2190,12 +2190,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
     final gridDelegate =
         layout == DesktopCardLayout.grid
-            ? SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              mainAxisSpacing: metrics.spacing,
-              crossAxisSpacing: metrics.spacing,
-              childAspectRatio: 0.95,
-            )
+            ? DesktopBoardCardGridDelegate(crossAxisCount: crossAxisCount)
             : SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
               mainAxisSpacing: metrics.spacing,

@@ -8570,12 +8570,7 @@ class _GamesGrid extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             addAutomaticKeepAlives: false,
             itemCount: rows.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 0.95,
-            ),
+            gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
             itemBuilder: (context, i) {
               final a = rows[i];
               return LibraryGameContextMenu(
@@ -11979,12 +11974,7 @@ class _TwicGamesGrid extends StatelessWidget {
           physics: const DesktopScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           itemCount: itemCount,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 0.95,
-          ),
+          gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
           itemBuilder: (context, i) {
             if (i >= state.games.length) {
               return const _TwicLoadingMoreRow();

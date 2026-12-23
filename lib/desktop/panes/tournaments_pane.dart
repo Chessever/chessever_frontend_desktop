@@ -3931,7 +3931,9 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
   int _eventPageStrideFor(DesktopCardLayout layout) {
     final viewport =
         _scroll.hasClients ? _scroll.position.viewportDimension : 0.0;
-    final rowExtent = _ForYouEventSection._rowHeightFor(layout) + 28.0;
+    final rowExtent =
+        DesktopForYouStripLayout.heightFor(layout, available: _gameAreaWidth) +
+        _ForYouEventSection.rowGap;
     return eventGameCardPageStrideForViewport(
       viewportExtent: viewport,
       rowExtent: rowExtent,
@@ -3940,19 +3942,20 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
     );
   }
 
+  /// Width of the games beside an event card. Read at key time. Passing the
+  /// pane width in as a widget field rebuilt the whole feed on every resize
+  /// frame just for keyboard navigation.
+  double get _gameAreaWidth =>
+      ((context.size?.width ?? 0.0) -
+              40 -
+              _ForYouEventSection.eventCardWidth -
+              _ForYouEventSection.eventToGamesGap)
+          .clamp(0.0, double.infinity)
+          .toDouble();
+
   int _gameColumnCountFor(DesktopCardLayout layout, GroupEventCardModel event) {
-    // Read at key time. Passing the pane width in as a widget field rebuilt
-    // the whole feed on every resize frame just for keyboard navigation.
-    final paneWidth = context.size?.width ?? 0.0;
-    final gameAreaWidth =
-        (paneWidth -
-                40 -
-                _ForYouEventSection.eventCardWidth -
-                _ForYouEventSection.eventToGamesGap)
-            .clamp(0.0, double.infinity)
-            .toDouble();
     return DesktopForYouStripLayout.compute(
-      available: gameAreaWidth,
+      available: _gameAreaWidth,
       gameCount: _gameCountFor(event),
       layout: layout,
     ).columns;
@@ -4668,6 +4671,9 @@ class _ForYouEventSection extends ConsumerWidget {
   static const double eventCardWidth = 280;
   static const double eventToGamesGap = 18;
 
+  /// Space between one event's row and the next.
+  static const double rowGap = 28;
+
   final GroupEventCardModel event;
   final bool readOnlyPresentation;
   final SignedOutEventsPresentationData? presentationData;
@@ -4795,27 +4801,34 @@ class _ForYouEventSection extends ConsumerWidget {
     }
 
     final row = Padding(
-      padding: EdgeInsets.only(top: isFirst ? 0 : 28),
-      child: SizedBox(
-        height: _rowHeightFor(layout),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            KeyedSubtree(
-              key: eventItemKey,
-              child: SizedBox(
-                width: eventCardWidth,
-                child: _ForYouEventSummaryCard(
-                  event: event,
-                  selected: selection?.isEvent ?? false,
-                  onOpen: onOpen,
-                ),
+      padding: EdgeInsets.only(top: isFirst ? 0 : rowGap),
+      child: LayoutBuilder(
+        builder:
+            (context, constraints) => SizedBox(
+              height: DesktopForYouStripLayout.heightFor(
+                layout,
+                available:
+                    constraints.maxWidth - eventCardWidth - eventToGamesGap,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  KeyedSubtree(
+                    key: eventItemKey,
+                    child: SizedBox(
+                      width: eventCardWidth,
+                      child: _ForYouEventSummaryCard(
+                        event: event,
+                        selected: selection?.isEvent ?? false,
+                        onOpen: onOpen,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: eventToGamesGap),
+                  Expanded(child: games),
+                ],
               ),
             ),
-            const SizedBox(width: eventToGamesGap),
-            Expanded(child: games),
-          ],
-        ),
       ),
     );
 
@@ -4825,10 +4838,6 @@ class _ForYouEventSection extends ConsumerWidget {
       animatedEventIds: animatedEventIds,
       child: row,
     );
-  }
-
-  static double _rowHeightFor(DesktopCardLayout layout) {
-    return DesktopForYouStripLayout.heightFor(layout);
   }
 }
 
@@ -5271,7 +5280,7 @@ int _forYouGamesPerGroupPanel(double maxHeight, DesktopCardLayout layout) {
   final rowHeight =
       maxHeight.isFinite
           ? maxHeight
-          : _ForYouEventSection._rowHeightFor(layout);
+          : DesktopForYouStripLayout.heightFor(layout);
   final metrics = DesktopGameCardsFlow.metricsFor(DesktopCardLayout.compact);
   final available =
       rowHeight - _kForYouGroupHeaderHeight - _kForYouGroupHeaderGap;

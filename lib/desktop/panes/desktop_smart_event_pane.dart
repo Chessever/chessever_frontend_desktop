@@ -23,7 +23,7 @@ import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart'
-    show DesktopCardLayout;
+    show DesktopBoardCardGridDelegate, DesktopCardLayout;
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -560,11 +560,9 @@ class _DesktopSmartEventPaneState extends ConsumerState<DesktopSmartEventPane>
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: gutter),
                   sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate: DesktopBoardCardGridDelegate(
                       crossAxisCount: columns,
-                      mainAxisSpacing: spacing,
-                      crossAxisSpacing: spacing,
-                      childAspectRatio: 0.95,
+                      spacing: spacing,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {

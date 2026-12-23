@@ -810,14 +810,15 @@ class _DesktopRankingGrid extends StatelessWidget {
               crossAxisCount: columns,
               mainAxisSpacing: metrics.spacing,
               crossAxisSpacing: metrics.spacing,
-              childAspectRatio: .95,
               mainAxisExtent:
-                  layout == DesktopCardLayout.grid
-                      ? null
-                      : metrics.tileHeight +
-                          (layout == DesktopCardLayout.compact
-                              ? _RankedGamesViewState._metaHeight
-                              : 0),
+                  DesktopGameCardsFlow.cellHeightFor(
+                    layout,
+                    constraints.crossAxisExtent,
+                    columns,
+                  ) +
+                  (layout == DesktopCardLayout.compact
+                      ? _RankedGamesViewState._metaHeight
+                      : 0),
             ),
             delegate: delegate,
           );

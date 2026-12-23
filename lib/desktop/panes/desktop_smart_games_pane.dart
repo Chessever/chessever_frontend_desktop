@@ -1493,11 +1493,8 @@ class _SmartGamesLoadingSkeleton extends StatelessWidget {
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate: DesktopBoardCardGridDelegate(
                       crossAxisCount: columns,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 0.95,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) => const _SmartSkeletonGameCard(),
@@ -1514,11 +1511,8 @@ class _SmartGamesLoadingSkeleton extends StatelessWidget {
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate: DesktopBoardCardGridDelegate(
                       crossAxisCount: columns,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 0.95,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) => const _SmartSkeletonGameCard(),

@@ -27,9 +27,14 @@ class DesktopForYouStripLayout {
       layout == DesktopCardLayout.list ? 5 : 2;
 
   /// Keep every preview inside the adjacent event card's height. List rows
-  /// sit in one panel, so its padding and edge count too.
-  static double heightFor(DesktopCardLayout layout) {
-    if (layout == DesktopCardLayout.grid) return 292;
+  /// sit in one panel, so its padding and edge count too. A row of boards is
+  /// as tall as a board card is at the width the strip ([available]) gives it.
+  static double heightFor(DesktopCardLayout layout, {double available = 0}) {
+    if (layout == DesktopCardLayout.grid) {
+      return desktopBoardCardHeight(
+        compute(available: available, gameCount: 1).cardWidth,
+      );
+    }
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
     final rows = rowsFor(layout);
     // The panel's edge is painted, not laid out, so only its padding counts.
