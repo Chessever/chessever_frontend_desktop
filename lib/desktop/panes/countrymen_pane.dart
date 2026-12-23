@@ -1,5 +1,4 @@
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
-import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 
 import 'dart:async';
@@ -18,13 +17,12 @@ import 'package:motor/motor.dart';
 
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
-import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
-import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
+import 'package:chessever/desktop/widgets/desktop_player_card.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -45,7 +43,6 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/providers/event_favorite_players_provider.dart';
@@ -59,12 +56,9 @@ import 'package:chessever/screens/countrymen/tabs/countrymen_players_tab.dart';
 import 'package:chessever/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
-import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
-import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
@@ -1102,281 +1096,46 @@ class _CountrymenPlayersListState
     return ListKeyboardScrollFocus(
       controller: _scrollController,
       step: 72,
-      child: ListView.builder(
+      child: CustomScrollView(
         controller: _scrollController,
         physics: const DesktopScrollPhysics(),
-        padding: PageGrid.sides(context, bottom: 24),
-        itemCount: players.length + (widget.state.isLoading ? 1 : 0),
-        itemBuilder: (context, i) {
-          if (i >= players.length) return const _InlineLoader();
-          final player = players[i];
-          final favorite =
-              (player.fideId != null &&
-                  widget.favoriteIds.contains(player.fideId)) ||
-              widget.favoriteNames.contains(player.name.trim().toLowerCase());
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _CountryPlayerTile(
-              player: player,
-              isFavorite: favorite,
-              onFavoriteTap:
-                  () => setDesktopPlayerFavorite(
-                    context,
-                    ref,
-                    favorite: !favorite,
-                    playerName: player.name,
-                    fideId: player.fideId?.toString(),
-                    countryCode: player.countryCode,
-                    rating: player.score,
-                    title: player.title,
-                    gamebasePlayerId: player.gamebasePlayerId,
-                    memorialSourceIdentity: player.memorialSourceIdentity,
-                    memorialRouteId: player.memorialRouteId,
-                  ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-enum _PlayerContextAction { profile, favorite }
-
-class _CountryPlayerTile extends ConsumerStatefulWidget {
-  const _CountryPlayerTile({
-    required this.player,
-    required this.isFavorite,
-    required this.onFavoriteTap,
-  });
-
-  final PlayerStandingModel player;
-  final bool isFavorite;
-  final FutureOr<void> Function() onFavoriteTap;
-
-  @override
-  ConsumerState<_CountryPlayerTile> createState() => _CountryPlayerTileState();
-}
-
-class _CountryPlayerTileState extends ConsumerState<_CountryPlayerTile> {
-  bool _hovered = false;
-
-  void _open() {
-    _openProfile();
-  }
-
-  void _openProfile() {
-    final p = widget.player;
-    openPlayerProfile(
-      ref,
-      PlayerProfileArgs(
-        playerName: p.name,
-        fideId: p.fideId,
-        title: p.title,
-        federation: p.countryCode.trim().isEmpty ? null : p.countryCode.trim(),
-        rating: p.score > 0 ? p.score : null,
-        gamebasePlayerId: p.gamebasePlayerId,
-        memorialSourceIdentity: p.memorialSourceIdentity,
-        memorialRouteId: p.memorialRouteId,
-      ),
-    );
-  }
-
-  Future<void> _showContextMenu(Offset position) async {
-    final picked = await showDesktopContextMenu<_PlayerContextAction>(
-      context: context,
-      position: position,
-      width: 238,
-      entries: [
-        const DesktopContextMenuItem(
-          value: _PlayerContextAction.profile,
-          icon: Icons.person_outline_rounded,
-          label: 'Open profile',
-        ),
-        const DesktopContextMenuDivider(),
-        DesktopContextMenuItem(
-          value: _PlayerContextAction.favorite,
-          icon:
-              widget.isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-          label: widget.isFavorite ? 'Remove from favorites' : 'Add favorite',
-          destructive: widget.isFavorite,
-        ),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    switch (picked) {
-      case _PlayerContextAction.profile:
-        _openProfile();
-      case _PlayerContextAction.favorite:
-        await widget.onFavoriteTap();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final player = widget.player;
-    final fed = player.countryCode.trim();
-    final hasFed = fed.isNotEmpty && fed.toUpperCase() != 'FID';
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) {
-          if (!scrollHoverSuppressed && !_hovered) {
-            setState(() => _hovered = true);
-          }
-        },
-        onHover: (_) {
-          if (!scrollHoverSuppressed && !_hovered) {
-            setState(() => _hovered = true);
-          }
-        },
-        onExit: (_) {
-          if (_hovered) setState(() => _hovered = false);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _open,
-          onSecondaryTapDown:
-              (details) => unawaited(_showContextMenu(details.globalPosition)),
-          child: MotionCard(
-            borderRadius: 9,
-            // Same 140 ms ease as MotionCard's shadow so the fill, edge and
-            // shadow arrive together.
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color:
-                    _hovered
-                        ? context.chessColors.hover
-                        : context.chessColors.panel,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(
-                  color:
-                      _hovered
-                          ? context.chessColors.accent.withValues(alpha: 0.32)
-                          : context.chessColors.divider,
-                ),
-              ),
-              child: Row(
-                children: [
-                  _CountryPlayerAvatar(player: player),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            if (player.title != null &&
-                                player.title!.isNotEmpty) ...[
-                              DesktopPlayerTitleChip(
-                                title: player.title!,
-                                compact: true,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
-                              child: Text(
-                                player.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.chessColors.foreground,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            if (hasFed)
-                              _MiniChip(flag: fed, label: fed.toUpperCase()),
-                            if (player.score > 0)
-                              _MiniChip(
-                                icon: Icons.equalizer_rounded,
-                                label: player.score.toString(),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _FavoriteStarButton(
-                    active: widget.isFavorite,
-                    onTap: () => widget.onFavoriteTap(),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CountryPlayerAvatar extends StatelessWidget {
-  const _CountryPlayerAvatar({required this.player});
-
-  final PlayerStandingModel player;
-
-  @override
-  Widget build(BuildContext context) {
-    const size = 48.0;
-    final fed = player.countryCode.trim();
-    final hasFed = fed.isNotEmpty && fed.toUpperCase() != 'FID';
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: FutureBuilder<String?>(
-              future: FidePhotoService.getPhotoUrlOrNull(
-                player.fideId?.toString(),
-              ),
-              builder: (context, snap) {
-                return PlayerInitialsAvatar(
-                  photoUrl: fidePhotoRendition(
-                    snap.data,
-                    (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
-                  ),
-                  initials: _initials(player.name),
-                  size: size,
-                  borderRadius: 10,
+        slivers: [
+          SliverPadding(
+            padding: PageGrid.sides(context),
+            sliver: DesktopPlayerCardSliverGrid(
+              itemCount: players.length,
+              itemBuilder: (context, i) {
+                final player = players[i];
+                final favorite =
+                    (player.fideId != null &&
+                        widget.favoriteIds.contains(player.fideId)) ||
+                    widget.favoriteNames.contains(
+                      player.name.trim().toLowerCase(),
+                    );
+                return DesktopPlayerCard(
+                  player: player,
+                  isFavorite: favorite,
+                  onFavoriteTap:
+                      () => setDesktopPlayerFavorite(
+                        context,
+                        ref,
+                        favorite: !favorite,
+                        playerName: player.name,
+                        fideId: player.fideId?.toString(),
+                        countryCode: player.countryCode,
+                        rating: player.score,
+                        title: player.title,
+                        gamebasePlayerId: player.gamebasePlayerId,
+                        memorialSourceIdentity: player.memorialSourceIdentity,
+                        memorialRouteId: player.memorialRouteId,
+                      ),
                 );
               },
             ),
           ),
-          if (hasFed)
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                padding: const EdgeInsets.all(1.5),
-                decoration: BoxDecoration(
-                  color: context.chessColors.panel,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: FederationFlag(
-                  federation: fed,
-                  width: 18,
-                  height: 12,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
+          if (widget.state.isLoading)
+            const SliverToBoxAdapter(child: _InlineLoader()),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       ),
     );
@@ -1480,11 +1239,10 @@ class _FavoritePlayersHeart extends StatelessWidget {
 }
 
 class _MiniChip extends StatelessWidget {
-  const _MiniChip({required this.label, this.icon, this.flag, this.color});
+  const _MiniChip({required this.label, this.icon, this.color});
 
   final String label;
   final IconData? icon;
-  final String? flag;
   final Color? color;
 
   @override
@@ -1500,15 +1258,7 @@ class _MiniChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (flag != null) ...[
-            FederationFlag(
-              federation: flag!,
-              width: 14,
-              height: 10,
-              borderRadius: BorderRadius.circular(2),
-            ),
-            const SizedBox(width: 5),
-          ] else if (icon != null) ...[
+          if (icon != null) ...[
             Icon(icon, size: 10, color: color),
             const SizedBox(width: 4),
           ],
@@ -1525,23 +1275,6 @@ class _MiniChip extends StatelessWidget {
       ),
     );
   }
-}
-
-String _initials(String name) {
-  final parts = name.split(',');
-  if (parts.length > 1) {
-    final last = parts[0].trim();
-    final first = parts[1].trim();
-    return '${last.isNotEmpty ? last[0] : ''}'
-            '${first.isNotEmpty ? first[0] : ''}'
-        .toUpperCase();
-  }
-  final words = name.trim().split(RegExp(r'\s+'));
-  return words
-      .take(2)
-      .map((w) => w.isNotEmpty ? w[0] : '')
-      .join()
-      .toUpperCase();
 }
 
 class _InlineLoader extends StatelessWidget {

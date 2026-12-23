@@ -212,9 +212,9 @@ class _DesktopPlayerCardState extends ConsumerState<DesktopPlayerCard> {
                                 height: 1.2,
                               ),
                             ),
+                            const SizedBox(width: 10),
                           ],
                           if (p.score > 0) ...[
-                            const SizedBox(width: 10),
                             Text(
                               '${p.score}',
                               style: TextStyle(
