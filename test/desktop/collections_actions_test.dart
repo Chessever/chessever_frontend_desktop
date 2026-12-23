@@ -182,7 +182,6 @@ void main() {
       expect(reader.detailReads.length, 2);
       expect(container.read(collectionConfirmingProvider), isEmpty);
     });
-
   });
 
   group('a collection game is read, not taken', () {
@@ -284,24 +283,15 @@ void main() {
       expect(offered(excluded: {'book'}), ['own']);
     });
 
-    test('the share dialog offers the image and the GIF, never the PGN', () {
-      List<String> labels({required bool pgn}) => [
-        for (final action in boardShareActionDescriptors(
-          copyImage: () {},
-          generateGif: () {},
-          downloadImage: () {},
-          copyPgn: pgn ? () {} : null,
-        ))
-          action.label,
-      ];
-
-      expect(labels(pgn: true), contains('Copy PGN'));
-      expect(labels(pgn: false), isNot(contains('Copy PGN')));
-      expect(labels(pgn: false), [
-        'Copy Image',
-        'Generate GIF',
-        'Download PNG',
-      ]);
+    test('the share dialog offers the PGN only where it may be copied', () {
+      for (final pgn in [true, false]) {
+        final actions = boardShareActions(
+          allowPgnCopy: pgn,
+          copyLevel: CollectionCopyLevel.full,
+        );
+        expect(actions, contains(BoardShareAction.image));
+        expect(actions.contains(BoardShareAction.pgn), pgn);
+      }
     });
   });
 }
