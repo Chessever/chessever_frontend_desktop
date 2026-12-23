@@ -665,7 +665,11 @@ class _StatsBody extends StatelessWidget {
                           for (final opening in snapshot.openings)
                             _ResultsRow(
                               wide: wide,
-                              title: _openingTitle(opening),
+                              code: opening.eco.trim(),
+                              title:
+                                  opening.name?.trim().isNotEmpty == true
+                                      ? opening.name!.trim()
+                                      : 'Unknown opening',
                               tally: opening.tally,
                               tooltip: 'Show games with ${opening.eco}',
                               onTap:
@@ -1380,6 +1384,7 @@ class _ResultHeadings extends StatelessWidget {
 class _ResultsRow extends StatelessWidget {
   const _ResultsRow({
     required this.wide,
+    this.code,
     required this.title,
     required this.tally,
     required this.tooltip,
@@ -1388,6 +1393,9 @@ class _ResultsRow extends StatelessWidget {
   });
 
   final bool wide;
+
+  /// An opening's ECO code, in a column of its own.
+  final String? code;
   final String title;
   final PlayerResultTally tally;
   final String tooltip;
@@ -1402,7 +1410,19 @@ class _ResultsRow extends StatelessWidget {
     final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: _Bleed.by, vertical: 10),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (code case final code?)
+            SizedBox(
+              width: 44,
+              child: Text(
+                code,
+                maxLines: 1,
+                style: _numberStyle(
+                  context,
+                ).copyWith(color: context.chessColors.secondary),
+              ),
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1514,13 +1534,6 @@ class _ResultCounts extends StatelessWidget {
       style: _captionStyle(context),
     );
   }
-}
-
-String _openingTitle(PlayerOpeningStat opening) {
-  final name = opening.name?.trim();
-  final eco = opening.eco.trim();
-  if (name != null && name.isNotEmpty) return '$eco  $name';
-  return '$eco  Unknown opening';
 }
 
 // ---------------------------------------------------------------------------
