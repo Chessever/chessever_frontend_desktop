@@ -210,9 +210,7 @@ class EventDirectoryCard extends StatelessWidget {
                       height: 1.25,
                     ),
                   ),
-                  // Dates and status sit on one line across the row.
-                  const Spacer(),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   Text(
                     [
                       if (_dateRange(card) case final dates?) dates,
