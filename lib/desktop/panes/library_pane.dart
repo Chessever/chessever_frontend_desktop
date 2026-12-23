@@ -7411,7 +7411,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.chessColors.muted,
+                      color: context.chessColors.metadata,
                       fontSize: 11,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -12061,11 +12061,16 @@ class _TwicGamesTable extends StatelessWidget {
                       constraints.maxWidth >= _kPreviewDetailColumnsMinWidth;
                   final showDate =
                       constraints.maxWidth >= _kPreviewDateColumnMinWidth;
+                  final playerWidth =
+                      showDetails
+                          ? _previewPlayerColumnWidth(constraints.maxWidth)
+                          : null;
                   return Column(
                     children: [
                       _TwicTableHeader(
                         showDetails: showDetails,
                         showDate: showDate,
+                        playerWidth: playerWidth,
                       ),
                       Divider(height: 1, color: context.chessColors.divider),
                       Expanded(
@@ -12097,6 +12102,7 @@ class _TwicGamesTable extends StatelessWidget {
                                 game: game,
                                 showDetails: showDetails,
                                 showDate: showDate,
+                                playerWidth: playerWidth,
                                 selected:
                                     (selectedGameIds?.contains(game.gameId) ??
                                         false) ||
@@ -12129,6 +12135,11 @@ class _TwicGamesTable extends StatelessWidget {
 const int _kPreviewColWhite = 6;
 const int _kPreviewColBlack = 6;
 const int _kPreviewColEvent = 3;
+
+/// The widest a player column gets beside the Event column: room for a long
+/// name, its title and rating. Event takes the width left over.
+const double _kPreviewColPlayerMax = 320.0;
+const double _kPreviewColPlayerShare = 0.4;
 const double _kPreviewColResult = 48.0;
 const double _kPreviewColEco = 52.0;
 const double _kPreviewColDate = 82.0;
@@ -12148,11 +12159,34 @@ const EdgeInsets _kPreviewTableCellPadding = EdgeInsets.fromLTRB(
   10,
 );
 
+/// Each player column's width in a table [tableWidth] wide that shows Event.
+double _previewPlayerColumnWidth(double tableWidth) {
+  final shared =
+      tableWidth -
+      _kPreviewTableCellPadding.horizontal -
+      _kPreviewColResult -
+      _kPreviewColEco -
+      _kPreviewColDate -
+      _kPreviewColGap * 5;
+  return math.min(_kPreviewColPlayerMax, shared * _kPreviewColPlayerShare);
+}
+
+/// A player column: [width] wide, or its flex share without one.
+Widget _previewPlayerColumn({required double? width, required Widget child}) =>
+    width == null
+        ? Expanded(flex: _kPreviewColWhite, child: child)
+        : SizedBox(width: width, child: child);
+
 class _TwicTableHeader extends StatelessWidget {
-  const _TwicTableHeader({this.showDetails = true, this.showDate = true});
+  const _TwicTableHeader({
+    this.showDetails = true,
+    this.showDate = true,
+    this.playerWidth,
+  });
 
   final bool showDetails;
   final bool showDate;
+  final double? playerWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -12188,14 +12222,14 @@ class _TwicTableHeader extends StatelessWidget {
       color: context.chessColors.hover.withValues(alpha: 0.4),
       child: Row(
         children: [
-          Expanded(flex: _kPreviewColWhite, child: label('White')),
+          _previewPlayerColumn(width: playerWidth, child: label('White')),
           const SizedBox(width: _kPreviewColGap),
           SizedBox(
             width: _kPreviewColResult,
             child: Center(child: label('Result')),
           ),
           const SizedBox(width: _kPreviewColGap),
-          Expanded(flex: _kPreviewColBlack, child: label('Black')),
+          _previewPlayerColumn(width: playerWidth, child: label('Black')),
           const SizedBox(width: _kPreviewColGap),
           if (showDetails) ...[
             Expanded(flex: _kPreviewColEvent, child: label('Event')),
@@ -12222,6 +12256,7 @@ class _TwicTableRow extends StatefulWidget {
     required this.game,
     required this.showDetails,
     this.showDate = true,
+    this.playerWidth,
     required this.selected,
     this.onRangeSelect,
     required this.onTap,
@@ -12232,6 +12267,7 @@ class _TwicTableRow extends StatefulWidget {
   final GamesTourModel game;
   final bool showDetails;
   final bool showDate;
+  final double? playerWidth;
   final bool selected;
   final VoidCallback? onRangeSelect;
   final VoidCallback onTap;
@@ -12358,8 +12394,8 @@ class _TwicTableRowState extends State<_TwicTableRow>
   ) {
     return Row(
       children: [
-        Expanded(
-          flex: _kPreviewColWhite,
+        _previewPlayerColumn(
+          width: widget.playerWidth,
           child: _PlayerCell(
             name: game.whitePlayer.displayName,
             federation: game.whitePlayer.federation,
@@ -12374,8 +12410,8 @@ class _TwicTableRowState extends State<_TwicTableRow>
         const SizedBox(width: _kPreviewColGap),
         SizedBox(width: _kPreviewColResult, child: _ResultPill(result: result)),
         const SizedBox(width: _kPreviewColGap),
-        Expanded(
-          flex: _kPreviewColBlack,
+        _previewPlayerColumn(
+          width: widget.playerWidth,
           child: _PlayerCell(
             name: game.blackPlayer.displayName,
             federation: game.blackPlayer.federation,
@@ -12390,7 +12426,6 @@ class _TwicTableRowState extends State<_TwicTableRow>
         const SizedBox(width: _kPreviewColGap),
         if (widget.showDetails) ...[
           Expanded(
-            flex: _kPreviewColEvent,
             child: Text(
               game.tourId,
               maxLines: 1,
