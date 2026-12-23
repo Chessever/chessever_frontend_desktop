@@ -7392,7 +7392,7 @@ class _LocalMiniPreviewTableRowState extends State<_LocalMiniPreviewTableRow>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.chessColors.foreground,
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                     ),
                   ),
@@ -12446,7 +12446,7 @@ class _TwicTableRowState extends State<_TwicTableRow>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: context.chessColors.foreground,
+                color: context.chessColors.secondary,
                 fontSize: 12,
               ),
             ),
