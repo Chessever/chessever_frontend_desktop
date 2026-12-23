@@ -353,6 +353,17 @@ List<String> _ideas(GiftCardFront front, DateTime day) => switch (front) {
   ],
 };
 
+/// Which suggestion [message] is, or null for the buyer's own words.
+int? _suggested(String message) {
+  if (message.isEmpty) return null;
+  final today = DateTime.now();
+  for (final front in GiftCardFront.values) {
+    final index = _ideas(front, today).indexOf(message);
+    if (index >= 0) return index;
+  }
+  return null;
+}
+
 List<String> _texts(GiftDraft draft) => [
   draft.recipientName,
   draft.recipientEmail,
@@ -535,8 +546,8 @@ class _GiftComposer extends HookConsumerWidget {
         KeyedSubtree(key: anchors[field], child: child);
 
     // Offered only while it cannot replace the buyer's own words.
-    final idea = _allIdeas.indexOf(message.text);
-    final canSuggest = message.text.trim().isEmpty || idea >= 0;
+    final canSuggest =
+        message.text.trim().isEmpty || _suggested(message.text) != null;
     void suggest() {
       final next = ideas[(ideas.indexOf(message.text) + 1) % ideas.length];
       message.value = TextEditingValue(
@@ -662,6 +673,13 @@ class _GiftComposer extends HookConsumerWidget {
           onSelect: (value) {
             if (submitting.value) return;
             picked.value = value;
+            // A suggestion follows the card; the buyer's own words stay.
+            if (_suggested(message.text) case final index?) {
+              final arrival =
+                  (value == GiftMoment.otherDay ? otherDay.value : null) ??
+                  moments[value]!;
+              message.text = _ideas(GiftCardFront.on(arrival), arrival)[index];
+            }
             clearError();
           },
         ),
@@ -829,11 +847,6 @@ class _GiftComposer extends HookConsumerWidget {
     );
   }
 }
-
-final _allIdeas = [
-  for (final front in GiftCardFront.values)
-    ..._ideas(front, DateTime(2026, 12)),
-];
 
 /// Under the card: when it lands, and how else it can be given.
 class _Arrival extends StatelessWidget {
