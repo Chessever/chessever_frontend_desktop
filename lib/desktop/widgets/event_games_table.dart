@@ -684,10 +684,15 @@ class EventGamesTable extends ConsumerStatefulWidget {
 class _EventGamesTableState extends ConsumerState<EventGamesTable>
     with WidgetsBindingObserver {
   static const double _databaseScrollPrefetchExtent = 360;
-  static const double _databaseGameRowHeight = 46;
+  static const double _databaseGameRowHeight = 44;
 
-  /// A row and the 1 px above and below it: the step from one to the next.
-  static const double _databaseGameRowExtent = _databaseGameRowHeight + 2;
+  /// Above and below each row, so two games read apart and a game's two
+  /// players read together.
+  static const double _databaseGameRowGap = 3;
+
+  /// The step from one row to the next.
+  static const double _databaseGameRowExtent =
+      _databaseGameRowHeight + _databaseGameRowGap * 2;
   static const int _continuationInitialContextRadius = 30;
   static const int _continuationVisiblePageSize =
       _continuationInitialContextRadius * 2 + 1;
@@ -8486,7 +8491,10 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
         payload == null ? row : GameDragSource(payload: payload, child: row);
     return draggable(
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: _EventGamesTableState._databaseGameRowGap,
+        ),
         child: ClickCursor(
           child: MouseRegion(
             onEnter: (_) {
@@ -8553,7 +8561,7 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                 // name had half the rail and lost most of itself.
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 3,
+                  spacing: 1,
                   children: [
                     _playerLine(context, isWhite: true),
                     _playerLine(context, isWhite: false),
