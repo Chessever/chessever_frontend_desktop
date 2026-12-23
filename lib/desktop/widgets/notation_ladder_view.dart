@@ -12,6 +12,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:intl/intl.dart' show DateFormat;
+
+import 'package:chessever/desktop/events/event_artwork.dart';
+import 'package:chessever/desktop/events/event_tint.dart';
+import 'package:chessever/desktop/state/event_artwork_provider.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/desktop/widgets/commentary_symbol_shortcuts.dart';
@@ -26,6 +31,7 @@ import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
 import 'package:chessever/desktop/utils/notation_move_timing.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/services/board_cut_previous_moves.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
@@ -312,6 +318,7 @@ class NotationExportScope extends InheritedWidget {
 class NotationLadderView extends StatefulWidget {
   const NotationLadderView({
     super.key,
+    this.eventId,
     required this.game,
     required this.activePointer,
     required this.onJump,
@@ -358,6 +365,9 @@ class NotationLadderView extends StatefulWidget {
     this.positionArrowKeys = const <String>{},
     this.footer,
   });
+
+  /// The broadcast event the game belongs to, for its picture and colour.
+  final String? eventId;
 
   /// Optional external controller for the ladder/inline toggle. When
   /// supplied, the view's mode follows the notifier and any internal
@@ -1077,6 +1087,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                         fallbackEvent: widget.fallbackEvent,
                         fallbackRound: widget.fallbackRound,
                       ),
+                      eventId: widget.eventId,
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,
@@ -3813,11 +3824,12 @@ Color _notationMuted(BuildContext context) =>
         ? context.chessColors.muted
         : const Color(0xFF969CA7);
 
-class _Header extends StatelessWidget {
+class _Header extends ConsumerWidget {
   const _Header({
     required this.availableHeight,
     required this.metadata,
     required this.layout,
+    this.eventId,
     this.onSwitchLayout,
     this.trailing,
   });
@@ -3826,10 +3838,11 @@ class _Header extends StatelessWidget {
   final Widget? trailing;
   final NotationHeaderMetadata metadata;
   final NotationLayoutMode layout;
+  final String? eventId;
   final VoidCallback? onSwitchLayout;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final inline = layout == NotationLayoutMode.inline;
     final compact = _LadderSpacing.of(context).narrow;
     // Keep the layout control accessible when the explorer, engine
@@ -3838,49 +3851,86 @@ class _Header extends StatelessWidget {
     final singleLine = availableHeight < 122;
     final showTitle =
         metadata.hasAny || trailing != null || onSwitchLayout != null;
+    final id = eventId;
+    final image =
+        id == null || id.isEmpty || !showTitle
+            ? null
+            : ref.watch(
+              eventArtworkProvider(
+                id,
+              ).select((artwork) => artwork.valueOrNull?.imageUrl),
+            );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showTitle)
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 18,
-              vertical:
+          // The game stands in its event's light, as the event's own page does.
+          EventTintBuilder(
+            url: image,
+            width: _PgnMetadataHeader.artworkWidth,
+            builder: (context, tint) {
+              final colors = context.chessColors;
+              return AnimatedContainer(
+                duration:
+                    MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : DesktopMotion.revealDuration,
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 10 : 18,
                   singleLine
                       ? 2
                       : dense
                       ? 6
-                      : 16,
-            ),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: context.chessColors.divider),
-              ),
-            ),
-            child: Row(
-              spacing: 5,
-              children: [
-                Expanded(
-                  child: _PgnMetadataHeader(
-                    metadata: metadata,
-                    dense: dense,
-                    singleLine: singleLine,
-                  ),
+                      : 14,
+                  compact ? 6 : 12,
+                  singleLine
+                      ? 2
+                      : dense
+                      ? 6
+                      : 14,
                 ),
-                if (trailing != null) trailing!,
-                if (onSwitchLayout != null)
-                  DesktopHeaderIconButton(
-                    key: const ValueKey('notation-layout-toggle'),
-                    icon:
-                        inline
-                            ? Icons.view_column_outlined
-                            : Icons.notes_rounded,
-                    message: inline ? 'Column notation' : 'Inline notation',
-                    unboxed: true,
-                    onPress: onSwitchLayout,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      tint?.glow(colors) ?? colors.panel,
+                      tint?.surface(colors) ?? colors.panel,
+                    ],
                   ),
-              ],
-            ),
+                  border: Border(bottom: BorderSide(color: colors.divider)),
+                ),
+                child: Row(
+                  crossAxisAlignment:
+                      dense
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
+                  spacing: 5,
+                  children: [
+                    Expanded(
+                      child: _PgnMetadataHeader(
+                        metadata: metadata,
+                        image: image,
+                        dense: dense,
+                        singleLine: singleLine,
+                      ),
+                    ),
+                    if (trailing != null) trailing!,
+                    if (onSwitchLayout != null)
+                      DesktopHeaderIconButton(
+                        key: const ValueKey('notation-layout-toggle'),
+                        icon:
+                            inline
+                                ? Icons.view_column_outlined
+                                : Icons.notes_rounded,
+                        message: inline ? 'Column notation' : 'Inline notation',
+                        unboxed: true,
+                        onPress: onSwitchLayout,
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
         if (!inline && availableHeight >= 190) _LadderHeadings(dense: dense),
       ],
@@ -3888,14 +3938,21 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// Which game this is: its event, round and day, then its opening.
 class _PgnMetadataHeader extends StatelessWidget {
   const _PgnMetadataHeader({
     required this.metadata,
+    required this.image,
     required this.dense,
     required this.singleLine,
   });
 
+  static const double artworkWidth = 76;
+
   final NotationHeaderMetadata metadata;
+
+  /// The event's picture.
+  final String? image;
   final bool dense;
   final bool singleLine;
 
@@ -3909,133 +3966,138 @@ class _PgnMetadataHeader extends StatelessWidget {
         metadata.eco ??
         round;
     if (title == null) return const SizedBox.shrink();
+    final colors = context.chessColors;
     final opening = metadata.opening;
-    final showRound = round != null && title != round;
-    final showDate = metadata.date != null && metadata.event != null;
-    final showEco = metadata.eco != null && metadata.eco != title;
-    final showOpening = opening != null && opening != title;
-    final tags = <Widget>[
-      if (showRound) _MetadataChip(label: round, emphasized: true),
-      if (showDate)
-        Text(
-          metadata.date!,
-          style: TextStyle(
-            color: context.chessColors.secondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
+    final facts = [
+      if (round != null && title != round)
+        round.replaceFirst(RegExp(r'^Rd (?=\d)'), 'Round '),
+      if (metadata.date case final date? when metadata.event != null)
+        _writtenDate(date),
+    ];
+    final eco = metadata.eco != title ? metadata.eco : null;
+    final name = opening != title ? opening : null;
+    final quiet = TextStyle(
+      color: colors.secondary,
+      fontSize: dense ? 12 : 13,
+      height: 1.35,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final strong = TextStyle(
+      color: colors.foreground,
+      fontWeight: FontWeight.w600,
+    );
+    final heading = DesktopTooltip(
+      message: title,
+      child: Text(
+        title,
+        maxLines: dense ? 1 : 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: colors.foreground,
+          fontSize: dense ? 14 : 16,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -.15,
+          height: 1.25,
         ),
-      if ((showEco || showOpening) && (showRound || showDate))
-        SizedBox(
-          width: 1,
-          height: 14,
-          child: ColoredBox(color: context.chessColors.divider),
-        ),
-      if (showEco) _MetadataChip(label: metadata.eco!),
+      ),
+    );
+    final openingSpans = [
+      if (eco != null) TextSpan(text: eco, style: strong),
+      if (eco != null && name != null) const TextSpan(text: '  '),
+      if (name != null) TextSpan(text: name),
+    ];
+    final factSpans = [
+      if (facts.isNotEmpty) TextSpan(text: facts.first, style: strong),
+      if (facts.length > 1) TextSpan(text: '  ${facts[1]}'),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      spacing: dense ? 5 : 9,
       children: [
-        DesktopTooltip(
-          message: title,
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontSize: dense ? 14 : 16,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -.15,
-              height: 1.25,
+        if (image != null && !dense)
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: EventHeroArtwork(
+                  image: image,
+                  width: artworkWidth,
+                  aspect: 2,
+                  location: null,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: heading),
+            ],
+          )
+        else
+          heading,
+        if (dense) ...[
+          if (!singleLine && (factSpans.isNotEmpty || openingSpans.isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    ...factSpans,
+                    if (factSpans.isNotEmpty && openingSpans.isNotEmpty)
+                      const TextSpan(text: '   '),
+                    ...openingSpans,
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: quiet,
+              ),
             ),
-          ),
-        ),
-        if (!singleLine && (tags.isNotEmpty || showOpening))
-          LayoutBuilder(
-            builder: (context, bounds) {
-              final includeName =
-                  showOpening && (tags.isEmpty || bounds.maxWidth >= 224);
-              return Row(
-                spacing: 6,
-                children: [
-                  if (tags.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: bounds.maxWidth - (includeName ? 42 : 0),
-                      ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
-                          children: tags,
-                        ),
-                      ),
-                    ),
-                  if (includeName)
-                    Expanded(
-                      child: DesktopTooltip(
-                        message: opening,
-                        child: Text(
-                          opening,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.chessColors.secondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
+        ] else ...[
+          if (factSpans.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text.rich(
+                TextSpan(children: factSpans),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: quiet,
+              ),
+            ),
+          if (openingSpans.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: factSpans.isEmpty ? 10 : 2),
+              child: DesktopTooltip(
+                message: [
+                  if (eco != null) eco,
+                  if (name != null) name,
+                ].join(' '),
+                child: Text.rich(
+                  TextSpan(children: openingSpans),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: quiet,
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }
-}
 
-class _MetadataChip extends StatelessWidget {
-  const _MetadataChip({required this.label, this.emphasized = false});
-
-  final String label;
-  final bool emphasized;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-      decoration: BoxDecoration(
-        color:
-            emphasized
-                ? _notationAccent(context).withValues(alpha: 0.13)
-                : context.chessColors.hover,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color:
-              emphasized
-                  ? context.chessColors.isLight
-                      ? context.chessColors.active
-                      : const Color(0xFF64DEF1)
-                  : context.chessColors.secondary,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
-          height: 1,
-        ),
+  /// "Dec 22, 2026" for a PGN's "2026.12.22"; anything else as written.
+  static String _writtenDate(String date) {
+    final parts = _wholePgnDate.firstMatch(date);
+    if (parts == null) return date;
+    return DateFormat.yMMMd('en_US').format(
+      DateTime(
+        int.parse(parts.group(1)!),
+        int.parse(parts.group(2)!),
+        int.parse(parts.group(3)!),
       ),
     );
   }
+
+  static final RegExp _wholePgnDate = RegExp(
+    r'^(\d{4})[.-](\d{2})[.-](\d{2})$',
+  );
 }
 
 class _LadderHeadings extends StatelessWidget {
@@ -4075,7 +4137,7 @@ class _LadderHeadings extends StatelessWidget {
       ),
     );
     return Container(
-      height: dense ? 28 : 36,
+      height: dense ? 26 : 32,
       padding: EdgeInsets.symmetric(horizontal: spacing.margin),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
