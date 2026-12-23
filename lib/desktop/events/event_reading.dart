@@ -288,7 +288,7 @@ class EventProgram extends StatelessWidget {
                 fontWeight: isToday ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
-            TextSpan(text: '  ${DateFormat('d MMM', 'en_US').format(date)}'),
+            TextSpan(text: '  ${DateFormat.MMMd('en_US').format(date)}'),
           ] else
             TextSpan(text: day),
         ],
