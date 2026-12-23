@@ -18,6 +18,7 @@ import 'package:chessever/desktop/site_pages/widgets/site_watch_directory.dart'
 import 'package:chessever/desktop/state/current_user_profile.dart'
     show openMyGamesTab;
 import 'package:chessever/desktop/state/signed_out_events_presentation.dart';
+import 'package:chessever/widgets/logo_pattern_fallback.dart';
 import 'package:chessever/widgets/event_card/event_image_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 
@@ -1802,8 +1803,13 @@ class _DesktopEventVisual extends HookConsumerWidget {
                 presentation != null
                     ? presentation.data?.artwork[event.id]?.fallbackCountryCode
                     : _countryCodeFromLocation(ref, event.location);
+            final compact = isCompactWebLayout(context);
+            Widget standIn(String? country) =>
+                compact
+                    ? _EventFallbackVisual(event: event, countryCode: country)
+                    : _EventStandIn(event: event, country: country);
             if (event.eventSource == EventSource.communityEvent) {
-              return _EventStandIn(event: event, country: fallbackCountry);
+              return standIn(fallbackCountry);
             }
 
             final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -1839,10 +1845,13 @@ class _DesktopEventVisual extends HookConsumerWidget {
                   final url = data.imageUrl!;
                   return CachedNetworkImage(
                     imageUrl: url,
+                    fit: BoxFit.cover,
                     imageBuilder:
-                        (_, _) => EventPicture(
-                          image: eventBannerImage(url, cacheWidth),
-                        ),
+                        compact
+                            ? null
+                            : (_, _) => EventPicture(
+                              image: eventBannerImage(url, cacheWidth),
+                            ),
                     memCacheWidth: cacheWidth,
                     // The browser's default <img> path decodes at the source
                     // size and ignores memCacheWidth; fetching the bytes lets
@@ -1859,17 +1868,13 @@ class _DesktopEventVisual extends HookConsumerWidget {
                             ? Duration.zero
                             : const Duration(milliseconds: 120),
                     placeholder: (_, __) => const _EventImageSkeleton(),
-                    errorWidget:
-                        (_, __, ___) =>
-                            _EventStandIn(event: event, country: countryCode),
+                    errorWidget: (_, __, ___) => standIn(countryCode),
                   );
                 }
-                return _EventStandIn(event: event, country: countryCode);
+                return standIn(countryCode);
               },
               loading: () => const _EventImageSkeleton(),
-              error:
-                  (_, __) =>
-                      _EventStandIn(event: event, country: fallbackCountry),
+              error: (_, __) => standIn(fallbackCountry),
             );
           },
         ),
@@ -1914,6 +1919,181 @@ class _EventStandIn extends StatelessWidget {
                   height: constraints.maxHeight,
                 ),
   );
+}
+
+/// The stand-in on the phone's list: the flag or a pattern, with the event's
+/// initials.
+class _EventFallbackVisual extends StatelessWidget {
+  const _EventFallbackVisual({required this.event, required this.countryCode});
+
+  final GroupEventCardModel event;
+  final String? countryCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _eventFallbackAccent(event);
+    final secondary = _eventFallbackSecondary(event);
+    final code = countryCode;
+    if (code != null && code.isNotEmpty) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          LayoutBuilder(
+            builder:
+                (context, constraints) => RasterCountryFlag(
+                  code,
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: kBlackColor.withValues(alpha: 0.18),
+            ),
+          ),
+          Positioned(
+            left: 10,
+            bottom: 10,
+            child: _EventFallbackInitialBadge(event: event, accent: accent),
+          ),
+        ],
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(accent, kBlackColor, 0.58)!,
+            Color.lerp(secondary, kBlackColor, 0.48)!,
+          ],
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const LogoPatternFallback(
+            batchTiles: true,
+            opacity: 0.16,
+            backgroundOpacity: 0.16,
+          ),
+          Positioned(
+            right: -34,
+            top: -36,
+            child: Transform.rotate(
+              angle: -0.18,
+              child: Container(
+                width: 108,
+                height: 210,
+                decoration: BoxDecoration(
+                  color: secondary.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: context.chessColors.foreground.withValues(
+                      alpha: 0.06,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: _EventFallbackInitialBadge(event: event, accent: accent),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EventFallbackInitialBadge extends StatelessWidget {
+  const _EventFallbackInitialBadge({required this.event, required this.accent});
+
+  final GroupEventCardModel event;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 42,
+      height: 42,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: kBlackColor.withValues(alpha: 0.62),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.72)),
+      ),
+      child: Text(
+        _eventInitials(event.title),
+        style: const TextStyle(
+          color: kWhiteColor,
+          fontSize: 14,
+          height: 1,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0,
+        ),
+      ),
+    );
+  }
+}
+
+const List<Color> _eventFallbackPalette = [
+  Color(0xFF355A46),
+  Color(0xFF40506F),
+  Color(0xFF694A3D),
+  Color(0xFF5D4D74),
+  Color(0xFF35616A),
+  Color(0xFF686139),
+  Color(0xFF6A3F4B),
+  Color(0xFF3E6654),
+];
+
+Color _eventFallbackAccent(GroupEventCardModel event) {
+  final hash = _stableEventHash(event);
+  final base = _eventFallbackPalette[hash % _eventFallbackPalette.length];
+  return Color.lerp(base, _categoryColor(event.tourEventCategory), 0.22)!;
+}
+
+Color _eventFallbackSecondary(GroupEventCardModel event) {
+  final hash = _stableEventHash(event) + 3;
+  return _eventFallbackPalette[hash % _eventFallbackPalette.length];
+}
+
+Color _categoryColor(TourEventCategory category) {
+  return switch (category) {
+    TourEventCategory.live => kPrimaryColor,
+    TourEventCategory.ongoing => kWhiteColor70,
+    TourEventCategory.upcoming => kPrimaryColor,
+    TourEventCategory.completed => kWhiteColor70,
+  };
+}
+
+int _stableEventHash(GroupEventCardModel event) {
+  var hash = 0;
+  final source = '${event.id}:${event.title}';
+  for (final unit in source.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return hash;
+}
+
+String _eventInitials(String title) {
+  final matches = RegExp(r'[A-Za-z0-9]+').allMatches(title);
+  final parts = [
+    for (final match in matches)
+      if ((match.group(0) ?? '').isNotEmpty) match.group(0)!,
+  ];
+  if (parts.isEmpty) return 'EV';
+  if (parts.length == 1) {
+    return parts.first
+        .substring(0, parts.first.length.clamp(1, 2))
+        .toUpperCase();
+  }
+  return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
 }
 
 /// Resolved country codes by raw location string. A miss walks every part of
@@ -2887,8 +3067,8 @@ class _TournamentEventGrid extends StatelessWidget {
           itemCount: tournaments.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
-            mainAxisSpacing: kTournamentEventGridSpacing,
-            crossAxisSpacing: kTournamentEventGridSpacing,
+            mainAxisSpacing: kCompactEventGridSpacing,
+            crossAxisSpacing: kCompactEventGridSpacing,
             mainAxisExtent: _compactEventCardHeight(context),
           ),
           itemBuilder: tile,

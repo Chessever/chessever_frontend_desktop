@@ -14725,6 +14725,13 @@ BoardClockResult boardClockResultFor(
             : formatAwardedPoints(points!),
     meaning: meaning,
     color: color,
+    fill: switch (result) {
+      DesktopBoardPlayerResult.won =>
+        colors.isLight ? colors.accent : colors.accent.withValues(alpha: 0.78),
+      DesktopBoardPlayerResult.lost =>
+        colors.isLight ? colors.error : colors.error.withValues(alpha: 0.82),
+      DesktopBoardPlayerResult.draw => kMoveStatDrawColor,
+    },
   );
 }
 

@@ -17,6 +17,9 @@ const double kTournamentEventGridPadding = 24;
 const double kTournamentEventGridSpacing = 16;
 const double kTournamentEventCardMinWidth = 264;
 
+/// The gap in the phone-sized browser's event list.
+const double kCompactEventGridSpacing = 14;
+
 /// Past a regular page's width the cards grow too, as on the Events page.
 const double kTournamentEventRegularPage = 1320;
 const double kTournamentEventWideCardMinWidth = 320;

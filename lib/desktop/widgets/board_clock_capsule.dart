@@ -5,8 +5,10 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// A finished game's result at the left of the clock: the side's score, what
-/// it means in a word, and its ink.
-typedef BoardClockResult = ({String label, String meaning, Color color});
+/// it means in a word, and its ink. A phone-sized board writes the word on
+/// [fill] instead.
+typedef BoardClockResult =
+    ({String label, String meaning, Color color, Color fill});
 
 /// The clock capsule at the right end of a board player row, after the result
 /// of a finished game. The watching board and the play board
@@ -101,12 +103,10 @@ class BoardClockCapsule extends StatelessWidget {
             fontFeatures: const [FontFeature.tabularFigures()],
             height: 1.0,
           );
-          final height =
-              compact
-                  ? 28.0
-                  : large
-                  ? 40.0
-                  : 32.0;
+          if (compact) {
+            return _joined(result, clockBuilder, textStyle, bg, borderColor);
+          }
+          final height = large ? 40.0 : 32.0;
           return Row(
             key: const Key('desktop-board-result-clock-capsule'),
             mainAxisSize: MainAxisSize.min,
@@ -123,12 +123,7 @@ class BoardClockCapsule extends StatelessWidget {
                     semanticsLabel: '${result.meaning}, ${result.label}',
                     style: TextStyle(
                       color: result.color,
-                      fontSize:
-                          compact
-                              ? 14
-                              : large
-                              ? 22
-                              : 18,
+                      fontSize: large ? 22 : 18,
                       fontWeight: FontWeight.w700,
                       height: 1,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -139,10 +134,7 @@ class BoardClockCapsule extends StatelessWidget {
                 Container(
                   key: const Key('desktop-board-clock-segment'),
                   height: height,
-                  constraints:
-                      compact
-                          ? const BoxConstraints(minWidth: 54, maxWidth: 66)
-                          : BoxConstraints.tightFor(width: large ? 104 : 88),
+                  width: large ? 104 : 88,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     color: bg,
@@ -164,4 +156,57 @@ class BoardClockCapsule extends StatelessWidget {
       ),
     );
   }
+
+  /// A phone-sized board's clock and result, in one box.
+  Widget _joined(
+    BoardClockResult? result,
+    Widget Function(TextStyle style)? clockBuilder,
+    TextStyle textStyle,
+    Color? fill,
+    Color borderColor,
+  ) => Container(
+    key: const Key('desktop-board-result-clock-capsule'),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: borderColor),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (result != null)
+          Container(
+            key: const Key('desktop-board-result-status'),
+            width: 42,
+            height: 28,
+            color: result.fill,
+            alignment: Alignment.center,
+            child: Text(
+              result.meaning.toUpperCase(),
+              style: const TextStyle(
+                // Result segments use saturated fills in both themes.
+                color: kWhiteColor,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.15,
+                height: 1,
+              ),
+            ),
+          ),
+        if (clockBuilder != null)
+          Container(
+            key: const Key('desktop-board-clock-segment'),
+            height: 28,
+            constraints: const BoxConstraints(minWidth: 54, maxWidth: 66),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            color: fill,
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: clockBuilder(textStyle),
+            ),
+          ),
+      ],
+    ),
+  );
 }
