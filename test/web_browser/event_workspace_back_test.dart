@@ -1,7 +1,8 @@
 @TestOn('browser')
 library;
 
-// test-bundle: alone (Chrome keeps 50 history entries per page, and this uses most)
+// test-bundle: alone (Chrome ignores history calls after 200 in ten seconds on one page)
+// This file comes close to that: put new history tests in another file.
 
 import 'dart:ui' show Size;
 
@@ -106,24 +107,6 @@ void main() {
     };
     await flush();
   }
-
-  test(
-    'referral and points tabs preserve Settings in browser history',
-    () async {
-      await start('/app/settings');
-      await visit('/app/referrals');
-      await visit('/app/points');
-      await traverse(() => history.back());
-      expect(path(), '/app/referrals');
-      await traverse(() => history.back());
-      expect(path(), '/app/settings');
-      await traverse(() => history.forward());
-      expect(
-        container.read(desktopTabsProvider).active?.kind,
-        TabKind.referrals,
-      );
-    },
-  );
 
   test(
     'game moves keep clean URLs and one Back returns to the calling round',

@@ -78,13 +78,22 @@ class SettingsPane extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sections = useMemoized(visibleSections);
+    final everySection = useMemoized(visibleSections);
+    // Only accounts that have rewards see the section: anyone else would get
+    // an entry with nothing behind it.
+    final rewards = useRewardsAvailable(ref);
+    final sections = [
+      for (final id in everySection)
+        if (rewards || id != SettingsSectionId.referral) id,
+    ];
     final keys = useMemoized(
-      () => {for (final id in sections) id: GlobalKey(debugLabel: id.name)},
+      () => {for (final id in everySection) id: GlobalKey(debugLabel: id.name)},
     );
     final viewportKey = useMemoized(GlobalKey.new);
     final controller = useDesktopScrollController(debugLabel: 'settings');
-    final current = useState(initialSection ?? sections.first);
+    final current = useState(
+      sections.contains(initialSection) ? initialSection! : sections.first,
+    );
     final scrolled = useState(false);
     final jumping = useRef(false);
     // Each jump gets a number; only the latest one ends the jump, so a
@@ -105,10 +114,10 @@ class SettingsPane extends HookConsumerWidget {
         if (context.mounted) built.value++;
       });
       return null;
-    }, [built.value]);
+    }, [built.value, sections.length]);
     final sectionNodes = useMemoized(
       () => {
-        for (final id in sections)
+        for (final id in everySection)
           id: FocusNode(debugLabel: 'settings-${id.name}', skipTraversal: true),
       },
     );
@@ -190,7 +199,33 @@ class SettingsPane extends HookConsumerWidget {
     useEffect(() {
       controller.addListener(spy);
       return () => controller.removeListener(spy);
-    }, [controller]);
+    }, [controller, rewards]);
+
+    // The section arrives above the others once the server has answered. At
+    // the top it simply opens the page; further down, what the reader is
+    // looking at stays where it is.
+    final hadRewards = useRef(rewards);
+    useEffect(() {
+      if (hadRewards.value == rewards) return null;
+      hadRewards.value = rewards;
+      if (!rewards) {
+        if (current.value == SettingsSectionId.referral) {
+          current.value = sections.first;
+        }
+        return null;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !controller.hasClients) return;
+        final added =
+            keys[SettingsSectionId.referral]?.currentContext?.size?.height;
+        if (controller.offset > 0 && added != null) {
+          controller.jumpTo(controller.offset + added);
+        } else {
+          spy();
+        }
+      });
+      return null;
+    }, [rewards]);
 
     useEffect(() {
       final target = initialSection;
