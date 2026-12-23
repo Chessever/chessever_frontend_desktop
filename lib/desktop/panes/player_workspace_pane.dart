@@ -2175,49 +2175,166 @@ class _SourcePreviewLines extends ConsumerWidget {
     } else {
       preview = playerSourcePreviewFor(account);
     }
-    final headline =
-        preview == null ? fallback : playerSourcePreviewHeadline(preview);
-    if (headline == null) return const SizedBox.shrink();
-    final details = <String>[
-      if (preview != null) ...[
-        if (playerSourcePreviewBreakdown(preview) case final line?) line,
-        if (playerSourcePreviewPeak(preview) case final line?) line,
-        if (playerSourcePreviewOpenings(preview) case final line?) line,
-      ],
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    if (preview == null || preview.isEmpty) {
+      final headline =
+          preview == null ? fallback : playerSourcePreviewHeadline(preview);
+      if (headline == null) return const SizedBox.shrink();
+      return Text(
+        headline,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: _sourceCountStyle(context),
+      );
+    }
+    final details = [
+      if (playerSourcePreviewPeak(preview) case final line?) line,
+      if (playerSourcePreviewOpenings(preview) case final line?) line,
+    ].join('   ·   ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(
+            text:
+                '${preview.estimate ? 'About ' : ''}'
+                '${playerSourceGameCountLabel(preview.games!)}',
+            children: [
+              if (preview.sinceYear case final year?)
+                TextSpan(
+                  text: '   since $year',
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0,
+                  ),
+                ),
+            ],
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: _sourceCountStyle(context),
+        ),
+        if (preview.byTimeControl.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _TimeControlMix(games: preview.byTimeControl),
+        ],
+        if (details.isNotEmpty) ...[
+          const SizedBox(height: 8),
           Text(
-            headline,
+            details,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.chessColors.foreground,
+              color: context.chessColors.hint,
               fontSize: 12,
-              fontWeight: FontWeight.w700,
-              fontFeatures: [FontFeature.tabularFigures()],
+              height: 1.4,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          for (final line in details)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(
-                line,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.chessColors.hint,
-                  fontSize: 11,
-                  height: 1.3,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
+        ],
+      ],
+    );
+  }
+}
+
+/// How many games a source holds: the one number its row is read for.
+TextStyle _sourceCountStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
+  fontSize: 17,
+  height: 1.25,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -0.2,
+  fontFeatures: const [FontFeature.tabularFigures()],
+);
+
+/// What a source's games are made of: one bar split by time control, faster
+/// games brighter, with each share named and counted under it.
+class _TimeControlMix extends StatelessWidget {
+  const _TimeControlMix({required this.games});
+
+  final List<(String, int)> games;
+
+  /// One hue by speed, so a time control looks the same on every source.
+  static double _strength(String label) => switch (label) {
+    'Bullet' => 1,
+    'Blitz' => 0.74,
+    'Rapid' => 0.5,
+    'Classical' => 0.32,
+    _ => 0.2,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    Color colorOf(String label) =>
+        context.chessColors.accent.withValues(alpha: _strength(label));
+    final total = games.fold<int>(0, (sum, entry) => sum + entry.$2);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: SizedBox(
+              height: 6,
+              child: Row(
+                spacing: 2,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (label, count) in games)
+                    Expanded(
+                      // A sliver still shows at one part in a hundred.
+                      flex: math.max(count, (total / 100).ceil()),
+                      child: ColoredBox(color: colorOf(label)),
+                    ),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            for (final (label, count) in games)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colorOf(label),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text.rich(
+                    TextSpan(
+                      text: '$label ',
+                      children: [
+                        TextSpan(
+                          text: _formatInt(count),
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
+                          ),
+                        ),
+                      ],
+                    ),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
