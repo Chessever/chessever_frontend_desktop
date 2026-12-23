@@ -127,3 +127,66 @@ test('shaders are prepared once per list and browser version, and only where sto
   assert.deepEqual(await visit({ browser: '159.0.1.2', list: 'list2' }), ['list2']);
   assert.deepEqual(await visit({ browser: '159.0.1.2', list: 'list2' }), []);
 });
+
+// Flutter 3.51 cancels a mouse press when its view loses the pointer capture,
+// which Chrome on macOS reports just before pointerup (flutter#198698).
+function pointerPage({ focused = false } = {}) {
+  const block = html.match(/<script id="chessever-pointer-release">([\s\S]*?)<\/script>/);
+  const listeners = {};
+  const window = {};
+  const sent = [];
+  class PointerEvent { constructor(type, init) { Object.assign(this, { type }, init); } }
+  vm.runInContext(block[1], vm.createContext({
+    window,
+    document: { hasFocus: () => focused },
+    PointerEvent,
+    addEventListener: (type, listener) => (listeners[type] ??= []).push(listener),
+  }));
+  const target = { dispatchEvent: (event) => sent.push(event) };
+  // Whether the engine gets to see the event.
+  const reaches = (type, init = {}) => {
+    let stopped = false;
+    const event = {
+      type, target, pointerId: 1, pointerType: 'mouse', buttons: 0,
+      stopPropagation: () => { stopped = true; }, ...init,
+    };
+    for (const listener of listeners[type] ?? []) listener(event);
+    return !stopped;
+  };
+  return { reaches, sent, window };
+}
+
+test('a mouse press survives Chrome ending the capture before the release', () => {
+  const p = pointerPage();
+  assert.ok(p.reaches('pointerdown', { buttons: 1 }));
+  assert.ok(!p.reaches('lostpointercapture'));
+  assert.ok(!p.reaches('pointerleave'));
+  assert.ok(p.reaches('pointerup'));
+  // Between presses, and for touch, nothing is hidden.
+  assert.ok(p.reaches('lostpointercapture'));
+  assert.ok(p.reaches('pointerleave'));
+  // A move without buttons ends the press too, when no pointerup comes.
+  p.reaches('pointerdown', { buttons: 2 });
+  assert.ok(p.reaches('pointermove', { buttons: 2 }));
+  assert.ok(!p.reaches('pointerleave'));
+  assert.ok(p.reaches('pointermove'));
+  assert.ok(p.reaches('pointerleave'));
+  p.reaches('pointerdown', { pointerType: 'touch', buttons: 1 });
+  assert.ok(p.reaches('lostpointercapture', { pointerType: 'touch' }));
+});
+
+test('a mouse press still held when the window loses focus is cancelled', () => {
+  const p = pointerPage();
+  p.reaches('blur', { target: p.window });
+  assert.equal(p.sent.length, 0);
+  p.reaches('pointerdown', { buttons: 1 });
+  p.reaches('blur', { target: {} });
+  assert.equal(p.sent.length, 0);
+  p.reaches('blur', { target: p.window });
+  assert.deepEqual([p.sent.length, p.sent[0].type, p.sent[0].pointerId], [1, 'pointercancel', 1]);
+  // Focus that only moved into a stream player's iframe keeps the drag.
+  const inside = pointerPage({ focused: true });
+  inside.reaches('pointerdown', { buttons: 1 });
+  inside.reaches('blur', { target: inside.window });
+  assert.equal(inside.sent.length, 0);
+});
