@@ -256,15 +256,13 @@ class LibraryTableResultPill extends StatelessWidget {
   /// outcome for one player on a single-player record.
   final Color? color;
 
-  static const Color _kDraw = Color(0xFF8B93A7);
-
   @override
   Widget build(BuildContext context) {
     final r = desktopTableDisplayValue(result);
     final (label, paletteColor) = switch (r) {
       '1-0' => ('1 – 0', context.chessColors.accent),
       '0-1' => ('0 – 1', context.chessColors.error),
-      '1/2-1/2' || '½-½' => ('½ – ½', _kDraw),
+      '1/2-1/2' || '½-½' => ('½ – ½', context.chessColors.draw),
       '*' => ('', context.chessColors.muted),
       _ => ('', context.chessColors.muted),
     };
