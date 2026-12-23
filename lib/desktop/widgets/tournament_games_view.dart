@@ -1835,7 +1835,7 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
       children: [
         filters,
         if (presentation != null) presentation,
-        const GameViewModeToggle(),
+        const GameViewModeToggle(segmented: true, buttonSize: 38),
       ],
     );
   }
@@ -2105,7 +2105,8 @@ class _RoundSliverSection extends ConsumerWidget {
             ),
           ),
         ),
-        if (expanded) const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        if (expanded && isCompactWebLayout(context))
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
         ...contentSlivers,
         const SliverToBoxAdapter(child: SizedBox(height: 12)),
       ],

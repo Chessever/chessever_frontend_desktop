@@ -38,7 +38,12 @@ class BroadcastVideoToolbar extends StatefulWidget {
     this.onFollowAuthor,
     this.onMenuVisibilityChanged,
     this.openMenusBelow = false,
+    this.leadingInset,
   });
+
+  /// Non-null keeps this much room free at the start of the line and stands
+  /// the streams at its end.
+  final double? leadingInset;
 
   final List<BroadcastVideoStream> streams;
   final String selectedId;
@@ -286,6 +291,7 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   Widget build(BuildContext context) {
     final hasStreams = widget.streams.isNotEmpty;
     final onAddVideo = widget.onAddVideo;
+    final leadingInset = widget.leadingInset;
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
@@ -293,8 +299,15 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
       child: SizedBox(
         height: BroadcastVideoToolbar.slot + 12,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding:
+              leadingInset == null
+                  ? const EdgeInsets.symmetric(horizontal: 8)
+                  : EdgeInsets.only(left: leadingInset + 16),
           child: Row(
+            mainAxisAlignment:
+                leadingInset == null
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.end,
             children: [
               // Web `.ce-video__toolbar > .ce-video__icon-action`: the camera
               // owns a full 38px slot on the flags' rhythm, unboxed, at 28px
@@ -312,7 +325,8 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                 ),
                 const SizedBox(width: BroadcastVideoToolbar.gap),
               ],
-              Expanded(
+              Flexible(
+                fit: leadingInset == null ? FlexFit.tight : FlexFit.loose,
                 child: ClipRect(
                   key: const ValueKey<String>(
                     'desktop-broadcast-video-languages',

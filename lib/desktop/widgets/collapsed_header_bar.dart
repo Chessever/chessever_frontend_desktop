@@ -27,9 +27,13 @@ class CollapsedHeaderBar extends StatelessWidget {
     this.trailingMinWidth = 0,
     this.revealLabel = 'Show full header',
     this.scrollNavigation = true,
+    this.color,
   });
 
   static const double defaultHeight = 56;
+
+  /// The bar's fill, when the page's header has one of its own.
+  final Color? color;
 
   final String title;
 
@@ -87,7 +91,7 @@ class CollapsedHeaderBar extends StatelessWidget {
       height: height,
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       decoration: BoxDecoration(
-        color: context.chessColors.background,
+        color: color ?? context.chessColors.background,
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: LayoutBuilder(
@@ -121,12 +125,13 @@ class CollapsedHeaderBar extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: !scrollNavigation
-                        ? navigation!
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: navigation,
-                          ),
+                    child:
+                        !scrollNavigation
+                            ? navigation!
+                            : SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: navigation,
+                            ),
                   ),
                 )
               else if (navigation == null)
@@ -139,27 +144,29 @@ class CollapsedHeaderBar extends StatelessWidget {
               else ...[
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: bounds.maxWidth >= 900
-                        ? titleMaxWidth
-                        : bounds.maxWidth * .32,
+                    maxWidth:
+                        bounds.maxWidth >= 900
+                            ? titleMaxWidth
+                            : bounds.maxWidth * .32,
                   ),
                   child: identity,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: !scrollNavigation
-                      ? navigation!
-                      : Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: ScrollEdgeArrows(
-                            axis: Axis.horizontal,
-                            shrinkWrap: true,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: navigation,
+                  child:
+                      !scrollNavigation
+                          ? navigation!
+                          : Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: ScrollEdgeArrows(
+                              axis: Axis.horizontal,
+                              shrinkWrap: true,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: navigation,
+                              ),
                             ),
                           ),
-                        ),
                 ),
               ],
               if (bounds.maxWidth >= trailingMinWidth)

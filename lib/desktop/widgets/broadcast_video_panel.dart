@@ -81,8 +81,13 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.localVideoKey,
     this.localVideoPgn,
     this.localVideosSendForReview = false,
+    this.toolbarLeadingInset,
     this.watch,
   });
+
+  /// Non-null stands the stream list at the end of its line, past this much
+  /// room, for a page whose own tabs share the line.
+  final double? toolbarLeadingInset;
 
   /// A public Watch route owns its stream selection, independently of the
   /// Board pane's per-event playback preferences.
@@ -1634,6 +1639,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       },
       onFollowAuthor: _toggleAuthorFollow,
       openMenusBelow: widget.maxPlayerHeight != null || widget.onClose != null,
+      leadingInset: widget.toolbarLeadingInset,
       onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
     );
   }

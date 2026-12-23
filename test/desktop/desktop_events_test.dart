@@ -1891,21 +1891,13 @@ void main() {
       expect(find.text('Players'), findsNothing);
       expect(find.text('Results'), findsNothing);
       expect(field, findsOneWidget);
-      expect(
-        tester.getCenter(toggle).dy,
-        lessThan(tester.getTopLeft(find.text('Games')).dy),
-      );
-      expect(
-        tester.getCenter(toggle).dx,
-        greaterThan(tester.getCenter(find.text('League')).dx),
-      );
       for (final pressed in [true, false]) {
         await tester.tap(toggle);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(tester.widget<DesktopLiveGamesButton>(toggle).pressed, pressed);
       }
-      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.binding.setSurfaceSize(const Size(760, 800));
       await tester.pump();
       expect(magnifier, findsOneWidget);
       await tester.tap(magnifier);
@@ -1922,7 +1914,7 @@ void main() {
       await tester.enterText(input, 'Early');
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       await tester.pump();
-      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.binding.setSurfaceSize(const Size(760, 800));
       await tester.pump();
       expect(tester.widget<DesktopSearchField>(field).controller.text, 'Early');
       await tester.enterText(input, '');

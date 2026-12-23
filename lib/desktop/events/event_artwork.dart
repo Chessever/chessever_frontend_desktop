@@ -120,12 +120,17 @@ class EventHeroArtwork extends HookWidget {
     required this.width,
     required this.location,
     this.tourImage,
+    this.aspect = 16 / 9,
   });
 
   final String? location;
   final String? image;
   final String? tourImage;
   final double width;
+
+  /// Width over height of the box the picture fills. Broadcast pictures are
+  /// made twice as wide as high.
+  final double aspect;
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +156,7 @@ class EventHeroArtwork extends HookWidget {
     final missing = EventFallbackArtwork(
       location: location,
       width: width,
-      height: width * 9 / 16,
+      height: width / aspect,
     );
     Widget artwork() {
       if (url == null) return missing;
@@ -176,7 +181,7 @@ class EventHeroArtwork extends HookWidget {
 
     return SizedBox(
       width: width,
-      height: width * 9 / 16,
+      height: width / aspect,
       child: ExcludeSemantics(child: artwork()),
     );
   }
@@ -215,7 +220,7 @@ Widget eventBanner(
   errorBuilder: (_, _, _) => failed,
 );
 
-/// The header box is 16:9. Filling it with a square logo or a tall poster cuts
+/// An event's box is wide. Filling it with a square logo or a tall poster cuts
 /// off its name, so a picture clearly less wide than the box is shown whole,
 /// with each side continued in the color of the picture's own top corner.
 /// Any other picture stays [child], the plain cropped image.
