@@ -70,11 +70,15 @@ class PlayersRepository extends BaseRepository {
       // Convert ISO 2-letter to FIDE 3-letter code
       final fideCode = CountryUtils.toFideCode(countryCode);
 
+      // Players FIDE lists as inactive ("i", "wi") have no games to follow.
+      const active = 'flag.is.null,flag.eq.w';
+
       // Fetch top players from user's country
       final countryData = await supabase
           .from('chess_players')
           .select('fideid, name, title, rating, country')
           .eq('country', fideCode)
+          .or(active)
           .gt('rating', 0)
           .lt('rating', 3300)
           .order('rating', ascending: false)
@@ -85,6 +89,7 @@ class PlayersRepository extends BaseRepository {
           .from('chess_players')
           .select('fideid, name, title, rating, country')
           .neq('country', fideCode)
+          .or(active)
           .gt('rating', 2600) // Only top-tier global players
           .lt('rating', 3300)
           .order('rating', ascending: false)
