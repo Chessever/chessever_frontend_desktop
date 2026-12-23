@@ -443,9 +443,17 @@ class _NightPainter extends CustomPainter {
   void _burst(Canvas canvas, Size size, _Shell shell, int age) {
     if (age < 0 || age >= _Shell.life) return;
     final s = frame.scale;
+    // A phone's sky is lower: its bursts are smaller, and open under the
+    // words that run across it.
+    final phone = size.width < 560;
+    final radius = shell.radius * (phone ? .72 : 1);
+    final top =
+        phone
+            ? math.max(shell.y, (words.bottom - frame.top) / s + radius)
+            : shell.y;
     if (age < _Shell._climb) {
       final up = 1 - math.pow(1 - age / _Shell._climb, 2);
-      final y = 66 - (66 - shell.y) * up;
+      final y = 66 - (66 - top) * up;
       _dots(canvas, [_at(shell.x, y)], shell.heart, s);
       _dots(
         canvas,
@@ -456,8 +464,6 @@ class _NightPainter extends CustomPainter {
       return;
     }
     final t = (age - _Shell._climb) / _Shell._open;
-    // A phone's sky is lower, so its bursts are smaller.
-    final radius = shell.radius * (size.width < 560 ? .72 : 1);
     final spread = radius * (1 - math.pow(1 - t, 3));
     final fall = radius * .4 * t * t;
     final fade = t < .6 ? 1.0 : 1 - (t - .6) / .4;
@@ -473,7 +479,7 @@ class _NightPainter extends CustomPainter {
       final angle = 2 * math.pi * arm / arms;
       return _at(
         shell.x + math.cos(angle) * spread * reach,
-        shell.y + math.sin(angle) * spread * reach * .92 + fall * drop,
+        top + math.sin(angle) * spread * reach * .92 + fall * drop,
       );
     }
 

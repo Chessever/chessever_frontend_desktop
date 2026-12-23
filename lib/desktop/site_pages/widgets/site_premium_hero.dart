@@ -112,7 +112,7 @@ class SitePremiumWinterHero extends StatelessWidget {
                 wide ? PageGrid.marketingInset(width) - 8 : 0,
                 0,
                 wide ? 560 : width,
-                wide ? 250 : 170,
+                wide ? 250 : 106,
               ),
             ),
           ),
