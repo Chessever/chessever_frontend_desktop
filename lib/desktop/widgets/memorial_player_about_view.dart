@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
@@ -103,7 +104,7 @@ class _MemorialAboutContent extends StatelessWidget {
         padding:
             phone
                 ? const EdgeInsets.fromLTRB(12, 12, 12, 76)
-                : const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                : PageGrid.sides(context, top: 16, bottom: 24, phone: 20),
         child: Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(

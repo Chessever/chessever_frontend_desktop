@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/utils/tournament_event_grid_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -14,8 +15,8 @@ import 'package:flutter/rendering.dart';
 /// pane however wide it is; what must stay short (a text column, a form)
 /// limits its own block and still starts on the grid's start edge.
 abstract final class PageGrid {
-  /// Side gutter on desktop and tablet widths.
-  static const double gutter = 20;
+  /// Side gutter on desktop and tablet widths: Home's own.
+  static const double gutter = kTournamentEventGridPadding;
 
   /// Side gutter on phone widths.
   static const double compactGutter = 16;
@@ -533,7 +534,16 @@ class PageTitleRow extends StatelessWidget {
       return Row(
         children: [
           if (leading case final leading?) ...[
-            leading,
+            // Artwork never makes the title's line taller than other pages'.
+            if (compact)
+              leading
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxHeight: PageGrid.controlHeight,
+                ),
+                child: FittedBox(fit: BoxFit.scaleDown, child: leading),
+              ),
             const SizedBox(width: PageGrid.space3),
           ],
           Flexible(

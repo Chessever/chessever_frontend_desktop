@@ -8,6 +8,7 @@
 /// surface is a Library widget; nothing here draws its own chrome.
 library;
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 
 import 'dart:async';
@@ -742,7 +743,7 @@ class _MyBooksView extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+            padding: PageGrid.sides(context, top: 14, bottom: 10, phone: 20),
             child: Row(
               children: [
                 if (!isCompactWebLayout(context))
@@ -828,7 +829,12 @@ class _MyBooksView extends ConsumerWidget {
                           : DesktopScrollHost(
                             child: ListView.builder(
                               physics: const DesktopScrollPhysics(),
-                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                              padding: PageGrid.sides(
+                                context,
+                                top: 4,
+                                bottom: 16,
+                                phone: 20,
+                              ),
                               itemCount: items.length,
                               itemBuilder: (context, index) {
                                 final book = items[index];
@@ -941,7 +947,7 @@ class _RailNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 2, 18, 6),
+      padding: const EdgeInsets.fromLTRB(24, 2, 18, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1611,7 +1617,7 @@ class _AuthorAbout extends StatelessWidget {
     return DesktopScrollHost(
       child: ListView(
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        padding: PageGrid.sides(context, top: 18, bottom: 24, phone: 20),
         children: [
           Align(
             alignment: Alignment.topLeft,
@@ -2164,7 +2170,7 @@ class _WorkspaceSearchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+    padding: PageGrid.sides(context, top: 12, bottom: 10, phone: 20),
     child: Row(
       children: [
         Expanded(
@@ -2244,7 +2250,7 @@ class _GamesScopeBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      padding: PageGrid.sides(context, bottom: 10, phone: 20),
       child: Row(
         children: [
           if (sectionLabel != null)

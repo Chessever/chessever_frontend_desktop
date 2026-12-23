@@ -995,7 +995,7 @@ class _FolderRail extends StatelessWidget {
             onTap: () => onSelect(kTwicBookId),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(18, 12, 18, 0),
+            padding: EdgeInsets.fromLTRB(24, 12, 18, 0),
             child: ColoredBox(
               color: context.chessColors.divider,
               child: SizedBox(height: 1, width: double.infinity),
@@ -1174,7 +1174,7 @@ class _RailHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 42,
-      padding: const EdgeInsets.fromLTRB(14, 8, 8, 6),
+      padding: const EdgeInsets.fromLTRB(24, 8, 8, 6),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
@@ -1282,7 +1282,7 @@ class _PinnedSystemFolderRowState extends State<_PinnedSystemFolderRow>
             child: AnimatedContainer(
               duration: _kLibraryHoverColorDuration,
               curve: _kLibraryHoverColorCurve,
-              padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: BorderRadius.circular(6),
@@ -1366,7 +1366,7 @@ class _RailEmptyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1403,7 +1403,7 @@ class _RailGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
+      padding: const EdgeInsets.fromLTRB(24, 4, 18, 6),
       child: Row(
         children: [
           Text(
@@ -1676,7 +1676,7 @@ class _FolderRowState extends ConsumerState<_FolderRow>
                     child: AnimatedContainer(
                       duration: _kLibraryHoverColorDuration,
                       curve: _kLibraryHoverColorCurve,
-                      padding: EdgeInsets.fromLTRB(10 + depth * 14, 7, 8, 7),
+                      padding: EdgeInsets.fromLTRB(16 + depth * 14, 7, 8, 7),
                       decoration: BoxDecoration(
                         color: bg,
                         borderRadius: BorderRadius.circular(6),
@@ -8129,7 +8129,7 @@ class _ContentToolbar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        padding: PageGrid.sides(context, top: 8, bottom: 8, phone: 20),
         child: Row(
           children: [
             Expanded(
@@ -8490,7 +8490,7 @@ class _GamesCards extends StatelessWidget {
   Widget build(BuildContext context) {
     return DesktopGameCardsFlow(
       layout: layout,
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       itemCount: rows.length,
       itemBuilder: (context, i) {
         final a = rows[i];
@@ -8574,7 +8574,7 @@ class _GamesGrid extends StatelessWidget {
         return DesktopScrollHost(
           child: GridView.builder(
             physics: const DesktopScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
             addAutomaticKeepAlives: false,
             itemCount: rows.length,
             gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
@@ -8737,7 +8737,7 @@ class _GamesTable extends HookWidget {
     final columnFlexes = useState(const _GamesTableColumnFlexes());
     final columnOrder = useState(_defaultGamesTableColumns);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       child: Container(
         decoration: BoxDecoration(
           color: context.chessColors.panel,
@@ -11526,7 +11526,7 @@ class _TwicEventChips extends StatelessWidget {
         controller: controller,
         scrollDirection: Axis.horizontal,
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        padding: PageGrid.sides(context, top: 10, bottom: 10, phone: 20),
         itemCount: itemCount,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
@@ -11578,7 +11578,7 @@ class _TwicChipsSkeleton extends StatelessWidget {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          padding: PageGrid.sides(context, top: 10, bottom: 10, phone: 20),
           itemCount: 6,
           separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder:
@@ -11740,7 +11740,7 @@ class _TwicSelectedEventBar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+      padding: PageGrid.sides(context, top: 12, bottom: 12, phone: 20),
       decoration: BoxDecoration(
         color: context.chessColors.panel,
         border: Border(
@@ -11933,7 +11933,7 @@ class _TwicGamesCards extends StatelessWidget {
     final itemCount = state.games.length + (state.hasMore ? 1 : 0);
     return DesktopGameCardsFlow(
       layout: layout,
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       scrollController: scrollController,
       itemCount: itemCount,
       itemBuilder: (context, i) {
@@ -11978,7 +11978,7 @@ class _TwicGamesGrid extends StatelessWidget {
         return GridView.builder(
           controller: scrollController,
           physics: const DesktopScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
           itemCount: itemCount,
           gridDelegate: DesktopBoardCardGridDelegate(crossAxisCount: columns),
           itemBuilder: (context, i) {
@@ -12043,7 +12043,7 @@ class _TwicGamesTable extends StatelessWidget {
             padding:
                 outer.maxWidth < 400
                     ? const EdgeInsets.fromLTRB(6, 4, 6, 8)
-                    : const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    : PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
             child: Container(
               decoration: BoxDecoration(
                 color: context.chessColors.panel,
@@ -13518,7 +13518,6 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
             leading: _DatabaseIconWell(kind: iconKind, size: 26),
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
-            horizontalPadding: 18,
           ),
           header: Column(
             mainAxisSize: MainAxisSize.min,
@@ -14016,7 +14015,6 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
             ),
             searchFocus: searchFocusNode,
             searchTooltip: 'Search this database',
-            horizontalPadding: 18,
             trailing: [advanced.isActive ? advancedButton : filtersButton],
           ),
           header: Column(
@@ -14195,7 +14193,7 @@ class _DatabaseWorkspaceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+      padding: PageGrid.sides(context, top: 16, bottom: 14, phone: 20),
       child: Row(
         children: [
           if (kind case final kind?)
@@ -14356,7 +14354,7 @@ class _DatabaseWorkspaceToolbar extends StatelessWidget {
     final field = _field();
     final maxWidth = searchMaxWidth;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      padding: PageGrid.sides(context, top: 12, bottom: 10, phone: 20),
       child: Row(
         children: [
           if (maxWidth == null)
@@ -14472,7 +14470,7 @@ class _DatabaseSavedGamesTable extends HookWidget {
     final columnOrder = useState(columns);
     final userArranged = useState(false);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: PageGrid.sides(context, top: 4, bottom: 20, phone: 20),
       child: Container(
         decoration: BoxDecoration(
           color: context.chessColors.panel,

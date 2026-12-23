@@ -5,6 +5,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
@@ -281,7 +282,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < _kNarrowBelow;
           // The toolbar's own gutter, so every edge lines up.
-          final gutter = narrow ? 12.0 : 20.0;
+          final gutter = narrow ? 12.0 : PageGrid.gutter;
           final games = shown?.games ?? const <GamesTourModel>[];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -600,7 +601,7 @@ class _Toolbar extends StatelessWidget {
     final toggle = GameViewModeToggle(buttonSize: touch ? 44 : 36);
     if (oneRow) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+        padding: PageGrid.sides(context, top: 14, bottom: 12, phone: 20),
         child: Row(
           children: [
             tabs,
@@ -623,7 +624,7 @@ class _Toolbar extends StatelessWidget {
       padding:
           phone
               ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
-              : const EdgeInsets.fromLTRB(20, 14, 20, 12),
+              : PageGrid.sides(context, top: 14, bottom: 12, phone: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
