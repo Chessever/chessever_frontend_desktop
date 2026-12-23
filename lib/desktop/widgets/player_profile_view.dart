@@ -958,7 +958,13 @@ class _Header extends StatelessWidget {
         builder:
             (context, wide) =>
                 wide
-                    ? Row(children: [...identity, ...actions])
+                    ? Row(
+                      children: [
+                        ...identity,
+                        const SizedBox(width: 16),
+                        ...actions,
+                      ],
+                    )
                     : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1421,6 +1427,7 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                           ),
                           const SizedBox(height: 7),
                           _RatingCardFootnote(
+                            rated: widget.value != null,
                             games: widget.games,
                             historyLoading: widget.historyLoading,
                           ),
@@ -1444,17 +1451,7 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                                   ),
                                 )
                                 : widget.trend.length < 2
-                                ? Center(
-                                  child: Text(
-                                    'History unavailable',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: context.chessColors.metadata,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                )
+                                ? null
                                 : _InteractiveRatingSparkline(
                                   points: widget.trend,
                                   color: _ratingTrendColor(
@@ -1478,10 +1475,12 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
 
 class _RatingCardFootnote extends StatelessWidget {
   const _RatingCardFootnote({
+    required this.rated,
     required this.games,
     required this.historyLoading,
   });
 
+  final bool rated;
   final int? games;
   final bool historyLoading;
 
@@ -1491,6 +1490,8 @@ class _RatingCardFootnote extends StatelessWidget {
     return Text(
       historyLoading
           ? 'Loading history…'
+          : !rated
+          ? 'Not rated'
           : games == null
           ? 'Current FIDE rating'
           : '${formatCompactCount(games)} '
@@ -3698,14 +3699,24 @@ class DesktopPlayerProfileResultSummary extends StatelessWidget {
         const SizedBox(height: 10),
         Row(
           children: [
-            _MicroStat(
-              label: 'Score',
-              value: '${(stats.score * 100).toStringAsFixed(1)}%',
+            Expanded(
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  if (total > 0)
+                    _MicroStat(
+                      label: 'Score',
+                      value: '${(stats.score * 100).toStringAsFixed(1)}%',
+                    ),
+                  if ((avgOpponentRating ?? 0) > 0)
+                    _MicroStat(
+                      label: 'Avg opponent',
+                      value: '$avgOpponentRating',
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(width: 16),
-            if ((avgOpponentRating ?? 0) > 0)
-              _MicroStat(label: 'Avg opponent', value: '$avgOpponentRating'),
-            const Spacer(),
             if (recentForm.isNotEmpty && !isCompactWebLayout(context))
               _RecentFormStrip(form: recentForm.take(10).toList()),
           ],
@@ -4048,7 +4059,7 @@ class _ColorCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${(score * 100).toStringAsFixed(0)}%',
+                      games == 0 ? '–' : '${(score * 100).round()}%',
                       style: TextStyle(
                         color: context.chessColors.foreground,
                         fontSize: 15,
