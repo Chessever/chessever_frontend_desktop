@@ -266,13 +266,23 @@ class EventDirectoryCard extends StatelessWidget {
               borderRadius: const BorderRadius.horizontal(
                 left: Radius.circular(11),
               ),
-              child: ColoredBox(
-                color: colors.hover,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints.tightFor(
-                    width: width - 1,
-                  ).copyWith(minHeight: (width - 2) / posterAspect),
-                  child: _posterPicture(context, width),
+              // One poster tall whatever the picture's own shape; taller only
+              // when large text needs it.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: width - 1,
+                  maxWidth: width - 1,
+                  minHeight: (width - 2) / posterAspect,
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: colors.hover,
+                        child: _posterPicture(context, width),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -286,11 +296,11 @@ class EventDirectoryCard extends StatelessWidget {
                 children: [
                   Text(
                     card.title,
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.foreground,
-                      fontSize: 18,
+                      fontSize: 17,
                       fontWeight: FontWeight.w700,
                       height: 1.25,
                     ),
