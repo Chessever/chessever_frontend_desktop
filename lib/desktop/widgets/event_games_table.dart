@@ -6758,14 +6758,7 @@ class _EventGamePlayerLine extends StatelessWidget {
     final trailingStyle = TextStyle(
       color:
           result != null
-              ? phone
-                  ? _eventGameResultColor(context.chessColors, result)
-                  // As on the game cards: the winner's side is the bright one.
-                  : switch (result) {
-                    '1' => context.chessColors.foreground,
-                    '0' => context.chessColors.subduedText(darkAlpha: .4),
-                    _ => context.chessColors.secondary,
-                  }
+              ? _eventGameResultColor(context.chessColors, result)
               : clockSeconds != null && clockActive
               ? context.chessColors.accent
               : context.chessColors.secondary,

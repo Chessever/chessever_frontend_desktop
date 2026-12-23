@@ -13745,7 +13745,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                         Flexible(
                           child: hoverPreview(
                             large
-                                ? 19
+                                ? 17
                                 : wide
                                 ? 14
                                 : 13,
@@ -14703,38 +14703,32 @@ class PhoneBoardResultMark extends StatelessWidget {
   }
 }
 
-/// A finished game's result beside the clock, as the game cards write it: the
-/// side's score, bright for the winner. The event's own points stand in where
-/// it scores games its own way. The play board shows the same.
+/// A finished game's result segment as the watching board's clock capsule
+/// draws it (WON / LOST / DRAW), or the event's own points where it scores
+/// games its own way. The play board shows the same.
 BoardClockResult boardClockResultFor(
   BuildContext context,
   DesktopBoardPlayerResult result, {
   double? points,
 }) {
   final colors = context.chessColors;
-  final (score, meaning, color) = switch (result) {
-    DesktopBoardPlayerResult.won => ('1', 'Won', colors.foreground),
-    DesktopBoardPlayerResult.lost => (
-      '0',
-      'Lost',
-      colors.subduedText(darkAlpha: .45),
+  final (label, color) = switch (result) {
+    DesktopBoardPlayerResult.won => (
+      'WON',
+      colors.isLight ? colors.accent : colors.accent.withValues(alpha: 0.78),
     ),
-    DesktopBoardPlayerResult.draw => ('½', 'Draw', colors.secondary),
+    DesktopBoardPlayerResult.lost => (
+      'LOST',
+      colors.isLight ? colors.error : colors.error.withValues(alpha: 0.82),
+    ),
+    DesktopBoardPlayerResult.draw => ('DRAW', kMoveStatDrawColor),
   };
   return (
     label:
         parseAwardedPoints(points) == null
-            ? score
+            ? label
             : formatAwardedPoints(points!),
-    meaning: meaning,
     color: color,
-    fill: switch (result) {
-      DesktopBoardPlayerResult.won =>
-        colors.isLight ? colors.accent : colors.accent.withValues(alpha: 0.78),
-      DesktopBoardPlayerResult.lost =>
-        colors.isLight ? colors.error : colors.error.withValues(alpha: 0.82),
-      DesktopBoardPlayerResult.draw => kMoveStatDrawColor,
-    },
   );
 }
 
