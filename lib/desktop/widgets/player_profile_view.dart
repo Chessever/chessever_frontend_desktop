@@ -1348,41 +1348,68 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                               ),
                               const SizedBox(width: 7),
                               Text(
-                                widget.label.toUpperCase(),
+                                widget.label,
                                 style: TextStyle(
                                   color:
                                       selected
                                           ? context.chessColors.accent
                                           : context.chessColors.secondary,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.75,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            widget.value?.toString() ?? '—',
-                            style: TextStyle(
-                              color:
-                                  widget.value == null
-                                      ? context.chessColors.muted
-                                      : context.chessColors.foreground,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900,
-                              height: 1,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
+                          const SizedBox(height: 7),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  widget.value?.toString() ?? '—',
+                                  style: TextStyle(
+                                    color:
+                                        widget.value == null
+                                            ? context.chessColors.muted
+                                            : context.chessColors.foreground,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.4,
+                                    height: 1,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                if (widget.change case final change?) ...[
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    signedRatingChange(change),
+                                    style: TextStyle(
+                                      color: _ratingTrendColor(
+                                        context,
+                                        change,
+                                        widget.accent,
+                                      ),
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
                           const SizedBox(height: 7),
                           _RatingCardFootnote(
-                            change: widget.change,
                             games: widget.games,
                             historyLoading: widget.historyLoading,
-                            accent: widget.accent,
                           ),
                         ],
                       ),
@@ -1438,70 +1465,42 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
 
 class _RatingCardFootnote extends StatelessWidget {
   const _RatingCardFootnote({
-    required this.change,
     required this.games,
     required this.historyLoading,
-    required this.accent,
   });
 
-  final int? change;
   final int? games;
   final bool historyLoading;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    if (historyLoading) {
-      return Text(
-        'Loading history...',
-        style: TextStyle(
-          color: context.chessColors.muted,
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-        ),
-      );
-    }
-    return Row(
-      children: [
-        if (change != null) ...[
-          Text(
-            '${change! >= 0 ? '+' : ''}$change in 12M',
-            style: TextStyle(
-              color: _ratingTrendColor(context, change, accent),
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (games != null) const SizedBox(width: 9),
-        ],
-        if (games != null)
-          Flexible(
-            child: Text(
-              '${formatCompactCount(games!)} rated games in 12M',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: context.chessColors.muted,
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          )
-        else
-          Text(
-            'Current FIDE rating',
-            style: TextStyle(
-              color: context.chessColors.muted,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-      ],
+    final games = this.games;
+    return Text(
+      historyLoading
+          ? 'Loading history…'
+          : games == null
+          ? 'Current FIDE rating'
+          : 'Past year · ${formatCompactCount(games)} '
+              '${games == 1 ? 'game' : 'games'}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: context.chessColors.metadata,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
   }
 }
+
+/// "+53", "−6" with a real minus sign, or "±0".
+@visibleForTesting
+String signedRatingChange(int change) => switch (change) {
+  > 0 => '+$change',
+  0 => '±0',
+  _ => '−${-change}',
+};
 
 Color _ratingTrendColor(BuildContext context, int? change, Color accent) {
   if (change == null || change == 0) return accent;
@@ -1603,15 +1602,42 @@ class _RatingSparklinePainter extends CustomPainter {
         path.lineTo(x, y);
       }
     }
+    final plotEnd = size.width - horizontalInset;
+    canvas.drawPath(
+      Path.from(path)
+        ..lineTo(plotEnd, size.height)
+        ..lineTo(horizontalInset, size.height)
+        ..close(),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: 0.2), color.withValues(alpha: 0)],
+        ).createShader(Offset.zero & size),
+    );
     canvas.drawPath(
       path,
       Paint()
         ..color = color
-        ..strokeWidth = 2.2
+        ..strokeWidth = 2
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke,
     );
+
+    if (hoveredIndex == null) {
+      final normalized = (values.last.toDouble() - domainMin) / domainSpread;
+      canvas.drawCircle(
+        Offset(
+          plotEnd,
+          size.height -
+              verticalInset -
+              normalized * (size.height - verticalInset * 2),
+        ),
+        3,
+        Paint()..color = color,
+      );
+    }
 
     final hover = hoveredIndex;
     if (hover != null && hover >= 0 && hover < points.length) {
