@@ -267,6 +267,23 @@ void main() {
     expect(found.single.federation, 'NOR');
   });
 
+  test('the setup card calls an incomplete empty search failed', () async {
+    // "gm carlsen" matches no name, the search for "carlsen" fails, and its
+    // fallback only knows a Carlsen without the title.
+    function =
+        () =>
+            functionCalls.last['search_query'] == 'carlsen =' ? null : const [];
+    table = () => [_row(2, 'Carlsen, Henrik', 2310)];
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    const ask = (country: 'NOR', query: 'gm carlsen');
+    container.listen(webSetupPlayersProvider(ask), (_, _) {});
+    await expectLater(
+      container.read(webSetupPlayersProvider(ask).future),
+      throwsStateError,
+    );
+  });
+
   test('nothing to search for sends no request', () async {
     final result = await ChessPlayerRepository().searchPlayersByNameWords(
       query: '%% a',

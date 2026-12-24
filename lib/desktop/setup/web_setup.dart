@@ -262,6 +262,10 @@ final webSetupPlayersProvider = FutureProvider.autoDispose
         final found = await ref
             .read(chessPlayerRepositoryProvider)
             .searchPlayersByNameOrTitle(query: query, limit: 30);
+        // Part of the search failed, so nobody found is not "no such player".
+        if (found.players.isEmpty && !found.complete) {
+          throw StateError('Player search did not finish');
+        }
         return [
           for (final player in found.players)
             if (WebSetupPlayer.fromRow({
