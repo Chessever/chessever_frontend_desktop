@@ -249,7 +249,7 @@ such a press in the gesture arena and claims it only once it is a drag, so the
 player rows beside it keep their clicks and the resize grip keeps its drag. It
 does not compete when something covers the board at that edge.
 
-Since 24.0.6 the board editor picks up a piece pressed from beside it too. A
+Since 24.0.28 the board editor picks up a piece pressed from beside it too. A
 piece let go within 0.15 squares outside its board lands on the edge square;
 further out it is removed, as before.
 
