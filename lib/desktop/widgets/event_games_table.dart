@@ -5458,6 +5458,7 @@ TournamentGameSummary _mergeFreshEventGameSummary(
     hasPgn: fresh.hasPgn || current.hasPgn,
     tourId: fresh.tourId.isNotEmpty ? fresh.tourId : current.tourId,
     tourSlug: fresh.tourSlug.isNotEmpty ? fresh.tourSlug : current.tourSlug,
+    broadcastSlug: fresh.broadcastSlug ?? current.broadcastSlug,
     timeControlText:
         (fresh.timeControlText?.trim().isNotEmpty ?? false)
             ? fresh.timeControlText

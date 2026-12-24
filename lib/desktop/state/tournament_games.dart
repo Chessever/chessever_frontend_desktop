@@ -39,6 +39,7 @@ class TournamentGameSummary {
     required this.hasPgn,
     this.tourId = '',
     this.tourSlug = '',
+    this.broadcastSlug,
     this.whiteFederation = '',
     this.blackFederation = '',
     this.whiteTitle = '',
@@ -94,6 +95,7 @@ class TournamentGameSummary {
       blackPlayer: game.blackPlayer.name,
       tourId: game.tourId,
       tourSlug: game.tourSlug ?? '',
+      broadcastSlug: game.broadcastSlug,
       timeControlText: game.timeControlText,
       whiteFederation: _summaryFederation(game.whitePlayer),
       blackFederation: _summaryFederation(game.blackPlayer),
@@ -206,6 +208,9 @@ class TournamentGameSummary {
   final bool hasPgn;
   final String tourId;
   final String tourSlug;
+
+  /// [GamesTourModel.broadcastSlug].
+  final String? broadcastSlug;
   final String whiteFederation; // FIDE 3-letter / ISO2 / country name
   final String blackFederation;
   final String whiteTitle; // GM, IM, FM, etc. (may be empty)
@@ -309,6 +314,7 @@ class TournamentGameSummary {
       hasPgn: ((pgn ?? this.pgn)?.trim().isNotEmpty ?? false) || hasPgn,
       tourId: tourId,
       tourSlug: tourSlug,
+      broadcastSlug: broadcastSlug,
       whiteFederation: whiteFederation ?? this.whiteFederation,
       blackFederation: blackFederation ?? this.blackFederation,
       whiteTitle: whiteTitle ?? this.whiteTitle,
@@ -390,6 +396,7 @@ GamesTourModel gamesTourModelFromTournamentSummary(
     roundSlug: summary.roundSlug.trim().isEmpty ? null : summary.roundSlug,
     tourId: summary.tourId,
     tourSlug: summary.tourSlug.trim().isEmpty ? null : summary.tourSlug,
+    broadcastSlug: summary.broadcastSlug,
     lastMoveTime: summary.lastMoveTime,
     dateStart: summary.startsAt,
     roundStartsAt: summary.roundStartsAt,
@@ -426,6 +433,7 @@ TournamentGameSummary tournamentSummaryWithArbitratedLiveGame({
     tourId:
         liveGame.tourId.isNotEmpty ? liveGame.tourId : structuralSummary.tourId,
     tourSlug: liveGame.tourSlug ?? structuralSummary.tourSlug,
+    broadcastSlug: structuralSummary.broadcastSlug,
     timeControlText: liveGame.gameId != structuralSummary.id
         ? null
         : (liveGame.timeControlText?.trim().isNotEmpty ?? false)

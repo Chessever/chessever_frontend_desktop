@@ -62,6 +62,14 @@ class _Lookup implements DesktopEventAccessLookup {
 
   @override
   Future<GroupBroadcast?> broadcastBySlug(String slug) async => slugEvent;
+
+  final tourSlugs = <String, GroupBroadcast>{};
+  bool? roundAhead = false;
+  @override
+  Future<GroupBroadcast?> broadcastByTourSlug(String slug) async =>
+      tourSlugs[slug];
+  @override
+  Future<bool?> hasRoundAhead(String eventId) async => roundAhead;
 }
 
 class _Subscription extends SubscriptionNotifier {
@@ -698,6 +706,106 @@ void main() {
       access: access,
     );
     expect(current.feature, DesktopFeature.broadcast);
+  });
+
+  group('a finished game opens free only while its event is running', () {
+    // Speed Chess Championship XI: Past lists it between the quarterfinals and
+    // the finals, and the archive knows it under another name.
+    final today = DateTime.now();
+    final played = today.subtract(const Duration(days: 10));
+    GroupBroadcast championship({required DateTime? end}) => GroupBroadcast(
+      id: 'gb_championship',
+      createdAt: today,
+      name: 'Speed Chess Championship XI (2026-27)',
+      search: [],
+      dateStart: today.subtract(const Duration(days: 40)),
+      dateEnd: end,
+    );
+    final running = championship(end: today.add(const Duration(days: 40)));
+
+    Future<DesktopFeature> open(
+      _Lookup lookup, {
+      bool eventPage = false,
+      String? slug = 'speed-chess-championship',
+      DateTime? day,
+    }) async {
+      final container = containerFor(lookup..past = true);
+      addTearDown(container.dispose);
+      final access = await resolveDesktopGameEventAccess(
+        container,
+        game: _game().copyWith(
+          source: eventPage ? GameSource.supabase : GameSource.twic,
+          tourId: eventPage ? 'tour' : '2026 Speed Chess Championship',
+          broadcastSlug: eventPage ? null : slug,
+          gameStatus: GameStatus.whiteWins,
+          gameDay: day ?? played,
+          lastMoveTime: day ?? played,
+        ),
+        access:
+            eventPage
+                ? desktopPastEventOpenContext
+                : const DesktopAccessContext(
+                  feature: DesktopFeature.playerProfile,
+                  action: DesktopAction.openContent,
+                  origin: DesktopDiscoveryOrigin.playerProfile,
+                ),
+      );
+      return access.feature;
+    }
+
+    _Lookup withEvent(GroupBroadcast event, {bool? roundAhead}) =>
+        _Lookup()
+          ..event = event
+          ..tourSlugs['speed-chess-championship'] = event
+          ..roundAhead = roundAhead;
+    _Lookup archiveOnly(GroupBroadcast event, {bool? roundAhead}) =>
+        withEvent(event, roundAhead: roundAhead)..event = null;
+
+    test('running event: free from the event page and a player page', () async {
+      expect(
+        await open(withEvent(running, roundAhead: true), eventPage: true),
+        DesktopFeature.broadcast,
+      );
+      expect(
+        await open(withEvent(running, roundAhead: true)),
+        DesktopFeature.broadcast,
+      );
+    });
+
+    test('finished event: locked, also with a stray date or round', () async {
+      final ended = championship(end: today.subtract(const Duration(days: 5)));
+      for (final eventPage in [true, false]) {
+        for (final (event, roundAhead) in [
+          (ended, false),
+          (ended, true),
+          (running, false),
+          (running, null),
+          (championship(end: null), true),
+        ]) {
+          expect(
+            await open(
+              withEvent(event, roundAhead: roundAhead),
+              eventPage: eventPage,
+            ),
+            DesktopFeature.eventDiscovery,
+            reason:
+                'eventPage: $eventPage, end: ${event.dateEnd}, '
+                'round ahead: $roundAhead',
+          );
+        }
+      }
+    });
+
+    test('unknown event or an older edition: locked', () async {
+      final lookup = archiveOnly(running, roundAhead: true);
+      expect(await open(lookup), DesktopFeature.broadcast);
+      expect(await open(lookup, slug: null), DesktopFeature.eventDiscovery);
+      expect(await open(lookup, slug: '2026'), DesktopFeature.eventDiscovery);
+      expect(
+        await open(lookup, day: today.subtract(const Duration(days: 400))),
+        DesktopFeature.eventDiscovery,
+      );
+    });
   });
 
   test('disabling game classification does not query the event', () async {

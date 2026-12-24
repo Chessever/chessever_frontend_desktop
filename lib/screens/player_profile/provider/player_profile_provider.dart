@@ -736,6 +736,7 @@ Future<List<GamesTourModel>> _getTwicGamesViaDedicatedEndpoint(
                   : (timeControl ?? ''),
           tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
           tourSlug: event.isNotEmpty ? event : 'Gamebase',
+          broadcastSlug: gamebaseRowBroadcastSlug(row),
           pgn: pgn,
           lastMoveTime: date,
           eco: (eco != null && eco.trim().isNotEmpty) ? eco.trim() : null,
@@ -930,6 +931,7 @@ Future<List<GamesTourModel>> _getTwicGamesFromGamebase(
                   : (timeControl ?? ''),
           tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
           tourSlug: event.isNotEmpty ? event : 'Gamebase',
+          broadcastSlug: gamebaseRowBroadcastSlug(row),
           pgn: pgn,
           lastMoveTime: date,
           eco: (eco != null && eco.trim().isNotEmpty) ? eco.trim() : null,
@@ -3385,6 +3387,7 @@ class PlayerProfileGamesNotifier
       tourId: displayEvent.trim().isNotEmpty ? displayEvent.trim() : 'Gamebase',
       tourSlug:
           displayEvent.trim().isNotEmpty ? displayEvent.trim() : 'Gamebase',
+      broadcastSlug: gamebaseRowBroadcastSlug(row),
       lastMove: rowLastMove,
       fen: rowFen,
       pgn: pgn,

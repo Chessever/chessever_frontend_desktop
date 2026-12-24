@@ -1769,6 +1769,7 @@ bool _eventRailSummariesEqual(
       current.hasPgn == incoming.hasPgn &&
       current.tourId == incoming.tourId &&
       current.tourSlug == incoming.tourSlug &&
+      current.broadcastSlug == incoming.broadcastSlug &&
       current.whiteFederation == incoming.whiteFederation &&
       current.blackFederation == incoming.blackFederation &&
       current.whiteTitle == incoming.whiteTitle &&
