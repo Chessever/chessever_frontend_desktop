@@ -1,30 +1,26 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/desktop_drag_strip.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
-import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 
 import 'package:flutter/material.dart';
-import 'package:chessever/widgets/federation_flag.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/game_list_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:motor/motor.dart';
 
-import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
-import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
-import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
+import 'package:chessever/desktop/widgets/desktop_player_card.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -33,7 +29,6 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
-import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -47,11 +42,8 @@ import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
-import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
-import 'package:chessever/desktop/widgets/motion_translate.dart';
 
 /// Favorites pane built on the same Supabase-backed providers the mobile
 /// Favorites entry uses.
@@ -122,59 +114,56 @@ class FavoritesPane extends HookConsumerWidget {
         ),
       },
     );
-    Widget phoneHeader() => Padding(
-      padding: PageGrid.sides(context, top: 24),
-      child: Column(
+    Widget phoneHeader() {
+      Widget inset(Widget child) =>
+          Padding(padding: PageGrid.sides(context), child: child);
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // The Games controls sit right after the title, so the list
-          // starts one row higher. A narrow pane wraps the tabs, then the
-          // controls, onto their own lines instead of overflowing.
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 8,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 20,
-                runSpacing: 8,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.favorite_rounded,
-                        size: 18,
-                        color: context.chessColors.error,
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'Favorites',
-                        style: TextStyle(
-                          color: context.chessColors.foreground,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          height: 1,
-                        ),
-                      ),
-                    ],
+          const SizedBox(height: 24),
+          inset(
+            Row(
+              children: [
+                Icon(
+                  Icons.favorite_rounded,
+                  size: 20,
+                  color: context.chessColors.error,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Favorites',
+                  style: PageTitleRow.titleStyle.copyWith(
+                    color: context.chessColors.foreground,
                   ),
-                  if (selectedMode == FavoritesScreenMode.games)
-                    const _FavoritesGamesControls(),
+                ),
+                if (selectedMode == FavoritesScreenMode.games) ...[
+                  const Spacer(),
+                  const GameViewModeToggle(),
                 ],
-              ),
-              _FavoritesModeTabs(selected: selectedMode, onChanged: selectMode),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          search,
+          const SizedBox(height: 14),
+          inset(
+            _FavoritesModeTabs(
+              selected: selectedMode,
+              onChanged: selectMode,
+              expand: true,
+            ),
+          ),
+          if (selectedMode == FavoritesScreenMode.games) ...[
+            const SizedBox(height: 10),
+            const _FavoritesGamesControls(),
+          ],
+          const SizedBox(height: 10),
+          inset(search),
+          if (selectedMode == FavoritesScreenMode.games)
+            const _FavoritesPlayerStrip(wide: false),
           const SizedBox(height: 12),
         ],
-      ),
-    );
+      );
+    }
 
     // The title row, the tab's search and the player filter strip fold away
     // while the list scrolls (Home's collapse); the bar keeps the title, the
@@ -192,23 +181,31 @@ class FavoritesPane extends HookConsumerWidget {
         header:
             isCompactWebLayout(context)
                 ? phoneHeader()
-                : PageHeader(
-                  inset: PageGrid.gutter,
-                  title: 'Favorites',
-                  leading: Icon(
-                    Icons.favorite_rounded,
-                    size: 20,
-                    color: context.chessColors.error,
-                  ),
-                  controls: [
-                    _FavoritesModeTabs(
-                      selected: selectedMode,
-                      onChanged: selectMode,
+                : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PageHeader(
+                      inset: PageGrid.gutter,
+                      title: 'Favorites',
+                      leading: Icon(
+                        Icons.favorite_rounded,
+                        size: 20,
+                        color: context.chessColors.error,
+                      ),
+                      controls: [
+                        _FavoritesModeTabs(
+                          selected: selectedMode,
+                          onChanged: selectMode,
+                        ),
+                        if (selectedMode == FavoritesScreenMode.games)
+                          const _FavoritesGamesControls(),
+                      ],
+                      search: search,
                     ),
                     if (selectedMode == FavoritesScreenMode.games)
-                      const _FavoritesGamesControls(),
+                      const _FavoritesPlayerStrip(wide: true),
                   ],
-                  search: search,
                 ),
         body: Padding(
           padding: PageGrid.sides(context, bottom: 24),
@@ -244,16 +241,24 @@ String _favoritesSearchHint(FavoritesScreenMode mode) => switch (mode) {
 /// The Favorites / Games / Players switch, used by the header and (as a
 /// second instance) by the folded bar.
 class _FavoritesModeTabs extends StatelessWidget {
-  const _FavoritesModeTabs({required this.selected, required this.onChanged});
+  const _FavoritesModeTabs({
+    required this.selected,
+    required this.onChanged,
+    this.expand = false,
+  });
 
   final FavoritesScreenMode selected;
   final ValueChanged<FavoritesScreenMode> onChanged;
+
+  /// Fills a phone's width.
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
     return DesktopSegmentedTabs<FavoritesScreenMode>(
       selected: selected,
       onChanged: onChanged,
+      expand: expand,
       tabs: const [
         DesktopSegmentedTab(
           value: FavoritesScreenMode.favorites,
@@ -442,24 +447,38 @@ class _FavoritePlayersSearch extends HookWidget {
   }
 }
 
-class _FavoritePlayersList extends StatelessWidget {
+class _FavoritePlayersList extends ConsumerWidget {
   const _FavoritePlayersList({required this.players});
 
   final List<PlayerStandingModel> players;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return DesktopScrollHost(
-      child: ListView.builder(
+      child: CustomScrollView(
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 24),
-        itemCount: players.length,
-        itemBuilder: (context, i) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _PlayerTile(player: players[i], isFavorite: true),
-          );
-        },
+        slivers: [
+          DesktopPlayerCardSliverGrid(
+            itemCount: players.length,
+            itemBuilder: (context, i) {
+              final player = players[i];
+              return DesktopPlayerCard(
+                player: player,
+                isFavorite: true,
+                onFavoriteTap:
+                    () => setDesktopPlayerFavorite(
+                      context,
+                      ref,
+                      favorite: false,
+                      playerName: player.name,
+                      fideId: player.fideId?.toString(),
+                      memorialSourceIdentity: player.memorialSourceIdentity,
+                    ),
+              );
+            },
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }
@@ -478,7 +497,7 @@ class _FavoritesGamesControls extends ConsumerWidget {
     );
     final classicalOnly =
         state.filter.timeControl == GameTimeControlFilter.classical;
-    return Row(
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         DesktopLiveFirstButton(
@@ -523,10 +542,22 @@ class _FavoritesGamesControls extends ConsumerWidget {
                 .applyFilter(result);
           },
         ),
-        const SizedBox(width: 12),
-        const GameViewModeToggle(),
+        // A phone has it beside the title.
+        if (!isCompactWebLayout(context)) ...[
+          const SizedBox(width: 12),
+          const GameViewModeToggle(),
+        ],
       ],
     );
+    // Wider than a phone: there the line scrolls, from edge to edge so the
+    // next button shows that there is more.
+    return isCompactWebLayout(context)
+        ? SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: PageGrid.sides(context),
+          child: row,
+        )
+        : row;
   }
 }
 
@@ -540,8 +571,6 @@ class _FavoritesGamesSearch extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(favoritesCombinedGamesProvider);
-    final favoritePlayersAsync = ref.watch(favoritePlayersNotifierProvider);
-    final favoritePlayers = favoritePlayersAsync.valueOrNull?.players ?? [];
     final searchController = useTextEditingController(text: state.searchQuery);
     final debounceTimer = useRef<Timer?>(null);
 
@@ -586,23 +615,41 @@ class _FavoritesGamesSearch extends HookConsumerWidget {
             ),
           ],
         ),
-        if (favoritePlayers.length > 1 && !state.isSearching) ...[
-          const SizedBox(height: 10),
-          _FavoritePlayerFilterStrip(
-            players: favoritePlayers,
-            selectedFideIds: state.selectedFideIds,
-            onToggle:
-                (fideId) => ref
-                    .read(favoritesCombinedGamesProvider.notifier)
-                    .togglePlayerFilter(fideId),
-            onClear:
-                () =>
-                    ref
-                        .read(favoritesCombinedGamesProvider.notifier)
-                        .clearPlayerFilters(),
-          ),
-        ],
       ],
+    );
+  }
+}
+
+/// The favorite players as a line of faces: pressing one keeps that player's
+/// games. A line of its own on every width; inside the toolbar's search slot
+/// it was cut to one control's height.
+class _FavoritesPlayerStrip extends ConsumerWidget {
+  const _FavoritesPlayerStrip({required this.wide});
+
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(favoritesCombinedGamesProvider);
+    final players =
+        ref.watch(favoritePlayersNotifierProvider).valueOrNull?.players ??
+        const <PlayerStandingModel>[];
+    if (state.isSearching ||
+        players.where((p) => p.fideId != null).length <= 1) {
+      return const SizedBox.shrink();
+    }
+    final notifier = ref.read(favoritesCombinedGamesProvider.notifier);
+    return Padding(
+      padding:
+          wide
+              ? const EdgeInsets.only(bottom: PageGrid.space4)
+              : const EdgeInsets.only(top: 10),
+      child: _FavoritePlayerFilterStrip(
+        players: players,
+        selectedFideIds: state.selectedFideIds,
+        onToggle: notifier.togglePlayerFilter,
+        onClear: notifier.clearPlayerFilters,
+      ),
     );
   }
 }
@@ -815,6 +862,7 @@ class _FavoritesGamesListState extends ConsumerState<_FavoritesGamesList>
                       layout: layout,
                       allGames: widget.games,
                       selected:
+                          !isCompactWebLayout(context) &&
                           selection?.groupId == group.key &&
                           selection?.gameId == game.gameId,
                     ),
@@ -908,35 +956,40 @@ class _FavoritePlayerFilterStrip extends StatelessWidget {
         .toList(growable: false);
     if (filterable.length <= 1) return const SizedBox.shrink();
 
-    return SizedBox(
-      height: 38,
-      child: DesktopScrollHost(
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const DesktopScrollPhysics(),
-          itemCount: filterable.length + (selectedFideIds.isNotEmpty ? 1 : 0),
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            if (index >= filterable.length) {
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => DesktopDragStrip(
+            height: 38,
+            gap: stripGap(
+              room: constraints.maxWidth,
+              widths: [
+                for (final player in filterable)
+                  _PlayerFilterChip.widthFor(context, _shortName(player.name)),
+              ],
+              gap: 8,
+              inset: PageGrid.sides(context).left,
+            ),
+            itemCount: filterable.length + (selectedFideIds.isNotEmpty ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index >= filterable.length) {
+                return _PlayerFilterChip(
+                  label: 'Clear',
+                  icon: Icons.close_rounded,
+                  selected: false,
+                  onTap: onClear,
+                );
+              }
+              final player = filterable[index];
+              final fideId = player.fideId!.toString();
+              final selected = selectedFideIds.contains(fideId);
               return _PlayerFilterChip(
-                label: 'Clear',
-                icon: Icons.close_rounded,
-                selected: false,
-                onTap: onClear,
+                label: _shortName(player.name),
+                player: player,
+                selected: selected,
+                onTap: () => onToggle(fideId),
               );
-            }
-            final player = filterable[index];
-            final fideId = player.fideId!.toString();
-            final selected = selectedFideIds.contains(fideId);
-            return _PlayerFilterChip(
-              label: _shortName(player.name),
-              federation: player.countryCode,
-              selected: selected,
-              onTap: () => onToggle(fideId),
-            );
-          },
-        ),
-      ),
+            },
+          ),
     );
   }
 }
@@ -946,12 +999,18 @@ class _PlayerFilterChip extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.federation,
+    this.player,
     this.icon,
   });
 
+  /// A player's chip: its edges, the face, the gap and the name.
+  static double widthFor(BuildContext context, String label) =>
+      2 + 4 + 28 + 8 + _boldLabelWidth(context, label) + 13;
+
   final String label;
-  final String? federation;
+
+  /// Whose face the chip shows.
+  final PlayerStandingModel? player;
   final IconData? icon;
   final bool selected;
   final VoidCallback onTap;
@@ -976,11 +1035,14 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            padding: EdgeInsets.only(
+              left: widget.player == null ? 10 : 4,
+              right: 13,
+            ),
             decoration: BoxDecoration(
               color:
                   selected
-                      ? context.chessColors.error.withValues(alpha: 0.88)
+                      ? context.chessColors.accent.withValues(alpha: 0.16)
                       : _hovered
                       ? context.chessColors.hover
                       : context.chessColors.panel,
@@ -988,7 +1050,7 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
               border: Border.all(
                 color:
                     selected
-                        ? context.chessColors.error
+                        ? context.chessColors.accent
                         : _hovered
                         ? context.chessColors.accent.withValues(alpha: 0.42)
                         : context.chessColors.divider,
@@ -1004,14 +1066,9 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                     size: 13,
                   ),
                   const SizedBox(width: 5),
-                ] else if ((widget.federation ?? '').isNotEmpty) ...[
-                  FederationFlag(
-                    federation: widget.federation!,
-                    width: 16,
-                    height: 11,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  const SizedBox(width: 6),
+                ] else if (widget.player case final player?) ...[
+                  DesktopPlayerPhoto(player: player, size: 28),
+                  const SizedBox(width: 8),
                 ],
                 // The chip always reserves the bold (selected) label width,
                 // so selecting a chip never widens it and shoves its
@@ -1038,9 +1095,9 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                             widget.label,
                             style: TextStyle(
                               color: color,
-                              fontSize: 11.5,
+                              fontSize: 13,
                               fontWeight:
-                                  selected ? FontWeight.w800 : FontWeight.w600,
+                                  selected ? FontWeight.w700 : FontWeight.w500,
                             ),
                           ),
                     ),
@@ -1189,343 +1246,44 @@ class _WorldPlayersListState extends ConsumerState<_WorldPlayersList> {
   @override
   Widget build(BuildContext context) {
     final players = widget.state.players;
-    return ListView.builder(
+    return CustomScrollView(
       controller: _scrollController,
       physics: const DesktopScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 24),
-      itemCount: players.length + (widget.state.isLoading ? 1 : 0),
-      itemBuilder: (context, i) {
-        if (i >= players.length) return const _InlineLoader();
-        final player = players[i];
-        final favorite =
-            (player.fideId != null &&
-                widget.favoriteIds.contains(player.fideId)) ||
-            widget.favoriteNames.contains(player.name.trim().toLowerCase());
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: _PlayerTile(
-            player: player,
-            isFavorite: favorite,
-            onFavoriteTap:
-                () => setDesktopPlayerFavorite(
-                  context,
-                  ref,
-                  favorite: !favorite,
-                  playerName: player.name,
-                  fideId: player.fideId?.toString(),
-                  countryCode: player.countryCode,
-                  rating: player.score,
-                  title: player.title,
-                  gamebasePlayerId: player.gamebasePlayerId,
-                  memorialSourceIdentity: player.memorialSourceIdentity,
-                  memorialRouteId: player.memorialRouteId,
-                ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-// =====================================================================
-// Player tile — FIDE photo, country flag, title badge, name, rating
-// =====================================================================
-
-enum _PlayerContextAction { profile, favorite }
-
-class _PlayerTile extends ConsumerStatefulWidget {
-  const _PlayerTile({
-    required this.player,
-    this.isFavorite = true,
-    this.onFavoriteTap,
-  });
-
-  final PlayerStandingModel player;
-  final bool isFavorite;
-  final FutureOr<void> Function()? onFavoriteTap;
-
-  @override
-  ConsumerState<_PlayerTile> createState() => _PlayerTileState();
-}
-
-class _PlayerTileState extends ConsumerState<_PlayerTile> {
-  bool _hovered = false;
-
-  void _open() {
-    _openProfile();
-  }
-
-  void _openProfile() {
-    final p = widget.player;
-    openPlayerProfile(
-      ref,
-      PlayerProfileArgs(
-        playerName: p.name,
-        fideId: p.fideId,
-        title: p.title,
-        federation: p.countryCode.trim().isEmpty ? null : p.countryCode.trim(),
-        rating: p.score > 0 ? p.score : null,
-        gamebasePlayerId: p.gamebasePlayerId,
-        memorialSourceIdentity: p.memorialSourceIdentity,
-        memorialRouteId: p.memorialRouteId,
-      ),
-    );
-  }
-
-  Future<void> _showContextMenu(Offset position) async {
-    final picked = await showDesktopContextMenu<_PlayerContextAction>(
-      context: context,
-      position: position,
-      width: 238,
-      entries: [
-        const DesktopContextMenuItem(
-          value: _PlayerContextAction.profile,
-          icon: Icons.person_outline_rounded,
-          label: 'Open profile',
+      slivers: [
+        DesktopPlayerCardSliverGrid(
+          itemCount: players.length,
+          itemBuilder: (context, i) {
+            final player = players[i];
+            final favorite =
+                (player.fideId != null &&
+                    widget.favoriteIds.contains(player.fideId)) ||
+                widget.favoriteNames.contains(player.name.trim().toLowerCase());
+            return DesktopPlayerCard(
+              player: player,
+              isFavorite: favorite,
+              onFavoriteTap:
+                  () => setDesktopPlayerFavorite(
+                    context,
+                    ref,
+                    favorite: !favorite,
+                    playerName: player.name,
+                    fideId: player.fideId?.toString(),
+                    countryCode: player.countryCode,
+                    rating: player.score,
+                    title: player.title,
+                    gamebasePlayerId: player.gamebasePlayerId,
+                    memorialSourceIdentity: player.memorialSourceIdentity,
+                    memorialRouteId: player.memorialRouteId,
+                  ),
+            );
+          },
         ),
-        const DesktopContextMenuDivider(),
-        DesktopContextMenuItem(
-          value: _PlayerContextAction.favorite,
-          icon:
-              widget.isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-          label: widget.isFavorite ? 'Remove from favorites' : 'Add favorite',
-          destructive: widget.isFavorite,
-        ),
+        if (widget.state.isLoading)
+          const SliverToBoxAdapter(child: _InlineLoader()),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
-    if (picked == null || !mounted) return;
-    switch (picked) {
-      case _PlayerContextAction.profile:
-        _openProfile();
-      case _PlayerContextAction.favorite:
-        await _unfavorite();
-    }
   }
-
-  Future<void> _unfavorite() async {
-    final custom = widget.onFavoriteTap;
-    if (custom != null) {
-      await custom();
-      return;
-    }
-    final player = widget.player;
-    await setDesktopPlayerFavorite(
-      context,
-      ref,
-      favorite: false,
-      playerName: player.name,
-      fideId: player.fideId?.toString(),
-      memorialSourceIdentity: player.memorialSourceIdentity,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.player;
-    final fed = p.countryCode.trim();
-    final hasFed = fed.isNotEmpty && fed.toUpperCase() != 'FID';
-    final ratingText = p.score > 0 ? p.score.toString() : null;
-
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) {
-          if (!scrollHoverSuppressed && !_hovered) {
-            setState(() => _hovered = true);
-          }
-        },
-        onHover: (_) {
-          if (!scrollHoverSuppressed && !_hovered) {
-            setState(() => _hovered = true);
-          }
-        },
-        onExit: (_) {
-          if (_hovered) setState(() => _hovered = false);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _open,
-          onSecondaryTapDown:
-              (details) => unawaited(_showContextMenu(details.globalPosition)),
-          child: MotionCard(
-            borderRadius: 10,
-            // Same 140 ms easeOutCubic as the MotionCard shadow around it.
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              curve: Curves.easeOutCubic,
-              decoration: BoxDecoration(
-                color:
-                    _hovered
-                        ? context.chessColors.hover
-                        : context.chessColors.panel,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color:
-                      _hovered
-                          ? context.chessColors.accent.withValues(alpha: 0.35)
-                          : context.chessColors.divider,
-                ),
-                // hover/press shadow now owned by MotionCard
-              ),
-              padding: const EdgeInsets.all(10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _PlayerAvatar(player: p, size: 48),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            if (p.title != null && p.title!.isNotEmpty) ...[
-                              DesktopPlayerTitleChip(
-                                title: p.title!,
-                                compact: true,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
-                              child: Text(
-                                p.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.chessColors.foreground,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            if (hasFed) ...[
-                              _MetaChip(
-                                leadingFlag: fed,
-                                label: fed.toUpperCase(),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            if (ratingText != null)
-                              _MetaChip(
-                                icon: Icons.equalizer_rounded,
-                                label: ratingText,
-                              ),
-                            if (p.matchScore != null &&
-                                p.matchScore!.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              _MetaChip(
-                                icon: Icons.scoreboard_outlined,
-                                label: p.matchScore!,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _StarToggle(
-                    active: widget.isFavorite,
-                    onTap: _unfavorite,
-                    activeIcon: Icons.favorite_rounded,
-                    inactiveIcon: Icons.favorite_border_rounded,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlayerAvatar extends StatelessWidget {
-  const _PlayerAvatar({required this.player, required this.size});
-
-  final PlayerStandingModel player;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final initials = _initials(player.name);
-    final fed = player.countryCode.trim();
-    final hasFed = fed.isNotEmpty && fed.toUpperCase() != 'FID';
-
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: FutureBuilder<String?>(
-              future: FidePhotoService.getPhotoUrlOrNull(
-                player.fideId?.toString(),
-              ),
-              builder: (context, snap) {
-                return PlayerInitialsAvatar(
-                  photoUrl: fidePhotoRendition(
-                    snap.data,
-                    (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
-                  ),
-                  initials: initials,
-                  size: size,
-                  borderRadius: 10,
-                  // Title badge is shown next to the name; suppress on the
-                  // avatar itself so a 48px tile doesn't double-stamp the
-                  // GM/IM glyph.
-                );
-              },
-            ),
-          ),
-          if (hasFed)
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                padding: const EdgeInsets.all(1.5),
-                decoration: BoxDecoration(
-                  color: context.chessColors.panel,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: FederationFlag(
-                  federation: fed,
-                  width: 18,
-                  height: 12,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-String _initials(String name) {
-  final parts = name.split(',');
-  if (parts.length > 1) {
-    final last = parts[0].trim();
-    final first = parts[1].trim();
-    return '${last.isNotEmpty ? last[0] : ''}'
-            '${first.isNotEmpty ? first[0] : ''}'
-        .toUpperCase();
-  }
-  final words = name.trim().split(RegExp(r'\s+'));
-  return words
-      .take(2)
-      .map((w) => w.isNotEmpty ? w[0] : '')
-      .join()
-      .toUpperCase();
 }
 
 String _shortName(String fullName) {
@@ -1535,119 +1293,6 @@ String _shortName(String fullName) {
     if (surname.isNotEmpty) return surname;
   }
   return fullName.length > 14 ? '${fullName.substring(0, 12)}...' : fullName;
-}
-
-// =====================================================================
-// Shared bits: meta chip, title pill, star toggle, card chrome, empty
-// =====================================================================
-
-class _MetaChip extends StatelessWidget {
-  const _MetaChip({this.icon, this.leadingFlag, required this.label});
-
-  final IconData? icon;
-  final String? leadingFlag;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.chessColors.hover,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: context.chessColors.divider),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (leadingFlag != null) ...[
-            FederationFlag(
-              federation: leadingFlag!,
-              width: 14,
-              height: 10,
-              borderRadius: BorderRadius.circular(2),
-            ),
-            const SizedBox(width: 5),
-          ] else if (icon != null) ...[
-            Icon(icon, size: 11, color: context.chessColors.secondary),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: TextStyle(
-              color: context.chessColors.secondary,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w500,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StarToggle extends StatefulWidget {
-  const _StarToggle({
-    required this.active,
-    required this.onTap,
-    this.activeIcon = Icons.star_rounded,
-    this.inactiveIcon = Icons.star_border_rounded,
-  });
-  final bool active;
-  final VoidCallback onTap;
-  final IconData activeIcon;
-  final IconData inactiveIcon;
-
-  @override
-  State<_StarToggle> createState() => _StarToggleState();
-}
-
-class _StarToggleState extends State<_StarToggle> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => setState(() => _pressed = true),
-          onPointerUp: (_) => setState(() => _pressed = false),
-          onPointerCancel: (_) => setState(() => _pressed = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: SingleMotionBuilder(
-              value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-              motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-              builder:
-                  (context, scale, child) =>
-                      MotionScale(scale: scale, child: child),
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(
-                  widget.active ? widget.activeIcon : widget.inactiveIcon,
-                  size: 18,
-                  color:
-                      widget.active
-                          ? context.chessColors.accent
-                          : context.chessColors.secondary,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _InlineLoader extends StatelessWidget {
@@ -1760,9 +1405,9 @@ double _boldLabelWidth(BuildContext context, String label) {
   final painter = TextPainter(
     text: TextSpan(
       text: label,
-      style: DefaultTextStyle.of(context).style.merge(
-        const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-      ),
+      style: DefaultTextStyle.of(
+        context,
+      ).style.merge(const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
     ),
     maxLines: 1,
     textDirection: Directionality.of(context),
