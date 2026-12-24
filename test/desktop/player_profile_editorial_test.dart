@@ -1,11 +1,41 @@
 import 'dart:convert';
 
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/services/fide_photo_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'reviewed profiles check the original after a missed portrait',
+    () async {
+      const bucket =
+          'https://example.org/storage/v1/object/public/player-photos';
+      const original = '$bucket/fide/123.jpg';
+      Future<String?> lookup(int status, int? bytes) => http.runWithClient(
+        () => FidePhotoService.reviewedOriginal(
+          123,
+          publicUrl: (path) => '$bucket/$path',
+        ),
+        () => MockClient((request) async {
+          if (request.method != 'HEAD' || request.url.toString() != original) {
+            return http.Response('', 404);
+          }
+          return http.Response(
+            '',
+            status,
+            headers: {if (bytes != null) 'content-length': '$bytes'},
+          );
+        }),
+      );
+      expect(await lookup(200, 5000), original);
+      expect(await lookup(200, 4999), isNull);
+      expect(await lookup(200, null), isNull);
+      expect(await lookup(404, 12000), isNull);
+    },
+  );
+
   test(
     'only published profile destinations and readable news appear',
     () async {

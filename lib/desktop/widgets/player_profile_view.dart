@@ -1156,9 +1156,16 @@ class _HeaderMeta extends StatelessWidget {
 // Profile avatar and rating overview
 // ---------------------------------------------------------------------
 
-final _profilePhoto = FutureProvider.autoDispose.family<String?, int>(
-  (ref, id) => FidePhotoService.getPhotoUrlOrNull('$id'),
-);
+final _profilePhoto = FutureProvider.autoDispose.family<String?, int>((
+  ref,
+  id,
+) async {
+  final photo = await FidePhotoService.getPhotoUrlOrNull('$id');
+  if (photo != null || !await PlayerPhotoCredit.hasReviewedPortrait(id)) {
+    return photo;
+  }
+  return FidePhotoService.reviewedOriginal(id);
+});
 
 class _ProfileAvatar extends ConsumerWidget {
   const _ProfileAvatar({
