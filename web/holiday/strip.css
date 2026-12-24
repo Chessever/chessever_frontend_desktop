@@ -129,6 +129,57 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
  .site-season { padding-inline-start: 8px; }
 }
 
+/* The last minute of the old year and the first of the new one, in the
+   visitor's own time: the strip's words step aside for a chess clock, and
+   when its flag falls pixel rockets open on both sides. The strip keeps its height and nothing outside it changes. */
+.site-season__midnight {
+ position: absolute;
+ inset: 0 44px;
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ font-weight: 700;
+ white-space: nowrap;
+ pointer-events: none;
+}
+.site-season__midnight[hidden] { display: none; }
+.site-season--midnight .site-season__line { visibility: hidden; }
+.site-season__clock:not(:empty) {
+ padding: 3px 10px;
+ border-radius: 3px;
+ background: #f4f5f7;
+ color: #14212a;
+ font-size: 15px;
+ line-height: 18px;
+ font-variant-numeric: tabular-nums;
+ white-space: pre;
+}
+.site-season--struck .site-season__midnight { color: #ffd08a; }
+.site-season--struck .site-season__midnight::before,
+.site-season--struck .site-season__midnight::after {
+ content: "";
+ width: 32px;
+ height: 32px;
+ margin-inline: 18px;
+ background: url("strip-burst.png") 0 0 / 256px 32px no-repeat;
+ image-rendering: pixelated;
+}
+@media (prefers-reduced-motion: no-preference) {
+ .site-season--struck .site-season__midnight::before { animation: site-season-burst 1.6s steps(8) infinite; }
+ .site-season--struck .site-season__midnight::after { animation: site-season-burst 1.6s steps(8) -.8s infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+ .site-season--struck .site-season__midnight::before,
+ .site-season--struck .site-season__midnight::after { background-position: -128px 0; }
+}
+@keyframes site-season-burst {
+ to { background-position: -256px 0; }
+}
+@media (max-width: 419px) {
+ .site-season--struck .site-season__midnight::before,
+ .site-season--struck .site-season__midnight::after { display: none; }
+}
+
 /*
  * The night behind the greeting, drawn in the winter square's own pixels
  * (public/holiday, 2 CSS px per art pixel): snow drifting down and two
