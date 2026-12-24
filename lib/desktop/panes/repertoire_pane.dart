@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:chessever/desktop/widgets/desktop_drag_strip.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -542,20 +541,33 @@ class _LineStrip extends StatelessWidget {
   final String? selectedId;
   final ValueChanged<String?> onSelect;
 
+  static const double _gap = PageGrid.space3;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: _LineCard.height,
-    child: DesktopScrollHost(
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const DesktopScrollPhysics(),
-        padding: PageGrid.sides(context),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final inset = PageGrid.sides(context).left;
+      final all = MediaQuery.textScalerOf(context).scale(14) / 14 * 104;
+      final width = stripCardWidth(
+        room: constraints.maxWidth,
+        lead: all + _gap,
+        count: entries.length,
+        width: 252,
+        gap: _gap,
+        inset: inset,
+      );
+      final picked = entries.indexWhere((entry) => entry.id == selectedId);
+      final start = inset + all + _gap + picked * (width + _gap);
+      return DesktopDragStrip(
+        height: _LineCard.height,
+        gap: _gap,
+        reveal: picked < 0 ? null : (start, start + width),
         itemCount: entries.length + 1,
-        separatorBuilder: (_, _) => const SizedBox(width: PageGrid.space3),
         itemBuilder: (context, i) {
           if (i == 0) {
             return _LineCard(
               title: 'All games',
+              width: all,
               selected: selectedId == null,
               onPress: () => onSelect(null),
             );
@@ -564,14 +576,15 @@ class _LineStrip extends StatelessWidget {
           return _LineCard(
             key: ValueKey('repertoire_thumbnail:${entry.id}'),
             title: entry.title,
+            width: width,
             caption: entry.caption,
             entry: entry,
             selected: entry.id == selectedId,
             onPress: () => onSelect(entry.id),
           );
         },
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -579,6 +592,7 @@ class _LineCard extends StatelessWidget {
   const _LineCard({
     super.key,
     required this.title,
+    required this.width,
     required this.selected,
     required this.onPress,
     this.caption = '',
@@ -586,6 +600,8 @@ class _LineCard extends StatelessWidget {
   });
 
   static const double height = 92;
+
+  final double width;
 
   final String title;
   final String caption;
@@ -628,7 +644,7 @@ class _LineCard extends StatelessWidget {
           onPress: onPress,
           child: Container(
             height: height,
-            width: entry == null ? null : 252,
+            width: width,
             padding:
                 entry == null
                     ? const EdgeInsets.symmetric(horizontal: 18)

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever/desktop/widgets/desktop_drag_strip.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
@@ -955,36 +956,40 @@ class _FavoritePlayerFilterStrip extends StatelessWidget {
         .toList(growable: false);
     if (filterable.length <= 1) return const SizedBox.shrink();
 
-    return SizedBox(
-      height: 38,
-      child: DesktopScrollHost(
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const DesktopScrollPhysics(),
-          padding: PageGrid.sides(context),
-          itemCount: filterable.length + (selectedFideIds.isNotEmpty ? 1 : 0),
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            if (index >= filterable.length) {
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => DesktopDragStrip(
+            height: 38,
+            gap: stripGap(
+              room: constraints.maxWidth,
+              widths: [
+                for (final player in filterable)
+                  _PlayerFilterChip.widthFor(context, _shortName(player.name)),
+              ],
+              gap: 8,
+              inset: PageGrid.sides(context).left,
+            ),
+            itemCount: filterable.length + (selectedFideIds.isNotEmpty ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index >= filterable.length) {
+                return _PlayerFilterChip(
+                  label: 'Clear',
+                  icon: Icons.close_rounded,
+                  selected: false,
+                  onTap: onClear,
+                );
+              }
+              final player = filterable[index];
+              final fideId = player.fideId!.toString();
+              final selected = selectedFideIds.contains(fideId);
               return _PlayerFilterChip(
-                label: 'Clear',
-                icon: Icons.close_rounded,
-                selected: false,
-                onTap: onClear,
+                label: _shortName(player.name),
+                player: player,
+                selected: selected,
+                onTap: () => onToggle(fideId),
               );
-            }
-            final player = filterable[index];
-            final fideId = player.fideId!.toString();
-            final selected = selectedFideIds.contains(fideId);
-            return _PlayerFilterChip(
-              label: _shortName(player.name),
-              player: player,
-              selected: selected,
-              onTap: () => onToggle(fideId),
-            );
-          },
-        ),
-      ),
+            },
+          ),
     );
   }
 }
@@ -997,6 +1002,10 @@ class _PlayerFilterChip extends StatefulWidget {
     this.player,
     this.icon,
   });
+
+  /// A player's chip: its edges, the face, the gap and the name.
+  static double widthFor(BuildContext context, String label) =>
+      2 + 4 + 28 + 8 + _boldLabelWidth(context, label) + 13;
 
   final String label;
 
