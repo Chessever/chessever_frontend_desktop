@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
@@ -1210,19 +1211,12 @@ class _EventFact extends StatelessWidget {
   }
 }
 
-/// "Dec 18 – 23, 2026": both ends of an event without saying anything twice.
+/// "Dec 18–23, 2026": the event page names the year.
 String _eventDateRange(String? start, String? end) {
   final from = _eventUtcDate(start);
   final to = _eventUtcDate(end);
-  if (from == null || to == null) return _eventDate(start ?? end);
-  final last = DateFormat.yMMMd('en_US').format(to);
-  if (from.year != to.year) return '${_eventDate(start)} – $last';
-  if (from.month != to.month) {
-    return '${DateFormat.MMMd('en_US').format(from)} – $last';
-  }
-  if (from.day == to.day) return last;
-  return '${DateFormat.MMMd('en_US').format(from)} – '
-      '${DateFormat('d, y', 'en_US').format(to)}';
+  if (from == null && to == null) return start ?? end ?? '';
+  return eventDatesLabel(from, to);
 }
 
 /// [_EventBanner] for an event the page knows.

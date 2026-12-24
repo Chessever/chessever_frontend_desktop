@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
@@ -3296,7 +3297,7 @@ class _CompactEventCardBody extends ConsumerWidget {
             : null;
     final metadata = [
       if (event.timeControl.trim().isNotEmpty) event.timeControl.trim(),
-      if (event.dates.trim().isNotEmpty) event.dates.trim(),
+      if (_eventDates(event) case final dates when dates.isNotEmpty) dates,
     ].join(' · ');
 
     return AnimatedContainer(
@@ -3472,21 +3473,11 @@ const double kEventCardStatusHeight = 16;
 /// draw: the dates, the place and the round under it.
 const double kEventCardBodyHeight = 105;
 
-/// An event's dates with the range set as one: "Dec 18 – 23". This year's go
-/// without the year, and a range over two years names it once:
-/// "Nov 15 – Feb 7, 2027".
-String _eventDates(GroupEventCardModel event, {DateTime? now}) {
-  final dates = event.dates
-      .trim()
-      .replaceFirst(RegExp(r', \d{4} - '), ' – ')
-      .replaceFirst(' - ', ' – ');
-  final year = ', ${(now ?? DateTime.now()).year}';
-  return dates.endsWith(year)
-      ? dates.substring(0, dates.length - year.length)
-      : dates;
-}
+/// An event's days as the Events page writes them.
+String _eventDates(GroupEventCardModel event, {DateTime? now}) =>
+    groupEventDatesLabel(event, now: now ?? DateTime.now());
 
-/// "Dec 1 – 11 · Blitz · Avg 2576": the dates, the time control unless it is
+/// "Dec 1–11 · Blitz · Avg 2576": the dates, the time control unless it is
 /// the default Standard, and the average.
 @visibleForTesting
 String eventCardMetaLine(GroupEventCardModel event, {DateTime? now}) {

@@ -46,6 +46,7 @@ import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
+import 'package:chessever/desktop/widgets/player_name_link.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -2898,6 +2899,27 @@ class _GamesHeader extends StatelessWidget {
   }
 }
 
+/// One row of a player's tournament games, for the click test.
+@visibleForTesting
+Widget buildPlayerGameRowForTesting({
+  required GamesTourModel game,
+  required VoidCallback onOpenGame,
+  required VoidCallback onOpenOpponent,
+}) => _GameRow(
+  index: 0,
+  game: game,
+  playerIsWhite: true,
+  playerName: game.whitePlayer.name,
+  roundLabel: '1',
+  opponentRatingChange: null,
+  result: '1',
+  selected: false,
+  onTap: onOpenGame,
+  onMiddleClick: () {},
+  onContext: (_) {},
+  onOpenOpponent: onOpenOpponent,
+);
+
 class _GameRow extends StatefulWidget {
   const _GameRow({
     this.opponentOverride,
@@ -2954,8 +2976,6 @@ class _GameRowState extends State<_GameRow> {
 
     final compact = isCompactWebLayout(context);
     Widget activate(Widget child) {
-      // An immediate pointer-down open would also fire on every swipe
-      // through the list or before the nested opponent tap wins.
       if (compact) {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -2969,19 +2989,23 @@ class _GameRowState extends State<_GameRow> {
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) {
           final btn = event.buttons;
-          if (btn & kPrimaryMouseButton != 0) {
-            if (isNewTabModifierPressed()) {
-              widget.onMiddleClick();
-            } else {
-              widget.onTap();
-            }
-          } else if (btn & kTertiaryButton != 0) {
+          if (btn & kTertiaryButton != 0) {
             widget.onMiddleClick();
           } else if (btn & kSecondaryMouseButton != 0) {
             widget.onContext(event.position);
           }
         },
-        child: child,
+        // Opening on the press would open the game before the opponent's
+        // name inside the row could take the click.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap:
+              () =>
+                  isNewTabModifierPressed()
+                      ? widget.onMiddleClick()
+                      : widget.onTap(),
+          child: child,
+        ),
       );
     }
 
@@ -3056,26 +3080,18 @@ class _GameRowState extends State<_GameRow> {
                       children: [
                         Flexible(
                           fit: compact ? FlexFit.tight : FlexFit.loose,
-                          child: ClickCursor(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: widget.onOpenOpponent,
-                              child: Text(
+                          child: PlayerNameLink(
+                            playerName:
                                 opponent.displayName.isEmpty
                                     ? '—'
                                     : opponent.displayName,
-                                maxLines: compact ? 2 : 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.chessColors.foreground,
-                                  fontSize: 13,
-                                  fontWeight:
-                                      widget.selected
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                ),
-                              ),
-                            ),
+                            onTap: widget.onOpenOpponent,
+                            maxLines: compact ? 2 : 1,
+                            fontSize: 13,
+                            fontWeight:
+                                widget.selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
                           ),
                         ),
                         const SizedBox(width: 8),
