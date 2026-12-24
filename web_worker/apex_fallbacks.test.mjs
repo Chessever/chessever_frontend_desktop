@@ -5,9 +5,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './index.js';
 import { publicRedirect } from './public_routes.js';
+import { profileHeader } from './app_shell.js';
 
 const DETAIL = 'https://chessever.com/api/events/detail?slug=some-open-2026';
 const ctx = { waitUntil() {} };
+
+test('the Karakas memorial photo stays separate from the current holder of 704660', async () => {
+  const url = new URL('https://chessever.com/player/eva-karakas/704660');
+  const active = new URL('https://chessever.com/player/marcell-hajdu/704660');
+  const asset = '/images/memorial/players/eva-karakas.webp';
+  const header = profileHeader({ name: 'Éva Karakas' }, url, 'about', new Map());
+  assert.ok(header.includes(asset));
+  assert.ok(header.includes('Karakas_%C3%89va_2.jpg'));
+  assert.ok(!header.includes('/fide/704660.jpg'));
+  assert.ok(!profileHeader({ name: 'Marcell Hajdu' }, active, 'about', new Map()).includes(asset));
+  const env = apexEnv(() => assert.fail('unexpected upstream lookup'));
+  env.ASSETS.fetch = () => new Response('memorial', { headers: { 'Content-Type': 'image/webp' } });
+  const photo = await worker.fetch(new Request(new URL(asset, url)), env, ctx);
+  assert.equal(photo.headers.get('Content-Type'), 'image/webp');
+  const alias = await worker.fetch(new Request(url.href + '-reused/about'), env, ctx);
+  assert.equal(alias.headers.get('Location'), url.href + '/about');
+});
 
 function apexEnv(siteFetch) {
   return {
