@@ -1,11 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever/desktop/services/board_report_output.dart';
+import 'package:chessever/desktop/services/engine/direct_line_process.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report_store.dart';
 import 'package:chessever/desktop/services/engine/game_report_allowance.dart';
 import 'package:chessever/desktop/services/engine/game_report_from_pgn.dart';
+import 'package:chessever/desktop/services/engine/game_report_preview.dart';
 import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart';
+import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/screens/chessboard/utils/chessever_annotation.dart';
@@ -408,8 +413,181 @@ void main() {
       expect(result.outcome, GameReportRequestOutcome.generated);
     });
   });
+
+  group('preview while the report is prepared', () {
+    double win({int? cp, int? mate}) => gameReportWinPercentage(
+      GameReportLine(moves: const [], depth: 0, centipawns: cp, mate: mate),
+    );
+
+    test('draws the evaluations a game carries', () {
+      // Fool's mate as Lichess exports it: no evaluation on the mate itself.
+      final preview = gameReportPreviewFromPgn(
+        ChessGame.fromPgn(
+          'mate',
+          '[Result "0-1"]\n\n1. f3 { [%eval -0.55] } e5 { [%eval -0.61] } '
+              '2. g4 { [%eval #-1] } Qh4# 0-1',
+        ),
+      );
+
+      expect(preview!.winPercentages, [
+        win(cp: -55), // The start, which no PGN evaluates.
+        win(cp: -55),
+        win(cp: -61),
+        win(mate: -1),
+        0,
+      ]);
+    });
+
+    test('leaves a game with too few evaluations to the engine', () {
+      expect(gameReportPreviewFromPgn(_bare(_unstampedPrewarm())), isNull);
+      expect(
+        gameReportPreviewFromPgn(
+          ChessGame.fromPgn(
+            'half',
+            '1. e4 { [%eval 0.3] } e5 { [%eval 0.2] } 2. Nf3 Nc6 1-0',
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('searches every position once, the whole game roughly first', () {
+      for (final positions in [2, 5, 6, 100, 101]) {
+        final (:order, :coarse) = gameReportPreviewOrder(positions);
+        expect(order.toList()..sort(), [for (var i = 0; i < positions; i++) i]);
+        expect(order.take(coarse), containsAll([0, positions - 1]));
+      }
+    });
+
+    test('reads engine scores from White\'s side', () async {
+      final engine = _PreviewEngine(answers: true);
+      final controller = engine.controller();
+      addTearDown(controller.dispose);
+
+      await controller.start(ChessGame.fromPgn('g', '1. e4 e5 1-0'));
+
+      // The engine says +1.00 for whoever is to move: White, Black, White.
+      expect(controller.value.preview!.winPercentages, [
+        win(cp: 100),
+        win(cp: -100),
+        win(cp: 100),
+      ]);
+      expect(engine.quit, isTrue);
+    });
+
+    test('ends the search and shows nothing once the user leaves', () async {
+      final engine = _PreviewEngine(answers: false);
+      final controller = engine.controller();
+      addTearDown(controller.dispose);
+
+      final started = controller.start(ChessGame.fromPgn('g', '1. e4 e5 1-0'));
+      expect(controller.value.pending, isTrue);
+      await engine.searching.future;
+      controller.stop();
+      await started;
+
+      expect(engine.quit, isTrue);
+      expect(controller.value.pending, isFalse);
+      expect(controller.value.preview, isNull);
+    });
+
+    test('shows nothing when switched off or on a device left alone', () async {
+      final evaluated = _unstampedPrewarm();
+      final off = _PreviewEngine(answers: true).controller(off: true);
+      final phone = _PreviewEngine(answers: true).controller(allowed: false);
+      addTearDown(off.dispose);
+      addTearDown(phone.dispose);
+
+      await off.start(evaluated);
+      expect(off.value.preview, isNull);
+      await phone.start(_bare(evaluated));
+      expect(phone.value.preview, isNull);
+      // Evaluations already in the game cost a phone nothing.
+      await phone.start(evaluated);
+      expect(
+        phone.value.preview!.winPercentages,
+        hasLength(evaluated.mainline.length + 1),
+      );
+    });
+  });
 }
 
 /// Pinned stamp for the payload vector above.
 const kStampTestVector =
     'v1 e5f1e86020d08b05e01b6799e167800947e9b28c2337bbf53c197e99b7260c91';
+
+/// A UCI engine that scores every position +1.00 for the side to move, or
+/// keeps thinking.
+class _PreviewEngine implements DirectLineProcess {
+  _PreviewEngine({required this.answers});
+
+  final bool answers;
+  final searching = Completer<void>();
+  final _lines = StreamController<String>();
+  final _exit = Completer<int>();
+
+  bool get quit => _exit.isCompleted;
+
+  GameReportPreviewController controller({
+    bool off = false,
+    bool allowed = true,
+  }) => GameReportPreviewController(
+    startEngine: () async => UciEngine.fromProcessForTesting(this),
+    engineAllowed: () => allowed,
+    switchedOff: () async => off,
+    // The fake answers at once; a busy machine must not end the search.
+    budget: const Duration(minutes: 1),
+  );
+
+  void _command(String line) {
+    if (line == 'uci') _lines.add('uciok');
+    if (line == 'isready') _lines.add('readyok');
+    if (line == 'quit') kill();
+    if (!line.startsWith('go')) return;
+    if (!searching.isCompleted) searching.complete();
+    if (answers) {
+      _lines
+        ..add('info depth 8 score cp 100 nodes 1 pv e2e4')
+        ..add('bestmove e2e4');
+    }
+  }
+
+  @override
+  Stream<String> get stdoutLines => _lines.stream;
+
+  @override
+  late final IOSink stdin = IOSink(_Commands(_command));
+
+  @override
+  Stream<List<int>> get stdout => const Stream.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream.empty();
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  int get pid => 0;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    if (!_exit.isCompleted) _exit.complete(0);
+    return true;
+  }
+}
+
+class _Commands implements StreamConsumer<List<int>> {
+  _Commands(this._onLine);
+
+  final void Function(String line) _onLine;
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => stream
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .forEach(_onLine);
+
+  @override
+  Future<void> close() async {}
+}

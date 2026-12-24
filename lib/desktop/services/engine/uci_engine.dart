@@ -61,6 +61,15 @@ class UciEngine {
   Future<void>? _disposeFuture;
   bool _disposing = false;
   bool _disposed = false;
+  bool _searching = false;
+
+  /// Set on engines that never run beside the user's own: the shared board
+  /// engine, which a running game report pauses, and the report's preview.
+  bool yieldsToUser = false;
+
+  /// Whether an engine the user is playing against or running is thinking.
+  static bool get hasUserSearch =>
+      _liveEngines.any((engine) => engine._searching && !engine.yieldsToUser);
 
   /// Stops every subprocess still owned by a UCI driver.
   ///
@@ -242,7 +251,10 @@ class UciEngine {
                 .transform(_engineOutputDecoder)
                 .transform(const LineSplitter());
     _stdoutSub = stdoutStream.listen(
-          _stdoutLines.add,
+          (line) {
+            if (line.startsWith('bestmove')) _searching = false;
+            _stdoutLines.add(line);
+          },
           onError: (Object e) {
             if (kDebugMode) debugPrint('UCI stdout error: $e');
           },
@@ -259,6 +271,7 @@ class UciEngine {
   /// for any handshake (`uci`, `isready`) before issuing analysis commands.
   void send(String command) {
     if (_disposing || _disposed) return;
+    if (command.startsWith('go')) _searching = true;
     _process.stdin.writeln(command);
   }
 

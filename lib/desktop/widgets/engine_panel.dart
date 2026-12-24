@@ -26,6 +26,7 @@ import 'package:chessever/desktop/services/desktop_subscription_stub.dart'
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart';
 import 'package:chessever/desktop/services/engine/game_report_book_lookup.dart';
+import 'package:chessever/desktop/services/engine/game_report_preview.dart';
 import 'package:chessever/desktop/services/engine/server_game_report.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
@@ -402,6 +403,12 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   String? _gameFingerprint;
   late final GameReportRequestCoordinator _reportCoordinator;
 
+  /// The rough curve on screen while the report is prepared.
+  final _preview = GameReportPreviewController();
+
+  /// A slow report was asked for again and its first run is still unwinding.
+  bool _restarting = false;
+
   /// Why the last explicit request produced no report, until the game changes
   /// or the next request starts.
   GameReportRequestResult? _requestNotice;
@@ -463,6 +470,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         _reportController.state.isRunning) {
       unawaited(_reportController.cancel());
     }
+    if (oldWidget.reportVisible != widget.reportVisible) {
+      widget.reportVisible ? _startPreview() : _preview.stop();
+    }
     final nextFingerprint = _fingerprint(widget.game);
     if (oldWidget.game?.gameId != widget.game?.gameId) _display.clear();
     if (oldWidget.fen != widget.fen ||
@@ -516,12 +526,40 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     }
   }
 
+  /// Draws the preview for the report this account has just been admitted to.
+  /// Premium only: a free account's one report is spent on delivery, so a
+  /// curve before that, for any game, would be new to it.
+  void _startPreview() {
+    final game = widget.game;
+    if (game == null ||
+        !widget.reportVisible ||
+        !_reportController.state.isRunning ||
+        ref.read(webToolAccessProvider) != DesktopAccess.allowed) {
+      return;
+    }
+    unawaited(_preview.start(game));
+  }
+
   void _onReport() {
     if (!mounted) return;
     _publishReportState();
     final reportState = _reportController.state;
     final running = reportState.isRunning;
     final runningChanged = running != _lastReportedRunning;
+    switch (reportState.status) {
+      case GameReportStatus.running:
+        if (runningChanged) {
+          _restarting = false;
+          _startPreview();
+        }
+      case GameReportStatus.completed || GameReportStatus.failed:
+        _preview.stop();
+      case GameReportStatus.cancelled:
+        if (!_restarting) _preview.clear();
+      case GameReportStatus.idle:
+        _restarting = false;
+        _preview.clear();
+    }
     if (runningChanged) {
       if (!running && reportState.status == GameReportStatus.completed) {
         WebEvent.gameReportGenerate.track(WebPlacement.board);
@@ -561,10 +599,31 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     if (runningChanged || reportChanged) setState(() {});
   }
 
+  /// Asks again for a report that is taking too long.
+  Future<void> _restartReport() async {
+    if (_restarting || !_reportController.state.isRunning) return;
+    _restarting = true;
+    await _reportController.cancel();
+    if (!mounted) return;
+    // The first request ends within its poll or its request timeout; this
+    // then runs right behind it (see _pendingAnalyze).
+    await _analyze();
+  }
+
+  void _endRestart() {
+    if (!_restarting) return;
+    _restarting = false;
+    // Nothing took over: the curve goes the way the report went.
+    _onReport();
+  }
+
   /// Analyze, Retry and every other report entry point. Only the foreground
   /// tab may ask, so a paywall or sign-in sheet opens in the initiating window.
   Future<void> _analyze() async {
-    if (!widget.isForegroundTab) return;
+    if (!widget.isForegroundTab) {
+      _endRestart();
+      return;
+    }
     if (_requesting) {
       // A newer game activation asked for its report while the previous
       // game's coordinator request was still unwinding; run it once the
@@ -579,6 +638,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
             !mounted ||
             !widget.isForegroundTab ||
             !identical(game, widget.game))) {
+      if (mounted) _endRestart();
       return;
     }
     final account = ref.read(desktopAccountIdentityProvider);
@@ -639,6 +699,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       final retryPending =
           _pendingAnalyze && widget.reportVisible && widget.isForegroundTab;
       _pendingAnalyze = false;
+      _endRestart();
       setState(() {});
       if (retryPending) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -649,7 +710,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       }
       return;
     }
+    if (_pendingAnalyze && _restarting) {
+      _pendingAnalyze = false;
+      await _analyze();
+      return;
+    }
     _pendingAnalyze = false;
+    _restarting = false;
     _onReport();
     final notice = result;
     setState(() => _requestNotice = notice.isBlocked ? notice : null);
@@ -731,6 +798,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       );
     }
     _display.dispose();
+    _preview.dispose();
     _reportController.removeListener(_onReport);
     if (_ownsReportController) _reportController.dispose();
     super.dispose();
@@ -795,7 +863,15 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         widget.fen.isNotEmpty;
 
     final reportContent = GameReportView(
-      state: reportState,
+      state:
+          _restarting && reportState.status == GameReportStatus.cancelled
+              ? const GameReportState(
+                status: GameReportStatus.running,
+                message: 'Starting the report again…',
+              )
+              : reportState,
+      preview: _preview,
+      onRestart: _restartReport,
       tobyPerformance: _watchTobyPerformance(reportState, visible: reportOn),
       progressController: _reportController,
       game: widget.game,
@@ -1658,9 +1734,17 @@ class GameReportView extends StatefulWidget {
     this.progressController,
     this.requestNotice,
     this.tobyPerformance,
+    this.preview,
+    this.onRestart,
   });
 
   final GameReportState state;
+
+  /// The rough curve shown until the report arrives.
+  final GameReportPreviewController? preview;
+
+  /// Cancels a slow report and asks for it again.
+  final Future<void> Function()? onRestart;
 
   /// Toby's estimate for the completed report. Null hides the Toby rating
   /// row, as does an unavailable estimate; loading shows a placeholder.
@@ -1686,8 +1770,68 @@ class GameReportView extends StatefulWidget {
   State<GameReportView> createState() => _GameReportViewState();
 }
 
-class _GameReportViewState extends State<GameReportView> {
+class _GameReportViewState extends State<GameReportView>
+    with SingleTickerProviderStateMixin {
   final Map<String, int> _recapCycle = <String, int>{};
+
+  /// From the preview (0) to the report (1): the curve glides first, then the
+  /// labels and numbers appear. A report without a preview starts at 1.
+  late final AnimationController _settle;
+  late final Animation<double> _glide;
+  late final Animation<double> _reveal;
+
+  @override
+  void initState() {
+    super.initState();
+    _settle = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 750),
+      value: 1,
+    );
+    _glide = CurveTween(
+      curve: const Interval(0, 0.65, curve: Curves.easeInOutCubic),
+    ).animate(_settle);
+    _reveal = CurveTween(
+      curve: const Interval(0.65, 1, curve: Curves.easeOut),
+    ).animate(_settle);
+    widget.preview?.addListener(_onPreview);
+  }
+
+  @override
+  void didUpdateWidget(covariant GameReportView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.preview, widget.preview)) {
+      oldWidget.preview?.removeListener(_onPreview);
+      widget.preview?.addListener(_onPreview);
+    }
+    if (widget.state.status != GameReportStatus.completed) {
+      _settle.value = 1;
+    } else if (oldWidget.state.status != GameReportStatus.completed &&
+        _curve != null &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _settle.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.preview?.removeListener(_onPreview);
+    _settle.dispose();
+    super.dispose();
+  }
+
+  void _onPreview() => setState(() {});
+
+  /// The preview's curve for the game on screen.
+  List<double>? get _curve {
+    final preview = widget.preview?.value.preview;
+    final game = widget.game;
+    return preview != null &&
+            game != null &&
+            preview.fingerprint == gameReportFingerprint(game)
+        ? preview.winPercentages
+        : null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1719,6 +1863,17 @@ class _GameReportViewState extends State<GameReportView> {
       return _requestNoticeMessage(notice);
     }
 
+    // The report's own layout from the first moment, so the curve is already
+    // where it will stay.
+    if (_curve != null || (widget.preview?.value.pending ?? false)) {
+      if (status == GameReportStatus.running) {
+        return _layout(waiting: _waitingForReport());
+      }
+      if (status == GameReportStatus.failed) {
+        return _layout(waiting: _reportFailed());
+      }
+    }
+
     return switch (widget.state.status) {
       GameReportStatus.idle => _ReportStart(
         moveCount: game.mainline.length,
@@ -1741,9 +1896,60 @@ class _GameReportViewState extends State<GameReportView> {
         actionLabel: 'Try Again',
         onAction: widget.onAnalyze,
       ),
-      GameReportStatus.completed => _completed(widget.state.report!),
+      GameReportStatus.completed => _layout(report: widget.state.report!),
     };
   }
+
+  Widget _waitingForReport() {
+    Widget progress(GameReportState state) => _ReportProgress(
+      state: state,
+      onCancel: widget.onCancel,
+      onRestart: widget.onRestart,
+      besidePreview: true,
+    );
+    final controller = widget.progressController;
+    if (controller == null) return progress(widget.state);
+    return ListenableBuilder(
+      listenable: controller,
+      builder:
+          (_, _) => progress(
+            controller.state.isRunning ? controller.state : widget.state,
+          ),
+    );
+  }
+
+  Widget _reportFailed() => Column(
+    children: [
+      Text(
+        'Could not finish the report',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: context.chessColors.foreground,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 5),
+      Text(
+        [
+          widget.state.message ?? 'Stockfish did not complete the report.',
+          if (_curve != null) 'The graph above is only a quick preview.',
+        ].join(' '),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 11,
+          height: 1.4,
+        ),
+      ),
+      const SizedBox(height: 11),
+      FButton(
+        onPress: widget.onAnalyze,
+        prefix: const Icon(Icons.analytics_outlined, size: 14),
+        child: const Text('Try Again'),
+      ),
+    ],
+  );
 
   Widget _requestNoticeMessage(GameReportRequestResult notice) {
     return switch (notice.outcome) {
@@ -1803,7 +2009,10 @@ class _GameReportViewState extends State<GameReportView> {
     );
   }
 
-  Widget _completed(GameAnalysisReport report) {
+  /// The report, or with [waiting] the same layout around the preview.
+  Widget _layout({GameAnalysisReport? report, Widget? waiting}) {
+    final curve = _curve;
+    final game = widget.game!;
     final white = _header('White', 'White');
     final black = _header('Black', 'Black');
     final opening = [
@@ -1824,14 +2033,41 @@ class _GameReportViewState extends State<GameReportView> {
                 size: 17,
               ),
               const SizedBox(width: 7),
-              Text(
-                'Game report',
-                style: TextStyle(
-                  color: context.chessColors.foreground,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Semantics(
+                  // Spoken when the preview appears and when it is replaced.
+                  liveRegion: curve != null,
+                  label:
+                      report == null && curve != null
+                          ? 'Game report. Preview graph shown, the report is '
+                              'still being prepared.'
+                          : curve != null
+                          ? 'Game report ready'
+                          : 'Game report',
+                  excludeSemantics: true,
+                  child: Text(
+                    'Game report',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
+              if (report == null && curve != null)
+                ExcludeSemantics(
+                  child: Text(
+                    'Preview',
+                    key: const ValueKey('game-report-preview'),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
             ],
           ),
           if (opening.isNotEmpty) ...[
@@ -1852,15 +2088,29 @@ class _GameReportViewState extends State<GameReportView> {
             black: black,
             report: report,
             toby: widget.tobyPerformance,
+            reveal: _reveal,
+            // The rows the report will have, so the graph never moves.
+            expectsRating: game.mainline.length > 1,
+            expectsToby: tobyReadsVariant(widget.headers['Variant']),
           ),
           const SizedBox(height: 12),
           _ReportEvaluationGraph(
             report: report,
+            preview: curve,
+            plies: game.mainline.length,
+            glide: _glide,
+            reveal: _reveal,
             activePly: widget.activePly,
             onJumpToPly: widget.onJumpToPly,
           ),
           const SizedBox(height: 12),
-          _classificationRecap(report, white, black),
+          if (report != null)
+            FadeTransition(
+              opacity: _reveal,
+              child: _classificationRecap(report, white, black),
+            )
+          else if (waiting != null)
+            waiting,
           const SizedBox(height: 4),
         ],
       ),
@@ -1975,20 +2225,69 @@ class _ReportStart extends StatelessWidget {
   }
 }
 
-class _ReportProgress extends StatelessWidget {
-  const _ReportProgress({required this.state, required this.onCancel});
+/// How long a report may run beside its preview before the panel says that it
+/// is slow and offers to ask again.
+const Duration _kSlowReportAfter = Duration(seconds: 60);
+
+class _ReportProgress extends StatefulWidget {
+  const _ReportProgress({
+    required this.state,
+    required this.onCancel,
+    this.onRestart,
+    this.besidePreview = false,
+  });
 
   final GameReportState state;
   final Future<void> Function() onCancel;
+  final Future<void> Function()? onRestart;
+
+  /// Under the preview's graph, instead of alone in the middle of the panel.
+  final bool besidePreview;
+
+  @override
+  State<_ReportProgress> createState() => _ReportProgressState();
+}
+
+class _ReportProgressState extends State<_ReportProgress> {
+  bool _slow = false;
+  Timer? _slowTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.besidePreview) {
+      _slowTimer = Timer(_kSlowReportAfter, () => setState(() => _slow = true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _slowTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _restart() async {
+    _slowTimer?.cancel();
+    _slowTimer = Timer(_kSlowReportAfter, () => setState(() => _slow = true));
+    setState(() => _slow = false);
+    await widget.onRestart?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final target = state.progress.clamp(0.0, 1.0);
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.memory_rounded, color: context.chessColors.accent, size: 25),
-        const SizedBox(height: 10),
+        if (!widget.besidePreview) ...[
+          Icon(
+            Icons.memory_rounded,
+            color: context.chessColors.accent,
+            size: 25,
+          ),
+          const SizedBox(height: 10),
+        ],
         Text(
           state.message ?? 'Analyzing game…',
           textAlign: TextAlign.center,
@@ -2036,12 +2335,40 @@ class _ReportProgress extends StatelessWidget {
             );
           },
         ),
+        if (_slow) ...[
+          const SizedBox(height: 6),
+          Text(
+            'This is taking longer than usual.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 11,
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
-        FButton(
-          style: FButtonStyle.outline(),
-          onPress: onCancel,
-          prefix: const Icon(Icons.stop_rounded, size: 14),
-          child: const Text('Cancel'),
+        Row(
+          children: [
+            Expanded(
+              child: FButton(
+                style: FButtonStyle.outline(),
+                onPress: widget.onCancel,
+                prefix: const Icon(Icons.stop_rounded, size: 14),
+                child: const Text('Cancel'),
+              ),
+            ),
+            if (_slow && widget.onRestart != null) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: FButton(
+                  style: FButtonStyle.outline(),
+                  onPress: _restart,
+                  prefix: const Icon(Icons.refresh_rounded, size: 14),
+                  child: const Text('Try Again'),
+                ),
+              ),
+            ],
+          ],
         ),
       ],
     );
@@ -2113,16 +2440,25 @@ class _ReportMetrics extends StatelessWidget {
     required this.white,
     required this.black,
     required this.report,
+    required this.reveal,
+    required this.expectsRating,
+    required this.expectsToby,
     this.toby,
   });
 
   final String white;
   final String black;
-  final GameAnalysisReport report;
+
+  /// Null while only the preview is there: every number is then a dash.
+  final GameAnalysisReport? report;
   final TobyPerformanceState? toby;
+  final Animation<double> reveal;
+  final bool expectsRating;
+  final bool expectsToby;
 
   @override
   Widget build(BuildContext context) {
+    final report = this.report;
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
@@ -2142,20 +2478,26 @@ class _ReportMetrics extends StatelessWidget {
           const SizedBox(height: 7),
           _metric(
             context,
-            report.whiteAccuracy.toStringAsFixed(1),
+            report?.whiteAccuracy.toStringAsFixed(1),
             'Accuracy',
-            report.blackAccuracy.toStringAsFixed(1),
+            report?.blackAccuracy.toStringAsFixed(1),
             suffix: '%',
           ),
-          if (report.whiteEstimatedRating != null &&
-              report.blackEstimatedRating != null) ...[
+          if (report == null
+              ? expectsRating
+              : report.whiteEstimatedRating != null &&
+                  report.blackEstimatedRating != null) ...[
             const SizedBox(height: 5),
             _metric(
               context,
-              '${report.whiteEstimatedRating}',
+              report?.whiteEstimatedRating?.toString(),
               'Game rating',
-              '${report.blackEstimatedRating}',
+              report?.blackEstimatedRating?.toString(),
             ),
+          ],
+          if (report == null && expectsToby) ...[
+            const SizedBox(height: 5),
+            _metric(context, null, kTobyPerformanceLabel, null),
           ],
           if (tobyRatingCells(toby) case final cells?) ...[
             const SizedBox(height: 5),
@@ -2197,9 +2539,9 @@ class _ReportMetrics extends StatelessWidget {
 
   Widget _metric(
     BuildContext context,
-    String left,
+    String? left,
     String label,
-    String right, {
+    String? right, {
     String suffix = '',
     bool muted = false,
     String? labelTooltip,
@@ -2218,15 +2560,32 @@ class _ReportMetrics extends StatelessWidget {
       textAlign: TextAlign.center,
       style: TextStyle(color: context.chessColors.secondary, fontSize: 9),
     );
+    // A dash holds the place until the number may be shown.
+    Widget cell(String? value) => AnimatedBuilder(
+      animation: reveal,
+      builder:
+          (context, _) =>
+              value == null || reveal.value == 0
+                  ? Text(
+                    '–',
+                    textAlign: TextAlign.center,
+                    semanticsLabel: 'Not ready',
+                    style: valueStyle.copyWith(
+                      color: context.chessColors.secondary,
+                    ),
+                  )
+                  : Opacity(
+                    opacity: reveal.value,
+                    child: Text(
+                      '$value$suffix',
+                      textAlign: TextAlign.center,
+                      style: valueStyle,
+                    ),
+                  ),
+    );
     return Row(
       children: [
-        Expanded(
-          child: Text(
-            '$left$suffix',
-            textAlign: TextAlign.center,
-            style: valueStyle,
-          ),
-        ),
+        Expanded(child: cell(left)),
         SizedBox(
           width: 76,
           child:
@@ -2234,13 +2593,7 @@ class _ReportMetrics extends StatelessWidget {
                   ? labelText
                   : _MetricHint(message: labelTooltip, child: labelText),
         ),
-        Expanded(
-          child: Text(
-            '$right$suffix',
-            textAlign: TextAlign.center,
-            style: valueStyle,
-          ),
-        ),
+        Expanded(child: cell(right)),
       ],
     );
   }
@@ -2378,11 +2731,20 @@ String tobyRatingSemanticsLabel(
 class _ReportEvaluationGraph extends StatefulWidget {
   const _ReportEvaluationGraph({
     required this.report,
+    required this.preview,
+    required this.plies,
+    required this.glide,
+    required this.reveal,
     required this.activePly,
     required this.onJumpToPly,
   });
 
-  final GameAnalysisReport report;
+  /// Null while only [preview], or nothing yet, can be drawn.
+  final GameAnalysisReport? report;
+  final List<double>? preview;
+  final int plies;
+  final Animation<double> glide;
+  final Animation<double> reveal;
   final int activePly;
   final ValueChanged<int>? onJumpToPly;
 
@@ -2394,7 +2756,7 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
   int? _hoveredPly;
 
   int _plyAt(double dx, double width) {
-    final maxPly = widget.report.positions.length - 1;
+    final maxPly = widget.plies;
     if (maxPly <= 0 || width <= 0) return 0;
     return ((dx / width).clamp(0.0, 1.0) * maxPly).round();
   }
@@ -2407,6 +2769,7 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
 
   @override
   Widget build(BuildContext context) {
+    final report = widget.report;
     return SizedBox(
       height: 92,
       child: LayoutBuilder(
@@ -2437,16 +2800,20 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
                       key: const ValueKey('game-report-evaluation-graph'),
                       painter: _ReportGraphPainter(
                         palette: context.chessColors,
-                        positions: widget.report.positions,
-                        moves: widget.report.moves,
+                        report: report,
+                        preview: widget.preview,
+                        plies: widget.plies,
+                        glide: widget.glide,
+                        reveal: widget.reveal,
                         activePly: widget.activePly,
                         hoveredPly: hoveredPly,
                       ),
                     ),
                   ),
-                  if (hoveredPly != null && hoveredPly > 0)
+                  // The preview's numbers are rough, so only the report has them.
+                  if (report != null && hoveredPly != null && hoveredPly > 0)
                     _ReportGraphHoverLabel(
-                      report: widget.report,
+                      report: report,
                       ply: hoveredPly,
                       graphWidth: constraints.maxWidth,
                       graphHeight: constraints.maxHeight,
@@ -2463,16 +2830,22 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
 
 class _ReportGraphPainter extends CustomPainter {
   final ChessColors palette;
-  const _ReportGraphPainter({
+  _ReportGraphPainter({
     required this.palette,
-    required this.positions,
-    required this.moves,
+    required this.report,
+    required this.preview,
+    required this.plies,
+    required this.glide,
+    required this.reveal,
     required this.activePly,
     required this.hoveredPly,
-  });
+  }) : super(repaint: Listenable.merge([glide, reveal]));
 
-  final List<GameReportPosition> positions;
-  final List<GameReportMove> moves;
+  final GameAnalysisReport? report;
+  final List<double>? preview;
+  final int plies;
+  final Animation<double> glide;
+  final Animation<double> reveal;
   final int activePly;
   final int? hoveredPly;
 
@@ -2493,45 +2866,58 @@ class _ReportGraphPainter extends CustomPainter {
         ..color = palette.divider
         ..strokeWidth = 1,
     );
-    if (positions.isEmpty) return;
-    final maxIndex = positions.length - 1;
+    final report = this.report;
+    final wins = _wins();
+    final maxIndex = plies;
+    // Muted while it is a preview, at full strength once it is the report's.
+    final strength = report == null ? 0.0 : glide.value;
     final path = Path();
-    for (var i = 0; i < positions.length; i++) {
+    for (var i = 0; i < wins.length; i++) {
       final x = maxIndex <= 0 ? 0.0 : size.width * i / maxIndex;
-      final win = gameReportWinPercentage(positions[i].bestLine);
-      final y = size.height - (win / 100 * size.height);
+      final y = size.height - (wins[i] / 100 * size.height);
       if (i == 0) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
     }
-    final fill =
-        Path.from(path)
-          ..lineTo(size.width, size.height)
-          ..lineTo(0, size.height)
-          ..close();
-    canvas.drawPath(
-      fill,
-      Paint()..color = palette.foreground.withValues(alpha: 0.10),
-    );
+    if (wins.isNotEmpty) {
+      final fill =
+          Path.from(path)
+            ..lineTo(size.width, size.height)
+            ..lineTo(0, size.height)
+            ..close();
+      canvas.drawPath(
+        fill,
+        Paint()
+          ..color = palette.foreground.withValues(
+            alpha: 0.05 + 0.05 * strength,
+          ),
+      );
+    }
     canvas.drawPath(
       path,
       Paint()
-        ..color = palette.secondary
+        ..color = palette.secondary.withValues(
+          alpha: palette.secondary.a * (0.6 + 0.4 * strength),
+        )
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
 
     // Classification markers sit on the curve (chess.com-style). Paint before
     // the active scrubber so the white active point stays readable on top.
-    final classificationMarkers = buildEvaluationGraphClassificationMarkers(
-      moves: moves,
-      positions: positions,
-    );
+    final shown = reveal.value;
+    final classificationMarkers =
+        report == null || shown == 0
+            ? const <EvaluationGraphClassificationMarker>[]
+            : buildEvaluationGraphClassificationMarkers(
+              moves: report.moves,
+              positions: report.positions,
+            );
     final outline =
         Paint()
-          ..color = palette.hover.withValues(alpha: 0.55)
+          ..color = palette.hover.withValues(alpha: 0.55 * shown)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1;
     for (final marker in classificationMarkers) {
@@ -2541,7 +2927,7 @@ class _ReportGraphPainter extends CustomPainter {
       canvas.drawCircle(
         center,
         _classificationDotRadius,
-        Paint()..color = marker.color,
+        Paint()..color = marker.color.withValues(alpha: marker.color.a * shown),
       );
       canvas.drawCircle(center, _classificationDotRadius, outline);
     }
@@ -2556,13 +2942,9 @@ class _ReportGraphPainter extends CustomPainter {
         ..strokeWidth = 2,
     );
     final hover = hoveredPly;
-    if (hover != null && hover >= 0 && hover < positions.length) {
+    if (hover != null && hover >= 0 && hover < wins.length) {
       final hoverX = maxIndex <= 0 ? 0.0 : size.width * hover / maxIndex;
-      final hoverY =
-          size.height -
-          (gameReportWinPercentage(positions[hover].bestLine) /
-              100 *
-              size.height);
+      final hoverY = size.height - wins[hover] / 100 * size.height;
       canvas.drawLine(
         Offset(hoverX, 0),
         Offset(hoverX, size.height),
@@ -2583,13 +2965,28 @@ class _ReportGraphPainter extends CustomPainter {
     }
   }
 
+  /// White's win percentage per position as drawn now: the report's, or on
+  /// the way there from the preview's.
+  List<double> _wins() {
+    final from = preview;
+    final to = report?.positions;
+    if (to == null) return from ?? const [];
+    final t = from == null || from.length != to.length ? 1.0 : glide.value;
+    return [
+      for (final (i, position) in to.indexed)
+        if (gameReportWinPercentage(position.bestLine) case final win)
+          t == 1 ? win : from![i] + (win - from[i]) * t,
+    ];
+  }
+
   @override
   bool shouldRepaint(covariant _ReportGraphPainter oldDelegate) =>
       oldDelegate.palette != palette ||
       oldDelegate.activePly != activePly ||
       oldDelegate.hoveredPly != hoveredPly ||
-      oldDelegate.positions != positions ||
-      oldDelegate.moves != moves;
+      oldDelegate.report != report ||
+      oldDelegate.preview != preview ||
+      oldDelegate.plies != plies;
 }
 
 class _ReportGraphHoverLabel extends StatelessWidget {

@@ -100,7 +100,8 @@ class Stockfish {
         return;
       }
 
-      final engine = await UciEngine.spawn(binaryPath);
+      final engine = await UciEngine.spawn(binaryPath)
+        ..yieldsToUser = true;
       if (_disposed) {
         await engine.dispose();
         return;

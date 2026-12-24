@@ -153,3 +153,10 @@ test('the shader preparation can be switched off without a build', async () => {
   assert.deepEqual(await (await list()).json(), { id: 'list1' });
   assert.equal((await list({ SHADER_PREP: 'off' })).status, 204);
 });
+
+test('the report preview can be switched off without a build', async () => {
+  const files = env(async () => new Response('app', { status: 404 }));
+  const ask = (extra) => worker.fetch(request('/game-report-preview'), { ...files, ...extra }, ctx);
+  assert.equal((await ask()).status, 200);
+  assert.equal((await ask({ GAME_REPORT_PREVIEW: 'off' })).status, 204);
+});

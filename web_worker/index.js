@@ -523,6 +523,13 @@ async function serveAsset(request, env, documentPath) {
   if (path === '/shader-prep/list.json' && env.SHADER_PREP === 'off') {
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   }
+  // Off switch for the game report's preview graph, the same way.
+  if (path === '/game-report-preview') {
+    return new Response(null, {
+      status: env.GAME_REPORT_PREVIEW === 'off' ? 204 : 200,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
   const boot = isBootAsset(path);
   const variant = boot && await brotliVariant(request, env.ASSETS);
   const asset = variant || await env.ASSETS.fetch(request);
