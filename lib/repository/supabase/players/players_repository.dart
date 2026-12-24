@@ -2,6 +2,7 @@ import 'package:chessever/utils/country_utils.dart';
 
 import '../base_repository.dart';
 import 'package:chessever/repository/supabase/postgrest_filter_value.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 class PlayersRepository extends BaseRepository {
   /// Fetches a paginated list of players from chess_players table.
@@ -70,11 +71,15 @@ class PlayersRepository extends BaseRepository {
       // Convert ISO 2-letter to FIDE 3-letter code
       final fideCode = CountryUtils.toFideCode(countryCode);
 
+      // Players FIDE lists as inactive ("i", "wi") have no games to follow.
+      const active = 'flag.is.null,flag.eq.w';
+
       // Fetch top players from user's country
       final countryData = await supabase
           .from('chess_players')
           .select('fideid, name, title, rating, country')
           .eq('country', fideCode)
+          .or(active)
           .gt('rating', 0)
           .lt('rating', 3300)
           .order('rating', ascending: false)
@@ -85,6 +90,7 @@ class PlayersRepository extends BaseRepository {
           .from('chess_players')
           .select('fideid, name, title, rating, country')
           .neq('country', fideCode)
+          .or(active)
           .gt('rating', 2600) // Only top-tier global players
           .lt('rating', 3300)
           .order('rating', ascending: false)
@@ -130,17 +136,30 @@ class PlayersRepository extends BaseRepository {
     return handleApiCall(() async {
       if (query.trim().isEmpty) return [];
 
-      final term = postgrestIlikeContains(query);
-
-      final data = await supabase
+      var rows = supabase
           .from('chess_players')
-          .select('fideid, name, title, rating, country')
-          .or('name.ilike.$term,title.ilike.$term')
-          .or('rating.lt.3300,rating.is.null')
-          .order('rating', ascending: false, nullsFirst: false)
-          .range(offset, offset + pageSize - 1);
+          .select('fideid, name, title, rating, country');
+      // Names are stored "Carlsen, Magnus" or "Erigaisi Arjun": every word has
+      // to be there, in any order.
+      for (final word in query.split(RegExp(r'[\s,]+'))) {
+        if (word.isEmpty) continue;
+        final term = postgrestIlikeContains(word);
+        rows = rows.or('name.ilike.$term,title.ilike.$term');
+      }
+      final List<dynamic> data;
+      try {
+        data = await rows
+            .or('rating.lt.3300,rating.is.null')
+            .order('rating', ascending: false, nullsFirst: false)
+            .range(offset, offset + pageSize - 1);
+      } on PostgrestException catch (error) {
+        // The database walks every player down by rating and gives up when
+        // hardly any name matches, as with a misspelled one.
+        if (error.code == '57014') return [];
+        rethrow;
+      }
 
-      return (data as List<dynamic>).map((row) {
+      return data.map((row) {
         final map = row as Map<String, dynamic>;
         return {
           'fideId': map['fideid']?.toString(),
