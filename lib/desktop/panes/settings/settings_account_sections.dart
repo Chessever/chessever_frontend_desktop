@@ -47,6 +47,7 @@ class SettingsAccountSection extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final backend = ref.watch(settingsBackendAvailableProvider);
     final account = ref.watch(settingsAccountProvider);
+    final usernameOwner = useChessUsernameOwner();
     final signingIn = useState(false);
     final error = useState<String?>(null);
 
@@ -206,7 +207,8 @@ class SettingsAccountSection extends HookConsumerWidget {
                 onPress: () => openCurrentUserProfileTab(ref),
               ),
             ),
-            const ChessUsernameSettings(),
+            if (usernameOwner != null)
+              ChessUsernameSettings(owner: usernameOwner),
             SettingsRow(
               label: 'Linked chess accounts',
               description:
