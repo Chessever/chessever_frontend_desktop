@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, ScrollCacheExtent;
 import 'package:flutter/services.dart';
@@ -859,23 +860,19 @@ class _FeedHeaderState extends State<_FeedHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      children: [
-        NewsChoice(
-          'Latest',
-          !widget.favorites,
-          () => widget.onFavorites(false),
+    final tabs = DesktopSegmentedTabs<bool>(
+      selected: widget.favorites,
+      onChanged: widget.onFavorites,
+      tabs: const [
+        DesktopSegmentedTab(
+          value: false,
+          label: 'Latest',
+          icon: Icons.newspaper_rounded,
         ),
-        NewsChoice(
-          'Favorites',
-          widget.favorites,
-          () => widget.onFavorites(true),
-          icon:
-              widget.favorites
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
+        DesktopSegmentedTab(
+          value: true,
+          label: 'Favorites',
+          icon: Icons.favorite_rounded,
         ),
       ],
     );
@@ -1324,7 +1321,10 @@ class _StoryRowState extends State<_StoryRow> {
                         : _hovered
                         ? context.chessColors.hover
                         : null,
-                borderRadius: BorderRadius.circular(8),
+                // A hairline between rows stays straight; only a filled row
+                // has corners.
+                borderRadius:
+                    selected || _hovered ? BorderRadius.circular(8) : null,
                 border:
                     selected
                         ? Border.all(
@@ -1332,6 +1332,8 @@ class _StoryRowState extends State<_StoryRow> {
                             alpha: 0.45,
                           ),
                         )
+                        : _hovered
+                        ? null
                         : Border(
                           bottom: BorderSide(
                             color: context.chessColors.divider,
