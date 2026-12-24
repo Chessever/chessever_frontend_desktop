@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:chessever/desktop/events/desktop_events_panes.dart'
-    show DesktopEventTab;
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/widgets/phone_discovery.dart'
     show PhoneDiscoveryPage;
@@ -1984,18 +1982,7 @@ class _ProfileHeader extends ConsumerWidget {
           spacing: PageGrid.space4,
           runSpacing: PageGrid.space2,
           children: [
-            // Quieter than the profile's own switch right above.
-            Wrap(
-              spacing: 4,
-              children: [
-                for (final tab in _kPlayerWorkspaceTabs)
-                  DesktopEventTab(
-                    label: tab.label,
-                    selected: tab.value == selected,
-                    onPress: () => onSelect(tab.value),
-                  ),
-              ],
-            ),
+            tabs,
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
