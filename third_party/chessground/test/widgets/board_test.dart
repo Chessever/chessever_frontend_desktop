@@ -4924,6 +4924,12 @@ void main() {
       return (controller, layer);
     }
 
+    // The board asks for no frames while the pieces slide outside it.
+    Future<void> arrive(WidgetTester tester) async {
+      await tester.pump(const ChessboardSettings().animationDuration);
+      await tester.pumpAndSettle();
+    }
+
     bool drawn(WidgetTester tester) => tester
         .widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((paint) => paint.painter)
@@ -4939,7 +4945,9 @@ void main() {
       expect(slide.to, corner(tester, Square.e4));
       expect(drawn(tester), isFalse);
       expect(slide.letGoCount, 0);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await arrive(tester);
       expect((slide.letGoCount, slide.removeCount), (1, 0));
       expect(drawn(tester), isTrue);
       expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
@@ -4958,7 +4966,7 @@ void main() {
       expect(back.from, there.position);
       expect(back.to, corner(tester, Square.e2));
       expect(there.removeCount, 1);
-      await tester.pumpAndSettle();
+      await arrive(tester);
       expect((back.letGoCount, back.removeCount), (1, 0));
     });
 
@@ -4974,7 +4982,7 @@ void main() {
       final [first, second] = layer.slides;
       expect(second.to, corner(tester, Square.e5));
       expect((first.letGoCount, first.removeCount), (0, 0));
-      await tester.pumpAndSettle();
+      await arrive(tester);
       expect((first.letGoCount, second.letGoCount), (1, 1));
     });
 
@@ -4993,7 +5001,7 @@ void main() {
         _piecesPainter(tester).translatingPiecesNotifier.value.keys,
         [Square.e5],
       );
-      await tester.pumpAndSettle();
+      await arrive(tester);
       expect((first.letGoCount, second.letGoCount), (1, 1));
     });
 
@@ -5006,6 +5014,31 @@ void main() {
       expect(layer.slides, isEmpty);
       expect(drawn(tester), isTrue);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('the board finishes a slide it gets back', (tester) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              Chessboard(
+                size: boardSize,
+                controller: controller,
+                orientation: Side.black,
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(layer.slides.single.removeCount, 1);
+      expect(drawn(tester), isTrue);
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pumpAndSettle();
+      expect(_piecesPainter(tester).translatingPiecesNotifier.value, isEmpty);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
     });
 
     testWidgets('a slide never outlives its board', (tester) async {

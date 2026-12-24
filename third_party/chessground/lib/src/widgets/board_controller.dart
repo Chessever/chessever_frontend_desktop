@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
@@ -67,6 +70,11 @@ class ChessboardController extends ChangeNotifier {
   AnimationController? _animationController;
   CurvedAnimation? _translationAnimation;
   CurvedAnimation? _fadeAnimation;
+
+  /// Runs instead of the animation while the slides are drawn elsewhere.
+  Timer? _rest;
+  final _resting = Stopwatch();
+  double _restedAt = 0;
   VoidCallback? _onCancelPieceGesture;
   VoidCallback? _onSlidesStart;
   VoidCallback? _onSlidesEnd;
@@ -176,6 +184,54 @@ class ChessboardController extends ChangeNotifier {
     _commitAnimationPieces();
   }
 
+  /// Something else shows the slides, so nothing changes here until the pieces
+  /// arrive. The animation stops asking for frames, each of which would draw the
+  /// whole window again. A fading piece still needs them.
+  @internal
+  void restUntilArrival() {
+    final animation = _animationController;
+    if (animation == null ||
+        !animation.isAnimating ||
+        _fadingPiecesNotifier.value.isNotEmpty) {
+      return;
+    }
+    _restedAt = animation.value;
+    animation.stop();
+    _resting
+      ..reset()
+      ..start();
+    _rest = Timer(animation.duration! * (1 - _restedAt), () {
+      _rest = null;
+      _resting.stop();
+      _animationController?.value = 1;
+    });
+  }
+
+  /// The board draws the slides again, from where they are by now.
+  @internal
+  void resumeSlides() {
+    final from = _position;
+    if (_stopResting()) _animationController?.forward(from: from);
+  }
+
+  bool _stopResting() {
+    if (_rest == null) return false;
+    _rest!.cancel();
+    _rest = null;
+    _resting.stop();
+    return true;
+  }
+
+  /// How far the animation is in time, also while it rests.
+  double get _position {
+    final animation = _animationController;
+    if (animation == null) return 1;
+    if (_rest == null) return animation.value;
+    final passed =
+        _resting.elapsedMicroseconds / animation.duration!.inMicroseconds;
+    return math.min(1, _restedAt + passed);
+  }
+
   void _onAnimationStatusChanged(AnimationStatus status) {
     if (status == AnimationStatus.completed) _commitAnimationPieces();
   }
@@ -200,6 +256,7 @@ class ChessboardController extends ChangeNotifier {
 
   @internal
   void detach() {
+    _stopResting();
     _onCancelPieceGesture = null;
     _onSlidesStart = null;
     _onSlidesEnd = null;
@@ -320,6 +377,7 @@ class ChessboardController extends ChangeNotifier {
     bool resetPremove = false,
   }) {
     if (!animate) {
+      _stopResting();
       _animationController?.stop();
       _translationOriginsNotifier.value = {};
       _translatingPiecesNotifier.value = {};
@@ -344,7 +402,9 @@ class ChessboardController extends ChangeNotifier {
           if (!(_hasArrived?.call(entry.key) ?? false)) entry.key: entry.value,
       };
       final previousOrigins = _translationOriginsNotifier.value;
-      final progress = translationAnimation.value;
+      final progress =
+          _rest == null ? translationAnimation.value : slideCurve.transform(_position);
+      _stopResting();
       _translatingPiecesNotifier.value = {};
       _fadingPiecesNotifier.value = {};
       _translationOriginsNotifier.value = {};
