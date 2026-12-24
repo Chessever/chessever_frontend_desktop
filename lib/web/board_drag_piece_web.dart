@@ -44,9 +44,10 @@ class _BrowserDragPieceLayer implements DragPieceLayer {
         data.offsetInBytes,
         data.lengthInBytes,
       );
-      final image = web.HTMLImageElement()
-        ..draggable = false
-        ..src = web.URL.createObjectURL(web.Blob([bytes.toJS].toJS));
+      final image =
+          web.HTMLImageElement()
+            ..draggable = false
+            ..src = web.URL.createObjectURL(web.Blob([bytes.toJS].toJS));
       await image.decode().toDart;
       _ready[asset] = image;
     } catch (_) {
@@ -109,11 +110,13 @@ class _BrowserDraggedPiece implements DraggedPiece {
 
   static final JSAny _capture = true.toJS;
 
-  late final JSFunction _onMove = ((web.PointerEvent event) {
-    if (event.pointerType == 'mouse' && event.isPrimary) {
-      _place(event.clientX.toDouble(), event.clientY.toDouble());
-    }
-  }).toJS;
+  late final JSFunction _onMove =
+      ((web.PointerEvent event) {
+        if (event.pointerType == 'mouse' && event.isPrimary) {
+          final at = _PointerPosition(event);
+          _place(at.clientX, at.clientY);
+        }
+      }).toJS;
 
   void _place(double x, double y) {
     final turn = _upsideDown ? ' rotate(180deg)' : '';
@@ -139,6 +142,13 @@ class _BrowserDraggedPiece implements DraggedPiece {
     web.window.removeEventListener('pointermove', _onMove, _capture);
     _image.remove();
   }
+}
+
+/// package:web types these as int, but Chrome reports fractions of a pixel,
+/// and reading one as an int throws.
+extension type _PointerPosition(JSObject _) implements JSObject {
+  external double get clientX;
+  external double get clientY;
 }
 
 @JS('ImageBitmapRenderingContext')
@@ -177,10 +187,11 @@ void Function() _whenPictureShown(void Function() done) {
 
   limit = Timer(const Duration(milliseconds: 250), finish);
   if (prototype != null && original != null) {
-    watcher = ((JSObject context, JSAny? bitmap) {
-      original.callAsFunction(context, bitmap);
-      finish();
-    }).toJSCaptureThis;
+    watcher =
+        ((JSObject context, JSAny? bitmap) {
+          original.callAsFunction(context, bitmap);
+          finish();
+        }).toJSCaptureThis;
     prototype.setProperty(name.toJS, watcher);
   }
   return end;
