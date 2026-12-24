@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:chessever/desktop/widgets/desktop_player_card.dart'
+    show DesktopPlayerPhoto;
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -1312,7 +1314,7 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 100),
       curve: Curves.easeOutCubic,
-      constraints: const BoxConstraints(minHeight: 40),
+      constraints: const BoxConstraints(minHeight: 52),
       decoration: librarySelectedRowDecoration(
         context,
         selected: widget.selected,
@@ -1333,6 +1335,19 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
             ),
           ),
           const SizedBox(width: 14),
+          DesktopPlayerPhoto(
+            player: PlayerStandingModel(
+              name: p.name,
+              fideId: p.fideId,
+              countryCode: p.countryCode,
+              title: p.title,
+              score: p.rating,
+              scoreChange: 0,
+              matchScore: null,
+            ),
+            size: 36,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: LibraryTablePlayerCell(
               name: p.name,
