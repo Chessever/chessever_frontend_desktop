@@ -6,11 +6,9 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/phone_board_settings.dart';
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -23,7 +21,7 @@ import 'package:chessever/theme/app_theme.dart';
 ///    `tapTwoSquares` because finger drags are too imprecise on phones.
 /// 2. `dragTargetKind: square` — a square ring shows under the cursor
 ///    while dragging, the way desktop database boards highlight destinations.
-/// 3. OS `grab` / `grabbing` cursors and a single-square spring cue show
+/// 3. OS `grab` / `grabbing` cursors and a single-square cue show
 ///    that the hovered piece is playable without rebuilding every piece.
 class DesktopChessBoard extends ConsumerStatefulWidget {
   const DesktopChessBoard({
@@ -343,7 +341,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
 }
 
 /// Adds the desktop board hover affordance used by all interactive board
-/// surfaces: grab/grabbing cursor and the animated square cue.
+/// surfaces: grab/grabbing cursor and the square cue.
 class DesktopBoardHoverAffordance extends StatefulWidget {
   const DesktopBoardHoverAffordance({
     super.key,
@@ -376,6 +374,18 @@ class _DesktopBoardHoverAffordanceState
   bool _primaryDownOnPiece = false;
   bool _primaryDown = false;
 
+  /// What the cue and the cursor show. Only these two listen, so moving the
+  /// mouse over the board rebuilds nothing.
+  final _cueSquare = ValueNotifier<Square?>(null);
+  final _cursor = ValueNotifier<MouseCursor>(MouseCursor.defer);
+
+  @override
+  void dispose() {
+    _cueSquare.dispose();
+    _cursor.dispose();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(DesktopBoardHoverAffordance oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -387,91 +397,88 @@ class _DesktopBoardHoverAffordanceState
       _pressedSquare = null;
       _primaryDownOnPiece = false;
     }
-    if (oldWidget.pieces != widget.pieces ||
-        oldWidget.enabled != widget.enabled) {
-      if (_hoveredSquare != null && !_canGrab(_pieceAt(_hoveredSquare))) {
-        _hoveredSquare = null;
-      }
-    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-
-    final hoverPiece = _pieceAt(_hoveredSquare);
-    final canGrab = _canGrab(hoverPiece);
-    final cueSquare =
+  void _show() {
+    final canGrab = _canGrab(_pieceAt(_hoveredSquare));
+    _cueSquare.value =
         _primaryDownOnPiece
             ? _pressedSquare
             : (canGrab ? _hoveredSquare : null);
-    final cursor =
+    _cursor.value =
         _primaryDownOnPiece
             ? SystemMouseCursors.grabbing
             : canGrab
             ? SystemMouseCursors.grab
             : MouseCursor.defer;
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    // The piece under the mouse may have changed with this update. The two
+    // listeners are built below this widget, so they pick the values up now.
+    _show();
+    final board = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) {
+        if (_hasSecondaryButton(event.buttons)) {
+          _cancelActivePieceGesture();
+          return;
+        }
+        if (event.buttons != kPrimaryButton) return;
+        _primaryDown = true;
+        final downSquare = _squareAt(event.localPosition);
+        if (!_canGrab(_pieceAt(downSquare))) return;
+        _hoveredSquare = downSquare;
+        _pressedSquare = downSquare;
+        _primaryDownOnPiece = true;
+        _show();
+      },
+      onPointerMove: (event) {
+        if (_hasSecondaryButton(event.buttons)) {
+          _cancelActivePieceGesture();
+        }
+      },
+      onPointerUp: (_) => _clearPrimaryDown(),
+      onPointerCancel: (_) => _clearPrimaryDown(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Own layers for the board and the cue: a new hovered square must
+          // not repaint the chessground scene.
+          RepaintBoundary(child: widget.child),
+          IgnorePointer(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _HoverCuePainter(
+                  square: _cueSquare,
+                  orientation: widget.orientation,
+                  color: context.chessColors.accent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
     return SizedBox.square(
       dimension: widget.size,
-      child: MouseRegion(
-        cursor: cursor,
-        onEnter: (event) => _updateHoveredSquare(event.localPosition),
-        onHover: (event) => _updateHoveredSquare(event.localPosition),
-        onExit: (_) {
-          if (_hoveredSquare != null || _pressedSquare != null) {
-            setState(() {
-              _hoveredSquare = null;
-              if (!_primaryDownOnPiece) {
-                _pressedSquare = null;
-              }
-            });
-          }
-        },
-        child: Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: (event) {
-            if (_hasSecondaryButton(event.buttons)) {
-              _cancelActivePieceGesture();
-              return;
-            }
-            if (event.buttons != kPrimaryButton) return;
-            _primaryDown = true;
-            final downSquare = _squareAt(event.localPosition);
-            final downPiece = _pieceAt(downSquare);
-            if (!_canGrab(downPiece)) return;
-            setState(() {
-              _hoveredSquare = downSquare;
-              _pressedSquare = downSquare;
-              _primaryDownOnPiece = true;
-            });
-          },
-          onPointerMove: (event) {
-            if (_hasSecondaryButton(event.buttons)) {
-              _cancelActivePieceGesture();
-            }
-          },
-          onPointerUp: (_) => _clearPrimaryDown(),
-          onPointerCancel: (_) => _clearPrimaryDown(),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Own layers for the board and the cue: the cue's 240 ms hover
-              // spring (and its add/remove on every square change) must not
-              // repaint the chessground scene each frame. The outer
-              // RepaintBoundary in DesktopChessBoard holds both, so without
-              // these the whole board re-rasterized while the cue animated.
-              RepaintBoundary(child: widget.child),
-              if (cueSquare != null)
-                _HoverSquareCue(
-                  key: ValueKey(cueSquare),
-                  square: cueSquare,
-                  size: widget.size,
-                  orientation: widget.orientation,
-                ),
-            ],
-          ),
-        ),
+      child: ValueListenableBuilder<MouseCursor>(
+        valueListenable: _cursor,
+        child: board,
+        builder:
+            (context, cursor, child) => MouseRegion(
+              cursor: cursor,
+              onEnter: (event) => _updateHoveredSquare(event.localPosition),
+              onHover: (event) => _updateHoveredSquare(event.localPosition),
+              onExit: (_) {
+                _hoveredSquare = null;
+                if (!_primaryDownOnPiece) _pressedSquare = null;
+                _show();
+              },
+              child: child,
+            ),
       ),
     );
   }
@@ -487,30 +494,25 @@ class _DesktopBoardHoverAffordanceState
     if (!_primaryDown) return;
     _primaryDown = false;
     widget.onCancelActivePieceGesture?.call();
-    setState(() {
-      _pressedSquare = null;
-      _primaryDownOnPiece = false;
-    });
+    _pressedSquare = null;
+    _primaryDownOnPiece = false;
+    _show();
   }
 
   void _clearPrimaryDown() {
     _primaryDown = false;
     if (!_primaryDownOnPiece) return;
-    setState(() {
-      _pressedSquare = null;
-      _primaryDownOnPiece = false;
-    });
+    _pressedSquare = null;
+    _primaryDownOnPiece = false;
+    _show();
   }
 
   void _updateHoveredSquare(Offset localPosition) {
     final nextSquare = _squareAt(localPosition);
     if (nextSquare == _hoveredSquare) return;
-    setState(() {
-      _hoveredSquare = nextSquare;
-      if (!_primaryDownOnPiece) {
-        _pressedSquare = null;
-      }
-    });
+    _hoveredSquare = nextSquare;
+    if (!_primaryDownOnPiece) _pressedSquare = null;
+    _show();
   }
 
   Piece? _pieceAt(Square? square) =>
@@ -531,67 +533,53 @@ class _DesktopBoardHoverAffordanceState
   }
 }
 
-class _HoverSquareCue extends StatelessWidget {
-  const _HoverSquareCue({
-    super.key,
+/// The frame around the piece under the mouse. It is there at once: a fade
+/// started again on every square never caught up with a moving mouse.
+class _HoverCuePainter extends CustomPainter {
+  _HoverCuePainter({
     required this.square,
-    required this.size,
     required this.orientation,
-  });
+    required this.color,
+  }) : super(repaint: square);
 
-  final Square square;
-  final double size;
+  final ValueNotifier<Square?> square;
   final Side orientation;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    final squareSize = size / 8;
-    final left =
-        (orientation == Side.black ? 7 - square.file : square.file) *
-        squareSize;
-    final top =
-        (orientation == Side.black ? square.rank : 7 - square.rank) *
-        squareSize;
-
-    return Positioned(
-      left: left,
-      top: top,
-      width: squareSize,
-      height: squareSize,
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: SingleMotionBuilder(
-            motion: DesktopMotion.hover,
-            from: 0,
-            value: 1,
-            builder: (context, value, child) {
-              final t = value.clamp(0.0, 1.0);
-              // No filterQuality: it turns the transform into an image-filter
-              // layer re-rendered on every frame of the hover animation, and
-              // the cue is a vector box that scales crisply without it.
-              return Transform.scale(
-                scale: 0.88 + (0.12 * t),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: context.chessColors.accent.withValues(
-                      alpha: 0.08 * t,
-                    ),
-                    border: Border.all(
-                      color: context.chessColors.accent.withValues(
-                        alpha: 0.42 * t,
-                      ),
-                      width: 1.25,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
+  void paint(Canvas canvas, Size size) {
+    final at = square.value;
+    if (at == null) return;
+    final side = size.width / 8;
+    final black = orientation == Side.black;
+    final box = Rect.fromLTWH(
+      (black ? 7 - at.file : at.file) * side,
+      (black ? at.rank : 7 - at.rank) * side,
+      side,
+      side,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(box, const Radius.circular(6)),
+      Paint()..color = color.withValues(alpha: 0.08),
+    );
+    const width = 1.25;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        box.deflate(width / 2),
+        const Radius.circular(6 - width / 2),
       ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..color = color.withValues(alpha: 0.42),
     );
   }
+
+  @override
+  bool shouldRepaint(_HoverCuePainter oldDelegate) =>
+      square != oldDelegate.square ||
+      orientation != oldDelegate.orientation ||
+      color != oldDelegate.color;
 }
 
 /// Soft translucent fills for caller-supplied square highlights — end-game
