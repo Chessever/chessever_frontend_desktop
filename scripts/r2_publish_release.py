@@ -32,7 +32,7 @@ KEEP_RELEASES_PER_PLATFORM = 1
 # Installed apps show these lines in the update window. Rewrite them for each
 # release: four to six short lines, only what is in the desktop app.
 RELEASE_NOTES = (
-    "New light mode: ChessEver follows your computer's light or dark setting.",
+    "New light mode: switch between light and dark in Settings.",
     "Player search is much faster.",
     "Pieces are easier to grab and drag, also in the board editor.",
     "New winter themes for the 3D board.",

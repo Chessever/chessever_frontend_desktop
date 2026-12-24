@@ -85,7 +85,7 @@ class CommunityLikesRepository {
     final counts = ranked.take(pageSize).toList(growable: false);
     if (counts.isEmpty) return const CommunityLikesResult.ranked([]);
 
-    final gamesById = await _resolveGames([for (final c in counts) c.gameId]);
+    final gamesById = await resolveGames([for (final c in counts) c.gameId]);
     return CommunityLikesResult.ranked(
       assembleCommunityLikesEntries(
         counts: counts,
@@ -107,7 +107,7 @@ class CommunityLikesRepository {
   /// the Gamebase archive, where Miniatures and explorer games live. An id
   /// neither knows is left out. The card hydrates its own PGN, so the
   /// broadcast read leaves it out.
-  Future<Map<String, GamesTourModel>> _resolveGames(List<String> ids) async {
+  Future<Map<String, GamesTourModel>> resolveGames(List<String> ids) async {
     final byId = <String, GamesTourModel>{};
     try {
       final rows = await client()

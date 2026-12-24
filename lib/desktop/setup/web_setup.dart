@@ -19,6 +19,9 @@ import 'package:chessever/web/visitor_nudge_storage.dart' as storage;
 /// stands between a visitor and the page they came for.
 const kWebSetupPlayers = 3;
 
+/// How many games a visitor may start a Library with.
+const kVisitorGames = 3;
+
 /// A player picked in the setup.
 @immutable
 class WebSetupPlayer {
@@ -124,6 +127,7 @@ class WebSetupStore extends StateNotifier<WebSetupMemory> {
 
   /// A visitor's picks while they sign in, which can leave the page.
   static const picksKey = 'chessever:setup-picks:v1';
+  static const gamesKey = 'chessever:library-picks:v1';
   static const _picksLast = Duration(minutes: 30);
 
   /// A closed card comes back once, after two weeks.
@@ -197,6 +201,29 @@ class WebSetupStore extends StateNotifier<WebSetupMemory> {
 
   void dropPicks() => _keep(picksKey, const <String, Object?>{});
 
+  /// The games a visitor picked for a Library, kept like the players.
+  void keepGames(List<String> ids) => _keep(
+    gamesKey,
+    ids.isEmpty
+        ? const <String, Object?>{}
+        : {'t': _now().millisecondsSinceEpoch, 'games': ids},
+  );
+
+  /// The games of a visitor who has just signed in. Reading them clears them.
+  List<String> takeGames() {
+    final saved = _load(gamesKey);
+    if (saved.isEmpty) return const [];
+    keepGames(const []);
+    final at = saved['t'];
+    final ids = saved['games'];
+    if (at is! int ||
+        ids is! List ||
+        _now().millisecondsSinceEpoch - at > _picksLast.inMilliseconds) {
+      return const [];
+    }
+    return ids.whereType<String>().take(kVisitorGames).toList();
+  }
+
   /// The picks of a visitor who has just signed in. Reading them clears them.
   WebSetupPicks? takePicks() {
     final saved = _load(picksKey);
@@ -224,6 +251,12 @@ final webSetupStoreProvider =
     StateNotifierProvider<WebSetupStore, WebSetupMemory>(
       (_) => WebSetupStore(),
     );
+
+/// The players a visitor has picked on the Favorites page. Kept above the
+/// page, so another tab does not lose them.
+final webVisitorPicksProvider = StateProvider<List<WebSetupPlayer>>(
+  (_) => const [],
+);
 
 /// Browser only: the native desktop app has its own welcome.
 final webSetupEnabledProvider = Provider<bool>((_) => kIsWeb);
