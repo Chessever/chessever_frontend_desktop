@@ -9,3 +9,6 @@ void bindStrip(
 }) {}
 
 void setCovered(Object element, bool covered) {}
+
+/// Installed apps carry no page to read the switch from.
+bool seasonSwitchOn() => true;
