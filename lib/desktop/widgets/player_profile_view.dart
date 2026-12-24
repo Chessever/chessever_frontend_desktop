@@ -1018,7 +1018,9 @@ class _Header extends StatelessWidget {
                     ],
                   ),
             ),
-            if ((fideId ?? 0) > 0 && memorialSourceIdentity == null)
+            if ((fideId ?? 0) > 0 &&
+                (memorialSourceIdentity == null ||
+                    memorialSourceIdentity == '$fideId'))
               _ProfilePhotoCredit(fideId!),
           ],
         ),
