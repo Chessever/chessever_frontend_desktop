@@ -284,8 +284,8 @@ class PhoneGameReportButton extends StatelessWidget {
                 ? Align(
                   alignment: Alignment.centerLeft,
                   child: AnimatedFractionallySizedBox(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOut,
+                    // The same movement as the panel's own bar.
+                    duration: const Duration(milliseconds: 200),
                     widthFactor: progress,
                     heightFactor: 1,
                     child: ColoredBox(
