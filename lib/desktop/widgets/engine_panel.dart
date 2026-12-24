@@ -1967,8 +1967,7 @@ class _ReportStart extends StatelessWidget {
       title: 'Analyze this game',
       body:
           'Accuracy, an evaluation graph and a verdict on each of the '
-          '$moveCount moves, usually within 20 seconds. '
-          'Live move analysis pauses while it runs.',
+          '$moveCount moves. Live move analysis pauses while it runs.',
       actionLabel: 'Analyze Game',
       onAction: onAnalyze,
     );

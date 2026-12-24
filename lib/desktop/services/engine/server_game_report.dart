@@ -79,25 +79,23 @@ class ServerGameReportClient {
   final String _baseUrl;
   final String? Function() _readAccessToken;
 
-  /// How often the job is polled once [fastPollWindow] has passed.
-  ///
-  /// A report still running by then is a long one, so a tight poll buys
-  /// nothing but requests. The Worker's own progress fraction is what moves the
-  /// bar between polls.
-  static const Duration pollInterval = Duration(seconds: 2);
-
-  /// How often the job is polled while it is young.
-  ///
-  /// Most reports finish within 5 to 15 seconds, so waiting [pollInterval]
-  /// between polls would be a noticeable share of the whole wait.
-  static const Duration fastPollInterval = Duration(milliseconds: 750);
-
-  /// How long after the job was created [fastPollInterval] applies.
-  static const Duration fastPollWindow = Duration(seconds: 20);
-
   /// The wait before the next poll, [sinceCreated] after the job was created.
-  static Duration pollDelay(Duration sinceCreated) =>
-      sinceCreated < fastPollWindow ? fastPollInterval : pollInterval;
+  ///
+  /// Most reports are ready within seconds, so every moment between polls is
+  /// time the reader waits for a report that is already there. A long one
+  /// gains nothing from a tight poll.
+  static Duration pollDelay(Duration sinceCreated) => switch (sinceCreated) {
+    < const Duration(seconds: 8) => const Duration(milliseconds: 300),
+    < const Duration(seconds: 60) => const Duration(milliseconds: 750),
+    _ => const Duration(seconds: 2),
+  };
+
+  /// How many polls in a row may go unanswered. The report goes on without
+  /// them, and giving up costs the reader minutes of analysis on this device.
+  static const int maxFailedPolls = 5;
+
+  /// A status answer is tiny, so one that takes this long is lost.
+  static const Duration pollTimeout = Duration(seconds: 5);
 
   /// A stalled request must not bypass [overallTimeout] by never returning to
   /// the polling loop. The request endpoints only enqueue, read status, or
@@ -167,6 +165,7 @@ class ServerGameReportClient {
     var status = job.status;
     var progress = job.progress;
     var message = job.message;
+    var failedPolls = 0;
 
     while (status != 'succeeded') {
       if (isCancelled?.call() ?? false) {
@@ -189,9 +188,19 @@ class ServerGameReportClient {
       }
 
       onProgress?.call(progress, message ?? _statusMessage(status));
-      await Future<void>.delayed(pollDelay(sinceCreated.elapsed));
+      // Longer after each dropped poll, so a short outage is waited out.
+      await Future<void>.delayed(
+        pollDelay(sinceCreated.elapsed) * (failedPolls + 1),
+      );
 
-      final polled = await _pollJob(token, job.id);
+      final _ReportJob polled;
+      try {
+        polled = await _pollJob(token, job.id);
+        failedPolls = 0;
+      } on _UnansweredPoll catch (unanswered) {
+        if (++failedPolls >= maxFailedPolls) throw unanswered.cause;
+        continue;
+      }
       status = polled.status;
       progress = polled.progress;
       message = polled.message;
@@ -244,12 +253,17 @@ class ServerGameReportClient {
   }
 
   Future<_ReportJob> _pollJob(String token, String id) async {
-    final response = await _withRequestTimeout(
-      _http.get(
-        Uri.parse('$_baseUrl/v1/reports/$id'),
-        headers: _headers(token),
-      ),
-    );
+    final http.Response response;
+    try {
+      response = await _http
+          .get(Uri.parse('$_baseUrl/v1/reports/$id'), headers: _headers(token))
+          .timeout(pollTimeout);
+    } catch (error) {
+      throw _UnansweredPoll(error);
+    }
+    if (response.statusCode >= 500 || response.statusCode == 429) {
+      throw _UnansweredPoll(_errorFor(response));
+    }
     if (response.statusCode != 200) throw _errorFor(response);
     return _ReportJob.fromJson(_decode(response));
   }
@@ -386,6 +400,14 @@ GameReportRemoteRunner? serverGameReportRunner({
       client.close();
     }
   };
+}
+
+/// The connection or the server dropped one status request; says nothing about
+/// the report itself.
+class _UnansweredPoll implements Exception {
+  const _UnansweredPoll(this.cause);
+
+  final Object cause;
 }
 
 class _ReportJob {
