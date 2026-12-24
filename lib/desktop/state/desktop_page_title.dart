@@ -24,6 +24,12 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
     final location = ref.watch(
       rankingsLocationByTabProvider.select((locations) => locations[tab.id]),
     );
+    if (location?.page == RankingsPage.timeMachine) {
+      return 'Chess Rankings Since 1971: Time Machine';
+    }
+    if (location?.page == RankingsPage.game) {
+      return 'Rankings Game: Test Your Chess History';
+    }
     if (location == null || location.page != RankingsPage.country) {
       return tab.title;
     }

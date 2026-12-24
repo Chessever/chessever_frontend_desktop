@@ -95,6 +95,7 @@ class HolidayStripLayout extends StatefulWidget {
   const HolidayStripLayout({
     super.key,
     required this.child,
+    this.hidden = false,
     this.now = DateTime.now,
     this.buildStrip,
     this.isDismissed = browser.isDismissed,
@@ -104,6 +105,9 @@ class HolidayStripLayout extends StatefulWidget {
   });
 
   final Widget child;
+
+  /// Temporary focus mode must not dismiss the offer for future visits.
+  final bool hidden;
   final DateTime Function() now;
 
   /// Draws the strip; the browser's HTML strip when null.
@@ -209,6 +213,7 @@ class _HolidayStripLayoutState extends State<HolidayStripLayout> {
   @override
   Widget build(BuildContext context) {
     final shown =
+        !widget.hidden &&
         !_dismissed &&
         browser.seasonSwitchOn() &&
         (_phase == HolidayPhase.sale || _phase == HolidayPhase.gift);

@@ -1,6 +1,6 @@
 import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
-import { rankingNav, rankingTable } from './rankings_ssr.js';
+import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
@@ -90,6 +90,8 @@ export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  const history = rankingHistoryPage(path, SITE);
+  if (history) return history;
   const logical = path.replace(/^\/app(?=\/)/, '');
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
@@ -422,6 +424,7 @@ export async function loadHomeCards(site, page) {
 }
 
 export async function loadPageDocument(site, page) {
+  if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
   const events = /^\/events(?:\/|$)/.test(page.source.pathname);

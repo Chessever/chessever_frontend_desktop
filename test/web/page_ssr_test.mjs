@@ -10,6 +10,30 @@ const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'ut
 const request = (path, init) => new Request(APP + path, init);
 const document = (path, init) => pageDocument(request(path, init), new URL(APP + path));
 
+test('both history routes ship their own card and crawler content without a backend read', async () => {
+  for (const [path, name] of [['/rankings/time-machine', 'time-machine'], ['/rankings/game', 'game']]) {
+    for (const crawler of [true, false]) {
+      const response = await worker.fetch(new Request(SITE + path + '?private=ignored', {
+        headers: { 'User-Agent': crawler ? 'Googlebot' : 'Mozilla/5.0' },
+      }), {
+        WEB_APEX_CUTOVER: '1',
+        ASSETS: { fetch: req => {
+          assert.equal(new URL(req.url).pathname, '/index.html');
+          return new Response(shell, { headers: { 'Content-Type': 'text/html' } });
+        } },
+        RANKINGS_SITE: { fetch: () => assert.fail('unexpected upstream') },
+      });
+      const body = await response.text();
+      assert.equal(response.status, 200);
+      assert.ok(body.includes(`<link rel="canonical" href="${SITE}${path}">`));
+      assert.ok(body.includes(`property="og:image" content="${SITE}/rankings-history/og-${name}.jpg"`));
+      assert.match(body, /<title>[^<]+ \| ChessEver<\/title>/);
+      assert.equal(body.includes('private=ignored'), false);
+      assert.equal(body.includes(name === 'game' ? 'The rankings game' : 'Robert J Fischer'), crawler);
+    }
+  }
+});
+
 test('routes marketing, news, rankings, games, and player tabs through the public site', () => {
   for (const [path, source] of [
     ['/desktop', '/desktop'], ['/faq', '/faq'],

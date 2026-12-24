@@ -3,7 +3,7 @@ part of 'friend_rewards.dart';
 bool get contestWebEnabled =>
     kIsWeb && Uri.base.queryParameters['embedded'] != '1';
 
-final _start = DateTime.utc(2026, 12, 25);
+final _start = DateTime.utc(2026, 12, 24, 20, 37, 25);
 final _end = DateTime.utc(2027, 1, 5);
 
 DateTime _useClock({bool countdown = false}) {
@@ -48,7 +48,7 @@ class _ContestBanner extends HookConsumerWidget {
       description:
           closed
               ? 'View the final leaderboard'
-              : 'Year-end referral contest · Dec 25 – Jan 4 UTC',
+              : 'Year-end referral contest · Dec 24 – Jan 4 UTC',
       trailing: const SettingsValueChevron(),
       onTap:
           () => ref
@@ -105,7 +105,7 @@ class ReferralContest extends HookConsumerWidget {
                       SettingsRow(
                         label: 'How referrals count',
                         description:
-                            'Each new friend who verifies from December 25, 2026 through January 4, 2027 UTC counts once, even if they registered earlier. Verification can take a few minutes to appear.',
+                            'Each new friend who verifies from December 24, 2026 at 20:37:25 UTC through January 4, 2027 UTC counts once, even if they registered earlier. Verification can take a few minutes to appear.',
                       ),
                       SettingsRow(
                         label: 'Who gets credit?',
@@ -185,7 +185,7 @@ class _PrizeHeader extends HookWidget {
           Text(
             closed
                 ? 'Closed January 5, 2027 · 00:00 UTC'
-                : '${upcoming ? 'Starts' : 'Ends'} in ${left.inDays}d ${left.inHours % 24}h ${left.inMinutes % 60}m ${left.inSeconds % 60}s  ·  Dec 25 – Jan 4 UTC',
+                : '${upcoming ? 'Starts' : 'Ends'} in ${left.inDays}d ${left.inHours % 24}h ${left.inMinutes % 60}m ${left.inSeconds % 60}s  ·  Dec 24 – Jan 4 UTC',
             style: const TextStyle(color: gold, fontWeight: FontWeight.w700),
           ),
         ],

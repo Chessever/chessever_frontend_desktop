@@ -380,6 +380,8 @@ if html.count(board_marker) != 1:
 index.write_text(html.replace(board_marker,
                               f'<meta name="chessever-board-3d-root" content="{board_root}">'))
 
+# Never install monthly history data on visits to unrelated pages.
+drop_entries(lambda url: url.startswith('rankings-history/'))
 precache['entries'].sort(key=lambda e: e['url'])
 precache_path.write_text(json.dumps(precache, indent=2) + '\n')
 

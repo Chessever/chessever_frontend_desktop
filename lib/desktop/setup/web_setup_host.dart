@@ -9,6 +9,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
     show DatabaseWorkspaceArgs, openDatabaseWorkspaceTab;
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/services/likes/community_likes_repository.dart';
 import 'package:chessever/desktop/setup/visitor_picks.dart';
 import 'package:chessever/desktop/setup/web_setup.dart';
@@ -206,7 +207,13 @@ class _WebSetupHostState extends ConsumerState<WebSetupHost> {
       if (webSetupIsOpen || DesktopGuestGateObserver.instance.isModalOpen) {
         return;
       }
-      if (!_calm.contains(ref.read(desktopTabsProvider).active?.kind)) return;
+      final tab = ref.read(desktopTabsProvider).active;
+      if (tab == null || !_calm.contains(tab.kind)) return;
+      if (tab.kind == TabKind.rankings &&
+          ref.read(rankingsLocationByTabProvider)[tab.id]?.page.isHistory ==
+              true) {
+        return;
+      }
       timer.cancel();
       act();
     });

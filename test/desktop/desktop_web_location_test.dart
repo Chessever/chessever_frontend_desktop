@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
@@ -43,6 +44,42 @@ BoardTabGameArgs game(String id) => BoardTabGameArgs(
 );
 
 void main() {
+  test(
+    'shared rankings links preserve the frame fragment and Back changes pages',
+    () {
+      const lists = '/rankings/time-machine#players-1972-07';
+      const game = '/rankings/game#higher-open-48213-6';
+      for (final path in [
+        lists,
+        game,
+        '/rankings/time-machine#women-1991-07',
+        '/rankings/time-machine#countries-1985-07',
+        '/rankings/time-machine#players-2015-01-rapid',
+        '/rankings/game#year-women-48213',
+        '/rankings/game',
+      ]) {
+        final uri = Uri.parse(path);
+        final location = parseRankingsLocation(uri)!;
+        expect(rankingsUri(location).toString(), path);
+        expect(rankingsFrameUri(location).fragment, uri.fragment);
+        expect(
+          rankingsFrameUri(location).path,
+          '/rankings-history/${uri.pathSegments.last}.html',
+        );
+      }
+      bool replace(String path) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.rankings,
+        nextKind: TabKind.rankings,
+        previousPath: lists,
+        nextPath: path,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      expect(replace('/rankings/time-machine#women-1991-07'), isTrue);
+      expect(replace(game), isFalse);
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('referral identity comes only from a trusted invitation path', () {
     String? code(String url) => FriendAttribution.referralCode(Uri.parse(url));

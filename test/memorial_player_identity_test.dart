@@ -100,6 +100,20 @@ void main() {
     test('portrait URL uses natural-order, diacritic-safe memorial slugs', () {
       expect(
         memorialPlayerPhotoUrl(
+          playerName: 'Spassky, Boris V.',
+          sourceIdentity: 'spassky',
+        ),
+        'https://chessever.com/images/memorial/players/boris-spassky.webp',
+      );
+      expect(
+        memorialPlayerPhotoUrl(
+          playerName: 'Tal, Mikhail N.',
+          sourceIdentity: 'tal',
+        ),
+        endsWith('/mikhail-n-tal.webp'),
+      );
+      expect(
+        memorialPlayerPhotoUrl(
           playerName: 'Tal, Mikhail',
           sourceIdentity: 'memorial:memorial-e03cdf6af47b368c',
         ),

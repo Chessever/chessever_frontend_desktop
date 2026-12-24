@@ -118,10 +118,12 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
       ),
       _ => null,
     };
+    final history = page is RankingsLocation && page.page.isHistory;
     // Only the For You surface mounts Home's floating dock. A tournament
     // search or category view shares the tab but has no invitation slot.
     final canOffer =
         browsing &&
+        !history &&
         appOfferPage(kind) &&
         ref.watch(webVisitorProvider) &&
         (kind != TabKind.tournaments ||
@@ -136,7 +138,7 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
     // its own reading order, independent of the surrounding browsing UI.
     final landmark = !compact || kind != TabKind.board;
     return PhoneScrollScope(
-      enabled: enabled,
+      enabled: enabled && !history,
       page: (id, kind, page),
       child: PhoneAppOfferHost(
         page: canOffer ? kind : null,
@@ -151,13 +153,22 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
   }
 }
 
-class PhoneWorkspaceSearch extends StatelessWidget {
+class PhoneWorkspaceSearch extends ConsumerWidget {
   const PhoneWorkspaceSearch({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final search = PhoneWebActions.maybeOf(context)?.onSearch;
+    final active = ref.watch(
+      desktopTabsProvider.select((tabs) => tabs.activeId),
+    );
+    final history = ref.watch(
+      rankingsLocationByTabProvider.select(
+        (pages) => pages[active]?.page.isHistory == true,
+      ),
+    );
     if (search == null ||
+        history ||
         _searchBesideDock(MediaQuery.sizeOf(context)) ||
         PhoneWebActions.keyboardVisibleOf(context)) {
       return const SizedBox.shrink();
@@ -236,6 +247,17 @@ class PhoneWorkspaceDock extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final kind = tabs.active?.kind;
+    final page =
+        kind == TabKind.rankings
+            ? ref.watch(
+              rankingsLocationByTabProvider.select(
+                (pages) => pages[tabs.activeId]?.page,
+              ),
+            )
+            : null;
+    if (page?.isHistory == true && ref.watch(activeRankingsFocusProvider)) {
+      return const SizedBox.shrink();
+    }
     final section = phoneWorkspaceDockSection(
       kind,
       homeVisible: tabs.isHomeVisible,
@@ -258,7 +280,8 @@ class PhoneWorkspaceDock extends ConsumerWidget {
       onProfile: onProfile,
       onBotvinnik: onBotvinnik,
     );
-    if (!phonePaneHasFloatingSearch(kind) ||
+    if (page?.isHistory == true ||
+        !phonePaneHasFloatingSearch(kind) ||
         !_searchBesideDock(MediaQuery.sizeOf(context))) {
       return Column(
         mainAxisSize: MainAxisSize.min,
