@@ -148,14 +148,19 @@ class TournamentSortingService {
     );
   }
 
+  /// Finished events by their last day, the newest first. A league between
+  /// two rounds is listed in Past too; it comes after them, because the day it
+  /// ends is still ahead.
   List<GroupEventCardModel> sortPastTours(
     List<GroupEventCardModel> tours, {
     bool ascending = false,
+    DateTime? now,
     Map<String, EventFavoritePlayers>? eventFavoritePlayersMap,
     bool prioritizeFavorites = true,
   }) {
     var sortedTours = <GroupEventCardModel>[];
     sortedTours = tours;
+    final today = _day((now ?? DateTime.now()).toUtc());
 
     sortedTours.sort((a, b) {
       final datesA = _eventDays(a);
@@ -167,6 +172,9 @@ class TournamentSortingService {
 
       final endDateA = datesA.end;
       final endDateB = datesB.end;
+
+      final runningA = endDateA.isAfter(today);
+      if (runningA != endDateB.isAfter(today)) return runningA ? 1 : -1;
 
       final endComparison = endDateA.compareTo(endDateB);
 
