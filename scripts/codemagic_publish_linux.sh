@@ -218,6 +218,14 @@ validate_linux_native_archive() {
   readelf -d "$archive_dir/lib/libflutter_onnxruntime_plugin.so" |
     grep -Fq 'Shared library: [libonnxruntime.so.1]' ||
     die "ONNX Runtime plugin no longer declares the validated libonnxruntime.so.1 dependency"
+
+  # These are not in the package (see NO_XIPH_LIBS in linux/CMakeLists.txt), and
+  # one missing library silences the whole app.
+  local soloud="$archive_dir/lib/libflutter_soloud_plugin.so"
+  [ -s "$soloud" ] || die "Linux updater archive is missing the sound plugin"
+  if readelf -d "$soloud" | grep -E 'NEEDED.*lib(FLAC|opus|ogg|vorbis)'; then
+    die "the sound plugin needs libraries that are not in the package"
+  fi
 }
 
 # Packages the staged Linux bundle into a Debian package. The Flutter Linux
