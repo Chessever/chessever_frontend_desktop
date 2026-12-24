@@ -33,6 +33,10 @@ class PlayerInitialsAvatar extends StatelessWidget {
   /// Whether to use circular shape instead of rounded rectangle
   final bool isCircular;
 
+  /// Draws initials quietly on the theme's own grey instead of the bright
+  /// gradient, for large pictures in a list where many have no photo.
+  final bool plainInitials;
+
   const PlayerInitialsAvatar({
     super.key,
     this.photoUrl,
@@ -41,6 +45,7 @@ class PlayerInitialsAvatar extends StatelessWidget {
     this.borderRadius,
     this.title,
     this.isCircular = false,
+    this.plainInitials = false,
   });
 
   @override
@@ -66,8 +71,13 @@ class PlayerInitialsAvatar extends StatelessWidget {
                       imageUrl: photoUrl!,
                       size: size,
                       initials: initials,
+                      plain: plainInitials,
                     )
-                    : _InitialsPlaceholder(initials: initials, size: size),
+                    : _InitialsPlaceholder(
+                      initials: initials,
+                      size: size,
+                      plain: plainInitials,
+                    ),
           ),
           if (title != null && title!.isNotEmpty)
             Positioned(
@@ -106,11 +116,13 @@ class _ValidatedNetworkImage extends StatefulWidget {
   final String imageUrl;
   final double size;
   final String initials;
+  final bool plain;
 
   const _ValidatedNetworkImage({
     required this.imageUrl,
     required this.size,
     required this.initials,
+    required this.plain,
   });
 
   @override
@@ -153,7 +165,11 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
   Widget build(BuildContext context) {
     // If we've determined the image is invalid, show fallback immediately
     if (_showFallback) {
-      return _InitialsPlaceholder(initials: widget.initials, size: widget.size);
+      return _InitialsPlaceholder(
+        initials: widget.initials,
+        size: widget.size,
+        plain: widget.plain,
+      );
     }
 
     final cacheSize =
@@ -173,11 +189,13 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
           (context, url) => _InitialsPlaceholder(
             initials: widget.initials,
             size: widget.size,
+            plain: widget.plain,
           ),
       errorWidget:
           (context, url, error) => _InitialsPlaceholder(
             initials: widget.initials,
             size: widget.size,
+            plain: widget.plain,
           ),
       imageBuilder: (context, imageProvider) {
         // Validate the image once loaded
@@ -196,6 +214,7 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
               return _InitialsPlaceholder(
                 initials: widget.initials,
                 size: widget.size,
+                plain: widget.plain,
               );
             }
             return child;
@@ -204,6 +223,7 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
             return _InitialsPlaceholder(
               initials: widget.initials,
               size: widget.size,
+              plain: widget.plain,
             );
           },
         );
@@ -265,20 +285,27 @@ class _InitialsPlaceholder extends StatelessWidget {
   final String initials;
   final double size;
 
-  const _InitialsPlaceholder({required this.initials, required this.size});
+  final bool plain;
+
+  const _InitialsPlaceholder({
+    required this.initials,
+    required this.size,
+    required this.plain,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final fontSize = size * 0.38;
+    final fontSize = size * (plain ? 0.3 : 0.38);
     final effectiveInitials =
         initials.isNotEmpty ? initials.toUpperCase() : '?';
 
     return Container(
       width: size,
       height: size,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
+        color: plain ? context.chessColors.hover : null,
         // Use the app's profile initials gradient for consistency
-        gradient: kProfileInitialsGradient,
+        gradient: plain ? null : kProfileInitialsGradient,
       ),
       child: Center(
         child: Text(
@@ -287,7 +314,7 @@ class _InitialsPlaceholder extends StatelessWidget {
             fontFamily: 'Geist',
             fontSize: fontSize,
             fontWeight: FontWeight.w700,
-            color: Colors.white,
+            color: plain ? context.chessColors.metadata : Colors.white,
             letterSpacing: 1.0,
           ),
         ),

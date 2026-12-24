@@ -126,10 +126,17 @@ test('phone store redirects leave nested app links and non-navigation requests a
 });
 
 test('friend links forward only the original code to the click endpoint', async () => {
-  for (const code of ['k7m2pz94', 'abcd'.repeat(8)]) {
+  for (const code of ['k7m2pz94', 'abcd'.repeat(8), 'knight_23', 'zoe']) {
     const env = apexEnv(request => Response.json({ url: request.url }));
     const response = await worker.fetch(
       new Request(`https://chessever.com/r/${code}?code=spoofed`), env, ctx);
     assert.equal((await response.json()).url, `https://chessever.com/api/friends/click?code=${code}`);
   }
+});
+
+test('a public profile resolves its path without creating a referral click', async () => {
+  const env = apexEnv(request => Response.json({ url: request.url }));
+  const response = await worker.fetch(
+    new Request('https://chessever.com/@Knight_23?username=someone'), env, ctx);
+  assert.equal((await response.json()).url, 'https://chessever.com/api/friends/profile?username=knight_23');
 });

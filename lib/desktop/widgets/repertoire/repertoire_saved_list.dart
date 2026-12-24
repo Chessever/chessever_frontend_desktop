@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +18,7 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// The saved openings and positions, each a row that shows its own games,
-/// under the row for the whole repertoire.
+/// as cards side by side.
 ///
 /// Removing is never hidden: every row carries a More button (drawn under
 /// the pointer and on focus, always on touch screens and in the browser),
@@ -355,21 +356,13 @@ class _RepertoireSavedListState extends State<RepertoireSavedList> {
                       style: RepertoireType.note(context),
                     ),
                   ),
-                if (widget.search.trim().isEmpty)
-                  _WholeRow(
-                    entries: entries,
-                    selected: !_selecting && widget.selectedId == null,
-                    // While rows are being checked the whole repertoire is
-                    // not one of them.
-                    onSelect: _selecting ? null : () => widget.onSelect(null),
-                  ),
                 if (openings.isNotEmpty) ...[
                   _SectionLabel('Openings', count: openings.length),
-                  for (final entry in openings) row(entry),
+                  _CardGrid([for (final entry in openings) row(entry)]),
                 ],
                 if (positions.isNotEmpty) ...[
                   _SectionLabel('Positions', count: positions.length),
-                  for (final entry in positions) row(entry),
+                  _CardGrid([for (final entry in positions) row(entry)]),
                 ],
               ],
             ),
@@ -486,7 +479,7 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
+      padding: const EdgeInsets.fromLTRB(0, 20, 0, 12),
       child: Row(
         children: [
           Text(title, style: RepertoireType.heading(context)),
@@ -556,8 +549,8 @@ class _RowSurfaceState extends State<_RowSurface> {
               alpha: hovered ? 0.16 : 0.10,
             )
             : hovered
-            ? context.chessColors.panel
-            : Colors.transparent;
+            ? context.chessColors.hover
+            : context.chessColors.panel;
     final edge =
         selected
             ? context.chessColors.accent.withValues(
@@ -565,60 +558,55 @@ class _RowSurfaceState extends State<_RowSurface> {
             )
             : showFocus
             ? context.chessColors.foreground.withValues(alpha: 0.32)
-            : Colors.transparent;
+            : context.chessColors.divider;
     final onRemove = widget.onRemove;
     final focusNode = widget.focusNode;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (focused) {
-          setState(() => _focused = focused);
-          widget.onFocusChange?.call(focused);
-        },
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            onSecondaryTapUp:
-                widget.onSecondary == null
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        setState(() => _focused = focused);
+        widget.onFocusChange?.call(focused);
+      },
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onSecondaryTapUp:
+              widget.onSecondary == null
+                  ? null
+                  : (details) => widget.onSecondary!(details.globalPosition),
+          child: Semantics(
+            selected: widget.checked == null ? selected : null,
+            checked: widget.checked,
+            customSemanticsActions:
+                onRemove == null
                     ? null
-                    : (details) => widget.onSecondary!(details.globalPosition),
-            child: Semantics(
-              selected: widget.checked == null ? selected : null,
-              checked: widget.checked,
-              customSemanticsActions:
-                  onRemove == null
-                      ? null
-                      : {
-                        const CustomSemanticsAction(label: 'Remove'): onRemove,
-                      },
-              child: DesktopTappable(
-                focusNode: focusNode,
-                onPress:
-                    enabled
-                        ? () {
-                          // The row takes the keyboard, so Delete works on
-                          // what was just clicked.
-                          focusNode?.requestFocus();
-                          widget.onPress!();
-                        }
-                        : null,
-                semanticsLabel: widget.semanticsLabel,
-                borderRadius: BorderRadius.circular(10),
-                hoverColor: Colors.transparent,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  curve: Curves.easeOut,
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: fill,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: edge),
-                  ),
-                  child: widget.child(_hovered || _focused),
+                    : {const CustomSemanticsAction(label: 'Remove'): onRemove},
+            child: DesktopTappable(
+              focusNode: focusNode,
+              onPress:
+                  enabled
+                      ? () {
+                        // The row takes the keyboard, so Delete works on
+                        // what was just clicked.
+                        focusNode?.requestFocus();
+                        widget.onPress!();
+                      }
+                      : null,
+              semanticsLabel: widget.semanticsLabel,
+              borderRadius: BorderRadius.circular(12),
+              hoverColor: Colors.transparent,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: edge),
                 ),
+                child: widget.child(_hovered || _focused),
               ),
             ),
           ),
@@ -628,77 +616,44 @@ class _RowSurfaceState extends State<_RowSurface> {
   }
 }
 
-/// The combined feed, distinct from individual position thumbnails.
-class _WholeRow extends StatelessWidget {
-  const _WholeRow({
-    required this.entries,
-    required this.selected,
-    required this.onSelect,
-  });
+/// Saved lines side by side, as many across as fit, each row as tall as its
+/// longest card.
+class _CardGrid extends StatelessWidget {
+  const _CardGrid(this.cards);
 
-  final List<RepertoireEntry> entries;
-  final bool selected;
+  final List<Widget> cards;
 
-  /// Null while rows are being checked.
-  final VoidCallback? onSelect;
+  static const double _minCardWidth = 340;
+  static const double _gap = 12;
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      opacity: onSelect == null ? 0.45 : 1,
-      duration: const Duration(milliseconds: 140),
-      child: _RowSurface(
-        selected: selected,
-        onPress: onSelect,
-        semanticsLabel: 'All games in your repertoire',
-        child:
-            (_) => Row(
-              children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: (selected
-                            ? context.chessColors.accent
-                            : context.chessColors.foreground)
-                        .withValues(alpha: .08),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Icon(
-                    Icons.grid_view_rounded,
-                    size: 24,
-                    color:
-                        selected
-                            ? context.chessColors.accent
-                            : context.chessColors.secondary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('All games', style: RepertoireType.body(context)),
-                      const SizedBox(height: 2),
-                      Text(
-                        entries.length == 1
-                            ? '1 saved line'
-                            : 'All ${entries.length} saved lines',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: RepertoireType.meta(context),
-                      ),
-                    ],
-                  ),
-                ),
-                // The entry rows' menu slot, so every lock sits in one
-                // column.
-                const SizedBox(width: _kMenuSlot),
-              ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = math.max(
+        1,
+        ((constraints.maxWidth + _gap) / (_minCardWidth + _gap)).floor(),
+      );
+      return Column(
+        spacing: _gap,
+        children: [
+          for (var start = 0; start < cards.length; start += columns)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: _gap,
+                children: [
+                  for (var i = start; i < start + columns; i++)
+                    Expanded(
+                      child:
+                          i < cards.length ? cards[i] : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
             ),
-      ),
-    );
-  }
+        ],
+      );
+    },
+  );
 }
 
 /// The square at a row's end that holds its More button or its check.
@@ -893,40 +848,37 @@ class _PrivacyNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(top: 1),
-            child: Icon(
-              Icons.lock_outline_rounded,
-              size: 13,
-              color: context.chessColors.secondary,
-            ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: 1),
+          child: Icon(
+            Icons.lock_outline_rounded,
+            size: 13,
+            color: context.chessColors.secondary,
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  const TextSpan(text: 'Only you can see your repertoire'),
-                  if (allowance case final free?)
-                    TextSpan(
-                      text: ' · $free',
-                      style: const TextStyle(
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: 'Only you can see your repertoire'),
+                if (allowance case final free?)
+                  TextSpan(
+                    text: ' · $free',
+                    style: const TextStyle(
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
-                ],
-              ),
-              key: const ValueKey('repertoire_privacy_note'),
-              style: RepertoireType.meta(context),
+                  ),
+              ],
             ),
+            key: const ValueKey('repertoire_privacy_note'),
+            style: RepertoireType.meta(context),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
