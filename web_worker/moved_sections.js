@@ -17,12 +17,13 @@ const EVENT_ID = 'fide_world_rapid_blitz_championships_2026';
 const TWIN_ID = 'fide_world_rapid_blitz_championship_2026';
 
 // Boards 31+ join the section that had boards 1-30. The finals return under
-// new ids, so theirs lead to the event for now (tour: null).
+// new ids on Dec 30; until then theirs lead to the Blitz section they belong
+// to, never for good, and without a round, which that section does not have.
 const SECTIONS = new Map([
   ['TJVFnFcL', { tour: RAPID_OPEN, slug: `${SLUG}rapid-open`, until: 'TJVFnFcL' }],
   ['at3BwiaH', { tour: BLITZ_OPEN, slug: `${SLUG}blitz-open`, until: 'at3BwiaH' }],
-  ['PVuyLaQd', { tour: null, until: 'PVuyLaQd' }],
-  ['ohoeQnUv', { tour: null, until: 'ohoeQnUv' }],
+  ['PVuyLaQd', { tour: BLITZ_OPEN, slug: `${SLUG}blitz-open`, until: 'PVuyLaQd', permanent: false }],
+  ['ohoeQnUv', { tour: BLITZ_WOMEN, slug: `${SLUG}blitz-women`, until: 'ohoeQnUv', permanent: false }],
 ]);
 
 const SLUGS = new Map([
@@ -74,15 +75,16 @@ export function movedSection(url, broadcastTab) {
   const page = broadcast ? id : slug;
   const round = kind === 'round' ? value : query.get('round');
   const whole = page === TWIN_ID || (event && page === EVENT_ID);
-  const section = (whole ? { tour: null, permanent: true } : null) ??
+  const section = (whole ? { tour: null } : null) ??
     ROUNDS.get(round) ?? (broadcast ? ROUNDS.get(id) ?? SECTIONS.get(id) : null) ??
     SECTIONS.get(query.get('tour')) ?? (event || !id ? SLUGS.get(slug) : null);
   if (!section) return null;
-  const { tour, until = null, permanent = tour !== null } = section;
+  const { tour, until = null, permanent = true } = section;
+  const selected = permanent ? section.round ?? round : null;
 
   if (broadcast && tour && id && (['player', 'team'].includes(kind) || IN_PLACE.some(key => query.has(key)))) {
-    if (section.round) query.set('round', section.round);
-    const rest = kind ? `/${kind}/${kind === 'round' ? section.round ?? value : value}` : '';
+    if (query.has('round')) selected ? query.set('round', selected) : query.delete('round');
+    const rest = kind === 'round' ? (selected ? `/round/${selected}` : '') : kind ? `/${kind}/${value}` : '';
     return { until, permanent, location: `/broadcast/${section.slug}/${tour}${rest}${query.size ? `?${query}` : ''}` };
   }
 
@@ -93,7 +95,6 @@ export function movedSection(url, broadcastTab) {
   next.delete('round');
   if (tour) {
     next.set('tour', tour);
-    const selected = section.round ?? round;
     if (selected) next.set('round', selected);
   }
   return { until, permanent, location: EVENT_PAGE + view + (next.size ? `?${next}` : '') };

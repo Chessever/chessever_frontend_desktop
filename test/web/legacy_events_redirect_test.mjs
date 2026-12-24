@@ -121,13 +121,16 @@ test('merged World Rapid & Blitz sections lead to the section that took their bo
   assert.equal((await openApex(step.location, afterMerge)).location, `${EVENT}/games?tour=wUgQa6Qd&round=NlCPBXB4`);
 });
 
-test('the finals lead to the event for now, never for good', async () => {
+test('the finals lead to their Blitz section for now, never for good', async () => {
   for (const [path, target] of [
-    ['/broadcast/any-slug/PVuyLaQd', `${EVENT}/games`],
-    ['/broadcast/any-slug/ohoeQnUv/round/finals-game-1', `${EVENT}/games`],
-    ['/broadcast/any-slug/CovD9SWa', `${EVENT}/games`],
-    [`${EVENT}/standings?tour=ohoeQnUv&round=v940WbYd`, `${EVENT}/standings`],
-    [`/events/${SECTION}blitz-stage-2-open`, EVENT],
+    ['/broadcast/any-slug/PVuyLaQd', `${EVENT}/games?tour=6IfWO9Z4`],
+    ['/broadcast/any-slug/ohoeQnUv/round/finals-game-1', `${EVENT}/games?tour=rsPSCskS`],
+    ['/broadcast/any-slug/CovD9SWa', `${EVENT}/games?tour=6IfWO9Z4`],
+    ['/broadcast/any-slug/ohoeQnUv/player/1503014', `/broadcast/${SECTION}blitz-women/rsPSCskS/player/1503014`],
+    ['/broadcast/any-slug/PVuyLaQd/round/CovD9SWa?embed=1', `/broadcast/${SECTION}blitz-open/6IfWO9Z4?embed=1`],
+    [`${EVENT}/standings?tour=ohoeQnUv&round=v940WbYd`, `${EVENT}/standings?tour=rsPSCskS`],
+    [`/events/${SECTION}blitz-stage-2-open`, `${EVENT}?tour=6IfWO9Z4`],
+    [`/events/${SECTION}blitz-stage-2-women/games?round=finals-game-1`, `${EVENT}/games?tour=rsPSCskS`],
   ]) {
     const { status, location, cache } = await openApex(path, afterMerge);
     assert.deepEqual([status, location, cache], [307, target, 'no-store'], path);
