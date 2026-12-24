@@ -65,14 +65,17 @@ class _Reader {
   void hide() => _watched = watchedGameAfterHiding(_watched);
 }
 
-LiveRoundBoardGameFacts _next({required bool hasMoves}) =>
-    LiveRoundBoardGameFacts.fromStatus(
-      id: 'next-game',
-      boardNumber: 28,
-      displayIndex: 28,
-      status: GameStatus.ongoing,
-      hasMoves: hasMoves,
-    );
+LiveRoundBoardGameFacts _next({
+  required bool hasMoves,
+  bool roundHasStarted = false,
+}) => LiveRoundBoardGameFacts.fromStatus(
+  id: 'next-game',
+  boardNumber: 28,
+  displayIndex: 28,
+  status: GameStatus.ongoing,
+  hasMoves: hasMoves,
+  roundHasStarted: roundHasStarted,
+);
 
 void main() {
   group('who may be taken to the next round', () {
@@ -86,8 +89,8 @@ void main() {
         null,
         // The rest of the event arrives, then the round really starts.
         _next(hasMoves: false),
-        _next(hasMoves: true),
-        _next(hasMoves: true),
+        _next(hasMoves: false, roundHasStarted: true),
+        _next(hasMoves: true, roundHasStarted: true),
       ]) {
         final target = reader.look(
           'linked',

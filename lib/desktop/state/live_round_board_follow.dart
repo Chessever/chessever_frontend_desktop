@@ -78,17 +78,20 @@ class LiveRoundBoardGameFacts {
     required this.isFinished,
   });
 
-  /// Facts of a feed row. A pairing that has not started carries the status
-  /// `*` as well, so only a move makes an unfinished game live.
+  /// Facts of a feed row. A pairing carries the status `*` long before play,
+  /// so an unfinished game is live only once it has a move or its round's
+  /// scheduled start has passed. The schedule is needed too: the rail does not
+  /// refresh the rows of a round the reader is not in.
   LiveRoundBoardGameFacts.fromStatus({
     required this.id,
     required this.boardNumber,
     required this.displayIndex,
     required GameStatus status,
     required bool hasMoves,
+    bool roundHasStarted = false,
   }) : isFinished = status.isFinished,
-       isLive = status.isOngoing && hasMoves,
-       isStarted = status.isFinished || hasMoves;
+       isLive = status.isOngoing && (hasMoves || roundHasStarted),
+       isStarted = status.isFinished || hasMoves || roundHasStarted;
 
   final String id;
 
@@ -99,11 +102,11 @@ class LiveRoundBoardGameFacts {
   /// only when rounds do not populate [boardNumber].
   final int displayIndex;
 
-  /// True once the game has moves or a result, distinguishing an active round
+  /// True once the game is under way or over, distinguishing an active round
   /// from future scheduled pairings.
   final bool isStarted;
 
-  /// In play: it has a move and no result.
+  /// Under way, with no result yet.
   final bool isLive;
   final bool isFinished;
 }

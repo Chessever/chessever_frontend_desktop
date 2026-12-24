@@ -829,6 +829,7 @@ void main() {
       String round, {
       GameStatus status = GameStatus.ongoing,
       DateTime? lastMove,
+      DateTime? roundStartsAt,
     }) => TournamentGameSummary(
       id: id,
       name: id,
@@ -842,14 +843,27 @@ void main() {
       status: status,
       lastMoveTime: lastMove,
       hasStarted: lastMove != null,
+      roundStartsAt: roundStartsAt,
     );
     TournamentGameSummary open(GameStatus status, int minute) => row(
       'open',
       'Round 1',
       status: status,
       lastMove: moved.add(Duration(minutes: minute)),
+      roundStartsAt: moved.subtract(const Duration(hours: 2)),
     );
-    final pairing = row('next', 'Round 2');
+    final now = DateTime.now();
+    final pairing = row(
+      'next',
+      'Round 2',
+      roundStartsAt: now.add(const Duration(hours: 1)),
+    );
+    // The rail does not refresh this row, so the schedule has to tell.
+    final due = row(
+      'next',
+      'Round 2',
+      roundStartsAt: now.subtract(const Duration(minutes: 1)),
+    );
     final started = row(
       'next',
       'Round 2',
@@ -868,11 +882,36 @@ void main() {
             tournamentTitle: 'Event',
             eventGames: games,
             sourceGame: gamesTourModelFromTournamentSummary(games.first),
+            eventGamesKey: const BoardTabEventGamesKey(
+              tourId: 'tour-1',
+              selectedGameId: 'open',
+              selectedRoundId: 'Round 1',
+              selectedBoardNumber: 28,
+            ),
             gameListSelectedId: 'open',
           );
       final container = ProviderContainer(
         overrides: [
           currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(
+            _FakeGameRepository(
+              firstTourPage: const <Games>[],
+              selectedRoundPage: const <Games>[],
+              totalCount: 2,
+              roundCatalog: [
+                for (final round in ['Round 1', 'Round 2'])
+                  EventRailRoundMetadata(
+                    id: round,
+                    name: round,
+                    startsAt: null,
+                    createdAt: null,
+                  ),
+              ],
+            ),
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
           gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
           desktopTabsProvider.overrideWith((ref) => realTabFixture()),
           boardTabGameArgsByTabIdProvider.overrideWith(
@@ -911,24 +950,27 @@ void main() {
       await endsOn([
         [over],
         [over, pairing],
+        [over, due],
         [over, started],
       ]),
       'open',
     );
-    // A live watcher stays through the pairing and leaves on its first move.
+    // A live watcher stays through the pairing and leaves when it starts.
     final watched = [
       [open(GameStatus.ongoing, 0)],
       [open(GameStatus.ongoing, 1), pairing],
       [over, pairing],
     ];
     expect(await endsOn(watched), 'open');
-    expect(
-      await endsOn([
-        ...watched,
-        [over, started],
-      ]),
-      'next',
-    );
+    for (final start in [due, started]) {
+      expect(
+        await endsOn([
+          ...watched,
+          [over, start],
+        ]),
+        'next',
+      );
+    }
   });
 
   testWidgets('the round catalog survives loading more pages', (tester) async {

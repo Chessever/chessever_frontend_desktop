@@ -2197,6 +2197,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required String expandedRoundScope,
     required String? focusedGameId,
     required bool watching,
+    required DateTime now,
     required bool sawFocusedGameEnd,
     required List<TournamentGameSummary> eventGames,
     required String tournamentTitle,
@@ -2246,6 +2247,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                       current.hasStarted ||
                       _hasPlayedPosition(raw) ||
                       _hasPlayedPosition(current),
+                  roundHasStarted:
+                      group.startsAt != null && !group.startsAt!.isAfter(now),
                 );
               }(),
           ],
@@ -2761,6 +2764,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         expandedRoundScope: expandedRoundScope,
         focusedGameId: activeSelectedGameId,
         watching: isForegroundTab,
+        now: referenceNow,
         sawFocusedGameEnd: sawFocusedGameEnd,
         eventGames: allOrderedGames,
         tournamentTitle: resolved.title,
