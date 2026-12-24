@@ -7,7 +7,7 @@ const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'ut
 const script = (marker) => [...shell.matchAll(/<script(?: id="[^"]*")?>([\s\S]*?)<\/script>/g)]
   .find(([, body]) => body.includes(marker))[1];
 
-function runHead(now, stored = {}) {
+function runHead(now, stored = {}, season = 'on') {
   const classes = new Set();
   const window = {};
   const clock = { now: () => now, UTC: Date.UTC };
@@ -15,7 +15,10 @@ function runHead(now, stored = {}) {
     window,
     Date: clock,
     localStorage: { getItem: (key) => stored[key] ?? null },
-    document: { documentElement: { classList: { add: (name) => classes.add(name) } } },
+    document: {
+      documentElement: { classList: { add: (name) => classes.add(name) } },
+      querySelector: () => ({ content: season }),
+    },
   });
   return { phase: window.__chesseverHolidayPhase, reserved: classes.has('holiday-preview') };
 }
@@ -27,6 +30,8 @@ test('the strip is decided before the first paint, so a preview starts below it'
   assert.deepEqual(runHead(Date.UTC(2027, 0, 9)), { phase: null, reserved: false });
   assert.deepEqual(runHead(Date.UTC(2026, 11, 21), { 'chessever:holiday-strip:2026:dismissed': '1' }),
     { phase: null, reserved: false });
+  // One switch turns the season off.
+  assert.deepEqual(runHead(Date.UTC(2026, 11, 21), {}, 'off'), { phase: null, reserved: false });
   // The reserved space is where the preview starts.
   assert.match(shell, /\.holiday-preview #public-page-preview \{ top: 36px; \}/);
   // The preview's own mount uses the same decision.
@@ -68,4 +73,23 @@ test('the strip stays out of the layout until its stylesheet has loaded', () => 
     assert.equal(close.hidden, false);
     assert.equal(season.hidden, false);
   }
+});
+
+test('the strip runs out the old year on the visitor\'s own clock', () => {
+  const context = { document: {}, HTMLElement: class {}, customElements: { define() {} } };
+  runInNewContext(script('customElements.define(name'), context);
+  const at = (...local) => context.seasonMoment(+new Date(...local));
+
+  assert.equal(at(2026, 11, 28, 23, 59, 59).greeting, 'Happy Holidays');
+  assert.equal(at(2026, 11, 28, 23, 59, 59).next, 1000);
+  assert.equal(at(2026, 11, 29).greeting, 'Happy New Year');
+  // A page left open wakes up for the last minute, then once a second.
+  assert.equal(at(2026, 11, 31, 23, 0, 0).next, 59 * 60000);
+  assert.equal(at(2026, 11, 31, 23, 59, 0).clock, '2026  1:00');
+  assert.equal(at(2026, 11, 31, 23, 59, 58, 400).clock, '2026  0:02');
+  assert.equal(at(2026, 11, 31, 23, 59, 58, 400).next, 600);
+  assert.match(at(2027, 0, 1).news, /Happy New Year/);
+  // A minute later the strip is itself again, with nothing left to wait for.
+  const later = at(2027, 0, 1, 0, 1, 0);
+  assert.deepEqual([later.news, later.clock, later.next], [undefined, undefined, undefined]);
 });
