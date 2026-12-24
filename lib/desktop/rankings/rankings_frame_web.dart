@@ -1,10 +1,25 @@
 import 'dart:js_interop';
 
+import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
 import 'rankings_location.dart';
+
+// Flutter draws its menus above the frame, but the browser still sends taps
+// to the embedded page unless it gives up input until the last menu closes.
+VoidCallback bindRankingsFrameInput(web.HTMLIFrameElement frame) {
+  final observer = DesktopGuestGateObserver.instance;
+  void sync() {
+    frame.inert = observer.isModalOpen;
+    frame.style.pointerEvents = observer.isModalOpen ? 'none' : 'auto';
+  }
+
+  observer.modalDepth.addListener(sync);
+  sync();
+  return () => observer.modalDepth.removeListener(sync);
+}
 
 class RankingsFrame extends StatefulWidget {
   const RankingsFrame({
@@ -28,6 +43,7 @@ class _RankingsFrameState extends State<RankingsFrame> {
   late final JSFunction _listener = _message.toJS;
   late RankingsLocation _showing;
   web.HTMLIFrameElement? _frame;
+  VoidCallback? _unbindInput;
   Key _key = UniqueKey();
   bool _ready = false;
 
@@ -40,6 +56,7 @@ class _RankingsFrameState extends State<RankingsFrame> {
 
   @override
   void dispose() {
+    _unbindInput?.call();
     web.window.removeEventListener('message', _listener);
     super.dispose();
   }
@@ -126,6 +143,8 @@ class _RankingsFrameState extends State<RankingsFrame> {
     tagName: 'iframe',
     onElementCreated: (element) {
       final frame = element as web.HTMLIFrameElement;
+      _unbindInput?.call();
+      _unbindInput = bindRankingsFrameInput(frame);
       _frame = frame;
       frame
         ..title =
