@@ -279,6 +279,7 @@ flutter:
     - assets/board_3d/board-mediapipe/wasm/
     - assets/data/memorial-player-catalog.json
     - assets/data/memorial-player-about.json
+    - assets/data/player-photo-credits.json
     - assets/fonts/Geist-VariableFont_wght.ttf
     - assets/fonts/Geist-Italic-VariableFont_wght.ttf
     - assets/svgs/
