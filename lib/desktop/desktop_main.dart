@@ -36,6 +36,7 @@ import 'package:chessever/desktop/desktop_app.dart';
 import 'package:chessever/firebase_options.dart';
 import 'package:chessever/desktop/services/billing/desktop_deep_link_listener.dart';
 import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart'
     show resumeCollectionCheckoutReturn;
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
@@ -591,6 +592,9 @@ Future<void> _desktopBoot({
       switch (uri.path) {
         case '/success':
         case '/portal-return':
+          if (uri.path == '/success') {
+            PremiumCheckoutReturns.instance.add(PremiumCheckoutReturn.paid);
+          }
           AnalyticsService.instance.trackEventDetached(
             'Desktop Billing Deep Link Received',
             properties: {'billing_path': uri.path, 'outcome': 'success'},
@@ -629,7 +633,7 @@ Future<void> _desktopBoot({
             'Desktop Billing Deep Link Received',
             properties: {'billing_path': uri.path, 'outcome': 'cancel'},
           );
-          // user closed the Stripe tab — nothing to refresh
+          PremiumCheckoutReturns.instance.add(PremiumCheckoutReturn.canceled);
           break;
         default:
           AnalyticsService.instance.trackEventDetached(
@@ -643,6 +647,10 @@ Future<void> _desktopBoot({
     unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
   }
 
+  PremiumPurchases.instance.bringToFront = () async {
+    await windowManager.show();
+    await windowManager.focus();
+  };
   // ignore: discarded_futures
   DesktopDeepLinkListener.instance.start(onLink: openLink);
   // Windows and Linux: a second launch hands its links over and exits.

@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsHitTestBehavior;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -236,13 +238,21 @@ class _DesktopModalShell extends StatelessWidget {
             shape: shape,
             borderRadius: shape == null ? BorderRadius.circular(12) : null,
             clipBehavior: Clip.antiAlias,
-            child: _EscDismissable(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (title != null) _ModalTitleBar(title: title!),
-                  Flexible(child: child),
-                ],
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              // With a screen reader the browser sends clicks to these nodes.
+              // One on plain text or a busy button must stop here, not fall
+              // through to the backdrop and close the dialog.
+              hitTestBehavior: SemanticsHitTestBehavior.opaque,
+              child: _EscDismissable(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (title != null) _ModalTitleBar(title: title!),
+                    Flexible(child: child),
+                  ],
+                ),
               ),
             ),
           ),

@@ -452,6 +452,7 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
       inBillingGracePeriod: ent.inBillingGracePeriod,
       productId: ent.productId.isEmpty ? null : ent.productId,
       billingInterval: ent.interval,
+      inTrial: active && ent.status == 'trialing',
     );
     _armExpiry(
       generation,
