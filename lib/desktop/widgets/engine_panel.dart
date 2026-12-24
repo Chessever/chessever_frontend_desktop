@@ -766,7 +766,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
             ? prefs.stockfishAnalysis
             : engineSettings.showEngineAnalysis;
     final engineOn = !prefs.paused && stockfishOn;
-    final tobyReady = !widget.unifiedAnalysis || asyncSettings.hasValue;
+    final tobyReady =
+        !widget.unifiedAnalysis || (asyncSettings.hasValue && prefs.restored);
     final toby = prefs.paused || !tobyReady ? null : widget.toby;
     final wantsTobyArrows =
         widget.unifiedAnalysis &&
