@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever/desktop/setup/web_setup.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
@@ -219,6 +220,68 @@ void main() {
       throwsA(isA<PostgrestException>()),
     );
     expect(tableCalls, hasLength(1));
+  });
+
+  test('a title next to a name keeps the players who hold it', () async {
+    function =
+        () =>
+            functionCalls.last['search_query'] == 'carlsen ='
+                ? [
+                  {..._row(1, 'Carlsen, Magnus', 2830), 'title': 'GM'},
+                  _row(2, 'Carlsen, Henrik', 2063),
+                ]
+                : const [];
+    final result = await ChessPlayerRepository().searchPlayersByNameOrTitle(
+      query: 'gm Carlsen',
+    );
+    expect(names(result), ['Carlsen, Magnus']);
+  });
+
+  test('a title alone lists its highest rated players', () async {
+    table =
+        () => [
+          {..._row(3, 'Hou, Yifan', 2630), 'title': 'WGM'},
+        ];
+    final result = await ChessPlayerRepository().searchPlayersByNameOrTitle(
+      query: 'wgm',
+    );
+    expect(names(result), ['Hou, Yifan']);
+    expect(tableCalls.single.queryParameters['title'], contains('WGM'));
+  });
+
+  test('the setup card shows a failed search as failed, not empty', () async {
+    function = () => null;
+    table = () => null;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    const ask = (country: 'NOR', query: 'carlsen');
+    container.listen(webSetupPlayersProvider(ask), (_, _) {});
+    await expectLater(
+      container.read(webSetupPlayersProvider(ask).future),
+      throwsA(isA<PostgrestException>()),
+    );
+    function = () => [_row(1, 'Carlsen, Magnus', 2830)];
+    container.invalidate(webSetupPlayersProvider(ask));
+    final found = await container.read(webSetupPlayersProvider(ask).future);
+    expect(found.single.name, 'Carlsen, Magnus');
+    expect(found.single.federation, 'NOR');
+  });
+
+  test('the setup card calls an incomplete empty search failed', () async {
+    // "gm carlsen" matches no name, the search for "carlsen" fails, and its
+    // fallback only knows a Carlsen without the title.
+    function =
+        () =>
+            functionCalls.last['search_query'] == 'carlsen =' ? null : const [];
+    table = () => [_row(2, 'Carlsen, Henrik', 2310)];
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    const ask = (country: 'NOR', query: 'gm carlsen');
+    container.listen(webSetupPlayersProvider(ask), (_, _) {});
+    await expectLater(
+      container.read(webSetupPlayersProvider(ask).future),
+      throwsStateError,
+    );
   });
 
   test('nothing to search for sends no request', () async {
