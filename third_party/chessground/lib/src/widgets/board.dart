@@ -1685,6 +1685,12 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       bool shouldDeselect = true;
       final neighbour = _flickedNeighbour(details);
       if (neighbour != null) _setSelection(neighbour);
+      final origin = selected;
+      final dragged = origin == null ? null : pieces[origin];
+      final isTurn = dragged?.color == _controller.game.sideToMove;
+      // Where the board shows the piece next: back where it was, unless a move
+      // is played. A premove leaves it there too.
+      var landing = origin;
 
       final dropSquare = _resolveDragSquare(
         details.localPosition,
@@ -1692,7 +1698,15 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       );
       if (dropSquare != null) {
         if (dropSquare != selected) {
+          final taken = pieces[dropSquare];
           final couldMove = _tryMoveOrPremoveTo(dropSquare, drop: true);
+          if (couldMove && _controller.pendingPromotion != null ||
+              couldMove && taken?.color == dragged?.color) {
+            // A promotion or castling onto the rook ends somewhere else.
+            landing = null;
+          } else if (couldMove && isTurn) {
+            landing = dropSquare;
+          }
           // if the premove was not possible, cancel the current premove
           if (!couldMove && _controller.premove != null) {
             _controller.premove = null;
@@ -1707,7 +1721,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       else if (_controller.premove != null) {
         _controller.premove = null;
       }
-      if (_dragAvatar != null) _onDragEnd();
+      if (_dragAvatar != null) _onDragEnd(landing: landing);
       if (shouldDeselect) _setSelection(null);
       _draggedPieceSquareNotifier.value = null;
     }
@@ -1835,8 +1849,18 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     }
   }
 
-  void _onDragEnd() {
-    _dragAvatar?.end();
+  void _onDragEnd({Square? landing}) {
+    final box = _renderBox;
+    _dragAvatar?.end(
+      topLeft:
+          landing == null || box == null
+              ? null
+              : _squareTargetGlobalOffsetForSquare(
+                landing,
+                box,
+                isLargeCircle: false,
+              ),
+    );
     _dragAvatar = null;
     _renderBox = null;
   }
@@ -2142,19 +2166,19 @@ class _DragAvatar {
     }
   }
 
-  void end() {
-    _finishDrag();
+  void end({Offset? topLeft}) {
+    _finishDrag(topLeft: topLeft);
   }
 
   void cancel() {
     _finishDrag();
   }
 
-  void _finishDrag() {
+  void _finishDrag({Offset? topLeft}) {
     if (_finished) return;
     _finished = true;
     if (drawnOutside case final piece?) {
-      piece.letGo();
+      piece.letGo(topLeft: topLeft);
     } else {
       _pieceEntry.remove();
     }

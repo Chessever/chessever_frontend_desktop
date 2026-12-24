@@ -48,9 +48,10 @@ abstract interface class DragPieceLayer {
 
 /// A piece shown by a [DragPieceLayer].
 abstract interface class DraggedPiece {
-  /// The drag is over. The piece stays where it is until the board's picture
-  /// without the drag is on screen, so it never blinks.
-  void letGo();
+  /// The drag is over. The piece goes to [topLeft], its square, or stays where
+  /// it is when that is null, until the board's picture without the drag is on
+  /// screen. So it never blinks.
+  void letGo({Offset? topLeft});
 }
 
 /// A piece on its way to its square, shown by a [DragPieceLayer].

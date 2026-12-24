@@ -138,7 +138,7 @@ abstract class _ShownPiece {
       '${_upsideDown ? ' rotate(180deg)' : ''}';
 
   /// Stays until Flutter's next picture, which no longer needs it, is shown.
-  void letGo() {
+  void _stayUntilShown() {
     if (_removed) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_removed) _whenPictureShown(remove);
@@ -179,9 +179,10 @@ class _DraggedPiece extends _ShownPiece implements DraggedPiece {
       web.window.removeEventListener('pointermove', _onMove, _capture);
 
   @override
-  void letGo() {
+  void letGo({Offset? topLeft}) {
     _stopFollowing();
-    super.letGo();
+    if (topLeft != null) _image.style.transform = _transform(topLeft);
+    _stayUntilShown();
   }
 
   @override
@@ -237,6 +238,9 @@ class _SlidingPiece extends _ShownPiece implements SlidingPiece {
   bool get hasArrived => _progress >= 1;
 
   @override
+  void letGo() => _stayUntilShown();
+
+  @override
   void remove() {
     if (_removed) return;
     _limit.cancel();
@@ -255,32 +259,58 @@ extension type _PointerPosition(JSObject _) implements JSObject {
 @JS('ImageBitmapRenderingContext')
 external JSObject? get _bitmapContext;
 
-final List<void Function()> _waiting = [];
+/// Pieces waiting for Flutter's picture of the board without them, and how many
+/// pictures each still has to see.
+final Map<void Function(), int> _waiting = {};
 void Function()? _stopWatching;
 
-/// Calls [done] in the task in which Flutter's next finished picture is put on
-/// its canvas, so both changes reach the screen in one browser frame.
+/// Calls [done] once Flutter's picture of the frame that just ended is on its
+/// canvas, in the same task, so both changes reach the screen together.
 ///
-/// Flutter does not report that moment, so the call that does it is watched
-/// for this one picture and then put back. After 250 ms [done] runs anyway.
+/// Flutter does not report that moment, so the call that shows a picture is
+/// watched meanwhile. On a busy page an older picture can still be on its way:
+/// at most one is, so the second one is never too old. A frame is asked for to
+/// have a second one. After 250 ms [done] runs anyway.
 void _whenPictureShown(void Function() done) {
-  _waiting.add(done);
+  _waiting[done] = 2;
+  WidgetsBinding.instance.scheduleFrame();
   if (_stopWatching != null) return;
   const name = 'transferFromImageBitmap';
   final prototype = _bitmapContext?.getProperty<JSObject?>('prototype'.toJS);
   final original = prototype?.getProperty<JSFunction?>(name.toJS);
+  Timer? limit;
 
-  void shown() {
-    _stopWatching?.call();
-    _stopWatching = null;
-    final ready = List.of(_waiting);
-    _waiting.clear();
+  void finish(Iterable<void Function()> ready) {
     for (final done in ready) {
+      _waiting.remove(done);
       done();
+    }
+    if (_waiting.isEmpty) {
+      _stopWatching?.call();
+      _stopWatching = null;
     }
   }
 
-  final limit = Timer(const Duration(milliseconds: 250), shown);
+  // A page with videos has several canvases, all changed in one task.
+  var counted = false;
+  void shown() {
+    if (counted) return;
+    counted = true;
+    scheduleMicrotask(() {
+      counted = false;
+      _waiting.updateAll((_, left) => left - 1);
+      finish([
+        for (final entry in _waiting.entries)
+          if (entry.value <= 0) entry.key,
+      ]);
+      if (_stopWatching != null) WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  limit = Timer.periodic(
+    const Duration(milliseconds: 250),
+    (_) => finish(List.of(_waiting.keys)),
+  );
   if (prototype == null || original == null) {
     _stopWatching = limit.cancel;
     return;
@@ -293,7 +323,7 @@ void _whenPictureShown(void Function() done) {
     }).toJSCaptureThis,
   );
   _stopWatching = () {
-    limit.cancel();
+    limit?.cancel();
     prototype.setProperty(name.toJS, original);
   };
 }

@@ -4838,6 +4838,23 @@ void main() {
       final layer = await drag(tester, to: Square.e4);
       expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
       expect((layer.pickedUp, layer.letGoCount), (1, 1));
+      expect(
+        layer.landedAt,
+        squareOffset(tester, Square.e4) -
+            const Offset(squareSize / 2, squareSize / 2),
+      );
+    });
+
+    testWidgets('goes back to its square when the move is not allowed', (
+      tester,
+    ) async {
+      final layer = await drag(tester, to: Square.e6);
+      expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+      expect(
+        layer.landedAt,
+        squareOffset(tester, Square.e2) -
+            const Offset(squareSize / 2, squareSize / 2),
+      );
     });
 
     testWidgets('gives the piece back when the drag is cancelled', (
@@ -5440,8 +5457,13 @@ class _FakeDragPieceLayer implements DragPieceLayer, DraggedPiece {
     return ready ? this : null;
   }
 
+  Offset? landedAt;
+
   @override
-  void letGo() => letGoCount++;
+  void letGo({Offset? topLeft}) {
+    letGoCount++;
+    landedAt = topLeft;
+  }
 
   final slides = <_FakeSlide>[];
 
