@@ -20,7 +20,9 @@ extension on _MarketingLayout {
     final stores = hero.of<SiteLinks>().single.items;
     String text(_Copy section) =>
         section.of<SiteParagraph>().single.spans.single.text;
+    final computer = visitorComputer();
     return [
+      if (computer != null) _computerFirst(context, computer),
       _section(
         null,
         (width) => _columns(
@@ -70,6 +72,71 @@ extension on _MarketingLayout {
         vertical: PageGrid.space8,
       ),
     ];
+  }
+
+  /// The installed desktop app sends people here when an update fails, so a
+  /// computer gets its own download before the phone apps.
+  SiteMarketingSection _computerFirst(BuildContext context, String computer) {
+    final links = kDownloadPage.blocks.whereType<SiteLinks>().first.items;
+    final (name, note, downloads) = switch (computer) {
+      'windows' => (
+        'Windows',
+        'Installer · .exe. Already have ChessEver? It updates your copy.',
+        [('Download ChessEver for Windows', links[2])],
+      ),
+      'linux' => (
+        'Linux',
+        'Debian / Ubuntu · .deb. Already have ChessEver? It updates your copy.',
+        [('Download ChessEver for Linux', links[3])],
+      ),
+      _ => (
+        'Mac',
+        'Not sure which Mac you have? Choose Apple menu → About This Mac.',
+        [
+          ('Download for Apple Silicon', links[0]),
+          ('Download for Intel', links[1]),
+        ],
+      ),
+    };
+    return _section(
+      null,
+      (width) => _columns(
+        width,
+        [
+          _stack([
+            _productMark(context, 'ChessEver Desktop'),
+            _title(context, 'ChessEver for $name', _heroSize(width)),
+            _body(context, kDesktopPage.description, size: 16),
+            Wrap(
+              spacing: PageGrid.space3,
+              runSpacing: PageGrid.space3,
+              children: [
+                for (final (index, (label, link)) in downloads.indexed)
+                  _button(
+                    context,
+                    label,
+                    () => onLink(link.href),
+                    filled: index == 0,
+                    icon: FIcons.download,
+                  ),
+              ],
+            ),
+            _body(context, note, size: 13),
+            _textLink(
+              context,
+              const SiteLink(label: 'All downloads', href: '/download'),
+              onLink,
+            ),
+          ], gap: 18),
+          if (width >= 900) _Screenshot(_report, zoom: true, radius: 8),
+        ],
+        breakpoint: 900,
+        weights: const [4, 6],
+        alignment: CrossAxisAlignment.center,
+        gap: PageGrid.space8,
+      ),
+      hero: true,
+    );
   }
 
   List<SiteMarketingSection> desktopShowcase(

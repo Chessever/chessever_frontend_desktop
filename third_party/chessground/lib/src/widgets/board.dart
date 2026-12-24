@@ -17,6 +17,7 @@ import 'promotion.dart';
 import 'shape.dart';
 import 'board_annotation.dart';
 import 'static_board.dart';
+import '../drag_piece_layer.dart';
 import '../images.dart';
 import '../models.dart';
 import '../premove.dart';
@@ -212,6 +213,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   /// Avatar of the shape being drawn.
   Shape? _shapeAvatar;
 
+  /// Pieces a [DragPieceLayer] is sliding, by the square they go to.
+  final Map<Square, ({Piece piece, SlidingPiece slide})> _slides = {};
+  final _slidesOutside = ValueNotifier<bool>(false);
+  bool _slidesWaiting = false;
+
   /// Whether all piece images are available in the cache.
   bool _imagesLoaded = false;
 
@@ -283,6 +289,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     final translatingPiecesPainter = TranslatingPiecesPainter(
       translatingPiecesNotifier: _controller.translatingPiecesNotifier,
       translationOrigins: _controller.translationOriginsNotifier,
+      drawnOutside: _slidesOutside,
       squareSize: widget.squareSize,
       orientation: widget.orientation,
       pieceAssets: settings.pieceAssets,
@@ -521,6 +528,9 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       this,
       widget.settings.animationDuration,
       onCancelPieceGesture: _cancelGesture,
+      onSlidesStart: _onSlidesStart,
+      onSlidesEnd: _onSlidesEnd,
+      hasArrived: _hasArrived,
     );
     _controller.addListener(_onControllerChange);
     _lastSideToMove = _controller.game.sideToMove;
@@ -533,7 +543,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _imagesLoaded = ChessgroundImages.instance.isAllLoaded(
       widget.settings.pieceAssets,
     );
-    if (!_imagesLoaded) _loadImages(widget.settings.pieceAssets);
+    if (_imagesLoaded) {
+      _prepareDragPieces(widget.settings.pieceAssets);
+    } else {
+      _loadImages(widget.settings.pieceAssets);
+    }
     _highlightImagesLoaded = _areHighlightImagesLoaded();
     if (!_highlightImagesLoaded) _loadHighlightImages();
   }
@@ -546,6 +560,154 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         ?.devicePixelRatio;
     await ChessgroundImages.instance.loadAll(assets, devicePixelRatio: dpr);
     if (mounted) setState(() => _imagesLoaded = true);
+    _prepareDragPieces(assets);
+  }
+
+  void _prepareDragPieces(PieceAssets assets) => DragPieceLayer.instance
+      ?.prepare(
+        assets,
+        WidgetsBinding
+                .instance
+                .platformDispatcher
+                .implicitView
+                ?.devicePixelRatio ??
+            1,
+      );
+
+  void _onSlidesStart() {
+    if (_slidesWaiting || DragPieceLayer.instance == null) return;
+    // After this frame the board is laid out and its place is known. The slide
+    // still starts in the same browser frame.
+    _slidesWaiting = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _slidesWaiting = false;
+      if (mounted && !_controllerDetached) _slideOutside();
+    });
+  }
+
+  bool _hasArrived(Square to) => _slides[to]?.slide.hasArrived ?? false;
+
+  /// The board's next picture shows the pieces on their squares.
+  void _onSlidesEnd() {
+    for (final entry in _slides.values) {
+      entry.slide.letGo();
+    }
+    _slides.clear();
+    _slidesOutside.value = false;
+  }
+
+  /// Leaves a slide in progress to the board, or ends it with the board.
+  void _dropSlides() {
+    for (final entry in _slides.values) {
+      entry.slide.remove();
+    }
+    _slides.clear();
+    _slidesOutside.value = false;
+  }
+
+  void _slideOutside() {
+    final next = _controller.translatingPiecesNotifier.value;
+    final box = _boardKey.currentContext?.findRenderObject();
+    final layer = DragPieceLayer.instance;
+    if (next.isEmpty || layer == null || box is! RenderBox) return;
+    final settings = widget.settings;
+    final corner = box.localToGlobal(Offset.zero);
+    final side = box.localToGlobal(Offset(widget.squareSize, 0)) - corner;
+    final viewId = View.of(context).viewId;
+    final white = widget.orientation == Side.white;
+    Offset at(double file, double rank) => box.localToGlobal(
+      Offset(white ? file : 7 - file, white ? 7 - rank : rank) *
+          widget.squareSize,
+    );
+    Offset atSquare(Square square) =>
+        at(square.file.toDouble(), square.rank.toDouble());
+    // A dialog, a video or another view above the board must stay above it.
+    bool isOnTop(Offset topLeft) {
+      final result = HitTestResult();
+      final half = Offset(side.dx / 2, side.dx / 2);
+      WidgetsBinding.instance.hitTestInView(result, topLeft + half, viewId);
+      return result.path.any((entry) => entry.target == box);
+    }
+
+    final previous = Map.of(_slides);
+    final started = <Square, ({Piece piece, SlidingPiece slide})>{};
+    final replaced = <Square>{};
+    var possible =
+        !settings.blindfoldMode &&
+        settings.brightness == 1 &&
+        _imagesLoaded &&
+        side.dx > 0 &&
+        side.dy == 0;
+    for (final MapEntry(key: square, value: move) in next.entries) {
+      if (!possible) break;
+      final running = previous[square];
+      final carried = _controller.translationOriginsNotifier.value[square];
+      if (carried != null && running?.piece == move.piece) {
+        // Already on its way there: it goes on as it is.
+        started[square] = running!;
+        continue;
+      }
+      final before = previous[move.from];
+      final from =
+          before?.piece == move.piece
+              ? before!.slide.position
+              : carried != null
+              ? at(carried.dx, carried.dy)
+              : atSquare(move.from);
+      final to = atSquare(square);
+      if (!isOnTop(from) || !isOnTop(to) || !isOnTop((from + to) / 2)) {
+        possible = false;
+        break;
+      }
+      final slide = layer.slide(
+        asset: settings.pieceAssets[move.piece.kind]!,
+        viewId: viewId,
+        from: from,
+        to: to,
+        size: side.dx,
+        duration: settings.animationDuration,
+        curve: ChessboardController.slideCurve,
+        upsideDown: _isUpsideDown(move.piece.color),
+      );
+      if (slide == null) {
+        possible = false;
+        break;
+      }
+      if (before?.piece == move.piece) replaced.add(move.from);
+      started[square] = (piece: move.piece, slide: slide);
+    }
+    _slides.clear();
+    if (!possible) {
+      for (final slide in {
+        ...previous.values.map((entry) => entry.slide),
+        ...started.values.map((entry) => entry.slide),
+      }) {
+        slide.remove();
+      }
+      _slidesOutside.value = false;
+      return;
+    }
+    for (final MapEntry(key: square, value: entry) in previous.entries) {
+      if (started[square]?.slide == entry.slide) continue;
+      // Its new slide starts in the same place, or the board shows it next.
+      replaced.contains(square) ? entry.slide.remove() : entry.slide.letGo();
+    }
+    _slides.addAll(started);
+    _slidesOutside.value = true;
+    _watchSlides(corner);
+  }
+
+  /// Gives the slides back to the board when it moves on the page.
+  void _watchSlides(Offset corner) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_slides.isEmpty || !mounted) return;
+      final box = _boardKey.currentContext?.findRenderObject();
+      if (box is RenderBox && box.localToGlobal(Offset.zero) == corner) {
+        _watchSlides(corner);
+      } else {
+        _dropSlides();
+      }
+    });
   }
 
   bool _areHighlightImagesLoaded() {
@@ -582,7 +744,15 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A hidden tab stops its animations, and its slides with them.
+    if (!TickerMode.of(context)) _dropSlides();
+  }
+
+  @override
   void deactivate() {
+    _dropSlides();
     _controller.detach();
     _controllerDetached = true;
     super.deactivate();
@@ -595,6 +765,9 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       this,
       widget.settings.animationDuration,
       onCancelPieceGesture: _cancelGesture,
+      onSlidesStart: _onSlidesStart,
+      onSlidesEnd: _onSlidesEnd,
+      hasArrived: _hasArrived,
     );
     _controllerDetached = false;
   }
@@ -613,6 +786,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     }
     _explosionNotifier.dispose();
     _draggedPieceSquareNotifier.dispose();
+    _dropSlides();
+    _slidesOutside.dispose();
     _dragAvatar?.cancel();
     _releaseMoveTarget?.cancel();
     _cancelShapesDoubleTapTimer?.cancel();
@@ -665,6 +840,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         oldBoard.size != widget.size) {
       _clearTap();
     }
+    if (oldBoard.orientation != widget.orientation ||
+        oldBoard.size != widget.size ||
+        oldBoard.settings.pieceAssets != widget.settings.pieceAssets) {
+      _dropSlides();
+    }
     if (oldBoard.settings.drawShape.enable &&
         !widget.settings.drawShape.enable) {
       _drawModeLockOrigin = null;
@@ -679,7 +859,14 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       );
       oldBoard.controller.premoveNotifier.removeListener(_onPremoveChange);
       oldBoard.controller.detach();
-      _controller.attachTo(this, widget.settings.animationDuration);
+      _dropSlides();
+      _controller.attachTo(
+        this,
+        widget.settings.animationDuration,
+        onSlidesStart: _onSlidesStart,
+        onSlidesEnd: _onSlidesEnd,
+        hasArrived: _hasArrived,
+      );
       _controller.addListener(_onControllerChange);
       _controller.drawnShapesNotifier.addListener(_onDrawnShapesChange);
       _controller.premoveNotifier.addListener(_onPremoveChange);
@@ -693,7 +880,11 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       _imagesLoaded = ChessgroundImages.instance.isAllLoaded(
         widget.settings.pieceAssets,
       );
-      if (!_imagesLoaded) _loadImages(widget.settings.pieceAssets);
+      if (_imagesLoaded) {
+        _prepareDragPieces(widget.settings.pieceAssets);
+      } else {
+        _loadImages(widget.settings.pieceAssets);
+      }
     }
 
     if (oldBoard.settings.colorScheme != widget.settings.colorScheme) {
@@ -1494,6 +1685,12 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       bool shouldDeselect = true;
       final neighbour = _flickedNeighbour(details);
       if (neighbour != null) _setSelection(neighbour);
+      final origin = selected;
+      final dragged = origin == null ? null : pieces[origin];
+      final isTurn = dragged?.color == _controller.game.sideToMove;
+      // Where the board shows the piece next: back where it was, unless a move
+      // is played. A premove leaves it there too.
+      var landing = origin;
 
       final dropSquare = _resolveDragSquare(
         details.localPosition,
@@ -1501,7 +1698,15 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       );
       if (dropSquare != null) {
         if (dropSquare != selected) {
+          final taken = pieces[dropSquare];
           final couldMove = _tryMoveOrPremoveTo(dropSquare, drop: true);
+          if (couldMove && _controller.pendingPromotion != null ||
+              couldMove && taken?.color == dragged?.color) {
+            // A promotion or castling onto the rook ends somewhere else.
+            landing = null;
+          } else if (couldMove && isTurn) {
+            landing = dropSquare;
+          }
           // if the premove was not possible, cancel the current premove
           if (!couldMove && _controller.premove != null) {
             _controller.premove = null;
@@ -1516,7 +1721,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       else if (_controller.premove != null) {
         _controller.premove = null;
       }
-      if (_dragAvatar != null) _onDragEnd();
+      if (_dragAvatar != null) _onDragEnd(landing: landing);
       if (shouldDeselect) _setSelection(null);
       _draggedPieceSquareNotifier.value = null;
     }
@@ -1614,8 +1819,20 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       final image = ChessgroundImages.instance.get(asset);
       final upsideDown = _isUpsideDown(piece.color);
 
+      // Only for a mouse: touch shows a larger piece beside the finger.
+      final drawnOutside = isMousePointer && image != null
+          ? DragPieceLayer.instance?.pickUp(
+              asset: asset,
+              viewId: View.of(context).viewId,
+              pointer: currentPosition ?? origin.position,
+              size: feedbackSize,
+              upsideDown: upsideDown,
+            )
+          : null;
+
       _dragAvatar = _DragAvatar(
         overlayState: Overlay.of(context, debugRequiredFor: widget),
+        drawnOutside: drawnOutside,
         initialPosition: currentPosition ?? origin.position,
         initialTargetPosition: _squareTargetGlobalOffset(
           origin.localPosition,
@@ -1632,8 +1849,18 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     }
   }
 
-  void _onDragEnd() {
-    _dragAvatar?.end();
+  void _onDragEnd({Square? landing}) {
+    final box = _renderBox;
+    _dragAvatar?.end(
+      topLeft:
+          landing == null || box == null
+              ? null
+              : _squareTargetGlobalOffsetForSquare(
+                landing,
+                box,
+                isLargeCircle: false,
+              ),
+    );
     _dragAvatar = null;
     _renderBox = null;
   }
@@ -1836,8 +2063,12 @@ class _DragAvatar {
   late final OverlayEntry _pieceEntry;
   late final OverlayEntry _squareTargetEntry;
 
+  /// Set while a [DragPieceLayer] shows the piece instead of [_pieceEntry].
+  final DraggedPiece? drawnOutside;
+
   _DragAvatar({
     required this.overlayState,
+    this.drawnOutside,
     required Offset initialPosition,
     Offset? initialTargetPosition,
     required ui.Image? image,
@@ -1918,7 +2149,7 @@ class _DragAvatar {
       ),
     );
     overlayState.insert(_squareTargetEntry);
-    overlayState.insert(_pieceEntry);
+    if (drawnOutside == null) overlayState.insert(_pieceEntry);
   }
 
   bool _finished = false;
@@ -1935,18 +2166,22 @@ class _DragAvatar {
     }
   }
 
-  void end() {
-    _finishDrag();
+  void end({Offset? topLeft}) {
+    _finishDrag(topLeft: topLeft);
   }
 
   void cancel() {
     _finishDrag();
   }
 
-  void _finishDrag() {
+  void _finishDrag({Offset? topLeft}) {
     if (_finished) return;
     _finished = true;
-    _pieceEntry.remove();
+    if (drawnOutside case final piece?) {
+      piece.letGo(topLeft: topLeft);
+    } else {
+      _pieceEntry.remove();
+    }
     _squareTargetEntry.remove();
     // OverlayEntry.remove() unmounts its ValueListenableBuilder on the next
     // frame; defer notifier disposal until after that frame so removeListener

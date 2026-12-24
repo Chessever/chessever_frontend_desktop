@@ -279,14 +279,29 @@ class _PhonePlayerHeader extends ConsumerWidget {
               ],
             ),
           );
-          if (sideBySide) {
-            return Row(
-              children: [Expanded(child: identity), Expanded(child: ratings)],
-            );
-          }
           return Column(
             mainAxisSize: MainAxisSize.min,
-            children: [identity, ratings],
+            children: [
+              if (sideBySide)
+                Row(
+                  children: [
+                    Expanded(child: identity),
+                    Expanded(child: ratings),
+                  ],
+                )
+              else ...[
+                identity,
+                ratings,
+              ],
+              if ((profile.fideId ?? 0) > 0 &&
+                  (profile.memorialSourceIdentity == null ||
+                      profile.memorialSourceIdentity == '${profile.fideId}') &&
+                  prep?.accountOnly != true)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _ProfilePhotoCredit(profile.fideId!),
+                ),
+            ],
           );
         },
       ),

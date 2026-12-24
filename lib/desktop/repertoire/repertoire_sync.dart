@@ -238,6 +238,9 @@ class RepertoireSyncController implements RepertoireLocalChanges {
   @visibleForTesting
   RepertoireSyncLedger get ledger => _ledger;
 
+  /// Whether this device has taken over what was saved here signed out.
+  bool get adopted => _ledger.adopted;
+
   @override
   bool get alertsFollowSync => _supported != false;
 
