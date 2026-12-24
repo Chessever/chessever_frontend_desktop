@@ -716,7 +716,6 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       memorialSourceIdentity: widget.args.memorialSourceIdentity,
       birthday: birthday,
       lifespan: memorialLifespan(remembered?.birthDate, remembered?.deathDate),
-      accounts: published?.accounts ?? const [],
       totalGames: twicSummaryAsync.valueOrNull?.totalGames,
       isSummaryLoading: twicSummaryAsync.isLoading,
       isFavorite: isFavorite,
@@ -884,7 +883,6 @@ class _Header extends StatelessWidget {
     this.memorialSourceIdentity,
     required this.birthday,
     this.lifespan,
-    required this.accounts,
     required this.totalGames,
     required this.isSummaryLoading,
     required this.isFavorite,
@@ -912,7 +910,8 @@ class _Header extends StatelessWidget {
 
   /// A Memorial player's years, such as "1943 – 2008".
   final String? lifespan;
-  final List<PlayerPublicAccount> accounts;
+  bool get canShowLinks =>
+      hasFideId && (memorialSourceIdentity?.trim().isEmpty ?? true);
   final int? totalGames;
   final bool isSummaryLoading;
   final bool isFavorite;
@@ -1012,10 +1011,10 @@ class _Header extends StatelessWidget {
                               ),
                             ),
                           ),
-                      if (accounts.isNotEmpty)
+                      if (canShowLinks)
                         PlayerLinksButton(
                           name: _formatDisplayName(name),
-                          accounts: accounts,
+                          fideId: fideId!,
                         ),
                     ],
                   ),

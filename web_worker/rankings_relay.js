@@ -132,6 +132,28 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
+  // Account links are private. Keep them out of every public ranking cache.
+  const links = /^\/_rankings(\/api\/chess-players\/player\/[1-9][0-9]{0,15}\/links)$/.exec(url.pathname);
+  if (links) {
+    const headers = new Headers({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
+    if (request.method !== 'GET' || url.search) return new Response(null, { status: 400, headers });
+    const auth = request.headers.get('Authorization');
+    if (!auth?.startsWith('Bearer ')) return new Response(null, { status: 401, headers });
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (ip && searchLimiter && !(await searchLimiter.limit({ key: 'links:' + ip })).success) {
+      headers.set('Retry-After', '60');
+      console.warn('[PlayerLinks] Rate limit network');
+      return new Response(null, { status: 429, headers });
+    }
+    const response = await site.fetch(new Request('https://chessever.com' + links[1], {
+      redirect: 'manual', headers: { Authorization: auth, Accept: 'application/json' },
+    }));
+    if (response.status === 429) headers.set('Retry-After', '60');
+    if (response.status !== 200 || !response.headers.get('Content-Type')?.startsWith('application/json')) {
+      return new Response(null, { status: response.status >= 400 ? response.status : 502, headers });
+    }
+    return new Response(response.body, { headers });
+  }
   if (url.pathname === STREAMS_API_PATH) {
     if (url.search !== '') return new Response('Not found', { status: 404 });
     if (request.method === 'HEAD') return new Response(null, { headers: { 'Content-Type': DIRECTORY_JSON.type } });
