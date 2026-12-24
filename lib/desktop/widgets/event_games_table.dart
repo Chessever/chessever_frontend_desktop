@@ -786,6 +786,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   LiveRoundBoardFollowState? _liveRoundBoardFollow;
   String? _liveRoundBoardFollowTabId;
 
+  /// Whether the reader watched the open game live to its end, which both
+  /// follow rules require; scoped to [_watchedGameTabId].
+  WatchedGame? _watchedGame;
+  String? _watchedGameTabId;
+
   /// A published pairing can precede play by days. Track rounds with a live
   /// board separately from the catalog and the current render window.
   String? _knownLiveRoundsScope;
@@ -833,6 +838,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final allowsStreaming = _lifecycleAllowsStreaming(state);
     if (_appLifecycleAllowsStreaming == allowsStreaming || !mounted) return;
+    // A hidden window or browser tab draws no frames, so build cannot see it.
+    if (!allowsStreaming) _watchedGame = watchedGameAfterHiding(_watchedGame);
     setState(() => _appLifecycleAllowsStreaming = allowsStreaming);
   }
 
@@ -2062,11 +2069,58 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
+  /// Records this look at the open game and answers whether the reader watched
+  /// it live to its end.
+  bool _sawFocusedGameEnd({
+    required String activeTabId,
+    required String? focusedGameId,
+    required bool watching,
+    required List<TournamentGameSummary> eventGames,
+    required BoardTabGameArgs? activeArgs,
+  }) {
+    if (_watchedGameTabId != activeTabId) {
+      _watchedGameTabId = activeTabId;
+      _watchedGame = null;
+    }
+    if (!watching) {
+      _watchedGame = watchedGameAfterHiding(_watchedGame);
+      return false;
+    }
+    final focusId = focusedGameId?.trim() ?? '';
+    final row = eventGames.where((game) => game.id == focusId).firstOrNull;
+    final current =
+        row == null
+            ? null
+            : _eventSummaryWithCurrentLiveUpdate(
+              ref,
+              row,
+              _railLatestLiveBatchKeys[row.id],
+            );
+    final source =
+        activeArgs?.gameId == focusId ? activeArgs?.sourceGame : null;
+    final rowMove = current?.lastMoveTime;
+    final sourceMove = source?.lastMoveTime;
+    _watchedGame = observeWatchedGame(
+      previous: _watchedGame,
+      gameId: focusId,
+      isFinished:
+          (current?.status.isFinished ?? false) ||
+          (source?.gameStatus.isFinished ?? false),
+      lastMoveTime:
+          rowMove == null || (sourceMove?.isAfter(rowMove) ?? false)
+              ? sourceMove
+              : rowMove,
+      now: DateTime.now(),
+    );
+    return _watchedGame?.sawEnd ?? false;
+  }
+
   bool _followMatchPlayFocus({
     required List<_EventRoundGroup> groups,
     required String activeTabId,
     required String? focusedGameId,
     required bool watching,
+    required bool sawFocusedGameEnd,
     required List<TournamentGameSummary> eventGames,
     required String tournamentTitle,
     required BoardTabGameArgs? activeArgs,
@@ -2096,6 +2150,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       previous: _matchPlayFollow,
       focusedGameId: focusId,
       matchGames: chronology,
+      sawFocusedGameEnd: sawFocusedGameEnd,
       isUserAnalysing:
           () => boardTabHasUnsavedAnalysis(tabId: activeTabId, read: ref.read),
     );
@@ -2143,6 +2198,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required String expandedRoundScope,
     required String? focusedGameId,
     required bool watching,
+    required bool sawFocusedGameEnd,
     required List<TournamentGameSummary> eventGames,
     required String tournamentTitle,
     required BoardTabGameArgs? activeArgs,
@@ -2180,20 +2236,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                             activeSourceStatus.isFinished
                         ? activeSourceStatus
                         : current.status;
-                final isFinished = effectiveStatus.isFinished;
-                final isLive = effectiveStatus.isOngoing && !isFinished;
-                final isStarted =
-                    isLive ||
-                    isFinished ||
-                    current.hasStarted ||
-                    pgnHasMoves(current.pgn);
-                return LiveRoundBoardGameFacts(
+                return LiveRoundBoardGameFacts.fromStatus(
                   id: current.id,
                   boardNumber: current.boardNumber,
                   displayIndex: index + 1,
-                  isStarted: isStarted,
-                  isLive: isLive,
-                  isFinished: isFinished,
+                  status: effectiveStatus,
+                  hasMoves: current.hasStarted || pgnHasMoves(current.pgn),
                 );
               }(),
           ],
@@ -2203,6 +2251,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       previous: _liveRoundBoardFollow,
       focusedGameId: focusId,
       rounds: roundFacts,
+      sawFocusedGameEnd: sawFocusedGameEnd,
       isUserAnalysing:
           () => boardTabHasUnsavedAnalysis(tabId: activeTabId, read: ref.read),
     );
@@ -2676,6 +2725,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
     final gamesTab = isEventRail && eventView == _BoardEventRailView.games;
     final searchingGames = gamesTab && !_search.isEmpty;
+    final sawFocusedGameEnd = _sawFocusedGameEnd(
+      activeTabId: activeTabId,
+      focusedGameId: activeSelectedGameId,
+      watching: isForegroundTab,
+      eventGames: allOrderedGames,
+      activeArgs: effectiveArgs,
+    );
     var matchPlayFollowed = false;
     if (knockoutEvent) {
       matchPlayFollowed = _followMatchPlayFocus(
@@ -2683,6 +2739,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         activeTabId: activeTabId,
         focusedGameId: activeSelectedGameId,
         watching: isForegroundTab,
+        sawFocusedGameEnd: sawFocusedGameEnd,
         eventGames: allOrderedGames,
         tournamentTitle: resolved.title,
         activeArgs: effectiveArgs,
@@ -2700,6 +2757,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         expandedRoundScope: expandedRoundScope,
         focusedGameId: activeSelectedGameId,
         watching: isForegroundTab,
+        sawFocusedGameEnd: sawFocusedGameEnd,
         eventGames: allOrderedGames,
         tournamentTitle: resolved.title,
         activeArgs: effectiveArgs,
