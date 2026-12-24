@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 
@@ -2040,6 +2041,23 @@ class _DesktopBoardPresentationState
                     selected: _studioPanel == _StudioPanel.theme,
                     iconAfterLabel: true,
                   ),
+                  if (_theme == 'classic' && seasonLookOn(DateTime.now()))
+                    _toolbarAction(
+                      FIcons.snowflake,
+                      'Holiday pieces',
+                      _ready
+                          ? () {
+                            _closeStudio();
+                            setState(() => _immersiveUsesClassic = false);
+                            unawaited(
+                              _settings.change(
+                                () => _settings.theme = 'christmas',
+                              ),
+                            );
+                          }
+                          : null,
+                      showLabel: true,
+                    ),
                 ],
               ),
               if (_immersive)
