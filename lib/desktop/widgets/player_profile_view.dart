@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPlayerPath;
 import 'package:chessever/desktop/share/player_profile_card.dart';
@@ -3822,38 +3823,10 @@ String _fmtScoreValue(double score) {
 }
 
 String _formatProfileEventDates(DateTime? start, DateTime? end) {
-  if (start == null && end == null) return 'Date unavailable';
-  final first = start ?? end!;
-  final last = end ?? start!;
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  if (first.year == last.year && first.month == last.month) {
-    if (first.day == last.day) {
-      return '${months[first.month - 1]} ${first.day}, ${first.year}';
-    }
-    return '${months[first.month - 1]} ${first.day}–${last.day}, ${first.year}';
-  }
-  return '${months[first.month - 1]} ${first.day}, ${first.year} – '
-      '${months[last.month - 1]} ${last.day}, ${last.year}';
+  final dates = eventDatesLabel(start, end);
+  return dates.isEmpty ? 'Date unavailable' : dates;
 }
 
-/// The first section of the desktop player-profile About tab.
-///
-/// Result filters deliberately stay in one horizontal row at every desktop
-/// width. This makes the W/D/L comparison scannable and avoids the previous
-/// triangular wrapping pattern in narrower profile panes.
 class DesktopPlayerProfileResultSummary extends StatelessWidget {
   const DesktopPlayerProfileResultSummary({
     super.key,

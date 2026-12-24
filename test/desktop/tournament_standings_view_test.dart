@@ -1,6 +1,7 @@
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -8,6 +9,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/player_name_link.dart';
+import 'package:chessever/desktop/widgets/player_score_card_view.dart';
 import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -519,6 +522,43 @@ void main() {
 
     expect(table.cellsFor(first), isEmpty);
     expect(table.cellsFor(second), isEmpty);
+  });
+
+  testWidgets("a click on the opponent's name does not open the game", (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: buildPlayerGameRowForTesting(
+              game: _game(
+                id: 'game',
+                round: 'Round 1',
+                white: _card('Muradli, Mahammad', 13409301, 2559),
+                black: _card('Niemann, Hans Moke', 2093596, 2712),
+                status: GameStatus.whiteWins,
+              ),
+              onOpenGame: () => opened.add('game'),
+              onOpenOpponent: () => opened.add('opponent'),
+            ),
+          ),
+        ),
+      ),
+    );
+    final name = find.byType(PlayerNameLink);
+    await tester.tap(name, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(opened, ['opponent']);
+
+    opened.clear();
+    await tester.tapAt(
+      tester.getCenter(name) + const Offset(300, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(opened, ['game']);
   });
 
   testWidgets('opens the exact game represented by a clicked round result', (
