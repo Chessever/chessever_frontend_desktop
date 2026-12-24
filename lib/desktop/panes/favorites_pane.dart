@@ -1058,7 +1058,7 @@ class _PlayerFilterChipState extends State<_PlayerFilterChip> {
                   ),
                   const SizedBox(width: 5),
                 ] else if (widget.player case final player?) ...[
-                  DesktopPlayerPhoto(player: player, size: 28, circular: true),
+                  DesktopPlayerPhoto(player: player, size: 28),
                   const SizedBox(width: 8),
                 ],
                 // The chip always reserves the bold (selected) label width,

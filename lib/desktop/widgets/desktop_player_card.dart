@@ -164,10 +164,23 @@ class _DesktopPlayerCardState extends ConsumerState<DesktopPlayerCard> {
                 child: child,
               ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+            padding: const EdgeInsets.fromLTRB(1, 1, 4, 1),
             child: Row(
               children: [
-                DesktopPlayerPhoto(player: p, size: 54),
+                // The photo fills the card's start, edge to edge.
+                ClipRRect(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(11),
+                  ),
+                  child: LayoutBuilder(
+                    builder:
+                        (context, constraints) => DesktopPlayerPhoto(
+                          player: p,
+                          size: constraints.maxHeight,
+                          radius: 0,
+                        ),
+                  ),
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -270,12 +283,14 @@ class DesktopPlayerPhoto extends StatelessWidget {
     super.key,
     required this.player,
     required this.size,
-    this.circular = false,
+    this.radius,
   });
 
   final PlayerStandingModel player;
   final double size;
-  final bool circular;
+
+  /// Null is a circle.
+  final double? radius;
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
@@ -290,7 +305,8 @@ class DesktopPlayerPhoto extends StatelessWidget {
             ),
             initials: _initials(player.name),
             size: size,
-            borderRadius: circular ? size / 2 : 10,
+            borderRadius: radius ?? size / 2,
+            plainInitials: true,
           ),
     ),
   );
