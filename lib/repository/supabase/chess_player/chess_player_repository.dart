@@ -175,6 +175,65 @@ class ChessPlayerRepository extends BaseRepository {
     );
   }
 
+  static const _fideTitles = {
+    'GM',
+    'WGM',
+    'IM',
+    'WIM',
+    'FM',
+    'WFM',
+    'CM',
+    'WCM',
+  };
+
+  /// [searchPlayersByNameWords] for a field that also takes a FIDE title
+  /// ("WGM", "GM Carlsen") or a single letter, which match no name word.
+  Future<PlayerNameSearchResult> searchPlayersByNameOrTitle({
+    required String query,
+    int limit = 30,
+  }) async {
+    final typed = query.trim();
+    if (RegExp(r'^[a-zA-Z]$').hasMatch(typed)) {
+      return PlayerNameSearchResult(
+        await searchAllPlayers(query: typed, limit: limit),
+      );
+    }
+    final words = typed.split(RegExp(r'[\s,]+'));
+    final titles = {
+      for (final word in words)
+        if (_fideTitles.contains(word.toUpperCase())) word.toUpperCase(),
+    };
+    final byName = await searchPlayersByNameWords(query: typed, limit: limit);
+    if (titles.isEmpty) return byName;
+
+    // "Im" is a surname too, so what the names gave stays in the list.
+    final name = words
+        .where((word) => !titles.contains(word.toUpperCase()))
+        .join(' ');
+    final titled =
+        playerNameSearchWords(name).isEmpty
+            ? PlayerNameSearchResult(
+              await getTopPlayers(limit: limit, titles: titles),
+            )
+            : await searchPlayersByNameWords(query: name, limit: 100);
+    final byId = <int, ChessPlayer>{
+      for (final player in [
+        ...byName.players,
+        ...titled.players.where((player) => titles.contains(player.title)),
+      ])
+        player.fideid: player,
+    };
+    final players = byId.values.toList();
+    mergeSort(
+      players,
+      compare: (a, b) => (b.rating ?? -1).compareTo(a.rating ?? -1),
+    );
+    return PlayerNameSearchResult(
+      players.take(limit).toList(growable: false),
+      complete: byName.complete && titled.complete,
+    );
+  }
+
   /// What to ask `search_chess_players` so that it finds every name holding
   /// [words], highest rated first.
   ///

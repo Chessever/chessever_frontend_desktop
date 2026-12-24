@@ -228,15 +228,18 @@ class TourRepository extends BaseRepository {
   /// Fetch the full tournament roster for a single tour from Supabase.
   /// Used to compute overall standings / ranks for search results when the
   /// local tour cache may be stale or partial.
-  Future<List<TournamentPlayer>> getTourPlayers(String tourId) async {
+  ///
+  /// Null when there is no such tour. Games from the game database carry their
+  /// event's name as the tour id, so that is an ordinary answer, not an error.
+  Future<List<TournamentPlayer>?> getTourPlayers(String tourId) async {
     return handleApiCall(() async {
-      final response =
-          await supabase
-              .from('tours')
-              .select('players')
-              .eq('id', tourId)
-              .single();
-      final playersRaw = response['players'];
+      final rows = await supabase
+          .from('tours')
+          .select('players')
+          .eq('id', tourId)
+          .limit(1);
+      if (rows.isEmpty) return null;
+      final playersRaw = rows.first['players'];
       final playersList = playersRaw is List ? playersRaw : const <dynamic>[];
       return parsePlayersFromJson(playersList);
     });
