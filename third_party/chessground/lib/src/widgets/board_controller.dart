@@ -146,7 +146,9 @@ class ChessboardController extends ChangeNotifier {
     );
     _translationAnimation = CurvedAnimation(
       parent: _animationController!,
-      curve: Curves.easeInOutCubic,
+      // A cubic curve moves a piece 45 px between two pictures at 120 Hz on a
+      // four-square move, which looks like dropped frames. This one: 29 px.
+      curve: Curves.easeInOut,
     );
     _fadeAnimation = CurvedAnimation(
       parent: _animationController!,
