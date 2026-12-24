@@ -445,13 +445,6 @@ class GroupBroadcastRepository extends BaseRepository {
     });
   }
 
-  /// What a search reads of an event. The inner join leaves out events without
-  /// a section: a renamed event can leave an empty row under its old name,
-  /// which opened to nothing.
-  static const String _searchColumns =
-      'id, created_at, name, search, max_avg_elo, date_start, date_end, '
-      'time_control, tours!inner(id)';
-
   /// Events matching [query]. A failed search answers with no events unless
   /// [throwOnError] is set, for a caller that tells the two apart.
   Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
@@ -473,11 +466,12 @@ class GroupBroadcastRepository extends BaseRepository {
       // Primary search: FTS on search_fts column, sorted by date_start descending (latest first).
       final res = await supabase
           .from('group_broadcasts')
-          .select(_searchColumns)
+          .select(
+            'id, created_at, name, search, max_avg_elo, date_start, date_end, time_control',
+          )
           .textSearch('search_fts', ftsQuery)
           .order('date_start', ascending: false, nullsFirst: false)
-          .limit(80)
-          .limit(1, referencedTable: 'tours');
+          .limit(80);
 
       final resList = res as List?;
       debugPrint('[Search] FTS query results: ${resList?.length ?? 0}');
@@ -493,11 +487,12 @@ class GroupBroadcastRepository extends BaseRepository {
       if (resultsById.length < 10) {
         final trigramRes = await supabase
             .from('group_broadcasts')
-            .select(_searchColumns)
+            .select(
+              'id, created_at, name, search, max_avg_elo, date_start, date_end, time_control',
+            )
             .ilike('name', '%$trimmedQuery%')
             .order('date_start', ascending: false, nullsFirst: false)
-            .limit(40)
-            .limit(1, referencedTable: 'tours');
+            .limit(40);
 
         final trigramList = trigramRes as List?;
         if (trigramList != null) {
