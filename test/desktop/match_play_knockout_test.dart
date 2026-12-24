@@ -1039,10 +1039,12 @@ void main() {
       List<MatchPlayGameFacts> games, {
       String focus = 'g1',
       bool analysing = false,
+      bool sawEnd = true,
     }) => decideMatchPlayFocusFollow(
       previous: previous,
       focusedGameId: focus,
       matchGames: games,
+      sawFocusedGameEnd: sawEnd,
       isUserAnalysing: () => analysing,
     );
 
@@ -1060,6 +1062,17 @@ void main() {
         g('g2', moves: true),
       ]);
       expect(again.followGameId, isNull);
+    });
+
+    test('a game opened after its end stays when the next one loads late', () {
+      final first = step(null, [g('g1', done: true)], sawEnd: false);
+      for (final done in [false, true]) {
+        final late = step(first.state, [
+          g('g1', done: true),
+          g('g2', moves: true, done: done),
+        ], sawEnd: false);
+        expect(late.followGameId, isNull);
+      }
     });
 
     test('never jumps on the first look at a historical game', () {
@@ -1114,6 +1127,7 @@ void main() {
         previous: null,
         focusedGameId: 'g1',
         matchGames: [g('g1', done: true), g('g2')],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () {
           asked++;
           return false;
@@ -1123,6 +1137,7 @@ void main() {
         previous: first.state,
         focusedGameId: 'g1',
         matchGames: [g('g1', done: true), g('g2')],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () {
           asked++;
           return false;
@@ -1136,6 +1151,7 @@ void main() {
         previous: null,
         focusedGameId: 'other',
         matchGames: null,
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(decision.state, isNull);

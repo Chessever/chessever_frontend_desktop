@@ -11,6 +11,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/country_utils.dart';
@@ -139,6 +140,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
   /// The latest player search; an older one that lands later is dropped.
   int _searchId = 0;
   List<ChessPlayer>? _found;
+
+  /// The search failed, wholly or in part, so [_found] may be missing players.
   bool _failed = false;
 
   /// The rows on show, and the one Up, Down and Enter act on.
@@ -179,18 +182,38 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     }
   }
 
+  void _retry() {
+    final id = ++_searchId;
+    setState(() {
+      _found = null;
+      _failed = false;
+    });
+    unawaited(_searchPlayers(_query, id));
+  }
+
   Future<void> _searchPlayers(String query, int id) async {
     final repo = ref.read(chessPlayerRepositoryProvider);
     try {
-      var found = await repo.searchPlayersByNameWords(query: query, limit: 40);
+      final result = await repo.searchPlayersByNameWords(
+        query: query,
+        limit: 40,
+      );
       if (!mounted || id != _searchId) return;
-      // A title or a federation typed alone ("GM", "NOR") matches no name
-      // word; the general search reads those too.
+      var found = result.players;
+      // A title typed alone ("WGM") or a single letter matches no name word.
       if (found.isEmpty) {
-        found = await repo.searchAllPlayers(query: query, limit: 40);
+        final title = query.toUpperCase();
+        if (_fideTitles.contains(title)) {
+          found = await repo.getTopPlayers(limit: 40, titles: [title]);
+        } else if (RegExp(r'^[a-zA-Z]$').hasMatch(query)) {
+          found = await repo.searchAllPlayers(query: query, limit: 40);
+        }
       }
       if (!mounted || id != _searchId) return;
-      setState(() => _found = found);
+      setState(() {
+        _found = found;
+        _failed = !result.complete;
+      });
     } catch (_) {
       if (!mounted || id != _searchId) return;
       setState(() {
@@ -330,10 +353,15 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
             trailing: p.rating != null && p.rating! > 0 ? '${p.rating}' : null,
           ),
     ];
-    return _list(
-      rows,
-      empty:
-          _failed ? "Couldn't search players" : 'No player found for "$_query"',
+    if (!_failed) return _list(rows, empty: 'No player found for "$_query"');
+    return Column(
+      children: [
+        PlayerSearchFailedNotice(
+          onRetry: _retry,
+          padding: const EdgeInsets.fromLTRB(18, 4, 14, 8),
+        ),
+        Expanded(child: _list(rows, empty: '')),
+      ],
     );
   }
 
@@ -386,6 +414,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     ),
   );
 }
+
+const _fideTitles = {'GM', 'WGM', 'IM', 'WIM', 'FM', 'WFM', 'CM', 'WCM'};
 
 /// Height of one picker row, fixed so the keyboard highlight can be scrolled
 /// into view without measuring.
