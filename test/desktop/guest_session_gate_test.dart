@@ -348,6 +348,11 @@ void main() {
     }
 
     expect(await start(session), ThemeMode.dark);
+    // Signed out: only the last Premium check is left.
+    expect(
+      await start({'desktop_offline_access_verified_at_ms': 1}),
+      ThemeMode.dark,
+    );
     expect(await start({...session, themeModeKey: 'light'}), ThemeMode.light);
     expect(await start({...session, themeModeKey: 'system'}), ThemeMode.system);
 

@@ -71,10 +71,11 @@ Future<ThemeMode> readThemeMode({bool installed = !kIsWeb}) async {
     if (legacy is bool) return legacy ? ThemeMode.light : ThemeMode.dark;
     if (!installed) return ThemeMode.system;
     // Installed apps were always dark before 24.0. Someone who already used
-    // one keeps that; a new install follows the computer. Startup reads this
-    // before a new install gets its first account, and the answer is kept, so
-    // later starts do not mistake a new install for an old one.
-    final usedBefore = prefs.getKeys().any((k) => k.endsWith('-auth-token'));
+    // one keeps that, signed in or not; a new install follows the computer.
+    // Startup reads this before a new install saves anything, while an older
+    // one always has saved settings (its last Premium check outlives a
+    // sign-out). The answer is kept, so later starts do not ask again.
+    final usedBefore = prefs.getKeys().isNotEmpty;
     final first = usedBefore ? ThemeMode.dark : ThemeMode.system;
     await prefs.setString(themeModeKey, first.name);
     return first;
