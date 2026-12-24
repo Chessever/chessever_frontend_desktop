@@ -40,6 +40,11 @@ Future<void> leaveBoard3DFullScreen() async {
 
 VoidCallback listenForBoard3DFullScreenExit(VoidCallback onExit) => () {};
 
+/// The native web view takes no focus away from the app's window state.
+bool board3DPageHasFocus() => false;
+
+VoidCallback listenForBoard3DPageFocus(ValueChanged<bool> onChange) => () {};
+
 Widget board3DControlShield(Widget child) => child;
 
 class Board3DFrame extends StatefulWidget {

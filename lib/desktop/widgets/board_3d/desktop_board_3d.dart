@@ -414,6 +414,7 @@ class _DesktopBoardPresentationState
   bool _ownsFullScreen = false;
   bool _enteringFullScreen = false;
   late final VoidCallback _removeFullscreenListener;
+  late final VoidCallback _removePageFocusListener;
   bool _foreground = true;
   bool _windowFocused = true;
   bool _ready = false;
@@ -452,6 +453,7 @@ class _DesktopBoardPresentationState
     _removeFullscreenListener = listenForBoard3DFullScreenExit(
       onWindowLeaveFullScreen,
     );
+    _removePageFocusListener = listenForBoard3DPageFocus(_setForeground);
     _settings.addListener(_settingsChanged);
     _studioPopover.addListener(_studioPopoverChanged);
     unawaited(_settings.load());
@@ -468,8 +470,16 @@ class _DesktopBoardPresentationState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final foreground = state == AppLifecycleState.resumed;
-    if (_foreground == foreground) return;
+    // On the website a press on the 3D board moves the focus into its frame,
+    // which Flutter reports as inactive although the visitor is still here.
+    _setForeground(
+      state == AppLifecycleState.resumed ||
+          (state == AppLifecycleState.inactive && board3DPageHasFocus()),
+    );
+  }
+
+  void _setForeground(bool foreground) {
+    if (!mounted || _foreground == foreground) return;
     setState(() => _foreground = foreground);
     if (!foreground) _stopCamera();
   }
@@ -2340,6 +2350,7 @@ class _DesktopBoardPresentationState
     _loading?.cancel();
     _stopCamera();
     _removeFullscreenListener();
+    _removePageFocusListener();
     _leaveFullScreen();
     unawaited(_commands.close());
     _focus.dispose();
