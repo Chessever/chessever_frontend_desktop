@@ -223,12 +223,18 @@ class _SlidingPiece extends _ShownPiece implements SlidingPiece {
   late final web.Animation _animation;
   late final Timer _limit;
 
-  @override
-  Offset get position {
+  /// How far it is, with the curve applied: 0 at the start, 1 at the end.
+  double get _progress {
     final timing = _animation.effect?.getComputedTiming() as JSObject?;
-    final done = timing?.getProperty<JSNumber?>('progress'.toJS)?.toDartDouble;
-    return Offset.lerp(_from, _to, done ?? 1)!;
+    final done = timing?.getProperty<JSNumber?>('progress'.toJS);
+    return done?.toDartDouble ?? 1;
   }
+
+  @override
+  Offset get position => Offset.lerp(_from, _to, _progress)!;
+
+  @override
+  bool get hasArrived => _progress >= 1;
 
   @override
   void remove() {

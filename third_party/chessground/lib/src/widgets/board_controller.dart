@@ -70,6 +70,7 @@ class ChessboardController extends ChangeNotifier {
   VoidCallback? _onCancelPieceGesture;
   VoidCallback? _onSlidesStart;
   VoidCallback? _onSlidesEnd;
+  bool Function(Square to)? _hasArrived;
 
   // --- Public API ---
 
@@ -140,6 +141,7 @@ class ChessboardController extends ChangeNotifier {
     VoidCallback? onCancelPieceGesture,
     VoidCallback? onSlidesStart,
     VoidCallback? onSlidesEnd,
+    bool Function(Square to)? hasArrived,
   }) {
     assert(
       _animationController == null,
@@ -148,6 +150,7 @@ class ChessboardController extends ChangeNotifier {
     _onCancelPieceGesture = onCancelPieceGesture;
     _onSlidesStart = onSlidesStart;
     _onSlidesEnd = onSlidesEnd;
+    _hasArrived = hasArrived;
     _animationController = AnimationController(
       animationBehavior: AnimationBehavior.preserve,
       duration: animationDuration,
@@ -200,6 +203,7 @@ class ChessboardController extends ChangeNotifier {
     _onCancelPieceGesture = null;
     _onSlidesStart = null;
     _onSlidesEnd = null;
+    _hasArrived = null;
     _animationController?.removeStatusListener(_onAnimationStatusChanged);
     _fadeAnimation?.dispose();
     _translationAnimation?.dispose();
@@ -333,7 +337,12 @@ class ChessboardController extends ChangeNotifier {
       final lastDrop = _lastDropMove;
       _lastDropMove = null;
       final oldPieces = _piecesNotifier.value;
-      final previous = _translatingPiecesNotifier.value;
+      // A slide drawn outside the board keeps its own time. Once it is there
+      // it is not carried on, however fast the steps follow each other.
+      final previous = {
+        for (final entry in _translatingPiecesNotifier.value.entries)
+          if (!(_hasArrived?.call(entry.key) ?? false)) entry.key: entry.value,
+      };
       final previousOrigins = _translationOriginsNotifier.value;
       final progress = translationAnimation.value;
       _translatingPiecesNotifier.value = {};

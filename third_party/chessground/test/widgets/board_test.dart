@@ -4961,6 +4961,25 @@ void main() {
       expect((first.letGoCount, second.letGoCount), (1, 1));
     });
 
+    testWidgets('steps faster than a slide hand arrived pieces back', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      layer.slides.single.hasArrived = true;
+      controller.updatePosition(game(e4e5));
+      await tester.pump();
+      final [first, second] = layer.slides;
+      expect((first.letGoCount, second.letGoCount), (1, 0));
+      expect(
+        _piecesPainter(tester).translatingPiecesNotifier.value.keys,
+        [Square.e5],
+      );
+      await tester.pumpAndSettle();
+      expect((first.letGoCount, second.letGoCount), (1, 1));
+    });
+
     testWidgets('the board draws the slide when something covers it', (
       tester,
     ) async {
@@ -5451,6 +5470,9 @@ class _FakeSlide implements SlidingPiece {
   final Offset to;
   int letGoCount = 0;
   int removeCount = 0;
+
+  @override
+  bool hasArrived = false;
 
   @override
   Offset get position => Offset.lerp(from, to, 0.5)!;

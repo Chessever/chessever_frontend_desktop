@@ -530,6 +530,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       onCancelPieceGesture: _cancelGesture,
       onSlidesStart: _onSlidesStart,
       onSlidesEnd: _onSlidesEnd,
+      hasArrived: _hasArrived,
     );
     _controller.addListener(_onControllerChange);
     _lastSideToMove = _controller.game.sideToMove;
@@ -583,6 +584,8 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       if (mounted && !_controllerDetached) _slideOutside();
     });
   }
+
+  bool _hasArrived(Square to) => _slides[to]?.slide.hasArrived ?? false;
 
   /// The board's next picture shows the pieces on their squares.
   void _onSlidesEnd() {
@@ -764,6 +767,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
       onCancelPieceGesture: _cancelGesture,
       onSlidesStart: _onSlidesStart,
       onSlidesEnd: _onSlidesEnd,
+      hasArrived: _hasArrived,
     );
     _controllerDetached = false;
   }
@@ -861,6 +865,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         widget.settings.animationDuration,
         onSlidesStart: _onSlidesStart,
         onSlidesEnd: _onSlidesEnd,
+        hasArrived: _hasArrived,
       );
       _controller.addListener(_onControllerChange);
       _controller.drawnShapesNotifier.addListener(_onDrawnShapesChange);

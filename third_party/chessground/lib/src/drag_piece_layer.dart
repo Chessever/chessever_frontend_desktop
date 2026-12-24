@@ -58,6 +58,9 @@ abstract interface class SlidingPiece {
   /// Where its top left corner is now.
   Offset get position;
 
+  /// Whether it has reached its square.
+  bool get hasArrived;
+
   /// The board shows the piece on its square from its next picture on. The
   /// slide stays until that picture is on screen.
   void letGo();
