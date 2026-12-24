@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/chess_username.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -205,6 +206,7 @@ class SettingsAccountSection extends HookConsumerWidget {
                 onPress: () => openCurrentUserProfileTab(ref),
               ),
             ),
+            const ChessUsernameSettings(),
             SettingsRow(
               label: 'Linked chess accounts',
               description:
@@ -545,6 +547,8 @@ class SettingsPremiumSection extends HookConsumerWidget {
               ? 'Premium until ${settingsFormatDate(expiry)}'
               : ending
               ? 'Ends ${settingsFormatDate(expiry)}, won’t renew'
+              : sub.inTrial
+              ? 'Free trial, first payment ${settingsFormatDate(expiry)}'
               : 'Renews ${settingsFormatDate(expiry)}';
       final description =
           grace

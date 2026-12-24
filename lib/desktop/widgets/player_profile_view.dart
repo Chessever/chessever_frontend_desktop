@@ -1,6 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/services/desktop_web_location.dart'
+    show desktopWebPlayerPath;
+import 'package:chessever/desktop/share/player_profile_card.dart';
+import 'package:chessever/desktop/share/share_picture.dart';
+import 'package:chessever/desktop/share/share_poster.dart' show loadSharePhoto;
+import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
@@ -433,6 +439,87 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     openPlayerWorkspaceTab(ref, workspace);
   }
 
+  /// This player's page as a link, or their record as a picture.
+  void _shareProfile(
+    Offset position, {
+    required String name,
+    required String? title,
+    required String federation,
+    required int? fideId,
+    required _ProfileRatings ratings,
+    required PlayerProfileKey activeKey,
+    required String? lifespan,
+  }) {
+    final memorial = widget.args.memorialSourceIdentity?.trim() ?? '';
+    final identity =
+        memorial.isNotEmpty
+            ? widget.args.memorialRouteId?.trim()
+            : (fideId ?? 0) > 0
+            ? '$fideId'
+            : null;
+    showSharePictureMenu(
+      context,
+      position: position,
+      hasLink: identity != null && identity.isNotEmpty,
+      link:
+          () => 'https://chessever.com${desktopWebPlayerPath(name, identity!)}',
+      fileName: name,
+      placement: WebPlacement.player,
+      poster: () async {
+        final analytics = _shareAnalytics(activeKey, fideId, name);
+        final photo = await loadSharePhoto(
+          context,
+          memorial.isNotEmpty
+              ? memorialPlayerPhotoUrl(
+                playerName: name,
+                sourceIdentity: memorial,
+              )
+              : FidePhotoService.getPhotoUrlOrNull(fideId?.toString()),
+        );
+        return PlayerProfileShareImageCard(
+          width: kSharePictureWidth,
+          playerName: name,
+          title: title,
+          countryCode: federation,
+          photo: photo,
+          standardRating: ratings.classical,
+          rapidRating: ratings.rapid,
+          blitzRating: ratings.blitz,
+          analytics: analytics,
+          isMemorial: memorial.isNotEmpty,
+          lifespan: lifespan,
+        );
+      },
+    );
+  }
+
+  /// The record the Overview shows, when it has loaded.
+  PlayerAnalytics? _shareAnalytics(
+    PlayerProfileKey activeKey,
+    int? fideId,
+    String name,
+  ) {
+    if (activeKey.source == PlayerProfileDataSource.twic) {
+      return ref
+          .read(
+            twicPlayerStatsProvider(
+              TwicPlayerStatsRequest(
+                playerKey: activeKey,
+                scope: TwicStatsScope.allGames,
+              ),
+            ),
+          )
+          .valueOrNull;
+    }
+    final games = ref.read(playerProfileGamesKeyProvider(activeKey)).allGames;
+    if (games.isEmpty) return null;
+    return ref.read(
+      playerAnalyticsProvider(
+        PlayerAnalyticsRequest(fideId: fideId, playerName: name, games: games),
+      ),
+    );
+  }
+
   Future<void> _toggleFavorite() async {
     final args = widget.args;
     final favorites =
@@ -636,6 +723,20 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       isBuildingTree: _isBuildingTree,
       hasBuildTree: treePlayerId != null || hasFideId || hasMemorialIdentity,
       onToggleFavorite: _toggleFavorite,
+      onShare:
+          (position) => _shareProfile(
+            position,
+            name: effectiveName,
+            title: effectiveTitle,
+            federation: effectiveFederation ?? '',
+            fideId: effectiveFideId,
+            ratings: ratings,
+            activeKey: activeKey,
+            lifespan: memorialLifespan(
+              remembered?.birthDate,
+              remembered?.deathDate,
+            ),
+          ),
       botvinnikContext: botvinnikPlayerScreenContext(
         playerName: effectiveName,
         fideId: effectiveFideId,
@@ -792,6 +893,7 @@ class _Header extends StatelessWidget {
     required this.onToggleFavorite,
     required this.onOpenPlayerWorkspace,
     required this.onBuildTree,
+    required this.onShare,
     required this.botvinnikContext,
   });
 
@@ -819,6 +921,9 @@ class _Header extends StatelessWidget {
   final VoidCallback onToggleFavorite;
   final VoidCallback? onOpenPlayerWorkspace;
   final VoidCallback onBuildTree;
+
+  /// Opens the share menu at the given place.
+  final ValueChanged<Offset> onShare;
   final ChatScreenContext botvinnikContext;
 
   @override
@@ -923,6 +1028,8 @@ class _Header extends StatelessWidget {
         leadingGap: 8,
         tooltip: 'Ask Botvinnik about this player',
       ),
+      const SizedBox(width: 8),
+      Builder(builder: (context) => SharePictureButton(onShare: onShare)),
       if (hasFideId) ...[
         const SizedBox(width: 8),
         DesktopHeaderActionButton(
@@ -2492,6 +2599,8 @@ class _RightPane extends ConsumerWidget {
                               biography: biography,
                               title: playerTitle,
                               birthday: birthday,
+                              peakClassical: publication?.peakClassical,
+                              playerKey: activeKey,
                             )
                             : PlayerEditorialStatus(
                               loading: editorial?.isLoading == true,

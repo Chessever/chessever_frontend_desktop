@@ -1209,6 +1209,7 @@ class _BoardWithEvalBar extends ConsumerWidget {
                   enableCoordinates: true,
                   dragFeedbackScale: 2.0,
                   dragFeedbackOffset: const Offset(0.0, -1.0),
+                  enablePickupMagnet: true,
                 ),
                 onEditedSquare: (square) {
                   ref.read(boardEditorProvider.notifier).onEditedSquare(square);

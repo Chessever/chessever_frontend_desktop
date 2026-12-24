@@ -8,8 +8,10 @@ import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -18,7 +20,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Store prices and purchase actions. No web checkout or inferred trial price.
 class MacAppStorePlans extends ConsumerStatefulWidget {
-  const MacAppStorePlans({super.key, this.onAccountBound});
+  const MacAppStorePlans({
+    super.key,
+    this.onAccountBound,
+    this.benefits = true,
+  });
+
+  /// Names what every plan includes. Off where the screen already does.
+  final bool benefits;
 
   final ValueChanged<String?>? onAccountBound;
 
@@ -52,6 +61,7 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
       _busy = true;
       _message = null;
     });
+    final purchases = PremiumPurchases.instance..begin(accountId);
     try {
       final info =
           package == null
@@ -67,6 +77,8 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                   expectActive: storeActive,
                 ),
           );
+      // Nothing was bought or found, so nothing is left to welcome.
+      if (!storeActive && package == null) purchases.abandon(accountId);
       if (Supabase.instance.client.auth.currentUser?.id != accountId) return;
       if (mounted) {
         setState(() {
@@ -82,6 +94,9 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
       }
     } on PlatformException catch (error) {
       final code = PurchasesErrorHelper.getErrorCode(error);
+      if (code != PurchasesErrorCode.paymentPendingError) {
+        purchases.abandon(accountId);
+      }
       if (mounted &&
           Supabase.instance.client.auth.currentUser?.id == accountId &&
           code != PurchasesErrorCode.purchaseCancelledError) {
@@ -130,6 +145,7 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
     }
     final subscription = ref.watch(subscriptionProvider);
     final subscribed = subscription.isSubscribed;
+    final tone = PremiumTone.of(context);
     // An unknown membership is never a sale: no Subscribe until it is read.
     final checking =
         !subscribed && (subscription.isLoading || subscription.error != null);
@@ -176,8 +192,11 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
               // purchase button — the subscription, its length, its price
               // and what it unlocks.
               Text(
-                'ChessEver Premium is an auto-renewable subscription. '
-                'Every plan includes:',
+                widget.benefits
+                    ? 'ChessEver Premium is an auto-renewable subscription. '
+                        'Every plan includes:'
+                    : 'ChessEver Premium is an auto-renewable subscription. '
+                        'Both plans include everything.',
                 style: TextStyle(
                   color: context.chessColors.foreground,
                   fontSize: 13,
@@ -186,50 +205,63 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 ),
               ),
               const SizedBox(height: 10),
-              for (final benefit in kPremiumPlanBenefits)
-                PremiumPlanBenefit(benefit),
+              if (widget.benefits)
+                for (final benefit in kPremiumPlanBenefits)
+                  PremiumPlanBenefit(benefit),
               const SizedBox(height: 10),
-              for (final package in packages) ...[
-                DesktopDialogButton(
-                  label: _MacAppStorePlan.of(package).choiceLabel,
-                  tone:
-                      selected == package
-                          ? DesktopDialogButtonTone.primary
-                          : DesktopDialogButtonTone.ghost,
-                  fillWidth: true,
-                  icon: selected == package ? Icons.check_rounded : null,
-                  onPress:
-                      _busy ? null : () => setState(() => _selected = package),
+              PremiumPlanSwitch<Package>(
+                plans: packages.reversed.toList(),
+                selected: selected!,
+                title:
+                    (package) =>
+                        _MacAppStorePlan.of(package).unit == 'year'
+                            ? 'Annual'
+                            : 'Monthly',
+                tone: tone,
+                onChanged:
+                    _busy
+                        ? null
+                        : (package) => setState(() => _selected = package),
+              ),
+              const SizedBox(height: 18),
+              Text.rich(
+                TextSpan(
+                  text: _MacAppStorePlan.of(selected).price,
+                  children: [
+                    TextSpan(
+                      text: ' per ${_MacAppStorePlan.of(selected).unit}',
+                      style: TextStyle(
+                        color: tone.quiet,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-              ],
-              if (selected != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _MacAppStorePlan.of(selected).summary,
-                  style: TextStyle(
-                    color: context.chessColors.secondary,
-                    fontSize: 12,
-                    height: 1.5,
-                  ),
+                style: TextStyle(
+                  color: tone.ink,
+                  fontSize: 44,
+                  height: 1.15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -1,
                 ),
-              ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _MacAppStorePlan.of(selected).summary,
+                style: TextStyle(color: tone.quiet, fontSize: 13, height: 1.5),
+              ),
             ],
-            if (!subscribed && !checking) ...[
-              const SizedBox(height: 12),
-              DesktopDialogButton(
+            if (!subscribed && !checking && selected != null) ...[
+              const SizedBox(height: 16),
+              WebPremiumCheckoutButton(
+                tone: tone,
                 label:
                     _busy
-                        ? 'Waiting for App Store…'
-                        : selected == null
-                        ? 'Subscribe'
+                        ? 'Waiting for the App Store…'
                         : _MacAppStorePlan.of(selected).subscribeLabel,
-                tone: DesktopDialogButtonTone.primary,
-                fillWidth: true,
-                onPress:
-                    _busy || selected == null
-                        ? null
-                        : () => _run(package: selected),
+                onPress: _busy ? null : () => _run(package: selected),
               ),
             ],
             const SizedBox(height: 12),

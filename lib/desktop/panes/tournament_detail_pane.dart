@@ -13,6 +13,7 @@ import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_standings.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/share/standings_share_button.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
@@ -308,6 +309,26 @@ class _TournamentDetailContent extends HookConsumerWidget {
                           ),
                         ),
                   ),
+                  if (effectiveSegment == TournamentDetailSegment.standings)
+                    PhoneEventAction(
+                      label: 'Save standings image',
+                      icon: FIcons.image,
+                      onPress:
+                          () => unawaited(
+                            StandingsShareButton.saveImage(
+                              context,
+                              ref,
+                              layout != TournamentDetailLayout.team
+                                  ? StandingsTable.players
+                                  : ref.read(
+                                        teamStandingsModeByTabIdProvider(tabId),
+                                      ) ==
+                                      DesktopTeamStandingsMode.teams
+                                  ? StandingsTable.teams
+                                  : StandingsTable.teamPlayers,
+                            ),
+                          ),
+                    ),
                 ],
               ),
         );
@@ -660,6 +681,7 @@ Widget _segmentBody(
           tournamentTitle: tournamentTitle,
           phoneQuery: phoneQuery,
           showFilter: filtersStandings,
+          teamEvent: isTeamEvent,
         );
         if (!isTeamEvent) return playersView;
         return DesktopTeamStandingsSection(

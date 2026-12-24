@@ -57,6 +57,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsQueryProvider;
 import 'package:chessever/desktop/reports/reports_query.dart';
+import 'package:chessever/desktop/setup/web_setup_card.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
@@ -3100,6 +3101,62 @@ class _TournamentEventGrid extends StatelessWidget {
   }
 }
 
+/// Home's event cards for another page's list, in Home's own columns.
+class HomeEventSliverGrid extends StatelessWidget {
+  const HomeEventSliverGrid({
+    super.key,
+    required this.events,
+    required this.onOpen,
+  });
+
+  final List<GroupEventCardModel> events;
+  final ValueChanged<GroupEventCardModel> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        final columns =
+            compact
+                ? calculateCompactTournamentEventGridColumns(width)
+                : calculateTournamentEventGridColumns(width);
+        Widget tile(BuildContext context, int i) => _TournamentRowTile(
+          key: ValueKey(events[i].id),
+          tournament: events[i],
+          selected: false,
+          loading: false,
+          width: tournamentEventGridCardWidth(width: width, columns: columns),
+          onTap: () => onOpen(events[i]),
+        );
+        if (compact) {
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: kCompactEventGridSpacing,
+              crossAxisSpacing: kCompactEventGridSpacing,
+              mainAxisExtent: _compactEventCardHeight(context),
+            ),
+            itemCount: events.length,
+            itemBuilder: tile,
+          );
+        }
+        return SliverList.builder(
+          itemCount: _EventRow.countFor(events.length, columns),
+          itemBuilder:
+              (context, row) => _EventRow(
+                row: row,
+                columns: columns,
+                itemCount: events.length,
+                itemBuilder: tile,
+              ),
+        );
+      },
+    );
+  }
+}
+
 /// One row of Home's event cards, as tall as its longest name needs.
 class _EventRow extends StatelessWidget {
   const _EventRow({
@@ -3145,6 +3202,7 @@ class _EventRow extends StatelessWidget {
 
 class _TournamentRowTile extends StatefulWidget {
   const _TournamentRowTile({
+    super.key,
     required this.tournament,
     required this.selected,
     required this.loading,
@@ -4615,11 +4673,20 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                     const shelf = RepaintBoundary(
                       child: DesktopSmartEventShelf(),
                     );
+                    const setup = WebSetupCard(
+                      padding: EdgeInsets.only(bottom: 20),
+                    );
                     if (cards == null) {
-                      if (fallback) return status ?? const SizedBox.shrink();
-                      return widget.readOnlyPresentation
-                          ? const SizedBox.shrink()
-                          : shelf;
+                      if (widget.readOnlyPresentation) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          setup,
+                          if (!fallback) shelf else if (status != null) status,
+                        ],
+                      );
                     }
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4628,6 +4695,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                           padding: const EdgeInsets.fromLTRB(4, 0, 4, 20),
                           child: cards,
                         ),
+                        if (!widget.readOnlyPresentation) setup,
                         if (status != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 20),

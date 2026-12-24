@@ -20,8 +20,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="ChessEver">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <!-- Browsers keep icons for a long time: a changed drawing needs a new name.
+       The website (chessever-web-frontend, public/icons) ships the same files. -->
+  <link rel="icon" href="favicon.ico?v=2" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" href="icons/chessever-v2-96.png" sizes="96x96">
+  <link rel="icon" type="image/png" href="icons/chessever-v2-192.png" sizes="192x192">
+  <link rel="icon" type="image/svg+xml" href="icons/chessever-v2.svg" sizes="any">
+  <link rel="apple-touch-icon" href="icons/chessever-v2-apple-180.png" sizes="180x180">
 
   <title>ChessEver</title>
   <!-- The Worker can supply theme-color in the page metadata above. -->
@@ -54,6 +59,8 @@
       meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
     })();
   </script>
+  <!-- The winter look's one off switch: set content to "off" and deploy the web app. -->
+  <meta name="chessever-season" content="on">
   <script id="chessever-holiday">
     // The holiday strip's phase, decided before the first paint with the
     // same dates and dismissal key as lib/web/holiday_strip.dart. While it
@@ -64,6 +71,8 @@
       var phase = now < Date.UTC(2026, 11, 1) ? null
         : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
         : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+      var season = document.querySelector('meta[name="chessever-season"]');
+      if (season && season.content === 'off') phase = null;
       try {
         if (localStorage.getItem('chessever:holiday-strip:2026:dismissed') === '1') phase = null;
       } catch (e) {}
@@ -112,6 +121,56 @@
     })();
   </script>
   <link rel="manifest" href="manifest.json">
+  <script id="chessever-pointer-release">
+    // Flutter 3.51 cancels a mouse press as soon as its view loses the pointer
+    // capture. Chrome on macOS often ends the capture a few milliseconds
+    // before pointerup, so clicks and drags all over the app were dropped
+    // (flutter/flutter#198698). Hide that event from the engine: the
+    // buttons-up move or pointerup right behind it ends the press normally.
+    // Remove this script once the web build uses a Flutter release with
+    // flutter/flutter#198860. Off switch: set KEEP_MOUSE_PRESSES to false.
+    (function () {
+      var KEEP_MOUSE_PRESSES = true;
+      if (!KEEP_MOUSE_PRESSES) return;
+      var pressed = null;
+      function mouse(event) { return event.pointerType === "mouse"; }
+      addEventListener("pointerdown", function (event) {
+        if (mouse(event)) pressed = event;
+      }, true);
+      addEventListener("pointerup", function (event) {
+        if (mouse(event)) pressed = null;
+      }, true);
+      addEventListener("pointercancel", function (event) {
+        if (mouse(event)) pressed = null;
+      }, true);
+      addEventListener("lostpointercapture", function (event) {
+        if (mouse(event) && pressed) event.stopPropagation();
+      }, true);
+      // A buttons-up pointerleave ahead of the release would drop it too.
+      addEventListener("pointerleave", function (event) {
+        if (mouse(event) && pressed && event.buttons === 0) event.stopPropagation();
+      }, true);
+      // From here on the engine knows that the button is up, also when no
+      // pointerup follows, as after a context menu.
+      addEventListener("pointermove", function (event) {
+        if (mouse(event) && event.buttons === 0) pressed = null;
+      }, true);
+      // A press still held while another window takes over may never report its
+      // release. Cancel it, so nothing stays stuck to the pointer. Focus moving
+      // into one of our own iframes is not that case.
+      addEventListener("blur", function (event) {
+        if (event.target !== window || !pressed || document.hasFocus()) return;
+        var press = pressed;
+        pressed = null;
+        press.target.dispatchEvent(new PointerEvent("pointercancel", {
+          bubbles: true,
+          pointerId: press.pointerId,
+          pointerType: "mouse",
+          isPrimary: true,
+        }));
+      }, true);
+    })();
+  </script>
   <script id="chessever-early-boot">
     // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart
     // _startSentry). Keep the page's uncaught errors until then; web_boot.dart
@@ -317,7 +376,7 @@
         'player_unfollow ranking_filter game_save game_like collection_open pgn_import pgn_export ' +
         'repertoire_save share_click share_complete copy_link copy_pgn copy_fen game_start ' +
         'game_complete rematch news_select article_open stream_open sign_in_click login sign_up ' +
-        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click setup_view setup_complete setup_dismiss premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
         'promotion_view promotion_click promotion_dismiss web_app_ready feature_error').split(' '));
       var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
         'collection promotion site shell').split(' '));
@@ -1055,6 +1114,7 @@
       <span class="site-season__lights site-season__lights--right"></span>
     </span>
     <button type="button" class="site-season__close" aria-label="Dismiss holiday offer">×</button>
+    <span class="site-season__midnight" hidden><span class="site-season__clock" aria-hidden="true"></span><span role="status"></span></span>
   </template>
   <template id="holiday-sale">
     <div class="site-season site-season--sale" role="region" aria-label="Holiday offers">
@@ -1078,6 +1138,27 @@
     </a>
   </template>
   <script>
+    // What the strip says at one moment, in the visitor's own time: the
+    // greeting (New Year from December 29, as newYearLookOn in
+    // lib/web/holiday_strip.dart), and around midnight on New Year's Eve a
+    // chess clock running out for the old year. `next` is when to ask again.
+    function seasonMoment(now) {
+      const midnight = +new Date(2027, 0, 1);
+      const newYear = +new Date(2026, 11, 29);
+      const left = midnight - now;
+      const moment = { greeting: now < newYear ? 'Happy Holidays' : 'Happy New Year' };
+      if (now < newYear) moment.next = newYear - now;
+      else if (left > 60000) moment.next = left - 60000;
+      else if (left > 0) {
+        const seconds = Math.ceil(left / 1000);
+        moment.clock = `2026  ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        moment.next = left - (seconds - 1) * 1000;
+      } else if (left > -60000) {
+        moment.news = 'The flag falls on 2026. Happy New Year!';
+        moment.next = left + 60000;
+      }
+      return moment;
+    }
     for (const name of ['holiday-sale', 'holiday-gift']) {
       customElements.define(name, class extends HTMLElement {
         constructor() {
@@ -1097,6 +1178,29 @@
           const show = () => { for (const part of parts) part.hidden = false; };
           sheet.addEventListener('load', show, { once: true });
           sheet.addEventListener('error', show, { once: true });
+        }
+        connectedCallback() {
+          const root = this.shadowRoot;
+          const strip = root.querySelector('.site-season');
+          const midnight = root.querySelector('.site-season__midnight');
+          const [clock, news] = midnight.children;
+          strip.append(midnight);
+          const tick = () => {
+            const moment = seasonMoment(Date.now());
+            root.querySelector('.site-season__greeting').firstChild.data = moment.greeting;
+            const now = Boolean(moment.clock || moment.news);
+            strip.classList.toggle('site-season--midnight', now);
+            strip.classList.toggle('site-season--struck', Boolean(moment.news));
+            midnight.hidden = !now;
+            clock.textContent = moment.clock ?? '';
+            news.textContent = moment.news ?? '';
+            // Browser timeouts use signed 32-bit milliseconds.
+            if (moment.next) this.seasonTimer = setTimeout(tick, Math.min(moment.next, 2 ** 31 - 1));
+          };
+          tick();
+        }
+        disconnectedCallback() {
+          clearTimeout(this.seasonTimer);
         }
       });
     }
