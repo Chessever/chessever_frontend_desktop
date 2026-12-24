@@ -38,6 +38,37 @@ VoidCallback listenForBoard3DFullScreenExit(VoidCallback onExit) {
   return () => web.document.removeEventListener('fullscreenchange', listener);
 }
 
+/// Whether this page, its 3D frame included, has the keyboard focus.
+///
+/// A press inside the frame moves the focus there. Flutter only sees its own
+/// window blur and reports the app as inactive.
+bool board3DPageHasFocus() => web.document.hasFocus();
+
+final List<ValueChanged<bool>> _focusListeners = [];
+
+/// Reports the page's focus whenever a 3D frame gains or loses it: once the
+/// focus is inside the frame, leaving for another window blurs only the frame.
+VoidCallback listenForBoard3DPageFocus(ValueChanged<bool> onChange) {
+  _focusListeners.add(onChange);
+  return () => _focusListeners.remove(onChange);
+}
+
+void _watchFrameFocus(web.HTMLIFrameElement frame) {
+  final report =
+      ((web.Event _) {
+        // The focus has arrived at its new place only after this event.
+        Timer.run(() {
+          final focused = board3DPageHasFocus();
+          for (final listener in _focusListeners.toList()) {
+            listener(focused);
+          }
+        });
+      }).toJS;
+  frame.contentWindow
+    ?..addEventListener('focus', report)
+    ..addEventListener('blur', report);
+}
+
 /// A transparent platform view between the controls and the iframe lets
 /// browser pointer events reach Flutter where the two layers overlap.
 Widget board3DControlShield(Widget child) => Stack(
@@ -145,7 +176,11 @@ class _Board3DFrameState extends State<Board3DFrame> {
       frame
         ..title = 'Chessever 3D board'
         ..allow = "camera 'self'; microphone 'none'"
-        ..src = _page.toString();
+        ..src = _page.toString()
+        ..addEventListener(
+          'load',
+          ((web.Event _) => _watchFrameFocus(frame)).toJS,
+        );
       frame.style
         ..width = '100%'
         ..height = '100%'
