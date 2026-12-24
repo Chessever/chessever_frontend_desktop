@@ -17,6 +17,8 @@ import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
+import 'package:chessever/desktop/setup/web_setup.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
@@ -29,6 +31,8 @@ import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
@@ -56,6 +60,7 @@ void main() {
     'News': _mountNews,
     'Inbox': _mountInbox,
     'Repertoire': _mountRepertoire,
+    'Favorites for a visitor': _mountVisitorFavorites,
     'Settings': _mountSettings,
     'Rankings': (tester, size) => _mountRankings(tester, size, '/rankings'),
     'Watch': (tester, size) => _mountSitePage(tester, size, SitePage.watch),
@@ -377,6 +382,42 @@ class _EmptyFeed extends RepertoireFeedNotifier {
 }
 
 const _account = 'user-1';
+
+/// Also picks a player and takes them out again: what the browser holds is all
+/// that brings the picks to the account.
+Future<void> _mountVisitorFavorites(WidgetTester tester, Size size) async {
+  _size(tester, size);
+  final kept = <String, String>{};
+  WebSetupStore store() => WebSetupStore(
+    read: (key) => kept[key],
+    write: (key, value) => kept[key] = value,
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        webSetupStoreProvider.overrideWith((_) => store()),
+        playerPhotoProvider.overrideWith((_, _) async => null),
+        webSetupPlayersProvider.overrideWith(
+          (_, _) async => const [
+            WebSetupPlayer(fideId: '1', name: 'First, A', title: 'GM'),
+            WebSetupPlayer(fideId: '2', name: 'Second, B', rating: 2700),
+          ],
+        ),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(body: FavoritesVisitorPage()),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.bySemanticsLabel('Follow Second, B'));
+  await tester.pumpAndSettle();
+  expect(store().takePicks()!.players.single.fideId, '2');
+  await tester.tap(find.bySemanticsLabel('Remove Second, B'));
+  await tester.pump(const Duration(milliseconds: 300));
+  expect(store().takePicks(), isNull);
+}
 
 Future<void> _mountRepertoire(
   WidgetTester tester,

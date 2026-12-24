@@ -102,7 +102,7 @@ enum VisitorGateAction {
     legacy: ['save favorite players', 'follow players'],
   ),
   favoriteEvent(
-    icon: DesktopNavIcons.favorites,
+    icon: Icons.star_border_rounded,
     title: 'Save this event, free',
     value: 'Keep the events you follow one tap away, on every device.',
     bullets: [

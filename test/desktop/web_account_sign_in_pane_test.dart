@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
+import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
@@ -37,7 +38,12 @@ void main() {
             child: MaterialApp(home: resolveDesktopTabContent(_tab(entry.key))),
           ),
         );
-        expect(find.text('Sign in to ${entry.value}'), findsOneWidget);
+        expect(
+          entry.key == TabKind.favorites
+              ? find.byType(FavoritesVisitorPage)
+              : find.text('Sign in to ${entry.value}'),
+          findsOneWidget,
+        );
         expect(find.text('Continue with Google'), findsOneWidget);
         expect(find.text('Continue with Apple'), findsOneWidget);
         expect(find.text('Continue as guest'), findsNothing);

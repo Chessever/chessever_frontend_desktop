@@ -63,6 +63,7 @@ import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
+import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
 import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -1712,6 +1713,7 @@ Widget resolveDesktopTabContent(
       return const WebAccountSignInPane(
         action: 'view your favorites',
         gate: VisitorGateAction.viewFavorites,
+        preview: FavoritesVisitorPage(),
         child: FavoritesPane(),
       );
     case TabKind.players:

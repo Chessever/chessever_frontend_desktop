@@ -318,7 +318,6 @@ void main() {
       const previews = {
         TabKind.inbox: VisitorGateAction.viewInbox,
         TabKind.repertoire: VisitorGateAction.openRepertoire,
-        TabKind.favorites: VisitorGateAction.viewFavorites,
         TabKind.userProfile: VisitorGateAction.openProfile,
       };
       for (final MapEntry(:key, :value) in previews.entries) {
