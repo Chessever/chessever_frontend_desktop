@@ -6,6 +6,15 @@ import 'package:web/web.dart' as web;
 const _dismissedKey = 'chessever:holiday-strip:2026:dismissed';
 bool _dismissed = false;
 
+/// The season's one off switch: `chessever-season` in web/index.html.
+final bool _switchOn =
+    web.document
+        .querySelector('meta[name="chessever-season"]')
+        ?.getAttribute('content') !=
+    'off';
+
+bool seasonSwitchOn() => _switchOn;
+
 bool isDismissed() {
   try {
     return _dismissed || web.window.localStorage.getItem(_dismissedKey) == '1';

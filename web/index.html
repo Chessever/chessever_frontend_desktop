@@ -59,6 +59,8 @@
       meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
     })();
   </script>
+  <!-- The winter look's one off switch: set content to "off" and deploy the web app. -->
+  <meta name="chessever-season" content="on">
   <script id="chessever-holiday">
     // The holiday strip's phase, decided before the first paint with the
     // same dates and dismissal key as lib/web/holiday_strip.dart. While it
@@ -69,6 +71,8 @@
       var phase = now < Date.UTC(2026, 11, 1) ? null
         : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
         : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+      var season = document.querySelector('meta[name="chessever-season"]');
+      if (season && season.content === 'off') phase = null;
       try {
         if (localStorage.getItem('chessever:holiday-strip:2026:dismissed') === '1') phase = null;
       } catch (e) {}
@@ -1110,6 +1114,7 @@
       <span class="site-season__lights site-season__lights--right"></span>
     </span>
     <button type="button" class="site-season__close" aria-label="Dismiss holiday offer">×</button>
+    <span class="site-season__midnight" hidden><span class="site-season__clock" aria-hidden="true"></span><span role="status"></span></span>
   </template>
   <template id="holiday-sale">
     <div class="site-season site-season--sale" role="region" aria-label="Holiday offers">
@@ -1133,6 +1138,27 @@
     </a>
   </template>
   <script>
+    // What the strip says at one moment, in the visitor's own time: the
+    // greeting (New Year from December 29, as newYearLookOn in
+    // lib/web/holiday_strip.dart), and around midnight on New Year's Eve a
+    // chess clock running out for the old year. `next` is when to ask again.
+    function seasonMoment(now) {
+      const midnight = +new Date(2027, 0, 1);
+      const newYear = +new Date(2026, 11, 29);
+      const left = midnight - now;
+      const moment = { greeting: now < newYear ? 'Happy Holidays' : 'Happy New Year' };
+      if (now < newYear) moment.next = newYear - now;
+      else if (left > 60000) moment.next = left - 60000;
+      else if (left > 0) {
+        const seconds = Math.ceil(left / 1000);
+        moment.clock = `2026  ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        moment.next = left - (seconds - 1) * 1000;
+      } else if (left > -60000) {
+        moment.news = 'The flag falls on 2026. Happy New Year!';
+        moment.next = left + 60000;
+      }
+      return moment;
+    }
     for (const name of ['holiday-sale', 'holiday-gift']) {
       customElements.define(name, class extends HTMLElement {
         constructor() {
@@ -1152,6 +1178,29 @@
           const show = () => { for (const part of parts) part.hidden = false; };
           sheet.addEventListener('load', show, { once: true });
           sheet.addEventListener('error', show, { once: true });
+        }
+        connectedCallback() {
+          const root = this.shadowRoot;
+          const strip = root.querySelector('.site-season');
+          const midnight = root.querySelector('.site-season__midnight');
+          const [clock, news] = midnight.children;
+          strip.append(midnight);
+          const tick = () => {
+            const moment = seasonMoment(Date.now());
+            root.querySelector('.site-season__greeting').firstChild.data = moment.greeting;
+            const now = Boolean(moment.clock || moment.news);
+            strip.classList.toggle('site-season--midnight', now);
+            strip.classList.toggle('site-season--struck', Boolean(moment.news));
+            midnight.hidden = !now;
+            clock.textContent = moment.clock ?? '';
+            news.textContent = moment.news ?? '';
+            // Browser timeouts use signed 32-bit milliseconds.
+            if (moment.next) this.seasonTimer = setTimeout(tick, Math.min(moment.next, 2 ** 31 - 1));
+          };
+          tick();
+        }
+        disconnectedCallback() {
+          clearTimeout(this.seasonTimer);
         }
       });
     }

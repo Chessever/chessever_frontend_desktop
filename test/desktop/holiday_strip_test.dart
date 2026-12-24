@@ -39,4 +39,15 @@ void main() {
       expect(isInAppHolidayStripLink(Uri.parse(href)), isFalse, reason: href);
     }
   });
+
+  test('the winter look turns to New Year by date and ends by itself', () {
+    // Local times: the look follows the visitor's own calendar.
+    expect(newYearLookOn(DateTime(2026, 12, 28, 23, 59)), isFalse);
+    expect(newYearLookOn(DateTime(2026, 12, 29)), isTrue);
+    expect(newYearLookOn(DateTime(2027, 1, 3)), isTrue);
+    expect(seasonLookOn(DateTime(2026, 12, 23)), isTrue);
+    final over = DateTime.parse('2027-01-07T23:59:00-06:00');
+    expect(seasonLookOn(over), isFalse);
+    expect(newYearLookOn(over), isFalse);
+  });
 }
