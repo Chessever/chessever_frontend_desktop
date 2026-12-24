@@ -14,10 +14,8 @@ DateTime _useClock({bool countdown = false}) {
     void schedule() {
       final current = DateTime.now().toUtc();
       if (!current.isBefore(_end)) return;
-      final next =
-          current.isBefore(HolidayPhase.saleEnd) ? HolidayPhase.saleEnd : _end;
       timer = Timer(
-        countdown ? const Duration(seconds: 1) : next.difference(current),
+        countdown ? const Duration(seconds: 1) : _end.difference(current),
         () {
           tick();
           schedule();
@@ -196,63 +194,18 @@ class _PrizeHeader extends HookWidget {
   }
 }
 
-class _Offer extends HookConsumerWidget {
-  const _Offer();
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final copied = useState(false);
-    if (HolidayPhase.at(_useClock()) != HolidayPhase.sale) {
-      return const SizedBox.shrink();
-    }
-    final annual = ref.watch(sitePremiumPricesProvider).valueOrNull?.annual;
-    final price =
-        annual == null
-            ? ''
-            : ' · USD ${SitePremiumPrices.holidayPrice(annual).toStringAsFixed(2)}';
-    final auto = ref.watch(saleAppliedAtCheckoutProvider);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: SettingsGroup(
-        children: [
-          SettingsRow(
-            label: '27% off your first annual payment$price',
-            description:
-                auto
-                    ? 'Discount applied at checkout.'
-                    : 'Enter HOLIDAYS27 at checkout before Jan 1, 05:59 UTC.',
-            stacked: true,
-            below: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                if (!auto)
-                  DesktopDialogButton(
-                    label: copied.value ? 'Copied' : 'Copy HOLIDAYS27',
-                    onPress: () async {
-                      await Clipboard.setData(
-                        const ClipboardData(text: HolidayPhase.saleCode),
-                      );
-                      if (context.mounted) copied.value = true;
-                    },
-                  ),
-                DesktopDialogButton(
-                  label: 'Get Premium',
-                  onPress:
-                      () => unawaited(
-                        openDesktopWebLocation(
-                          SitePage.premium.webAppUri,
-                          ProviderScope.containerOf(context, listen: false),
-                        ),
-                      ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// Preview only. Never merge these rows into the server totals or winners.
+const _examples = [
+  ('knight_owl', 2),
+  ('quiet_gambit', 2),
+  ('rook_runner', 2),
+  ('bishop_pair', 2),
+  ('pawn_pilot', 1),
+  ('castle_early', 1),
+  ('tempo_seeker', 1),
+  ('file_opener', 1),
+  ('last_rank', 1),
+];
 
 class _Board extends HookConsumerWidget {
   const _Board({super.key, required this.owner});
@@ -281,7 +234,6 @@ class _Board extends HookConsumerWidget {
           ),
           const SizedBox(height: 20),
         ],
-        const _Offer(),
         ref
             .watch(provider)
             .when(
@@ -377,7 +329,20 @@ class _Board extends HookConsumerWidget {
                     const SizedBox(height: 12),
                     SettingsGroup(
                       children: [
-                        if (total == 0)
+                        if (total == 0 && !closed && !published) ...[
+                          const SettingsRow(
+                            label: 'Sample leaderboard',
+                            description:
+                                'These fictional players disappear when the first qualifying referral arrives. They cannot win prizes.',
+                          ),
+                          const _Standing(null),
+                          for (final (index, example) in _examples.indexed)
+                            _Standing({
+                              'rank': index + 1,
+                              'handle': example.$1,
+                              'score': example.$2,
+                            }),
+                        ] else if (total == 0)
                           const SettingsRow(
                             label: 'No qualifying referrals yet',
                           )
