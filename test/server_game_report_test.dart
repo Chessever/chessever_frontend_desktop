@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/server_game_report.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -270,31 +271,64 @@ void main() {
     );
   });
 
-  group('the poll delay', () {
-    test('is short while the job is young, then the usual two seconds', () {
-      const fast = Duration(milliseconds: 750);
-      const slow = Duration(seconds: 2);
+  group('waiting for the report', () {
+    /// Runs one report whose status requests are answered by [polls] in turn.
+    Object? outcomeOf(List<Future<http.Response> Function()> polls) {
+      Object? outcome;
+      fakeAsync((async) {
+        var poll = 0;
+        final client = ServerGameReportClient(
+          accessToken: () => 'token',
+          baseUrl: 'https://reports.test',
+          httpClient: MockClient((request) async {
+            if (request.method == 'POST') {
+              return http.Response('{"id":"job","status":"queued"}', 202);
+            }
+            if (request.url.path.endsWith('/result')) {
+              return http.Response.bytes(utf8.encode(jsonEncode(payload)), 200);
+            }
+            return polls[poll++]();
+          }),
+        );
+        client
+            .analyze(game)
+            .then<void>(
+              (report) => outcome = report,
+              onError: (Object error) => outcome = error,
+            );
+        async.elapse(const Duration(minutes: 1));
+      });
+      return outcome;
+    }
 
-      expect(ServerGameReportClient.pollDelay(Duration.zero), fast);
+    Future<http.Response> done() async =>
+        http.Response('{"id":"job","status":"succeeded"}', 200);
+    Future<http.Response> dropped() async =>
+        throw http.ClientException('connection lost');
+    Future<http.Response> overloaded() async => http.Response('', 503);
+    Future<http.Response> silent() => Completer<http.Response>().future;
+
+    test('goes on after dropped, refused and lost status requests', () {
       expect(
-        ServerGameReportClient.pollDelay(const Duration(seconds: 5)),
-        fast,
+        outcomeOf([dropped, overloaded, silent, dropped, done]),
+        isA<GameAnalysisReport>(),
       );
+    });
+
+    test('gives up when the server stays away, and at once on a refusal', () {
+      expect(outcomeOf(List.filled(5, dropped)), isA<http.ClientException>());
       expect(
-        ServerGameReportClient.pollDelay(
-          const Duration(seconds: 19, milliseconds: 999),
-        ),
-        fast,
+        outcomeOf([() async => http.Response('{"error":"not_found"}', 404)]),
+        isA<ServerGameReportException>(),
       );
-      expect(
-        ServerGameReportClient.pollDelay(const Duration(seconds: 20)),
-        slow,
-      );
-      expect(
-        ServerGameReportClient.pollDelay(const Duration(minutes: 5)),
-        slow,
-      );
-      expect(ServerGameReportClient.pollInterval, slow);
+    });
+
+    test('asks often while the report is young', () {
+      Duration at(int seconds) =>
+          ServerGameReportClient.pollDelay(Duration(seconds: seconds));
+      expect(at(0), lessThan(const Duration(milliseconds: 500)));
+      expect(at(5), at(0));
+      expect(at(120), greaterThan(at(20)));
     });
   });
 }

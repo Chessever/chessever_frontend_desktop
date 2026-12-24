@@ -42,6 +42,8 @@ Never copy these four, which share a name with the phone's but have diverged; po
 
 `lib/desktop/reports/report_time_control_bonus.dart` is the phone's `lib/utils/time_control_bonus.dart` apart from header, import and formatting; port changes both ways.
 
+`lib/utils/report_progress_pace.dart` holds the same numbers and curve as the phone's `lib/screens/chessboard/game_review/game_report_progress.dart`; change both together.
+
 ## On-demand docs (read before working in the area)
 
 - chessever.com repo ownership, parity, deploy: `docs/agents/web.md`
