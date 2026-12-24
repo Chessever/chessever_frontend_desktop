@@ -132,6 +132,15 @@ async function serveApex(request, url, env, ctx) {
   }
   // First-party Learn tutorial, including the byte-range requests used by video players.
   if (path === '/videos/learn/favorite-player-news.mp4') return serveAsset(request, env);
+  // Both frames and their monthly data are app assets, including JSON
+  // requests without a document Accept header. Let the edge compress them.
+  if (path.startsWith('/rankings-history/')) {
+    const response = await serveAsset(request, env);
+    if (response.ok || response.status === 304) {
+      response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+    }
+    return response;
+  }
   if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
       path.startsWith('/_rankings/') || path === '/_img' ||
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
@@ -376,7 +385,8 @@ async function serveAppDocument(request, url, env, ctx) {
   // header from the edge too; a cold one gets the name from the address.
   const playerHead = player && !crawler && globalThis.caches?.default
     ? { head: playerFallbackHead(player), markup: '' } : undefined;
-  const document = country ? cachedPageHead('country', country.source,
+  const document = page?.history ? loadPageDocument(null, publicPage)
+    : country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
     : player ? (crawler ? loadPlayerDocument(env.RANKINGS_SITE, player, false)

@@ -19,6 +19,8 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart'
     show openDesktopWebLocation;
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/mandatory_update_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
 import 'package:chessever/repository/authentication/auth_repository.dart';
@@ -212,6 +214,9 @@ class DesktopAuthGate extends HookConsumerWidget {
         if (kIsWeb) {
           return MandatoryUpdateGate(
             child: HolidayStripLayout(
+              hidden:
+                  isCompactWebLayout(context) &&
+                  ref.watch(activeRankingsFocusProvider),
               modalDepth: DesktopGuestGateObserver.instance.modalDepth,
               // Premium and Gift Premium open in place, as the sidebar's
               // Premium entry does, instead of reloading the whole app.

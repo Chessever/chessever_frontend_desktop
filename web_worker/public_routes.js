@@ -13,6 +13,7 @@ const WORKSPACE_PAGES = new Set([
   '/', '/home', '/events', '/analysis', '/games/search', '/collections',
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
+  '/rankings/time-machine', '/rankings/game',
   '/auxnews', '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',

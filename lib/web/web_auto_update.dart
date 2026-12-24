@@ -211,7 +211,9 @@ String? _pageOf(WebOpenTab tab, {bool view = true}) {
       return event == null ? null : 'event ${event.slug}';
     case TabKind.rankings when whole:
       final rankings = parseRankingsLocation(uri);
-      return rankings == null || rankings.page == RankingsPage.memorial
+      return rankings == null ||
+              rankings.page == RankingsPage.memorial ||
+              rankings.page.isHistory
           ? null
           : 'rankings';
     case TabKind.news when whole:

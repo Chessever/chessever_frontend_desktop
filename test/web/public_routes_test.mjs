@@ -46,6 +46,18 @@ test('document routes run the Worker first on app and staging within the route l
   }
 });
 
+test('history data revalidates with the asset binding, including missing files', async () => {
+  const env = environment({ assets: req => new Response(null, {
+    status: new URL(req.url).pathname.endsWith('/missing.json') ? 404 : 304,
+    headers: { ETag: '"monthly"' },
+  }) });
+  const data = await worker.fetch(request('/rankings-history/players.json'), env);
+  assert.equal(data.status, 304);
+  assert.equal(data.headers.get('etag'), '"monthly"');
+  assert.match(data.headers.get('cache-control'), /must-revalidate/);
+  assert.equal((await worker.fetch(request('/rankings-history/missing.json'), env)).status, 404);
+});
+
 test('Home redirects in one hop and advertises the final canonical on both hosts', async () => {
   for (const method of ['GET', 'HEAD']) {
     for (const origin of [apex, app]) {
