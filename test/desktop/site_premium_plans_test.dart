@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/site_pages/content/premium.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
@@ -46,6 +47,7 @@ void main() {
     bool saleApplied = false,
     StoreRatings ratings = (ios: null, android: null),
     ValueNotifier<bool>? visible,
+    PremiumTrial? trial,
   }) async {
     final opened = <Uri>[];
     tester.view.devicePixelRatio = 1;
@@ -62,6 +64,10 @@ void main() {
             (_) async => inventory == null ? 91 : await inventory(),
           ),
           storeRatingsProvider.overrideWith((_) async => ratings),
+          premiumTrialProvider.overrideWith(
+            (ref) async =>
+                ref.watch(premiumTrialRefusedProvider).isEmpty ? trial : null,
+          ),
           saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
           if (checkout != null)
             sitePremiumCheckoutProvider.overrideWithValue(checkout),
@@ -139,6 +145,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('A trial is bought as shown, or not at all', (t) async {
+    const trial = PremiumTrial(monthlyDays: 3, annualDays: 7, confirmed: true);
+    final checkout = _Checkout();
+    await show(t, const Size(390, 760), checkout: checkout, trial: trial);
+    Map<String, Object?> granting(int days) => {
+      'url': _Checkout.destination,
+      'trial_days': days,
+    };
+    checkout.reply = granting(7);
+    Object? asked() =>
+        (jsonDecode(checkout.requests.last.body) as Map)['expected_trial_days'];
+    await buy(t);
+    expect(asked(), 7);
+    // The tab is leaving for Stripe: another click must not open a second
+    // checkout. The button returns only if the page is still here later.
+    expect(find.byType(WebPremiumCheckoutButton), findsNothing);
+    await t.tap(find.text('Opening checkout…'));
+    expect(checkout.requests, hasLength(1));
+    await t.pump(const Duration(seconds: 21));
+    checkout.reply = granting(3);
+    await tap(t, 'Monthly');
+    await buy(t);
+    expect(asked(), 3);
+    expect(checkout.opened, hasLength(2));
+    await t.pump(const Duration(seconds: 21));
+
+    // The server knows better: nothing opens, and the plain price returns.
+    checkout
+      ..status = 409
+      ..reply = {'error': 'trial_unavailable', 'message': 'Already used.'};
+    await buy(t);
+    expect(checkout.opened, hasLength(2));
+    expect(find.textContaining('You were not charged'), findsOneWidget);
+    checkout
+      ..status = 200
+      ..reply = null;
+    await buy(t);
+    expect(asked(), isNull);
+    expect(checkout.opened, hasLength(3));
+  });
 
   testWidgets('Sold-out Lifetime seats disable only that purchase', (t) async {
     final checkout = _Checkout();
@@ -239,7 +286,7 @@ void main() {
           'interval': plan.key,
           'return_to': 'web',
           'currency': 'usd',
-          'cancel_url': 'https://chessever.com/premium',
+          'cancel_url': 'https://chessever.com/premium?checkout=canceled',
           if (plan.key != 'lifetime') 'promo_code': 'holidays27',
         });
         expect(checkout.opened.single.toString(), _Checkout.destination);

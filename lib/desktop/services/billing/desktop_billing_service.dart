@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/web_premium_navigation.dart';
 import 'package:flutter/foundation.dart'
     show debugPrint, immutable, kDebugMode, kIsWeb, visibleForTesting;
@@ -55,7 +57,13 @@ class DesktopBillingService {
        _appStoreOverride = appStore,
        _web = web;
 
-  static final DesktopBillingService instance = DesktopBillingService._();
+  static DesktopBillingService _instance = DesktopBillingService._();
+  static DesktopBillingService get instance => _instance;
+
+  /// Stands in for the live service, so no test can reach a real checkout.
+  @visibleForTesting
+  static set debugInstance(DesktopBillingService? value) =>
+      _instance = value ?? DesktopBillingService._();
   final http.Client _http;
   final Future<Session?> Function({required bool forceRefresh})?
   _activeSessionOverride;
@@ -137,12 +145,13 @@ class DesktopBillingService {
     return checkout.authToken;
   }
 
-  /// Creates checkout without opening the browser. Callers that advertised
-  /// a trial compare [DesktopCheckoutSession.trialDays] before
-  /// calling [launchCheckoutUrl] and [pollAfterCheckout].
+  /// Creates checkout without opening the browser. [trialDays] is the trial
+  /// the caller showed: checkout grants exactly that or throws
+  /// [PremiumTrialRefused], and never bills at once instead.
   Future<DesktopCheckoutSession> createCheckoutSession({
     required int tier,
     required String interval,
+    int trialDays = 0,
   }) async {
     if (_usesAppStore) {
       throw StateError('Use Apple in-app purchases in this edition.');
@@ -161,6 +170,7 @@ class DesktopBillingService {
       authToken: session.accessToken,
       tier: tier,
       interval: interval,
+      trialDays: trialDays,
     );
   }
 
@@ -179,28 +189,42 @@ class DesktopBillingService {
     }
   }
 
-  /// Whether the signed-in user may still be offered the free trial.
-  ///
-  /// Returns null if signed out or the probe fails. Checkout determines
-  /// the actual trial duration for each subscription.
-  Future<bool?> fetchTrialEligibility() async {
-    final session = await _activeSession(forceRefresh: false);
-    if (session == null) return null;
+  /// The trial this reader may be shown. Null when there is none, when the
+  /// account does not qualify, and when the server cannot tell.
+  Future<PremiumTrial?> fetchPremiumTrial({required bool signedIn}) async {
     try {
-      final resp = await _http.get(
-        Uri.parse('$_baseUrl/stripe-checkout'),
-        headers: <String, String>{
-          'authorization': 'Bearer ${session.accessToken}',
-          'accept': 'application/json',
-        },
-      );
-      if (resp.statusCode != 200) return null;
-      final body = jsonDecode(resp.body) as Map<String, dynamic>?;
-      final eligible = body?['trial_eligible'];
-      return eligible is bool ? eligible : null;
+      final body = await _readTrial(signedIn: signedIn);
+      return PremiumTrial.fromAnswer(body, signedIn: signedIn);
     } on Object {
       return null;
     }
+  }
+
+  /// Why the trial this account just started was ended, if it was.
+  Future<String?> fetchTrialDecline() async {
+    try {
+      final body = await _readTrial(signedIn: true);
+      final reason = body is Map ? body['trial_declined'] : null;
+      return reason is String ? reason : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<Object?> _readTrial({required bool signedIn}) async {
+    final session = signedIn ? await _activeSession(forceRefresh: false) : null;
+    if (signedIn && session == null) return null;
+    final resp = await _http
+        .get(
+          Uri.parse('$_baseUrl/stripe-checkout${signedIn ? '' : '?offer=1'}'),
+          headers: <String, String>{
+            if (session != null)
+              'authorization': 'Bearer ${session.accessToken}',
+            'accept': 'application/json',
+          },
+        )
+        .timeout(const Duration(seconds: 8));
+    return resp.statusCode == 200 ? jsonDecode(resp.body) : null;
   }
 
   /// Bounded entitlement poll using a known auth token, for callers that
@@ -254,10 +278,31 @@ class DesktopBillingService {
     return session;
   }
 
+  /// Where Stripe sends a desktop buyer: a page of ours that opens the app.
+  /// A bare app link would leave them on Stripe's page if the browser asks
+  /// first or blocks it. A development build has no such page, so it keeps
+  /// its own link.
+  static Map<String, String> desktopReturnUrls({bool? release}) {
+    const identity = DesktopBuildIdentity.current;
+    const session = 'session_id={CHECKOUT_SESSION_ID}';
+    if (!(release ?? identity.isRelease)) {
+      return {
+        'success_url': '${identity.urlScheme}://billing/success?$session',
+        'cancel_url': '${identity.urlScheme}://billing/cancel',
+      };
+    }
+    const page = 'https://chessever.com/thank-you';
+    return {
+      'success_url': '$page?$session&return_to=app',
+      'cancel_url': '$page?canceled=1&return_to=app',
+    };
+  }
+
   Future<DesktopCheckoutSession> _createCheckoutSession({
     required String authToken,
     required int tier,
     required String interval,
+    required int trialDays,
   }) async {
     // Same-origin website proxy checks the signed pricing cookie and Lifetime
     // inventory. Never send browser users to a desktop callback.
@@ -273,6 +318,8 @@ class DesktopBillingService {
         if (!_web) 'tier': tier,
         'interval': interval,
         'return_to': _web ? 'web' : 'desktop',
+        if (!_web) ...desktopReturnUrls(),
+        if (trialDays > 0) 'expected_trial_days': trialDays,
       }),
     );
     if (resp.statusCode != 200) {
@@ -282,6 +329,8 @@ class DesktopBillingService {
       } on FormatException {
         // Gateways can return an HTML error instead of the function's JSON.
       }
+      final refused = PremiumTrialRefused.fromAnswer(resp.statusCode, failure);
+      if (refused != null) throw refused;
       if (_web &&
           interval == 'lifetime' &&
           (resp.statusCode == 409 || resp.statusCode == 503)) {
@@ -300,10 +349,11 @@ class DesktopBillingService {
     final url = body['url'] as String?;
     if (url == null) throw StateError('checkout response missing a Stripe url');
     premiumCheckoutUri(url);
-    final trialDays = body['trial_days'];
+    final granted = body['trial_days'];
+    requirePromisedTrial(trialDays, granted);
     return DesktopCheckoutSession(
       url: url,
-      trialDays: trialDays is num ? trialDays.toInt() : 0,
+      trialDays: granted is num ? granted.toInt() : 0,
       authToken: authToken,
     );
   }
@@ -353,9 +403,7 @@ class DesktopBillingService {
 
 /// A Stripe Checkout Session the desktop created but has not opened yet.
 ///
-/// `trialDays` is what THIS purchase was granted (0 when the account already
-/// used its trial). Callers that advertised a trial compare first and let
-/// the user confirm the changed terms — an unused session simply expires.
+/// `trialDays` is what THIS purchase was granted, 0 without a trial.
 @immutable
 class DesktopCheckoutSession {
   const DesktopCheckoutSession({

@@ -6,9 +6,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/local_chess_file_access.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/utils/host_platform.dart';
+
+/// A return from Stripe that this build answers. Windows and Linux deliver it
+/// by starting the app again, so it must reach the window that is already
+/// open; otherwise a paid reader ends up with a second ChessEver.
+bool isDesktopBillingReturn(Uri uri) =>
+    uri.scheme == DesktopBuildIdentity.current.urlScheme &&
+    uri.host == 'billing' &&
+    const {
+      '/success',
+      '/cancel',
+      '/portal-return',
+      '/collection-success',
+      '/collection-cancel',
+    }.contains(uri.path);
 
 class DesktopFileOpenService {
   DesktopFileOpenService._();
@@ -187,7 +202,9 @@ class DesktopFileOpenService {
   static List<Uri> _attachmentArguments(Iterable<String> arguments) => [
     for (final arg in arguments)
       if (Uri.tryParse(arg) case final Uri uri)
-        if (desktopAttachmentLocation(uri) != null) uri,
+        if (desktopAttachmentLocation(uri) != null ||
+            isDesktopBillingReturn(uri))
+          uri,
   ];
 
   @visibleForTesting

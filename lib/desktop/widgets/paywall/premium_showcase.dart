@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -51,7 +52,7 @@ class PremiumTone {
     required this.deal,
   });
 
-  /// The dark theme, and a paywall's picture in either theme.
+  /// The dark theme, and a paywall's picture or the welcome in either theme.
   static const scene = PremiumTone(
     accent: Color(0xFF2CC4F2),
     onAccent: Color(0xFF06202B),
@@ -419,12 +420,26 @@ class _BenefitPreview extends StatelessWidget {
         ),
       ],
     ),
-    PremiumBenefit.openings => PremiumMoveBars(
-      tone: tone,
-      bars: [
-        const PremiumMoveBar('e4', 52, 37),
-        const PremiumMoveBar('d4', 31, 55),
-        if (large) const PremiumMoveBar('Nf3', 43, 46),
+    PremiumBenefit.openings => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        // One player's results, which are nothing like everyone's.
+        Text(
+          'In Javokhir Sindarov’s games',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: _small,
+        ),
+        PremiumMoveBars(
+          tone: tone,
+          gap: large ? 6 : 4,
+          bars: [
+            const PremiumMoveBar('e4', 52, 37),
+            const PremiumMoveBar('d4', 31, 55),
+            if (large) const PremiumMoveBar('Nf3', 43, 46),
+          ],
+        ),
       ],
     ),
     PremiumBenefit.preparation => Column(
@@ -896,12 +911,34 @@ class PremiumQuote {
     required this.regular,
     required this.money,
     bool sale = false,
+    this.trial,
+    this.now,
+    this.codeToEnter,
   }) : discounted = sale && interval != 'lifetime';
 
   final String interval;
   final double regular;
   final String Function(double amount) money;
   final bool discounted;
+
+  /// The free trial this reader may be shown, counted from [now].
+  final PremiumTrial? trial;
+  final DateTime? now;
+
+  /// The code the reader has to type at checkout to pay [price], if checkout
+  /// does not apply it. Without it the first payment is [regular].
+  final String? codeToEnter;
+
+  int get trialDays => now == null ? 0 : trial?.daysFor(interval) ?? 0;
+
+  /// Stands over the price during a trial offer.
+  String? get lead => trialDays == 0 ? null : trial!.lead(interval);
+
+  /// The button's words for [plan], such as "Annual".
+  String action(String plan) =>
+      trialDays == 0
+          ? 'Get $plan for $price'
+          : trial!.action(interval, plan: plan);
 
   double get charge =>
       discounted ? SitePremiumPrices.holidayPrice(regular) : regular;
@@ -919,7 +956,15 @@ class PremiumQuote {
   };
 
   String get terms =>
-      interval == 'lifetime'
+      trialDays > 0
+          ? trial!.terms(
+            interval,
+            first: price,
+            regular: money(regular),
+            now: now!,
+            codeToEnter: discounted ? codeToEnter : null,
+          )
+          : interval == 'lifetime'
           ? 'One payment. Final sale.'
           : discounted
           ? 'Then ${money(regular)}/$_period. Cancel anytime.'
@@ -945,6 +990,20 @@ class PremiumPrice extends StatelessWidget {
     crossAxisAlignment:
         centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
     children: [
+      if (quote.lead case final lead?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            lead,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            style: TextStyle(
+              color: tone.ink,
+              fontSize: 19,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
       FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(

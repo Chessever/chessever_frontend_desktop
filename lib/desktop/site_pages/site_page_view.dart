@@ -469,13 +469,14 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
         premiumPlans:
             (_) => Consumer(
               builder: (_, ref, _) {
-                final interval =
-                    _siteLocation(ref)?.queryParameters['interval'];
+                final query = _siteLocation(ref)?.queryParameters;
+                final interval = query?['interval'];
                 return SitePremiumPlans(
                   key: ValueKey(interval),
                   document: document,
                   onLink: _openHref,
                   initialInterval: interval,
+                  canceled: query?['checkout'] == 'canceled',
                 );
               },
             ),
