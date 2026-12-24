@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
-import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/panes/tournaments_pane.dart'
+    show HomeEventSliverGrid;
 
 import 'dart:async';
 
@@ -13,14 +14,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/game_list_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/desktop/utils/game_date_groups.dart';
 import 'package:chessever/desktop/widgets/desktop_game_section_heading.dart';
-import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_filter_dialog.dart';
-import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_player_card.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
@@ -36,16 +34,12 @@ import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
-import 'package:chessever/desktop/widgets/motion_card.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
-import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/providers/event_favorite_players_provider.dart';
-import 'package:chessever/providers/favorite_events_provider.dart';
 
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/countrymen/provider/countrymen_combined_games_provider.dart';
@@ -60,10 +54,6 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_vi
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
-import 'package:chessever/desktop/widgets/live_indicator.dart';
-import 'package:chessever/desktop/state/live_event_ids.dart';
-
-import '../widgets/motion_translate.dart';
 
 /// Desktop Countrymen pane.
 ///
@@ -742,206 +732,27 @@ class _CountrymenEventsListState extends ConsumerState<_CountrymenEventsList> {
     final liveEventIds =
         ref.watch(liveGroupBroadcastIdsProvider).valueOrNull ??
         const <String>[];
-    final events = widget.state.events;
     return ListKeyboardScrollFocus(
       controller: _scrollController,
       step: 80,
-      child: ListView.builder(
+      child: CustomScrollView(
         controller: _scrollController,
         physics: const DesktopScrollPhysics(),
-        padding: PageGrid.sides(context, bottom: 24),
-        itemCount: events.length + (widget.state.isLoading ? 1 : 0),
-        itemBuilder: (context, i) {
-          if (i >= events.length) return const _InlineLoader();
-          final card = GroupEventCardModel.fromGroupBroadcast(
-            events[i],
-            liveEventIds,
-          );
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _CountryEventTile(event: card),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _CountryEventTile extends ConsumerStatefulWidget {
-  const _CountryEventTile({required this.event});
-
-  final GroupEventCardModel event;
-
-  @override
-  ConsumerState<_CountryEventTile> createState() => _CountryEventTileState();
-}
-
-class _CountryEventTileState extends ConsumerState<_CountryEventTile> {
-  bool _hovered = false;
-
-  void _open() {
-    setActiveTournament(ref, widget.event);
-  }
-
-  Future<void> _toggleFavorite() async {
-    if (needsWebAccount &&
-        (!await requestVisitorGate(context, VisitorGateAction.favoriteEvent) ||
-            !mounted)) {
-      return;
-    }
-    final event = widget.event;
-    await ref
-        .read(favoriteEventsProvider.notifier)
-        .toggleFavorite(
-          eventId: event.id,
-          eventName: event.title,
-          timeControl: event.timeControl,
-          maxAvgElo: event.maxAvgElo > 0 ? event.maxAvgElo : null,
-          dates: event.dates.isNotEmpty ? event.dates : null,
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final event = widget.event;
-    final live = watchIsEventLive(
-      ref,
-      isLiveCategory: event.tourEventCategory == TourEventCategory.live,
-      eventIds: [event.id],
-    );
-    final isStarred = ref.watch(isEventFavoritedProvider(event.id));
-    final favoritePlayers =
-        isStarred
-            ? const EventFavoritePlayers.empty()
-            : ref.watch(eventFavoritePlayersProvider(event.id)).valueOrNull ??
-                const EventFavoritePlayers.empty();
-
-    return DesktopEventContextMenu(
-      event: event,
-      onOpen: _open,
-      child: ClickCursor(
-        child: MouseRegion(
-          onEnter: (_) {
-            if (!scrollHoverSuppressed && !_hovered) {
-              setState(() => _hovered = true);
-            }
-          },
-          onHover: (_) {
-            if (!scrollHoverSuppressed && !_hovered) {
-              setState(() => _hovered = true);
-            }
-          },
-          onExit: (_) {
-            if (_hovered) setState(() => _hovered = false);
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _open,
-            child: MotionCard(
-              borderRadius: 9,
-              // Same 140 ms ease as MotionCard's shadow so the fill, edge
-              // and shadow arrive together.
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color:
-                      _hovered
-                          ? context.chessColors.hover
-                          : context.chessColors.panel,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color:
-                        _hovered
-                            ? context.chessColors.accent.withValues(alpha: 0.32)
-                            : context.chessColors.divider,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 54,
-                      height: 54,
-                      decoration: BoxDecoration(
-                        color: context.chessColors.hover,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: context.chessColors.divider),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        live
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.emoji_events_outlined,
-                        color: context.chessColors.accent,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            event.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.chessColors.foreground,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              if (live)
-                                const LiveIndicator.chip(fontSize: 10.5)
-                              else
-                                _MiniChip(
-                                  icon: Icons.calendar_today_rounded,
-                                  label: event.dates,
-                                  color: context.chessColors.secondary,
-                                ),
-                              if (event.timeControl.isNotEmpty)
-                                _MiniChip(
-                                  icon: Icons.timer_outlined,
-                                  label: event.timeControl,
-                                ),
-                              if (event.maxAvgElo > 0)
-                                _MiniChip(
-                                  icon: Icons.equalizer_rounded,
-                                  label: 'Ø ${event.maxAvgElo}',
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    if (!isStarred && favoritePlayers.hasFavorites) ...[
-                      _FavoritePlayersHeart(count: favoritePlayers.count),
-                      const SizedBox(width: 8),
-                    ],
-                    _FavoriteStarButton(
-                      active: isStarred,
-                      onTap: () => unawaited(_toggleFavorite()),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: context.chessColors.metadata,
-                    ),
-                  ],
-                ),
-              ),
+        slivers: [
+          SliverPadding(
+            padding: PageGrid.sides(context),
+            sliver: HomeEventSliverGrid(
+              events: [
+                for (final event in widget.state.events)
+                  GroupEventCardModel.fromGroupBroadcast(event, liveEventIds),
+              ],
+              onOpen: (event) => setActiveTournament(ref, event),
             ),
           ),
-        ),
+          if (widget.state.isLoading)
+            const SliverToBoxAdapter(child: _InlineLoader()),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }
@@ -1141,141 +952,6 @@ class _CountrymenPlayersListState
           if (widget.state.isLoading)
             const SliverToBoxAdapter(child: _InlineLoader()),
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
-        ],
-      ),
-    );
-  }
-}
-
-class _FavoriteStarButton extends StatefulWidget {
-  const _FavoriteStarButton({required this.active, required this.onTap});
-
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  State<_FavoriteStarButton> createState() => _FavoriteStarButtonState();
-}
-
-class _FavoriteStarButtonState extends State<_FavoriteStarButton> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClickCursor(
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit:
-            (_) => setState(() {
-              _hovered = false;
-              _pressed = false;
-            }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          child: SingleMotionBuilder(
-            value: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
-            motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
-            builder:
-                (context, scale, child) =>
-                    MotionScale(scale: scale, child: child),
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(
-                widget.active
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                size: 18,
-                color:
-                    widget.active
-                        ? context.chessColors.accent
-                        : context.chessColors.secondary,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FavoritePlayersHeart extends StatelessWidget {
-  const _FavoritePlayersHeart({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-      decoration: BoxDecoration(
-        color: context.chessColors.error.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: context.chessColors.error.withValues(alpha: 0.34),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.favorite_rounded,
-            color: context.chessColors.error,
-            size: 13,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            '$count',
-            style: TextStyle(
-              color: context.chessColors.error,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniChip extends StatelessWidget {
-  const _MiniChip({required this.label, this.icon, this.color});
-
-  final String label;
-  final IconData? icon;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = this.color ?? context.chessColors.secondary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.chessColors.hover,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: context.chessColors.divider),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 10, color: color),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
         ],
       ),
     );

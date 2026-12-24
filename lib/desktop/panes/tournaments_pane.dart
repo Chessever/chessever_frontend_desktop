@@ -3078,6 +3078,62 @@ class _TournamentEventGrid extends StatelessWidget {
   }
 }
 
+/// Home's event cards for another page's list, in Home's own columns.
+class HomeEventSliverGrid extends StatelessWidget {
+  const HomeEventSliverGrid({
+    super.key,
+    required this.events,
+    required this.onOpen,
+  });
+
+  final List<GroupEventCardModel> events;
+  final ValueChanged<GroupEventCardModel> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = isCompactWebLayout(context);
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        final columns =
+            compact
+                ? calculateCompactTournamentEventGridColumns(width)
+                : calculateTournamentEventGridColumns(width);
+        Widget tile(BuildContext context, int i) => _TournamentRowTile(
+          key: ValueKey(events[i].id),
+          tournament: events[i],
+          selected: false,
+          loading: false,
+          width: tournamentEventGridCardWidth(width: width, columns: columns),
+          onTap: () => onOpen(events[i]),
+        );
+        if (compact) {
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: kCompactEventGridSpacing,
+              crossAxisSpacing: kCompactEventGridSpacing,
+              mainAxisExtent: _compactEventCardHeight(context),
+            ),
+            itemCount: events.length,
+            itemBuilder: tile,
+          );
+        }
+        return SliverList.builder(
+          itemCount: _EventRow.countFor(events.length, columns),
+          itemBuilder:
+              (context, row) => _EventRow(
+                row: row,
+                columns: columns,
+                itemCount: events.length,
+                itemBuilder: tile,
+              ),
+        );
+      },
+    );
+  }
+}
+
 /// One row of Home's event cards, as tall as its longest name needs.
 class _EventRow extends StatelessWidget {
   const _EventRow({
@@ -3123,6 +3179,7 @@ class _EventRow extends StatelessWidget {
 
 class _TournamentRowTile extends StatefulWidget {
   const _TournamentRowTile({
+    super.key,
     required this.tournament,
     required this.selected,
     required this.loading,
