@@ -8,6 +8,8 @@
 /// surface is a Library widget; nothing here draws its own chrome.
 library;
 
+import 'package:chessever/desktop/state/collections_covers.dart';
+import 'package:chessever/desktop/widgets/collections/collection_cover_card.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 
@@ -225,6 +227,8 @@ class CollectionsPane extends HookConsumerWidget {
     final selectedSlug = useState<String?>(null);
     final splitController = useMemoized(ResizableSplitViewController.new);
     final catalogPanels = useMemoized(ResizableSplitViewController.new);
+    // The list keeps its place when the preview opens under it.
+    final listKey = useMemoized(GlobalKey.new);
 
     // A public link or an opened collection's author credit always shows the
     // requested catalog, even if a previous search or collapsed pane hid it.
@@ -319,6 +323,8 @@ class CollectionsPane extends HookConsumerWidget {
       return null;
     }, [awaitingSort, asked.isLoading, asked.error, sort.value]);
 
+    final covers = ref.watch(collectionsCoversProvider);
+
     // Keep the server's chronological order even when a collection is starred.
     final items = catalog.items;
     // A new order can leave the open collection off the first page. It stays
@@ -403,6 +409,28 @@ class CollectionsPane extends HookConsumerWidget {
       );
     }
 
+    final catalogList = _CatalogList(
+      key: listKey,
+      covers: covers,
+      state: catalog,
+      items: items,
+      // An order never empties the catalog.
+      searching:
+          text.trim().isNotEmpty ||
+          _collectionFilterCount(filter.value) > 0 ||
+          shownAuthor != null,
+      sort: sort.value,
+      shownSort: shownSort.value,
+      onSort: pressSort,
+      selectedSlug: selectedSlug.value,
+      onSelect: (collection) => selectedSlug.value = collection.slug,
+      onOpen: (collection) => openCollectionTab(ref, collection),
+      onLoadMore:
+          () => ref.read(collectionCatalogProvider(query).notifier).loadMore(),
+      onRetry:
+          () => ref.read(collectionCatalogProvider(query).notifier).refresh(),
+    );
+
     return FTheme(
       data: context.chessColors.forui,
       child: Container(
@@ -461,87 +489,49 @@ class CollectionsPane extends HookConsumerWidget {
                       onRefresh: refresh,
                       sort: sort.value,
                       onSort: (order) => sort.value = order,
+                      covers: covers,
+                      onCovers: (next) {
+                        selectedSlug.value = null;
+                        ref
+                            .read(collectionsCoversProvider.notifier)
+                            .choose(next);
+                      },
                     ),
                     Expanded(
-                      child: ResizableSplitView(
-                        axis: Axis.vertical,
-                        storageKey: 'collections_pane.home_split',
-                        controller: catalogPanels,
-                        children: [
-                          SplitChild(
-                            // Room for the column header and four rows; at
-                            // 0.30 two of seven collections were hidden with
-                            // no sign that the list scrolls.
-                            minSize: 220,
-                            initialWeight: 0.45,
-                            label: 'Catalog',
-                            child: _CatalogList(
-                              state: catalog,
-                              items: items,
-                              // An order never empties the catalog.
-                              searching:
-                                  text.trim().isNotEmpty ||
-                                  _collectionFilterCount(filter.value) > 0 ||
-                                  shownAuthor != null,
-                              sort: sort.value,
-                              shownSort: shownSort.value,
-                              onSort: pressSort,
-                              selectedSlug: selectedSlug.value,
-                              onSelect:
-                                  (collection) =>
-                                      selectedSlug.value = collection.slug,
-                              onOpen:
-                                  (collection) =>
-                                      openCollectionTab(ref, collection),
-                              onLoadMore:
-                                  () =>
-                                      ref
-                                          .read(
-                                            collectionCatalogProvider(
-                                              query,
-                                            ).notifier,
-                                          )
-                                          .loadMore(),
-                              onRetry:
-                                  () =>
-                                      ref
-                                          .read(
-                                            collectionCatalogProvider(
-                                              query,
-                                            ).notifier,
-                                          )
-                                          .refresh(),
-                            ),
-                          ),
-                          SplitChild(
-                            minSize: 260,
-                            initialWeight: 0.55,
-                            label: 'Preview',
-                            child:
-                                selected != null
-                                    ? _CollectionPreview(
-                                      key: ValueKey(selected.slug),
-                                      collection: selected,
-                                    )
-                                    : shownAuthor != null
-                                    ? _AuthorAbout(
-                                      author: shownAuthor,
-                                      listed: catalog.total,
-                                    )
-                                    : const LibraryEmptyState(
-                                      icon: Icons.auto_stories_outlined,
-                                      title: 'About collections',
-                                      message:
-                                          'Explore curated chess games with '
-                                          'their original PGN annotations and '
-                                          'variations. Select a collection to '
-                                          'preview its games here, or open it '
-                                          'to read about it and browse its '
-                                          'players.',
-                                    ),
-                          ),
-                        ],
-                      ),
+                      child:
+                          selected == null && shownAuthor == null
+                              // Nothing to preview yet: the whole page is the
+                              // catalog.
+                              ? catalogList
+                              : ResizableSplitView(
+                                axis: Axis.vertical,
+                                storageKey: 'collections_pane.home_split',
+                                controller: catalogPanels,
+                                children: [
+                                  SplitChild(
+                                    // Room for the column header and two rows.
+                                    minSize: 220,
+                                    initialWeight: 0.45,
+                                    label: 'Catalog',
+                                    child: catalogList,
+                                  ),
+                                  SplitChild(
+                                    minSize: 260,
+                                    initialWeight: 0.55,
+                                    label: 'Preview',
+                                    child:
+                                        selected != null
+                                            ? _CollectionPreview(
+                                              key: ValueKey(selected.slug),
+                                              collection: selected,
+                                            )
+                                            : _AuthorAbout(
+                                              author: shownAuthor!,
+                                              listed: catalog.total,
+                                            ),
+                                  ),
+                                ],
+                              ),
                     ),
                   ],
                 ),
@@ -1021,6 +1011,8 @@ class _CollectionsBar extends StatelessWidget {
     required this.onRefresh,
     required this.sort,
     required this.onSort,
+    required this.covers,
+    required this.onCovers,
   });
 
   final CollectionAuthor? author;
@@ -1033,6 +1025,8 @@ class _CollectionsBar extends StatelessWidget {
   final VoidCallback onRefresh;
   final CollectionCatalogSort sort;
   final ValueChanged<CollectionCatalogSort> onSort;
+  final bool covers;
+  final ValueChanged<bool> onCovers;
 
   @override
   Widget build(BuildContext context) {
@@ -1099,8 +1093,8 @@ class _CollectionsBar extends StatelessWidget {
                         onPress: () async {
                           final box =
                               buttonContext.findRenderObject()! as RenderBox;
-                          const options = [
-                            (
+                          final options = [
+                            const (
                               CollectionCatalogSort.standard(),
                               'Last game added: newest first',
                             ),
@@ -1125,6 +1119,44 @@ class _CollectionsBar extends StatelessWidget {
                               ),
                               'Published: oldest first',
                             ),
+                            // The list sorts these from its headings.
+                            if (covers) ...[
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.name,
+                                  ascending: true,
+                                ),
+                                'Title: A to Z',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.author,
+                                  ascending: true,
+                                ),
+                                'Author: A to Z',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.games,
+                                  ascending: false,
+                                ),
+                                'Most games',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.views,
+                                  ascending: false,
+                                ),
+                                'Most viewed',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.stars,
+                                  ascending: false,
+                                ),
+                                'Most stars',
+                              ),
+                            ],
                           ];
                           final selected = await showDesktopContextMenu<
                             CollectionCatalogSort
@@ -1161,6 +1193,15 @@ class _CollectionsBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 DesktopHeaderIconButton(
+                  icon:
+                      covers
+                          ? Icons.view_list_rounded
+                          : Icons.grid_view_rounded,
+                  tooltip: covers ? 'Show as a list' : 'Show covers',
+                  onPress: () => onCovers(!covers),
+                ),
+                const SizedBox(width: 4),
+                DesktopHeaderIconButton(
                   icon: Icons.refresh_rounded,
                   tooltip: 'Refresh collections',
                   onPress: onRefresh,
@@ -1179,6 +1220,8 @@ enum _CollectionRowAction { open, star, share, copyLink, copyImage, saveImage }
 
 class _CatalogList extends HookConsumerWidget {
   const _CatalogList({
+    super.key,
+    required this.covers,
     required this.state,
     required this.items,
     required this.searching,
@@ -1192,6 +1235,8 @@ class _CatalogList extends HookConsumerWidget {
     required this.onRetry,
   });
 
+  /// The wall of covers instead of the rows.
+  final bool covers;
   final CollectionCatalogState<Collection> state;
   final List<Collection> items;
   final bool searching;
@@ -1230,7 +1275,26 @@ class _CatalogList extends HookConsumerWidget {
       scrollController.addListener(maybeLoadMore);
       WidgetsBinding.instance.addPostFrameCallback((_) => maybeLoadMore());
       return () => scrollController.removeListener(maybeLoadMore);
-    }, [scrollController, items.length, state.hasMore]);
+    }, [scrollController, items.length, state.hasMore, covers]);
+
+    // The preview takes the lower part of the page as it opens: the picked
+    // row stays in sight above it.
+    useEffect(() {
+      final index = items.indexWhere((item) => item.slug == selectedSlug);
+      if (index < 0) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !scrollController.hasClients) return;
+        final position = scrollController.position;
+        final top = index * CollectionCatalogRow.height;
+        final end = top + CollectionCatalogRow.height;
+        if (top < position.pixels) {
+          scrollController.jumpTo(top);
+        } else if (end > position.pixels + position.viewportDimension) {
+          scrollController.jumpTo(end - position.viewportDimension);
+        }
+      });
+      return null;
+    }, [selectedSlug]);
 
     Future<void> showMenu(Collection collection, Offset position) async {
       final starred = ref.read(collectionStarredProvider(collection.slug));
@@ -1317,33 +1381,66 @@ class _CatalogList extends HookConsumerWidget {
     } else {
       final hasFooter =
           state.isLoadingMore || state.moreError != null || state.hasMore;
-      body = ListView.builder(
-        // A list of its own for each order, so none inherits a scroll.
-        key: ValueKey(shownSort),
-        controller: scrollController,
-        physics: const DesktopScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemExtent: kLibraryCatalogRowHeight,
-        itemCount: items.length + (hasFooter ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index >= items.length) {
-            return _CatalogFooter(
-              failed: state.moreError != null,
-              onRetry: onLoadMore,
-            );
-          }
-          final collection = items[index];
-          return CollectionCatalogRow(
-            key: ValueKey('collection-${collection.id}'),
-            collection: collection,
-            selected: collection.slug == selectedSlug,
-            onSelect: () => onSelect(collection),
-            onOpen: () => onOpen(collection),
-            onContextMenu:
-                (position) => unawaited(showMenu(collection, position)),
+      Widget cover(BuildContext context, int index) {
+        if (index >= items.length) {
+          return _CatalogFooter(
+            failed: state.moreError != null,
+            onRetry: onLoadMore,
           );
-        },
-      );
+        }
+        final collection = items[index];
+        return CollectionCoverCard(
+          key: ValueKey('collection-cover-${collection.id}'),
+          collection: collection,
+          onOpen: () => onOpen(collection),
+          onContextMenu:
+              (position) => unawaited(showMenu(collection, position)),
+        );
+      }
+
+      body =
+          covers
+              ? GridView.builder(
+                key: ValueKey(('covers', shownSort)),
+                controller: scrollController,
+                physics: const DesktopScrollPhysics(),
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 212,
+                  mainAxisExtent: CollectionCoverCard.heightFor(context),
+                  mainAxisSpacing: 24,
+                  crossAxisSpacing: 20,
+                ),
+                itemCount: items.length + (hasFooter ? 1 : 0),
+                itemBuilder: cover,
+              )
+              : ListView.builder(
+                // A list of its own for each order, so none inherits a scroll.
+                key: ValueKey(shownSort),
+                controller: scrollController,
+                physics: const DesktopScrollPhysics(),
+                padding: EdgeInsets.zero,
+                itemExtent: CollectionCatalogRow.height,
+                itemCount: items.length + (hasFooter ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (index >= items.length) {
+                    return _CatalogFooter(
+                      failed: state.moreError != null,
+                      onRetry: onLoadMore,
+                    );
+                  }
+                  final collection = items[index];
+                  return CollectionCatalogRow(
+                    key: ValueKey('collection-${collection.id}'),
+                    collection: collection,
+                    selected: collection.slug == selectedSlug,
+                    onSelect: () => onSelect(collection),
+                    onOpen: () => onOpen(collection),
+                    onContextMenu:
+                        (position) => unawaited(showMenu(collection, position)),
+                  );
+                },
+              );
     }
 
     return Container(
@@ -1358,7 +1455,8 @@ class _CatalogList extends HookConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CollectionCatalogHeader(sort: sort, onSort: onSort),
+                  if (!covers)
+                    CollectionCatalogHeader(sort: sort, onSort: onSort),
                   Expanded(child: body),
                 ],
               ),

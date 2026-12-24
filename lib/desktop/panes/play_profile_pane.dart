@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/auth/web_prep_access.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'dart:async';
 
@@ -716,8 +719,14 @@ class _SectionBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // On a phone an open profile's own menu carries this instead.
+    final inMenu =
+        isCompactWebLayout(context) &&
+        ref
+            .watch(desktopAccessDecisionProvider(webPrepContentAccess))
+            .isAllowed;
     final linkedId =
-        section == _ProfileSection.prep
+        section == _ProfileSection.prep && !inMenu
             ? ref.watch(myPrepPlayerIdIfPresentProvider)
             : null;
     return ConstrainedBox(

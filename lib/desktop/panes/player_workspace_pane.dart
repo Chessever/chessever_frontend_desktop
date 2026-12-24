@@ -21,6 +21,8 @@ import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
+import 'package:chessever/desktop/state/my_prep_profile.dart'
+    show myPrepPlayerIdProvider;
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_button.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
@@ -45,6 +47,8 @@ import 'package:chessever/desktop/panes/library_pane.dart'
         DatabaseWorkspaceArgs,
         LocalDatabaseWorkspaceKey,
         openDatabaseWorkspaceTab;
+import 'package:chessever/desktop/services/play/play_profile_repository.dart'
+    show playUserProfileProvider;
 import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
@@ -590,6 +594,7 @@ class PlayerWorkspacePane extends HookConsumerWidget {
                 tabId: activeTabId,
                 embedded: pinnedPlayerId != null,
                 profile: _PlayerWorkspaceMain(
+                  embedded: pinnedPlayerId != null,
                   onLocalBack:
                       pinnedPlayerId != null
                           ? null
@@ -1837,6 +1842,16 @@ class _WorkspaceSectionHeading extends StatelessWidget {
 
 /// Player identity and navigation share one line at desktop widths. In
 /// split panes the navigation moves below the name without shrinking it.
+/// Whether [player] goes by the name the user's own profile page shows.
+bool _isOwnName(WidgetRef ref, PlayerWorkspacePlayer player) =>
+    ref
+        .watch(playUserProfileProvider)
+        .valueOrNull
+        ?.displayName
+        .trim()
+        .toLowerCase() ==
+    playerWorkspaceDisplayName(player).trim().toLowerCase();
+
 class _ProfileHeader extends ConsumerWidget {
   const _ProfileHeader({
     super.key,
@@ -1845,9 +1860,13 @@ class _ProfileHeader extends ConsumerWidget {
     required this.onBack,
     required this.selected,
     required this.onSelect,
+    required this.embedded,
   });
 
   final double inset;
+
+  /// On the user's own profile page, whose header already names them.
+  final bool embedded;
 
   final PlayerWorkspacePlayer player;
   final VoidCallback? onBack;
@@ -1954,6 +1973,40 @@ class _ProfileHeader extends ConsumerWidget {
         tabs: _kPlayerWorkspaceTabs,
       ),
     );
+    if (embedded) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(inset, 0, inset, PageGrid.space4),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: PageGrid.space4,
+          runSpacing: PageGrid.space2,
+          children: [
+            tabs,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  [
+                    if (!_isOwnName(ref, player))
+                      playerWorkspaceDisplayName(player),
+                    if (details.isNotEmpty) details,
+                  ].join('  ·  '),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 13,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (selected != PrepareTab.accounts && player.totalGames > 0)
+                  _PlayerJobLine(playerId: player.id),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
         inset,
@@ -3183,7 +3236,10 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
     required this.gamesFilterNonce,
     required this.onOverviewFilter,
     required this.onGamesFilterChanged,
+    required this.embedded,
   });
+
+  final bool embedded;
 
   final VoidCallback? onLocalBack;
   final _PlayerSourceRail sources;
@@ -3238,6 +3294,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
           onBack: onLocalBack,
           selected: selectedTab,
           onSelect: select,
+          embedded: embedded,
         );
         final bar = CollapsedHeaderBar(
           title: playerWorkspaceDisplayName(player),
