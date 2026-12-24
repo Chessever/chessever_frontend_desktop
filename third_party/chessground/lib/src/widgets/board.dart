@@ -603,6 +603,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     }
     _slides.clear();
     _slidesOutside.value = false;
+    if (!_controllerDetached) _controller.resumeSlides();
   }
 
   void _slideOutside() {
@@ -685,6 +686,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
         slide.remove();
       }
       _slidesOutside.value = false;
+      _controller.resumeSlides();
       return;
     }
     for (final MapEntry(key: square, value: entry) in previous.entries) {
@@ -695,6 +697,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     _slides.addAll(started);
     _slidesOutside.value = true;
     _watchSlides(corner);
+    _controller.restUntilArrival();
   }
 
   /// Gives the slides back to the board when it moves on the page.
