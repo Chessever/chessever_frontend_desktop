@@ -136,6 +136,12 @@ export function isDocumentRequest(request) {
 export function publicRedirect(request, url, { apex = false } = {}) {
   if (!isDocumentRequest(request)) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  // The historical page predates the recycled-ID suffix. Its slug is unique.
+  if (/^\/player\/eva-karakas\/704660-reused(?:\/|$)/.test(path)) {
+    const canonical = new URL(url);
+    canonical.pathname = path.replace('704660-reused', '704660');
+    return new Response(null, { status: 301, headers: { Location: canonical.href } });
+  }
   // Only the bare install link varies by device. Never cache one phone's
   // destination for another, or forward the original query to a store.
   if (apex && path === '/app') {

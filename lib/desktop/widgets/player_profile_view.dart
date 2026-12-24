@@ -1365,14 +1365,13 @@ class _PlayerPhotoViewer extends StatelessWidget {
                               fontSize: 17,
                             ),
                           ),
-                          if (fideId != null)
-                            PlayerPhotoCredit(
-                              fideId: fideId!,
-                              photoUrl: url,
-                              color: colors.secondary,
-                              linkColor: colors.accent,
-                              onOpen: onOpen,
-                            ),
+                          PlayerPhotoCredit(
+                            fideId: fideId,
+                            photoUrl: url,
+                            color: colors.secondary,
+                            linkColor: colors.accent,
+                            onOpen: onOpen,
+                          ),
                         ],
                       ),
                     ),

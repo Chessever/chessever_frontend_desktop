@@ -398,6 +398,10 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
           _ => PlayerProfileSection.about,
         };
       }
+      // Only the historical slug refers to Karakas. The number was reassigned.
+      if (segment == '704660' && i > 0 && path[i - 1] == 'eva-karakas') {
+        return '704660-reused';
+      }
       if (segment.startsWith('memorial-') || segment.endsWith('-reused')) {
         return segment;
       }
