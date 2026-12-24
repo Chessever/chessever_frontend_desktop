@@ -44,7 +44,7 @@ permissions:
 
 # A deploy replaces the live Worker version, so never run two at once.
 concurrency:
-  group: web-deploy
+  group: web-preview-purchase
   cancel-in-progress: false
 
 defaults:
