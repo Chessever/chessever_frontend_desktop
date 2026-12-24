@@ -1,6 +1,6 @@
 import { eventSource, fallbackHead } from './public_seo.js';
 import { billingRead } from './billing_read.js';
-import { homeHead } from '../web/home_seo.js';
+import { contestPath, homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { countryPage, countryPreview } from './rankings_ssr.js';
 import { relayRankings } from './rankings_relay.js';
@@ -12,7 +12,7 @@ import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, req
 import { escape } from './app_shell.js';
 import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
-import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
+import { contestMarkup, pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
 import { cachedEventHead, cachedPageHead, isAppEventsHeadPath, isWatchHeadPath } from './metadata_cache.js';
 
@@ -321,7 +321,8 @@ async function serveAppDocument(request, url, env, ctx) {
       ...(event.view === 'players' || (event.section === 'games' && event.view !== 'games')
         ? { shareUrl: event.canonical, canonical: event.canonical } : {}) }
     : page?.source ? { ...page, metadataOnly: !crawler } : null;
-  if (!crawler && !publicPage && !player && !page?.period) {
+  const contest = page?.path === contestPath;
+  if (!contest && !crawler && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);
     if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
     asset.headers.append('Vary', 'User-Agent');
@@ -338,7 +339,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Only the app's small, fixed index.html asset is read here. Send the loader
   // as its own chunk so a slow catalog response cannot hold up Flutter startup.
   let shell = head ? '' : await asset.text();
-  if (page?.period) {
+  if (page?.period || contest) {
     shell = shell.replace(/<meta name="description"[^>]*>/, '')
       .replace('<title>ChessEver</title>',
         `<title>${page.title.replaceAll('&', '&amp;')}</title>\n${homeHead(page)}`);
@@ -357,6 +358,11 @@ async function serveAppDocument(request, url, env, ctx) {
       if (seo) asset.headers.set('Link', `<${tabCanonical(event, seo)}>; rel="canonical"`);
     }
     return previewHeaders(new Response(null, asset));
+  }
+
+  if (contest) {
+    shell = preparePreview(shell).replace(marker, () => marker + contestMarkup(page));
+    return documentHeaders(new Response(shell, asset));
   }
 
   // Start the catalog read alongside the Next.js metadata read. The latter

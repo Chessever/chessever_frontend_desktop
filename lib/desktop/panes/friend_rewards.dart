@@ -9,6 +9,10 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
+    show showVisitorGateSheet;
+import 'package:chessever/desktop/auth/visitor_gate.dart'
+    show VisitorGateAction;
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';

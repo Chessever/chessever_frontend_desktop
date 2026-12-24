@@ -1,5 +1,5 @@
 import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
-import { homePageInfo } from '../web/home_seo.js';
+import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
 import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
@@ -86,10 +86,25 @@ function workspaceSource(path, query) {
   return source;
 }
 
+// Only public rules belong in the first response. Flutter loads the signed-in
+// player's link, score and standings after the session has been checked.
+export function contestMarkup(page) {
+  const intro = page.closed
+    ? 'The contest has ended. Sign in to see the standings and confirmed winners after review.'
+    : 'Refer friends to compete. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.';
+  return appShell(page.path, 'Referral contest',
+    `<article><h1>${escape(page.heading)}</h1><p>${intro}</p>` +
+    '<p>The top 5 referrers each win a free annual subscription. Winners announced January 5 after review.</p>' +
+    '<h2>How referrals count</h2><p>Friends must verify between December 24, 2026 at 20:37:25 UTC and the end of January 4, 2027 UTC. Each new friend counts once.</p>' +
+    '<p>The last referral link used in the 30 days before signup gets credit. Otherwise the first matching email invitation in that period counts.</p>' +
+    '<p>If scores tie, the player who reached that total first ranks higher.</p></article>');
+}
+
 export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  if (path === contestPath) return contestPageInfo();
   const history = rankingHistoryPage(path, SITE);
   if (history) return history;
   const logical = path.replace(/^\/app(?=\/)/, '');

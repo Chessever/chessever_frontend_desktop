@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from '../../web_worker/index.js';
-import { pageDocument } from '../../web_worker/page_ssr.js';
+import { contestPageInfo } from '../../web/home_seo.js';
+import { contestMarkup, pageDocument } from '../../web_worker/page_ssr.js';
 
 const APP = 'https://app.chessever.com';
 const SITE = 'https://chessever.com';
@@ -332,4 +333,41 @@ test('country heads fill off the browser critical path and expire after six hour
   await read('?list=rapid');
   await read('?list=rapid&scope=all');
   assert.equal(calls, 4);
+});
+
+test('contest HTML is public and independent of account, tracking and referral data', async () => {
+  const canonical = SITE + '/referrals/year-end';
+  for (const agent of ['Googlebot', 'Twitterbot/1.0', 'Mozilla/5.0']) {
+    const response = await worker.fetch(new Request(canonical + '?utm_campaign=hidden-value', {
+      headers: { 'User-Agent': agent, Cookie: 'example=private-value' },
+    }), {
+      WEB_APEX_CUTOVER: '1',
+      ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+      RANKINGS_SITE: { fetch: () => assert.fail('contest preview must not read private data') },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
+    const body = await response.text();
+    assert.equal(body.match(/<meta name="description"/g)?.length, 1);
+    assert.ok(body.includes('<link rel="canonical" href="' + canonical + '"'));
+    assert.ok(body.includes('property="og:url" content="' + canonical + '"'));
+    assert.match(body, /name="twitter:card" content="summary_large_image"/);
+    assert.match(body, /<article><h1>[^<]+<\/h1><p>/);
+    const schema = JSON.parse(body.match(/<script type="application\/ld\+json" data-home-seo>(.*?)<\/script>/s)[1]);
+    assert.ok(schema['@graph'].some(node => node['@type'] === 'WebPage' && node.url === canonical));
+    assert.doesNotMatch(body, /hidden-value|private-value|knight_owl/);
+  }
+  assert.equal(document('/referrals/year-end?code=private'), null);
+});
+
+test('contest metadata and public preview stop inviting entries at the UTC cutoff', () => {
+  const end = Date.UTC(2027, 0, 5);
+  const active = contestPageInfo(end - 1);
+  const closed = contestPageInfo(end);
+  assert.equal(active.closed, false);
+  assert.equal(closed.closed, true);
+  assert.notEqual(active.description, closed.description);
+  assert.notEqual(active.title, closed.title);
+  assert.notEqual(contestMarkup(active), contestMarkup(closed));
+  assert.equal(active.canonical, closed.canonical);
 });

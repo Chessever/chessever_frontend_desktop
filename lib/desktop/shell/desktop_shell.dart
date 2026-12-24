@@ -1767,6 +1767,7 @@ Widget resolveDesktopTabContent(
       return const WebAccountSignInPane(
         action: 'join the referral contest',
         gate: VisitorGateAction.openProfile,
+        preview: ReferralContest(visitor: true),
         child: ReferralContest(),
       );
     case TabKind.referrals:
