@@ -5,22 +5,31 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
+import 'package:chessever/desktop/setup/account_visitor_pages.dart';
 import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
+import 'package:chessever/desktop/setup/library_visitor_page.dart';
+import 'package:chessever/desktop/setup/repertoire_visitor_page.dart';
+import 'package:chessever/desktop/setup/visitor_picks.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/panes/desktop_smart_event_pane.dart';
 import 'package:chessever/desktop/panes/desktop_smart_games_pane.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart'
+    show loadPremiumSerif;
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 
 void main() {
+  // Loaded by a page itself, it could arrive after the page is gone.
+  setUpAll(loadPremiumSerif);
+
   const protectedTabs = {
-    TabKind.library: 'open your library',
-    TabKind.inbox: 'view your inbox',
-    TabKind.favorites: 'view your favorites',
-    TabKind.repertoire: 'open your repertoire',
-    TabKind.userProfile: 'open your profile',
+    TabKind.library: LibraryVisitorPage,
+    TabKind.inbox: InboxVisitorPage,
+    TabKind.favorites: FavoritesVisitorPage,
+    TabKind.repertoire: RepertoireVisitorPage,
+    TabKind.userProfile: ProfileVisitorPage,
   };
 
   for (final width in [320.0, 1200.0]) {
@@ -34,16 +43,14 @@ void main() {
       for (final entry in protectedTabs.entries) {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [webVisitorProvider.overrideWithValue(true)],
+            overrides: [
+              webVisitorProvider.overrideWithValue(true),
+              visitorTopGamesProvider.overrideWith((_) async => const []),
+            ],
             child: MaterialApp(home: resolveDesktopTabContent(_tab(entry.key))),
           ),
         );
-        expect(
-          entry.key == TabKind.favorites
-              ? find.byType(FavoritesVisitorPage)
-              : find.text('Sign in to ${entry.value}'),
-          findsOneWidget,
-        );
+        expect(find.byType(entry.value), findsOneWidget);
         expect(find.text('Continue with Google'), findsOneWidget);
         expect(find.text('Continue with Apple'), findsOneWidget);
         expect(find.text('Continue as guest'), findsNothing);
