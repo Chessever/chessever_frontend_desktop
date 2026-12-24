@@ -68,6 +68,8 @@ class ChessboardController extends ChangeNotifier {
   CurvedAnimation? _translationAnimation;
   CurvedAnimation? _fadeAnimation;
   VoidCallback? _onCancelPieceGesture;
+  VoidCallback? _onSlidesStart;
+  VoidCallback? _onSlidesEnd;
 
   // --- Public API ---
 
@@ -126,6 +128,9 @@ class ChessboardController extends ChangeNotifier {
     return _fadeAnimation ?? kAlwaysCompleteAnimation;
   }
 
+  /// How a piece moves to its square.
+  static const Cubic slideCurve = Curves.easeInOut;
+
   // --- Lifecycle (called by _BoardState) ---
 
   @internal
@@ -133,12 +138,16 @@ class ChessboardController extends ChangeNotifier {
     TickerProvider vsync,
     Duration animationDuration, {
     VoidCallback? onCancelPieceGesture,
+    VoidCallback? onSlidesStart,
+    VoidCallback? onSlidesEnd,
   }) {
     assert(
       _animationController == null,
       'ChessboardController is already attached.',
     );
     _onCancelPieceGesture = onCancelPieceGesture;
+    _onSlidesStart = onSlidesStart;
+    _onSlidesEnd = onSlidesEnd;
     _animationController = AnimationController(
       animationBehavior: AnimationBehavior.preserve,
       duration: animationDuration,
@@ -148,7 +157,7 @@ class ChessboardController extends ChangeNotifier {
       parent: _animationController!,
       // A cubic curve moves a piece 45 px between two pictures at 120 Hz on a
       // four-square move, which looks like dropped frames. This one: 29 px.
-      curve: Curves.easeInOut,
+      curve: slideCurve,
     );
     _fadeAnimation = CurvedAnimation(
       parent: _animationController!,
@@ -183,11 +192,14 @@ class ChessboardController extends ChangeNotifier {
       _fadingPiecesNotifier.value = {};
     }
     _translationOriginsNotifier.value = {};
+    _onSlidesEnd?.call();
   }
 
   @internal
   void detach() {
     _onCancelPieceGesture = null;
+    _onSlidesStart = null;
+    _onSlidesEnd = null;
     _animationController?.removeStatusListener(_onAnimationStatusChanged);
     _fadeAnimation?.dispose();
     _translationAnimation?.dispose();
@@ -312,6 +324,7 @@ class ChessboardController extends ChangeNotifier {
       _piecesNotifier.value = readFen(game.fen);
       _gameNotifier.value = game;
       if (resetPremove) _premoveNotifier.value = null;
+      _onSlidesEnd?.call();
       notifyListeners();
       return;
     }
@@ -352,6 +365,11 @@ class ChessboardController extends ChangeNotifier {
         _animationController?.forward(from: 0.0);
       } else {
         _animationController?.stop();
+      }
+      if (_translatingPiecesNotifier.value.isNotEmpty) {
+        _onSlidesStart?.call();
+      } else {
+        _onSlidesEnd?.call();
       }
 
       _piecesNotifier.value = newPieces;

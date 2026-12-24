@@ -7,24 +7,35 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
-const bool _enabled = true;
+/// Off switches: false draws the pieces in Flutter again.
+const bool _drags = true;
+const bool _slides = true;
 
-void installBoardDragPiece() {
-  if (!_enabled) return;
+/// The choice in this one browser, for trying both.
+bool _chosenOff(String key) {
   try {
-    if (web.window.localStorage.getItem('chessever.drag-piece') == 'flutter') {
-      return;
-    }
+    return web.window.localStorage.getItem(key) == 'flutter';
   } catch (_) {
-    // Storage is blocked: there is no per-browser choice to read.
+    return false; // Storage is blocked.
   }
-  DragPieceLayer.instance = _BrowserDragPieceLayer();
 }
 
-class _BrowserDragPieceLayer implements DragPieceLayer {
+void installBoardDragPiece() {
+  final drags = _drags && !_chosenOff('chessever.drag-piece');
+  final slides = _slides && !_chosenOff('chessever.sliding-piece');
+  if (drags || slides) {
+    DragPieceLayer.instance = _BrowserPieceLayer(drags: drags, slides: slides);
+  }
+}
+
+class _BrowserPieceLayer implements DragPieceLayer {
+  _BrowserPieceLayer({required this.drags, required this.slides});
+
+  final bool drags;
+  final bool slides;
   final Map<AssetImage, web.HTMLImageElement> _ready = {};
   final Set<AssetImage> _asked = {};
-  _BrowserDraggedPiece? _current;
+  _DraggedPiece? _dragged;
 
   @override
   void prepare(PieceAssets assets, double devicePixelRatio) {
@@ -47,12 +58,24 @@ class _BrowserDragPieceLayer implements DragPieceLayer {
       final image =
           web.HTMLImageElement()
             ..draggable = false
+            ..decoding = 'sync'
             ..src = web.URL.createObjectURL(web.Blob([bytes.toJS].toJS));
       await image.decode().toDart;
       _ready[asset] = image;
     } catch (_) {
       // Flutter draws this piece, as before.
     }
+  }
+
+  /// A picture of [asset] that is not on the page, or null when the browser
+  /// cannot show it above the board in [viewId].
+  web.HTMLImageElement? _take(AssetImage asset, int viewId) {
+    // A board in a second window lives in another document.
+    final here = WidgetsBinding.instance.platformDispatcher.implicitView;
+    if (web.document.body == null || here?.viewId != viewId) return null;
+    final image = _ready[asset];
+    if (image == null || !image.isConnected) return image;
+    return image.cloneNode() as web.HTMLImageElement;
   }
 
   @override
@@ -63,30 +86,34 @@ class _BrowserDragPieceLayer implements DragPieceLayer {
     required double size,
     required bool upsideDown,
   }) {
-    final image = _ready[asset];
-    final body = web.document.body;
-    // A board in a second window lives in another document.
-    final here = WidgetsBinding.instance.platformDispatcher.implicitView;
-    if (image == null || body == null || here?.viewId != viewId) return null;
-    _current?.remove();
-    return _current = _BrowserDraggedPiece(
-      image,
-      body,
-      pointer,
-      size,
-      upsideDown,
-    );
+    if (!drags) return null;
+    _dragged?.remove();
+    final image = _take(asset, viewId);
+    if (image == null) return null;
+    return _dragged = _DraggedPiece(image, pointer, size, upsideDown);
+  }
+
+  @override
+  SlidingPiece? slide({
+    required AssetImage asset,
+    required int viewId,
+    required Offset from,
+    required Offset to,
+    required double size,
+    required Duration duration,
+    required Cubic curve,
+    required bool upsideDown,
+  }) {
+    if (!slides) return null;
+    final image = _take(asset, viewId);
+    if (image == null) return null;
+    return _SlidingPiece(image, from, to, size, upsideDown, duration, curve);
   }
 }
 
-class _BrowserDraggedPiece implements DraggedPiece {
-  _BrowserDraggedPiece(
-    this._image,
-    web.HTMLElement body,
-    Offset pointer,
-    this._size,
-    this._upsideDown,
-  ) {
+/// A piece picture above the page.
+abstract class _ShownPiece {
+  _ShownPiece(this._image, this._size, this._upsideDown, Offset topLeft) {
     _image.style
       ..position = 'fixed'
       ..left = '0'
@@ -96,41 +123,25 @@ class _BrowserDraggedPiece implements DraggedPiece {
       ..pointerEvents = 'none'
       ..userSelect = 'none'
       ..zIndex = '2147483000'
-      ..willChange = 'transform';
-    _place(pointer.dx, pointer.dy);
-    body.append(_image);
-    web.window.addEventListener('pointermove', _onMove, _capture);
+      ..willChange = 'transform'
+      ..transform = _transform(topLeft);
+    web.document.body!.append(_image);
   }
 
   final web.HTMLImageElement _image;
   final double _size;
   final bool _upsideDown;
   bool _removed = false;
-  void Function()? _stopWaiting;
 
-  static final JSAny _capture = true.toJS;
+  String _transform(Offset topLeft) =>
+      'translate(${topLeft.dx}px, ${topLeft.dy}px)'
+      '${_upsideDown ? ' rotate(180deg)' : ''}';
 
-  late final JSFunction _onMove =
-      ((web.PointerEvent event) {
-        if (event.pointerType == 'mouse' && event.isPrimary) {
-          final at = _PointerPosition(event);
-          _place(at.clientX, at.clientY);
-        }
-      }).toJS;
-
-  void _place(double x, double y) {
-    final turn = _upsideDown ? ' rotate(180deg)' : '';
-    _image.style.transform =
-        'translate(${x - _size / 2}px, ${y - _size / 2}px)$turn';
-  }
-
-  @override
+  /// Stays until Flutter's next picture, which no longer needs it, is shown.
   void letGo() {
     if (_removed) return;
-    web.window.removeEventListener('pointermove', _onMove, _capture);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_removed) return;
-      _stopWaiting = _whenPictureShown(remove);
+      if (!_removed) _whenPictureShown(remove);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -138,9 +149,93 @@ class _BrowserDraggedPiece implements DraggedPiece {
   void remove() {
     if (_removed) return;
     _removed = true;
-    _stopWaiting?.call();
-    web.window.removeEventListener('pointermove', _onMove, _capture);
     _image.remove();
+  }
+}
+
+class _DraggedPiece extends _ShownPiece implements DraggedPiece {
+  _DraggedPiece(
+    web.HTMLImageElement image,
+    Offset pointer,
+    double size,
+    bool upsideDown,
+  ) : super(image, size, upsideDown, pointer - Offset(size / 2, size / 2)) {
+    web.window.addEventListener('pointermove', _onMove, _capture);
+  }
+
+  static final JSAny _capture = true.toJS;
+
+  late final JSFunction _onMove =
+      ((web.PointerEvent event) {
+        if (event.pointerType == 'mouse' && event.isPrimary) {
+          final at = _PointerPosition(event);
+          _image.style.transform = _transform(
+            Offset(at.clientX - _size / 2, at.clientY - _size / 2),
+          );
+        }
+      }).toJS;
+
+  void _stopFollowing() =>
+      web.window.removeEventListener('pointermove', _onMove, _capture);
+
+  @override
+  void letGo() {
+    _stopFollowing();
+    super.letGo();
+  }
+
+  @override
+  void remove() {
+    _stopFollowing();
+    super.remove();
+  }
+}
+
+/// Moved by the browser's compositor, so a busy page does not hold it up.
+class _SlidingPiece extends _ShownPiece implements SlidingPiece {
+  _SlidingPiece(
+    web.HTMLImageElement image,
+    this._from,
+    this._to,
+    double size,
+    bool upsideDown,
+    Duration duration,
+    Cubic curve,
+  ) : super(image, size, upsideDown, _from) {
+    _animation = _image.animate(
+      [
+            {'transform': _transform(_from)},
+            {'transform': _transform(_to)},
+          ].jsify()
+          as JSObject?,
+      {
+        'duration': duration.inMicroseconds / 1000,
+        'easing': 'cubic-bezier(${curve.a},${curve.b},${curve.c},${curve.d})',
+        'fill': 'both',
+      }.jsify()!,
+    );
+    // Whatever happens to the board, nothing stays behind on the page.
+    _limit = Timer(duration + const Duration(milliseconds: 600), remove);
+  }
+
+  final Offset _from;
+  final Offset _to;
+  late final web.Animation _animation;
+  late final Timer _limit;
+
+  @override
+  Offset get position {
+    final timing = _animation.effect?.getComputedTiming() as JSObject?;
+    final done = timing?.getProperty<JSNumber?>('progress'.toJS)?.toDartDouble;
+    return Offset.lerp(_from, _to, done ?? 1)!;
+  }
+
+  @override
+  void remove() {
+    if (_removed) return;
+    _limit.cancel();
+    super.remove();
+    _animation.cancel();
   }
 }
 
@@ -154,45 +249,45 @@ extension type _PointerPosition(JSObject _) implements JSObject {
 @JS('ImageBitmapRenderingContext')
 external JSObject? get _bitmapContext;
 
+final List<void Function()> _waiting = [];
+void Function()? _stopWatching;
+
 /// Calls [done] in the task in which Flutter's next finished picture is put on
 /// its canvas, so both changes reach the screen in one browser frame.
 ///
 /// Flutter does not report that moment, so the call that does it is watched
 /// for this one picture and then put back. After 250 ms [done] runs anyway.
-/// Returns a function that ends the watch.
-void Function() _whenPictureShown(void Function() done) {
+void _whenPictureShown(void Function() done) {
+  _waiting.add(done);
+  if (_stopWatching != null) return;
   const name = 'transferFromImageBitmap';
   final prototype = _bitmapContext?.getProperty<JSObject?>('prototype'.toJS);
   final original = prototype?.getProperty<JSFunction?>(name.toJS);
-  Timer? limit;
-  JSFunction? watcher;
-  var ended = false;
 
-  void end() {
-    if (ended) return;
-    ended = true;
-    limit?.cancel();
-    // Someone may have wrapped it in the meantime; then leave it alone.
-    if (prototype != null &&
-        prototype.getProperty<JSAny?>(name.toJS) == watcher) {
-      prototype.setProperty(name.toJS, original);
+  void shown() {
+    _stopWatching?.call();
+    _stopWatching = null;
+    final ready = List.of(_waiting);
+    _waiting.clear();
+    for (final done in ready) {
+      done();
     }
   }
 
-  void finish() {
-    if (ended) return;
-    end();
-    done();
+  final limit = Timer(const Duration(milliseconds: 250), shown);
+  if (prototype == null || original == null) {
+    _stopWatching = limit.cancel;
+    return;
   }
-
-  limit = Timer(const Duration(milliseconds: 250), finish);
-  if (prototype != null && original != null) {
-    watcher =
-        ((JSObject context, JSAny? bitmap) {
-          original.callAsFunction(context, bitmap);
-          finish();
-        }).toJSCaptureThis;
-    prototype.setProperty(name.toJS, watcher);
-  }
-  return end;
+  prototype.setProperty(
+    name.toJS,
+    ((JSObject context, JSAny? bitmap) {
+      original.callAsFunction(context, bitmap);
+      shown();
+    }).toJSCaptureThis,
+  );
+  _stopWatching = () {
+    limit.cancel();
+    prototype.setProperty(name.toJS, original);
+  };
 }

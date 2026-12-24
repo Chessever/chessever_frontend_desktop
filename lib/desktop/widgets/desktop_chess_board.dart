@@ -241,7 +241,7 @@ class _DesktopChessBoardState extends ConsumerState<DesktopChessBoard> {
                 animationDuration:
                     MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero
-                        : const Duration(milliseconds: 180),
+                        : const Duration(milliseconds: 220),
                 dragFeedbackScale: 1.05,
                 dragTargetKind: DragTargetKind.square,
                 // Desktop has both fine pointer (mouse) and clicks; allow

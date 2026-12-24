@@ -1,10 +1,10 @@
-import 'dart:ui' show Offset;
-
-import 'package:flutter/widgets.dart' show AssetImage;
+import 'package:flutter/animation.dart' show Cubic;
+import 'package:flutter/widgets.dart' show AssetImage, Offset;
 
 import 'models.dart';
 
-/// Draws the piece under the pointer outside Flutter's own picture.
+/// Draws the piece under the pointer, and pieces sliding to their square,
+/// outside Flutter's own picture.
 ///
 /// On the web a finished Flutter picture waits for the next browser frame
 /// before it is shown, so a dragged piece trails the pointer by a frame or two
@@ -29,6 +29,21 @@ abstract interface class DragPieceLayer {
     required double size,
     required bool upsideDown,
   });
+
+  /// Slides [asset] from one global position to another, both its top left
+  /// corner. A slow Flutter frame does not hold the slide up.
+  ///
+  /// Returns null when it cannot; the board then draws the slide itself.
+  SlidingPiece? slide({
+    required AssetImage asset,
+    required int viewId,
+    required Offset from,
+    required Offset to,
+    required double size,
+    required Duration duration,
+    required Cubic curve,
+    required bool upsideDown,
+  });
 }
 
 /// A piece shown by a [DragPieceLayer].
@@ -36,4 +51,17 @@ abstract interface class DraggedPiece {
   /// The drag is over. The piece stays where it is until the board's picture
   /// without the drag is on screen, so it never blinks.
   void letGo();
+}
+
+/// A piece on its way to its square, shown by a [DragPieceLayer].
+abstract interface class SlidingPiece {
+  /// Where its top left corner is now.
+  Offset get position;
+
+  /// The board shows the piece on its square from its next picture on. The
+  /// slide stays until that picture is on screen.
+  void letGo();
+
+  /// Takes the piece away at once.
+  void remove();
 }

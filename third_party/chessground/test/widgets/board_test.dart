@@ -4855,6 +4855,132 @@ void main() {
     });
   });
 
+  group('DragPieceLayer slides', () {
+    const start = kInitialFEN;
+    const e4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const e4e5 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+
+    GameData game(String fen) => GameData(
+      fen: fen,
+      playerSide: PlayerSide.both,
+      sideToMove: fen == e4 ? Side.black : Side.white,
+      validMoves: const {},
+    );
+
+    Offset corner(WidgetTester tester, Square square) =>
+        squareOffset(tester, square) -
+        const Offset(squareSize / 2, squareSize / 2);
+
+    Future<(ChessboardController, _FakeDragPieceLayer)> board(
+      WidgetTester tester, {
+      bool covered = false,
+    }) async {
+      final assets = const ChessboardSettings().pieceAssets;
+      for (final asset in assets.values.toSet()) {
+        ChessgroundImages.instance.add(asset, await _createFakeImage(45, 45));
+      }
+      final layer = _FakeDragPieceLayer(ready: true);
+      DragPieceLayer.instance = layer;
+      final controller = ChessboardController(game: game(start));
+      addTearDown(() {
+        DragPieceLayer.instance = null;
+        for (final asset in assets.values.toSet()) {
+          ChessgroundImages.instance.evict(asset);
+        }
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              Chessboard(
+                size: boardSize,
+                controller: controller,
+                orientation: Side.white,
+              ),
+              if (covered)
+                const Positioned.fill(child: ColoredBox(color: Colors.black)),
+            ],
+          ),
+        ),
+      );
+      return (controller, layer);
+    }
+
+    bool drawn(WidgetTester tester) => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.painter)
+        .whereType<TranslatingPiecesPainter>()
+        .any((painter) => !(painter.drawnOutside?.value ?? false));
+
+    testWidgets('a step slides once and is handed back once', (tester) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      final slide = layer.slides.single;
+      expect(slide.from, corner(tester, Square.e2));
+      expect(slide.to, corner(tester, Square.e4));
+      expect(drawn(tester), isFalse);
+      expect(slide.letGoCount, 0);
+      await tester.pumpAndSettle();
+      expect((slide.letGoCount, slide.removeCount), (1, 0));
+      expect(drawn(tester), isTrue);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+    });
+
+    testWidgets('a step back in the middle starts where the piece is', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      controller.updatePosition(game(start));
+      await tester.pump();
+      final [there, back] = layer.slides;
+      expect(back.from, there.position);
+      expect(back.to, corner(tester, Square.e2));
+      expect(there.removeCount, 1);
+      await tester.pumpAndSettle();
+      expect((back.letGoCount, back.removeCount), (1, 0));
+    });
+
+    testWidgets('a fast second step leaves the first piece on its way', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      controller.updatePosition(game(e4e5));
+      await tester.pump();
+      final [first, second] = layer.slides;
+      expect(second.to, corner(tester, Square.e5));
+      expect((first.letGoCount, first.removeCount), (0, 0));
+      await tester.pumpAndSettle();
+      expect((first.letGoCount, second.letGoCount), (1, 1));
+    });
+
+    testWidgets('the board draws the slide when something covers it', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester, covered: true);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      expect(layer.slides, isEmpty);
+      expect(drawn(tester), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a slide never outlives its board', (tester) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      expect(layer.slides.single.removeCount, 1);
+    });
+  });
+
   group('no unnecessary rebuilds', () {
     testWidgets('selecting a piece does not rebuild the board widget', (
       WidgetTester tester,
@@ -5297,4 +5423,41 @@ class _FakeDragPieceLayer implements DragPieceLayer, DraggedPiece {
 
   @override
   void letGo() => letGoCount++;
+
+  final slides = <_FakeSlide>[];
+
+  @override
+  SlidingPiece? slide({
+    required AssetImage asset,
+    required int viewId,
+    required Offset from,
+    required Offset to,
+    required double size,
+    required Duration duration,
+    required Cubic curve,
+    required bool upsideDown,
+  }) {
+    if (!ready) return null;
+    final slide = _FakeSlide(from, to);
+    slides.add(slide);
+    return slide;
+  }
+}
+
+class _FakeSlide implements SlidingPiece {
+  _FakeSlide(this.from, this.to);
+
+  final Offset from;
+  final Offset to;
+  int letGoCount = 0;
+  int removeCount = 0;
+
+  @override
+  Offset get position => Offset.lerp(from, to, 0.5)!;
+
+  @override
+  void letGo() => letGoCount++;
+
+  @override
+  void remove() => removeCount++;
 }
