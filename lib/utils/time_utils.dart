@@ -1,4 +1,3 @@
-import 'package:chessever/utils/event_dates.dart';
 import 'package:intl/intl.dart';
 
 class TimeUtils {
@@ -6,8 +5,31 @@ class TimeUtils {
     return dateTime?.toLocal();
   }
 
-  static String formatDateRange(DateTime? start, DateTime? end) =>
-      eventDatesLabel(start, end);
+  static String formatDateRange(DateTime? start, DateTime? end) {
+    final localStart = toLocal(start);
+    final localEnd = toLocal(end);
+
+    if (localStart != null && localEnd != null) {
+      if (localStart.month == localEnd.month &&
+          localStart.year == localEnd.year) {
+        // An event of one day is not a range.
+        if (localStart.day == localEnd.day) {
+          return DateFormat('MMM d, yyyy').format(localEnd);
+        }
+        return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('d, yyyy').format(localEnd)}";
+      } else if (localStart.year == localEnd.year) {
+        return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('MMM d, yyyy').format(localEnd)}";
+      } else {
+        return "${DateFormat('MMM d, yyyy').format(localStart)} - ${DateFormat('MMM d, yyyy').format(localEnd)}";
+      }
+    } else if (localStart != null) {
+      return DateFormat('MMM d, yyyy').format(localStart);
+    } else if (localEnd != null) {
+      return DateFormat('MMM d, yyyy').format(localEnd);
+    } else {
+      return "";
+    }
+  }
 
   static String timeUntilStart(DateTime? startDateTime) {
     final localStart = toLocal(startDateTime);

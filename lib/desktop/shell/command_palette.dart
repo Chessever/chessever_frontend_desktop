@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart'
@@ -1150,7 +1151,7 @@ class _TournamentRow extends StatelessWidget {
         TourEventCategory.upcoming => 'Upcoming',
         TourEventCategory.completed => 'Completed',
       },
-      if (t.dates.isNotEmpty) t.dates,
+      if (groupEventDatesLabel(t) case final dates when dates.isNotEmpty) dates,
       if (t.location != null && t.location!.isNotEmpty) t.location!,
       if (t.timeControl.isNotEmpty) t.timeControl,
     ];

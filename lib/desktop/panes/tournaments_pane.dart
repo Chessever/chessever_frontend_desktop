@@ -3473,16 +3473,9 @@ const double kEventCardStatusHeight = 16;
 /// draw: the dates, the place and the round under it.
 const double kEventCardBodyHeight = 105;
 
-/// An event's days as the Events page writes them, or the text a restored
-/// event brings along without its days.
-String _eventDates(GroupEventCardModel event, {DateTime? now}) {
-  final dates = eventDatesLabel(
-    event.startDate,
-    event.endDate,
-    now: now ?? DateTime.now(),
-  );
-  return dates.isEmpty ? event.dates.trim() : dates;
-}
+/// An event's days as the Events page writes them.
+String _eventDates(GroupEventCardModel event, {DateTime? now}) =>
+    groupEventDatesLabel(event, now: now ?? DateTime.now());
 
 /// "Dec 1–11 · Blitz · Avg 2576": the dates, the time control unless it is
 /// the default Standard, and the average.

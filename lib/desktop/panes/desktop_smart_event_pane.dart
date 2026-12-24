@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
@@ -1089,7 +1090,7 @@ class _EventRowState extends State<_EventRow> {
                 Expanded(
                   flex: 3,
                   child: Text(
-                    event.dates,
+                    groupEventDatesLabel(event),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: secondary,

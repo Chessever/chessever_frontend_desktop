@@ -7,6 +7,7 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
@@ -284,7 +285,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                 tabs: phoneTabs,
                 menuHeading: _DetailHeader(
                   title: tournament.title,
-                  dates: tournament.dates,
+                  dates: groupEventDatesLabel(tournament),
                   compact: true,
                   writerLabel: writerLabel,
                   botvinnikContext: botvinnikTournamentScreenContext(
@@ -438,7 +439,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
           children: [
             _DetailHeader(
               title: tournament.title,
-              dates: tournament.dates,
+              dates: groupEventDatesLabel(tournament),
               compact: compact,
               writerLabel: writerLabel,
               botvinnikContext: botvinnikTournamentScreenContext(

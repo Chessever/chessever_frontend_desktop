@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
@@ -166,7 +167,7 @@ class _EventAboutData {
       imageUrl: '',
       players: const <String>[],
       timeControl: event.timeControl.trim(),
-      date: event.dates.trim(),
+      date: groupEventDatesLabel(event),
       locationTitle: location.title,
       locationDescription: location.description,
       countryCode: location.countryCode,

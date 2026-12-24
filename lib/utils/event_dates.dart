@@ -1,3 +1,4 @@
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:intl/intl.dart';
 
 /// An event's days, written one way on every card and page: "Dec 20",
@@ -26,4 +27,13 @@ String eventDatesLabel(DateTime? start, DateTime? end, {DateTime? now}) {
   if (first.day == last.day) return full.format(last);
   final to = thisYear ? '${last.day}' : '${last.day}, ${last.year}';
   return '${day.format(first)}–$to';
+}
+
+/// [event]'s days for a reader, or the text it brings along without its days.
+///
+/// [GroupEventCardModel.dates] itself is not for display: the order of Home's
+/// lists reads it back into dates, so its form must not change.
+String groupEventDatesLabel(GroupEventCardModel event, {DateTime? now}) {
+  final label = eventDatesLabel(event.startDate, event.endDate, now: now);
+  return label.isEmpty ? event.dates.trim() : label;
 }
