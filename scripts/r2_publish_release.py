@@ -29,6 +29,16 @@ IMMUTABLE_CACHE = "public, max-age=31536000, s-maxage=31536000, immutable"
 MUTABLE_CACHE = "public, max-age=300, s-maxage=300, stale-while-revalidate=60"
 MAX_SINGLE_PUT_BYTES = 5 * 1024**3
 KEEP_RELEASES_PER_PLATFORM = 1
+# Installed apps show these lines in the update window. Rewrite them for each
+# release: four to six short lines, only what is in the desktop app.
+RELEASE_NOTES = (
+    "New light mode: switch between light and dark in Settings.",
+    "Player search is much faster.",
+    "Pieces are easier to grab and drag, also in the board editor.",
+    "New winter themes for the 3D board.",
+    "Game reports arrive sooner, with a clearer progress bar.",
+    "Links stay on the game you opened, and buying Premium is clearer.",
+)
 PLATFORM_PATTERN = re.compile(r"^(macos|macos-x64|windows|linux)$")
 VERSION_PATTERN = re.compile(
     r"^(?P<version>\d+\.\d+\.\d+)\+(?P<build>[1-9]\d*)$"
@@ -311,12 +321,7 @@ def publish(args: argparse.Namespace) -> None:
         "date": dt.date.today().isoformat(),
         "publishedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "mandatory": False,
-        "changes": [
-            {
-                "type": "New",
-                "message": f"Chessever {args.release_version} is available.",
-            }
-        ],
+        "changes": [{"type": "", "message": line} for line in RELEASE_NOTES],
         "fileCount": file_count,
         "totalBytes": total_bytes,
         "hashesSha256": hashes_digest,

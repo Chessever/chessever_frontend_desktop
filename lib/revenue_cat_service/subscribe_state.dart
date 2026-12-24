@@ -413,6 +413,10 @@ class SubscriptionState {
   /// `year`, `lifetime`). Null for store purchases and on mobile.
   final String? billingInterval;
 
+  /// Inside a free trial, so [expirationDate] is the first payment, not a
+  /// renewal. Desktop and the web only.
+  final bool inTrial;
+
   SubscriptionState({
     this.isSubscribed = false,
     this.isLoading = false,
@@ -425,6 +429,7 @@ class SubscriptionState {
     this.inBillingGracePeriod = false,
     this.productId,
     this.billingInterval,
+    this.inTrial = false,
   });
 
   SubscriptionState copyWith({
@@ -439,6 +444,7 @@ class SubscriptionState {
     bool? inBillingGracePeriod,
     String? productId,
     String? billingInterval,
+    bool? inTrial,
   }) {
     return SubscriptionState(
       isSubscribed: isSubscribed ?? this.isSubscribed,
@@ -452,6 +458,7 @@ class SubscriptionState {
       inBillingGracePeriod: inBillingGracePeriod ?? this.inBillingGracePeriod,
       productId: productId ?? this.productId,
       billingInterval: billingInterval ?? this.billingInterval,
+      inTrial: inTrial ?? this.inTrial,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
 
 void main() {
@@ -136,7 +137,7 @@ void main() {
       expect(
         await DesktopFileOpenService.hasForwardableSingleInstancePayload(
           // Engine/runtime flags must not be treated as chess file handoffs.
-          <String>['--verbose', 'chessever://billing/success'],
+          <String>['--verbose', 'https://example.com/billing/success'],
         ),
         isFalse,
       );
@@ -146,6 +147,48 @@ void main() {
         ),
         isTrue,
       );
+    });
+    // Windows and Linux open a return from Stripe by starting the app again.
+    // It used to stay there, so paying opened a second ChessEver.
+    test('a return from checkout reaches the app that is open', () async {
+      final scheme = DesktopBuildIdentity.current.urlScheme;
+      for (final path in [
+        'success?session_id=cs_test_example',
+        'cancel',
+        'collection-success?session_id=cs_test_example',
+        'collection-cancel',
+      ]) {
+        final link = '$scheme://billing/$path';
+        expect(
+          await DesktopFileOpenService.hasForwardableSingleInstancePayload([
+            link,
+          ]),
+          isTrue,
+          reason: link,
+        );
+        final payload = DesktopFileOpenService.singleInstancePayloadForPaths(
+          const [],
+          links: [Uri.parse(link)],
+        );
+        expect(
+          DesktopFileOpenService.attachmentLinksFromSingleInstancePayload(
+            payload,
+          ),
+          [Uri.parse(link)],
+        );
+      }
+      for (final link in [
+        '$scheme://billing/anything-else',
+        'another-app://billing/success',
+      ]) {
+        expect(
+          await DesktopFileOpenService.hasForwardableSingleInstancePayload([
+            link,
+          ]),
+          isFalse,
+          reason: link,
+        );
+      }
     });
     test(
       'encodes single-instance handoff payloads as filtered chess paths',

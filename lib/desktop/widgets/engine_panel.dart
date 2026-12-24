@@ -2216,9 +2216,8 @@ class _ReportStart extends StatelessWidget {
       icon: Icons.query_stats_rounded,
       title: 'Analyze this game',
       body:
-          'Stockfish will evaluate ${moveCount + 1} positions (fast single-line '
-          'pass, then MultiPV only where praise labels need it). '
-          'Live move analysis pauses while it runs.',
+          'Accuracy, an evaluation graph and a verdict on each of the '
+          '$moveCount moves. Live move analysis pauses while it runs.',
       actionLabel: 'Analyze Game',
       onAction: onAnalyze,
     );
@@ -2227,7 +2226,7 @@ class _ReportStart extends StatelessWidget {
 
 /// How long a report may run beside its preview before the panel says that it
 /// is slow and offers to ask again.
-const Duration _kSlowReportAfter = Duration(seconds: 60);
+const Duration _kSlowReportAfter = Duration(seconds: 30);
 
 class _ReportProgress extends StatefulWidget {
   const _ReportProgress({
@@ -2298,16 +2297,11 @@ class _ReportProgressState extends State<_ReportProgress> {
           ),
         ),
         const SizedBox(height: 9),
-        // Ease between the progress values the controller streams so the bar
-        // glides rather than snapping. The node-driven updates already arrive
-        // densely, so a short ease is enough to smooth the micro-steps and the
-        // occasional whole-slice jump (cached or terminal positions). On each
-        // new target the builder animates from the current displayed value, so
-        // it never jumps backwards.
+        // Slides from what is on screen to each new value, so the steps read
+        // as one steady movement and it never jumps backwards.
         TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0, end: target),
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+          duration: const Duration(milliseconds: 200),
           builder: (context, value, _) {
             final percentage = (value * 100).clamp(0, 100).round();
             return Column(
@@ -2325,7 +2319,10 @@ class _ReportProgressState extends State<_ReportProgress> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$percentage% · ${state.completedPositions}/${state.totalPositions}',
+                  // Only this device's own passes count positions.
+                  state.totalPositions > 0
+                      ? '$percentage% · ${state.completedPositions}/${state.totalPositions}'
+                      : '$percentage%',
                   style: TextStyle(
                     color: context.chessColors.secondary,
                     fontSize: 11,

@@ -22,6 +22,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -172,6 +173,13 @@ class CommandPalette extends HookConsumerWidget {
     final isRemotePending =
         query.value.trim().length >= 2 &&
         debounced.value.trim() != query.value.trim();
+    // Players may be missing because the search failed, not because nobody
+    // matches.
+    final playersFailed =
+        hasRemoteQuery &&
+        !isRemotePending &&
+        !isRemoteLoading &&
+        (remoteSearch.hasError || remoteResult.playersFailed);
 
     // The phone shows one column: a person's name puts the players it
     // matches above a long list of events that only feature them.
@@ -229,7 +237,7 @@ class CommandPalette extends HookConsumerWidget {
         hasRemoteQuery &&
         !isRemotePending &&
         !isRemoteLoading &&
-        !remoteSearch.hasError &&
+        !playersFailed &&
         flat.isEmpty;
     useEffect(() {
       if (emptyResult) WebEvent.searchNoResults.track(WebPlacement.search);
@@ -429,23 +437,32 @@ class CommandPalette extends HookConsumerWidget {
                             : null,
                   ),
                   Divider(height: 1, color: context.chessColors.divider),
-                  Flexible(
-                    child: _buildBody(
-                      remote: remoteResult,
-                      openings: openingResults,
-                      panes: filteredPanes,
-                      query: query.value,
-                      compact: compact,
-                      playersLead: playersLead,
-                      isLoading: isRemoteLoading || isRemotePending,
-                      hasRemoteQuery: hasRemoteQuery,
-                      highlighted: highlighted.value,
-                      flat: flat,
-                      rowKeys: rowKeys,
-                      onSelect: (i) => highlighted.value = i,
-                      onOpen: invokeRow,
+                  if (playersFailed)
+                    PlayerSearchFailedNotice(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                      onRetry:
+                          () => ref.invalidate(
+                            supabaseCombinedSearchProvider(debounced.value),
+                          ),
                     ),
-                  ),
+                  if (!playersFailed || flat.isNotEmpty)
+                    Flexible(
+                      child: _buildBody(
+                        remote: remoteResult,
+                        openings: openingResults,
+                        panes: filteredPanes,
+                        query: query.value,
+                        compact: compact,
+                        playersLead: playersLead,
+                        isLoading: isRemoteLoading || isRemotePending,
+                        hasRemoteQuery: hasRemoteQuery,
+                        highlighted: highlighted.value,
+                        flat: flat,
+                        rowKeys: rowKeys,
+                        onSelect: (i) => highlighted.value = i,
+                        onOpen: invokeRow,
+                      ),
+                    ),
                   if (!compact) ...[
                     Divider(height: 1, color: context.chessColors.divider),
                     _PaletteFooter(

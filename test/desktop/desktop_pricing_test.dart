@@ -73,42 +73,28 @@ void main() {
   });
 
   group('DesktopPricing trial copy', () {
-    test('matches Stripe checkout with no introductory trial', () {
-      expect(DesktopPricing.trialDays, 0);
-    });
-
-    test('does not promise a trial with unknown or stale eligibility', () {
-      expect(DesktopPricing.offersTrial(null), isFalse);
-      expect(DesktopPricing.offersTrial(true), isFalse);
-      expect(DesktopPricing.offersTrial(false), isFalse);
-    });
-
     test('annual detail keeps the equivalent with site savings', () {
       expect(
         DesktopPricing.annualPlanDetail(
           pricing: DesktopPricing.priceForTier(1),
-          showsTrial: true,
         ),
         r'$8.33 a month · Save $31.89/yr',
       );
       expect(
         DesktopPricing.annualPlanDetail(
           pricing: DesktopPricing.priceForTier(1),
-          showsTrial: false,
         ),
         r'$8.33 a month · Save $31.89/yr',
       );
       expect(
         DesktopPricing.annualPlanDetail(
           pricing: DesktopPricing.priceForTier(2),
-          showsTrial: false,
         ),
         r'$6.67 a month · Save $27.89/yr',
       );
       expect(
         DesktopPricing.annualPlanDetail(
           pricing: DesktopPricing.priceForTier(3),
-          showsTrial: false,
         ),
         r'$2.67 a month · Save $21.89/yr',
       );
@@ -120,44 +106,25 @@ void main() {
         monthlyAmount: 10,
         annualAmount: 120,
       );
-      expect(
-        DesktopPricing.annualPlanDetail(pricing: flat, showsTrial: true),
-        r'$10 a month',
-      );
+      expect(DesktopPricing.annualPlanDetail(pricing: flat), r'$10 a month');
     });
 
     test('plan subtext matches the website verbatim', () {
       final tier1 = DesktopPricing.priceForTier(1);
       expect(
-        DesktopPricing.planSubtext(
-          pricing: tier1,
-          interval: 'year',
-          showsTrial: true,
-        ),
+        DesktopPricing.planSubtext(pricing: tier1, interval: 'year'),
         r'$99.99 billed annually · Save $31.89/yr',
       );
       expect(
-        DesktopPricing.planSubtext(
-          pricing: tier1,
-          interval: 'year',
-          showsTrial: false,
-        ),
+        DesktopPricing.planSubtext(pricing: tier1, interval: 'year'),
         r'$99.99 billed annually · Save $31.89/yr',
       );
       expect(
-        DesktopPricing.planSubtext(
-          pricing: tier1,
-          interval: 'month',
-          showsTrial: true,
-        ),
+        DesktopPricing.planSubtext(pricing: tier1, interval: 'month'),
         'Billed monthly',
       );
       expect(
-        DesktopPricing.planSubtext(
-          pricing: tier1,
-          interval: 'month',
-          showsTrial: false,
-        ),
+        DesktopPricing.planSubtext(pricing: tier1, interval: 'month'),
         'Billed monthly',
       );
     });
