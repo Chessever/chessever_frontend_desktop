@@ -7,6 +7,7 @@ import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
@@ -569,7 +570,15 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
             plan: _plan.title,
             cameFrom: _cameFrom,
             tone: tone,
-            onBack: (path) => widget.onLink(path),
+            // Not onLink: a page link to Play or Reports asks for Premium
+            // first, and this only returns to where the reader was.
+            onBack:
+                (path) => unawaited(
+                  openDesktopWebLocation(
+                    Uri.parse(path),
+                    ProviderScope.containerOf(context, listen: false),
+                  ),
+                ),
           ),
           const SizedBox(height: 18),
         ],
