@@ -250,7 +250,7 @@
       function path() {
         return (mounted ? location.pathname.slice(7) : location.pathname).replace(/\/+$/, '') || '/';
       }
-      // Match complete query strings. No loose parsing, extra keys or duplicates.
+      // Match complete query strings. No loose parsing or duplicates.
       function safeQuery(p, q) {
         if (!q) return true;
         if (p === '/' || p === '/home') return /^\?tab=(current|past|upcoming)$/.test(q);
@@ -266,11 +266,27 @@
         return /^\/(rankings|chess-players)(\/|$)/.test(p) &&
           /^\?(scope=all|list=(classical|rapid|blitz)(&scope=all)?)$/.test(q);
       }
+      // The part of the address a page name may be read from. The rest (campaign
+      // tags, ?tour=, unknown keys) is dropped and never sent.
+      function knownQuery() {
+        var p = path(), kept = '?' + location.search.slice(1).split('&').filter(function (part) {
+          return part && safeQuery(p, '?' + part);
+        }).join('&');
+        return kept !== '?' && safeQuery(p, kept) ? kept : '';
+      }
+      // Google's script can read the address itself, so it must not run beside a
+      // sign-in code, token, e-mail address or typed text. Such a visit is not counted.
+      function privateQuery(q) {
+        try { q = decodeURIComponent(q); } catch (_) { return true; }
+        return q.includes('@') ||
+          /[?&;][^=&]*(token|secret|passw|email|error|session|auth|signature|jwt|otp|api_?key)[^=&]*=/i.test(q) ||
+          /[?&;](code|state|nonce|sig|key|ticket|q|query|s|search|keyword|text|name|user|fen|pgn|moves)=/i.test(q);
+      }
       function allowed() {
         return location.origin === origin &&
           (!mounted || /^\/webapp(?:\/|$)/.test(location.pathname)) &&
           !/^\/(auth|oauth|callback|recovery|reset-password|checkout)(\/|$)/i.test(path()) &&
-          !location.hash && safeQuery(path(), location.search) &&
+          !location.hash && !privateQuery(location.search) &&
           navigator.globalPrivacyControl !== true &&
           navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
           window['ga-disable-' + id] !== true;
@@ -391,7 +407,7 @@
         }, fields));
       }
       function view(mode) {
-        var p = path(), next = pageName(p, location.search);
+        var p = path(), next = pageName(p, knownQuery());
         var key = next + ':' + p;
         if (next.startsWith('player_') && p.startsWith('/player/')) key = next + ':' + p.split('/')[3];
         if (next === 'article') key = next + ':' + p.split('/').slice(0,-1).join('/');
