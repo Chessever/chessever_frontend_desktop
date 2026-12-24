@@ -10,6 +10,7 @@ import 'package:chessever/desktop/auth/desktop_auth_gate.dart';
 import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
+import 'package:chessever/desktop/setup/web_setup_host.dart';
 import 'package:chessever/desktop/shell/desktop_scroll_behavior.dart';
 import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/utils/text_line_metrics.dart';
@@ -132,8 +133,11 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
                   navigatorKey: _desktopNavigatorKey,
                   child: DesktopPaywallHost(
                     navigatorKey: _desktopNavigatorKey,
-                    child: DesktopWindowFrame(
-                      child: child ?? const SizedBox.shrink(),
+                    child: WebSetupHost(
+                      navigatorKey: _desktopNavigatorKey,
+                      child: DesktopWindowFrame(
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),
