@@ -43,6 +43,25 @@ enum HolidayPhase {
   };
 }
 
+/// Whether the site wears its winter look at [now]: the strip and
+/// the night on the gift and Premium pages. It starts and ends with the season,
+/// and `chessever-season` in web/index.html turns all of it off at once.
+/// Prices and the sale never depend on it.
+bool seasonLookOn(DateTime now) =>
+    browser.seasonSwitchOn() &&
+    switch (HolidayPhase.at(now)) {
+      HolidayPhase.sale || HolidayPhase.gift => true,
+      HolidayPhase.before || HolidayPhase.ended => false,
+    };
+
+/// The holidays turn into New Year on December 29, where the visitor is. The
+/// strip in web/index.html and the gift card's front change on the same day.
+bool newYearLookOn(DateTime now) {
+  final here = now.toLocal();
+  return seasonLookOn(now) &&
+      (here.month == 1 || (here.month == 12 && here.day >= 29));
+}
+
 /// The strip's height on a wide window.
 const double kHolidayStripHeight = 36;
 
@@ -187,6 +206,7 @@ class _HolidayStripLayoutState extends State<HolidayStripLayout> {
   Widget build(BuildContext context) {
     final shown =
         !_dismissed &&
+        browser.seasonSwitchOn() &&
         (_phase == HolidayPhase.sale || _phase == HolidayPhase.gift);
     final height =
         isCompactWebLayout(context)

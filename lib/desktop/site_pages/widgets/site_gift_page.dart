@@ -40,7 +40,7 @@ class SiteGiftPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final composer = useMemoized(GlobalKey.new);
     final fields = useMemoized(GlobalKey.new);
-    final phase = HolidayPhase.at(ref.watch(sitePremiumClockProvider)());
+    final season = seasonLookOn(ref.watch(sitePremiumClockProvider)());
     final page = context.chessColors.background;
     return ColoredBox(
       color: page,
@@ -56,9 +56,7 @@ class SiteGiftPage extends HookConsumerWidget {
                   GiftScene(
                     skyHeight: wide ? 156 : (isMacAppStore ? 190 : 292),
                     page: page,
-                    fireworks:
-                        phase == HolidayPhase.sale ||
-                        phase == HolidayPhase.gift,
+                    fireworks: season,
                     words: Rect.fromLTWH(
                       inset - 8,
                       0,
@@ -547,7 +545,11 @@ class _GiftComposer extends HookConsumerWidget {
 
     Widget? fieldError(GiftProblemField field) =>
         errorField.value == field && error.value != null
-            ? Text(error.value!)
+            // The kit's dark theme draws errors in a red too dark to read.
+            ? Text(
+              error.value!,
+              style: TextStyle(color: context.chessColors.error),
+            )
             : null;
     Widget anchor(GiftProblemField field, Widget child) =>
         KeyedSubtree(key: anchors[field], child: child);
