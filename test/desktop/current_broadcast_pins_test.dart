@@ -7,6 +7,51 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  test('Past puts an event across two months at the day it ended', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    GroupEventCardModel event(String id, DateTime? start, DateTime? end) =>
+        GroupEventCardModel.fromGroupBroadcast(
+          GroupBroadcast(
+            id: id,
+            name: id,
+            createdAt: DateTime.utc(2026),
+            search: const [],
+            dateStart: start,
+            dateEnd: end,
+          ),
+          const [],
+        );
+    final sorted = container
+        .read(tournamentSortingServiceProvider)
+        .sortPastTours([
+          event('no days', null, null),
+          event(
+            'one month',
+            DateTime.utc(2026, 12, 10),
+            DateTime.utc(2026, 12, 18),
+          ),
+          event(
+            'two months',
+            DateTime.utc(2026, 11, 28),
+            DateTime.utc(2026, 12, 20),
+          ),
+          event(
+            'two years',
+            DateTime.utc(2025, 12, 28),
+            DateTime.utc(2026, 1, 5),
+          ),
+          event('one day', DateTime.utc(2026, 12, 21), null),
+        ], prioritizeFavorites: false);
+    expect(sorted.map((event) => event.id), [
+      'one day',
+      'two months',
+      'one month',
+      'two years',
+      'no days',
+    ]);
+  });
+
   test('Current ranks stars and pins within the live ordering', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
