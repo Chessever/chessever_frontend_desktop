@@ -634,13 +634,13 @@ class GameAnalysisReportController extends ChangeNotifier {
     _setState(
       const GameReportState(
         status: GameReportStatus.running,
-        message: 'Sending game for analysis…',
+        message: 'Analyzing game…',
       ),
     );
     _startRemoteProgress(
       generation: generation,
       game: game,
-      message: 'Sending game for analysis…',
+      message: 'Analyzing game…',
     );
 
     try {
