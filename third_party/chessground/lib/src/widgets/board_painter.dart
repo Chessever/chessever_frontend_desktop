@@ -543,14 +543,19 @@ class TranslatingPiecesPainter extends CustomPainter {
     required this.gameNotifier,
     required Animation<double> animation,
     this.translationOrigins,
+    this.drawnOutside,
   }) : _animation = animation,
        super(
          repaint: Listenable.merge([
            animation,
            translatingPiecesNotifier,
            translationOrigins,
+           drawnOutside,
          ]),
        );
+
+  /// True while something else shows the slides; see `DragPieceLayer.slide`.
+  final ValueListenable<bool>? drawnOutside;
 
   /// Actual starting positions, in file/rank units, when a move interrupts one
   /// already in flight. Absent entries start at their origin square as usual.
@@ -586,6 +591,7 @@ class TranslatingPiecesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final translatingPieces = translatingPiecesNotifier.value;
     if (blindfoldMode || translatingPieces.isEmpty) return;
+    if (drawnOutside?.value ?? false) return;
 
     final sideToMove = gameNotifier.value?.sideToMove;
     final t = _animation.value;
