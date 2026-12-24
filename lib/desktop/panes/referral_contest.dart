@@ -75,7 +75,8 @@ final _standings = FutureProvider.autoDispose
     });
 
 class ReferralContest extends HookConsumerWidget {
-  const ReferralContest({super.key});
+  const ReferralContest({super.key, this.visitor = false});
+  final bool visitor;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final owner = _useOwner();
@@ -93,7 +94,20 @@ class ReferralContest extends HookConsumerWidget {
                 children: [
                   const _PrizeHeader(),
                   const SizedBox(height: 20),
-                  if (owner == null)
+                  if (visitor)
+                    DesktopDialogButton(
+                      label: 'Sign in to view the leaderboard',
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress:
+                          () => showVisitorGateSheet(
+                            context,
+                            VisitorGateAction.openProfile,
+                            title: 'ChessEver referral contest',
+                            message:
+                                'Sign in to see your referral link, verified referrals and rank.',
+                          ),
+                    )
+                  else if (owner == null)
                     const SettingsRow(
                       label: 'Sign in with a verified account to compete.',
                     )
@@ -177,6 +191,13 @@ class _PrizeHeader extends HookWidget {
             ),
           ),
           const SizedBox(height: 10),
+          if (!closed) ...[
+            const Text(
+              'Refer friends to compete. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.',
+              style: TextStyle(color: Colors.white, fontSize: 16, height: 1.45),
+            ),
+            const SizedBox(height: 10),
+          ],
           const Text(
             'The top 5 referrers each win a free annual subscription. Winners announced January 5 after review.',
             style: TextStyle(color: Colors.white, fontSize: 16, height: 1.45),

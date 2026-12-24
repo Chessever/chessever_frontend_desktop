@@ -72,8 +72,11 @@ void main() {
     'News': _mountNews,
     'Inbox': _mountInbox,
     'Referral contest':
-        (tester, size) =>
-            _mountVisitorExample(tester, size, const ReferralContest()),
+        (tester, size) => _mountVisitorExample(
+          tester,
+          size,
+          const ReferralContest(visitor: true),
+        ),
     'Repertoire': _mountRepertoire,
     'Favorites for a visitor': _mountVisitorFavorites,
     'Library for a visitor': _mountVisitorLibrary,
