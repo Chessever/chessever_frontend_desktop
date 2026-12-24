@@ -30,7 +30,6 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
-import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
@@ -559,9 +558,8 @@ String _emptyTitle(CommunityLikesQuery query, DateTime now) {
 }
 
 /// The ranked games, in rank order and in the viewer's own games view (the
-/// Card / List / Grid toggle every games list shares). Boards carry their
-/// like count on the corner; a scorecard has no board, so its count and
-/// event ride on a line above it, as on the phone.
+/// Card / List / Grid toggle every games list shares). A line above each game
+/// carries its rank, its event and its likes, so nothing covers the board.
 class _RankedGamesView extends ConsumerStatefulWidget {
   const _RankedGamesView({
     required this.tabId,
@@ -585,8 +583,8 @@ class _RankedGamesView extends ConsumerStatefulWidget {
 
 class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
     with LiveCardsScrollPause<_RankedGamesView> {
-  /// The compact scorecard's likes line, and the gap under it.
-  static const double _metaHeight = 22;
+  /// The line above each game, and the gap under it.
+  static const double _metaHeight = 32;
 
   final ScrollController _scroll = DesktopScrollController();
   int _columns = 1;
@@ -695,33 +693,23 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
                           itemKey: keyFor(game.gameId),
                           gameId: game.gameId,
                           onSelect: select,
-                          child:
-                              compact
-                                  ? Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _LikesMeta(entry: entry),
-                                      Expanded(
-                                        child:
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _LikesMeta(entry: entry),
+                              Expanded(
+                                child:
+                                    compact &&
                                             phone &&
-                                                    _LikesFooter.hasDetails(
-                                                      game,
-                                                    )
-                                                ? PhonePairingFooter(
-                                                  footer: _LikesFooter(
-                                                    game: game,
-                                                  ),
-                                                  child: card,
-                                                )
-                                                : card,
-                                      ),
-                                    ],
-                                  )
-                                  : DesktopBoardLikeBadge(
-                                    likes: entry.likes,
-                                    child: card,
-                                  ),
+                                            _LikesFooter.hasDetails(game)
+                                        ? PhonePairingFooter(
+                                          footer: _LikesFooter(game: game),
+                                          child: card,
+                                        )
+                                        : card,
+                              ),
+                            ],
+                          ),
                         );
                       }
 
@@ -741,7 +729,7 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
                             PhoneGameSliver(
                               itemCount: entries.length,
                               itemBuilder: buildCard,
-                              extraHeight: compact ? _metaHeight : 0,
+                              extraHeight: _metaHeight,
                               onColumnsResolved: (count) => _columns = count,
                             )
                           else
@@ -816,9 +804,7 @@ class _DesktopRankingGrid extends StatelessWidget {
                     constraints.crossAxisExtent,
                     columns,
                   ) +
-                  (layout == DesktopCardLayout.compact
-                      ? _RankedGamesViewState._metaHeight
-                      : 0),
+                  _RankedGamesViewState._metaHeight,
             ),
             delegate: delegate,
           );
@@ -873,8 +859,7 @@ class _LikesFooter extends StatelessWidget {
   }
 }
 
-/// "♥ 1.2K · Sinquefield Cup" over a scorecard: the card has no board for
-/// the heart, so the count rides here with the game's event.
+/// "1  Sinquefield Cup  ♥ 1.2K" over a game.
 class _LikesMeta extends StatelessWidget {
   const _LikesMeta({required this.entry});
 
@@ -882,48 +867,47 @@ class _LikesMeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     final game = entry.game;
-    final event = (game.eventName ?? game.tourName)?.trim();
-    const muted = Color(0xB3FFFFFF);
+    final event = (game.eventName ?? game.tourName)?.trim() ?? '';
+    final number = TextStyle(
+      color: colors.foreground,
+      fontSize: 13,
+      height: 1.2,
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return Semantics(
       label: [
+        'Number ${entry.rank}',
         communityLikesLabel(entry.likes),
-        if (event != null && event.isNotEmpty) event,
+        if (event.isNotEmpty) event,
       ].join(', '),
       excludeSemantics: true,
       child: SizedBox(
         height: _RankedGamesViewState._metaHeight,
         child: Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          padding: const EdgeInsets.fromLTRB(2, 6, 2, 7),
           child: Row(
             children: [
-              const Icon(Icons.favorite_rounded, size: 12, color: muted),
-              const SizedBox(width: 5),
-              Text(
-                compactLikeCount(entry.likes),
-                style: TextStyle(
-                  color: context.chessColors.foreground,
-                  fontSize: 12,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              if (event != null && event.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    event,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: 12,
-                      height: 1,
-                    ),
+              Text('${entry.rank}', style: number),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  event,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.metadata,
+                    fontSize: 12.5,
+                    height: 1.2,
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.favorite_rounded, size: 13, color: colors.error),
+              const SizedBox(width: 4),
+              Text(compactLikeCount(entry.likes), style: number),
             ],
           ),
         ),
