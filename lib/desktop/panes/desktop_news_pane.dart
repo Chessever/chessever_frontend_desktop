@@ -1072,7 +1072,9 @@ class _StoryList extends StatelessWidget {
       }
       final news = items[index];
       final key = ValueKey('news_row_${news.key}');
-      if (cardKey != null && news.groupArticleCount <= 1) {
+      // On a phone the newest story leads with its picture.
+      final lead = index == 0 && columns == 1 && !filtered;
+      if (cardKey != null && news.groupArticleCount <= 1 && !lead) {
         return SizedBox(
           key: key,
           height: kNewsRowExtent,
