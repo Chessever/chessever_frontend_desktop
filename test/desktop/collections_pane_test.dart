@@ -13,6 +13,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
+import 'package:chessever/desktop/state/collections_covers.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/collections/collection_catalog_row.dart';
 import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
@@ -53,6 +54,12 @@ class _PhoneEngineSettings extends EngineSettingsNotifierNew {
   Future<EngineSettings> build() async => const EngineSettings();
 }
 
+/// The sortable list and its preview, which most of these tests read.
+class _ListView extends CollectionsCovers {
+  @override
+  bool build() => false;
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   Widget child, {
@@ -73,6 +80,7 @@ Future<ProviderContainer> _pump(
     overrides: [
       currentBroadcastGames,
       collectionsReaderProvider.overrideWithValue(reader),
+      collectionsCoversProvider.overrideWith(_ListView.new),
       favoriteEventsProvider.overrideWith(() => FakeFavoriteEvents(starred)),
       subscriptionProvider.overrideWith(
         (ref) =>

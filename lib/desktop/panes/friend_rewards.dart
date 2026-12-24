@@ -684,3 +684,5 @@ class _Invite extends HookWidget {
     );
   }
 }
+
+void refreshFriendRewards(WidgetRef ref) => ref.invalidate(_dashboard);
