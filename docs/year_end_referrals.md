@@ -1,6 +1,6 @@
 # Year-end referral contest
 
-Apply the year-end referral migration before December 25, 2026 at 00:00 UTC.
+Apply both year-end referral migrations. Scoring opens December 24, 2026 at 20:37:25 UTC.
 Check the existing pilot with a controlled inbox, a web signup and an app install.
 Check delivery, opt-outs, the invite limit and a single 100-point award.
 Record the current switches, then run `supabase/deployment/year_end_referrals.sql`

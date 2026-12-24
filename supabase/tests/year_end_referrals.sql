@@ -16,14 +16,14 @@ begin
     insert into auth.users(id,email,email_confirmed_at,is_anonymous)
       values(sender,i||'@example.invalid',now(),false);
     insert into links(owner) values(sender);
-    insert into wins(owner,verified_at) values(sender,'2026-12-25 00:00Z'::timestamptz + (i-1)*interval '1 minute');
+    insert into wins(owner,verified_at) values(sender,'2026-12-24 20:37:25Z'::timestamptz + (i-1)*interval '1 minute');
   end loop;
   perform set_config('request.jwt.claim.sub',sender::text,true);
   board:=year_end_leaderboard(3);
   assert (board#>>'{mine,rank}')::int=51 and jsonb_array_length(board->'rows')=1;
   assert (year_end_leaderboard(1)#>>'{rows,24,rank}')::int=25;
   assert (year_end_leaderboard(2)#>>'{rows,0,rank}')::int=26;
-  insert into wins(owner,verified_at) values(sender,'2026-12-24 23:59:59Z'),(sender,'2027-01-05 00:00Z');
+  insert into wins(owner,verified_at) values(sender,'2026-12-24 20:37:24Z'),(sender,'2027-01-05 00:00Z');
   assert (year_end_leaderboard(1)#>>'{mine,score}')::int=1;
   person:=gen_random_uuid();
   -- Exercise the same public link and attach calls used at signup.

@@ -18,10 +18,6 @@ import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:chessever/web/holiday_strip.dart';
-import '../services/desktop_web_navigation.dart';
-import '../site_pages/site_page_model.dart';
-import '../site_pages/widgets/site_premium_prices.dart';
 
 part 'referral_contest.dart';
 
