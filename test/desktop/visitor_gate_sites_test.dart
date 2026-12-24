@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/setup/library_visitor_page.dart';
+import 'package:chessever/desktop/setup/visitor_picks.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
@@ -23,6 +25,8 @@ import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
     show kMyLikesDestinationId;
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart'
+    show loadPremiumSerif;
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
 import 'support/collections_fakes.dart';
@@ -31,6 +35,9 @@ import 'support/collections_fakes.dart';
 /// the feature's preview) with its own catalog entry, and signed-in readers
 /// keep what they had.
 void main() {
+  // Loaded by a page itself, it could arrive after the page is gone.
+  setUpAll(loadPremiumSerif);
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     debugVisitorGateNeedsAccount = true;
@@ -263,7 +270,10 @@ void main() {
     ) async {
       wide(tester);
       final container = ProviderContainer(
-        overrides: [webVisitorProvider.overrideWithValue(true)],
+        overrides: [
+          webVisitorProvider.overrideWithValue(true),
+          visitorTopGamesProvider.overrideWith((_) async => const []),
+        ],
       );
       addTearDown(container.dispose);
       container.read(libraryDestinationRequestProvider.notifier).state = (
@@ -282,11 +292,11 @@ void main() {
       );
       expect(find.text(VisitorGateAction.myLikes.title), findsOneWidget);
       expect(find.text('Sign in to see your liked games'), findsOneWidget);
-      expect(find.text('Sign in to open your library'), findsNothing);
+      expect(find.byType(LibraryVisitorPage), findsNothing);
 
       container.read(libraryDestinationRequestProvider.notifier).state = null;
       await tester.pump();
-      expect(find.text(VisitorGateAction.openLibrary.title), findsOneWidget);
+      expect(find.byType(LibraryVisitorPage), findsOneWidget);
     });
 
     test(
@@ -311,14 +321,13 @@ void main() {
       },
     );
 
-    testWidgets('each private tab shows its own feature preview', (
+    testWidgets('a private tab without a page of its own shows the card', (
       tester,
     ) async {
       wide(tester);
       const previews = {
-        TabKind.inbox: VisitorGateAction.viewInbox,
-        TabKind.repertoire: VisitorGateAction.openRepertoire,
-        TabKind.userProfile: VisitorGateAction.openProfile,
+        TabKind.referrals: VisitorGateAction.openProfile,
+        TabKind.points: VisitorGateAction.openProfile,
       };
       for (final MapEntry(:key, :value) in previews.entries) {
         await tester.pumpWidget(

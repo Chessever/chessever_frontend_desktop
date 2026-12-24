@@ -5,8 +5,12 @@ import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync_ledger.dart';
+import 'package:chessever/desktop/setup/visitor_picks.dart';
+import 'package:chessever/repository/freemium/freemium_quota.dart';
+import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
+import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _account = 'user-1';
 
@@ -344,4 +348,90 @@ void main() {
       expect(server.pulls, 3);
     },
   );
+
+  test('an account that was here before gets the lines picked signed out, '
+      'within its limit', () async {
+    // The one the app's own providers use.
+    final prefs =
+        (await SharedPreferencesService.instance.ensureInitialized())!;
+    await prefs.clear();
+    var premium = false;
+    ProviderContainer signedIn() {
+      final container = ProviderContainer(
+        overrides: [
+          repertoireSyncUserProvider.overrideWithValue(_account),
+          repertoireSyncRemoteProvider(_account).overrideWithValue(server),
+          freemiumQuotaRepositoryProvider.overrideWithValue(
+            _Quota(() => premium),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    Future<void> pick(ProviderContainer container, List<RepertoireOpening> o) =>
+        container
+            .read(myRepertoireProvider(null).notifier)
+            .applyEdits(add: [for (final x in o) x.selection], premium: false);
+    List<String> own(ProviderContainer container) => [
+      for (final o in container.read(myRepertoireProvider(_account)).openings)
+        o.id,
+    ];
+
+    // The first time, sync takes them over by itself.
+    var container = signedIn();
+    await pick(container, [_najdorf]);
+    expect(await keepVisitorOpenings(container.read, _account), 0);
+    expect(own(container), [_najdorf.id]);
+    expect(container.read(myRepertoireProvider(null)).openings, isEmpty);
+
+    // Later it no longer looks, so they are added here.
+    container = signedIn();
+    await pick(container, [_najdorf, _french, _caro]);
+    expect(await keepVisitorOpenings(container.read, _account), 0);
+    expect(own(container), [_najdorf.id, _french.id, _caro.id]);
+    expect(container.read(myRepertoireProvider(null)).openings, isEmpty);
+
+    final slav = _opening('D10', 'Slav Defense', ['d4', 'd5', 'c4', 'c6']);
+    container = signedIn();
+    await pick(container, [_london, slav]);
+    expect(await keepVisitorOpenings(container.read, _account), 1);
+    expect(own(container), hasLength(freeRepertoireEntries));
+
+    premium = true;
+    container = signedIn();
+    await pick(container, [slav]);
+    expect(await keepVisitorOpenings(container.read, _account), 0);
+    expect(own(container).last, slav.id);
+
+    // A first sign-in that is offline: they wait in the browser.
+    await pumpEventQueue();
+    server.offline = true;
+    await prefs.remove(repertoireLedgerStorageKey(_account));
+    container = signedIn();
+    await pick(container, [_iqpLine]);
+    expect(await keepVisitorOpenings(container.read, _account), 0);
+    expect(
+      container.read(myRepertoireProvider(null)).openings.single.id,
+      _iqpLine.id,
+    );
+  });
+}
+
+final _iqpLine = _opening('B13', 'Panov', ['e4', 'c6', 'd4', 'd5', 'exd5']);
+
+class _Quota extends Fake implements FreemiumQuotaRepository {
+  _Quota(this.premium);
+
+  final bool Function() premium;
+
+  @override
+  Future<FreemiumQuotaResult> check(
+    FreemiumQuotaKind kind, {
+    int additions = 1,
+  }) async => FreemiumQuotaResult.fromServer(kind, additions, {
+    'allowed': true,
+    'is_premium': premium(),
+  });
 }
