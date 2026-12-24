@@ -106,8 +106,17 @@ export function profileHeader(person, canonical, active, links, { showPhoto = tr
     return available ? `<a href="${path}"${key === active ? ' aria-current="page"' : ''}>${label}</a>` : '';
   }).join('');
   links.delete('/' + base);
-  return `<header class="profile">${cover(photo, initials)}<div class="identity"><h1>${escape(name)}</h1>` +
-    `<p>${meta.map(escape).join(' · ')}</p>${photoCaption(photo && photoCredits[id])}</div><div class="ratings">${ratings}</div></header>` +
+  const credit = photo && photoCredits[id];
+  const avatar = cover(photo, initials);
+  const portrait = credit
+    ? `<button type="button" class="photo-open" popovertarget="portrait-${id}" aria-label="Enlarge photo of ${escape(name)}">${avatar}</button>` +
+      `<div popover class="photo-viewer" id="portrait-${id}">` +
+      `<button type="button" popovertarget="portrait-${id}" popovertargetaction="hide" aria-label="Close photo">×</button>` +
+      `<img loading="lazy" alt="${escape(name)}" src="${escape(photo.split('?')[0].replace('/render/image/', '/object/'))}">` +
+      `<h2>${escape(name)}</h2>${photoCaption(credit)}</div>`
+    : avatar;
+  return `<header class="profile">${portrait}<div class="identity"><h1>${escape(name)}</h1>` +
+    `<p>${meta.map(escape).join(' · ')}</p></div><div class="ratings">${ratings}</div></header>` +
     `<nav class="tabs" aria-label="Player sections">${tabs}</nav>`;
 }
 

@@ -64,7 +64,9 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/default_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -1018,10 +1020,6 @@ class _Header extends StatelessWidget {
                     ],
                   ),
             ),
-            if ((fideId ?? 0) > 0 &&
-                (memorialSourceIdentity == null ||
-                    memorialSourceIdentity == '$fideId'))
-              _ProfilePhotoCredit(fideId!),
           ],
         ),
       ),
@@ -1158,31 +1156,9 @@ class _HeaderMeta extends StatelessWidget {
 // Profile avatar and rating overview
 // ---------------------------------------------------------------------
 
-// The caption and avatar must refer to the same resolved file. Sharing this
-// lookup also avoids two simultaneous requests on a cold profile.
 final _profilePhoto = FutureProvider.autoDispose.family<String?, int>(
   (ref, id) => FidePhotoService.getPhotoUrlOrNull('$id'),
 );
-
-class _ProfilePhotoCredit extends ConsumerWidget {
-  const _ProfilePhotoCredit(this.id);
-  final int id;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (creatorPortraits.containsKey('$id')) return const SizedBox.shrink();
-    return PlayerPhotoCredit(
-      fideId: id,
-      photoUrl: ref.watch(_profilePhoto(id)).valueOrNull,
-      color: context.chessColors.secondary,
-      linkColor: context.chessColors.accent,
-      onOpen:
-          (uri) => unawaited(
-            ref.read(desktopEditorialLinkOpenerProvider)(context, uri),
-          ),
-    );
-  }
-}
 
 class _ProfileAvatar extends ConsumerWidget {
   const _ProfileAvatar({
@@ -1252,11 +1228,154 @@ class _ProfileAvatar extends ConsumerWidget {
         onLink: openChannel,
       );
     }
-    return PlayerInitialsAvatar(
+    final avatar = PlayerInitialsAvatar(
       photoUrl: url,
       initials: initials,
       size: size,
       borderRadius: 10,
+    );
+    if (url == null || url.isEmpty) return avatar;
+    final label = _Header._formatDisplayName(name);
+    final creditId =
+        memorialSourceIdentity == null || memorialSourceIdentity == id
+            ? fideId
+            : null;
+    return DesktopKeyboardAction(
+      label: 'Enlarge photo of $label',
+      focusRingRadius: 10,
+      child: avatar,
+      onPress: () {
+        final open = ref.read(desktopEditorialLinkOpenerProvider);
+        unawaited(
+          showDesktopDialog<void>(
+            context,
+            builder:
+                (ctx) => _PlayerPhotoViewer(
+                  label: label,
+                  url: url,
+                  fideId: creditId,
+                  onOpen: (uri) => unawaited(open(ctx, uri)),
+                ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PlayerPhotoViewer extends StatelessWidget {
+  const _PlayerPhotoViewer({
+    required this.label,
+    required this.url,
+    required this.fideId,
+    required this.onOpen,
+  });
+
+  final String label;
+  final String url;
+  final int? fideId;
+  final ValueChanged<Uri> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final full = PlayerPhotoCredit.fullSizeUrl(url);
+    Widget image(String src) => Image.network(
+      src,
+      semanticLabel: label,
+      fit: BoxFit.contain,
+      width: double.infinity,
+      height: double.infinity,
+      errorBuilder:
+          (_, _, _) =>
+              src == url
+                  ? Center(
+                    child: Text(
+                      'Photo unavailable',
+                      style: TextStyle(color: colors.secondary),
+                    ),
+                  )
+                  : image(url),
+    );
+    return SafeArea(
+      minimum: const EdgeInsets.all(16),
+      child: Center(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final side = math.min(
+              560.0,
+              math.min(
+                bounds.maxWidth,
+                math.max(170.0, bounds.maxHeight - 128),
+              ),
+            );
+            return SingleChildScrollView(
+              child: Container(
+                width: side,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: colors.panel,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 1,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          InteractiveViewer(maxScale: 4, child: image(full)),
+                          Positioned(
+                            right: 10,
+                            top: 10,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: colors.panel,
+                                shape: BoxShape.circle,
+                              ),
+                              child: DesktopDialogIconButton(
+                                tooltip: 'Close photo',
+                                icon: Icons.close_rounded,
+                                onPress: () => Navigator.of(context).pop(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: colors.foreground,
+                              fontSize: 17,
+                            ),
+                          ),
+                          if (fideId != null)
+                            PlayerPhotoCredit(
+                              fideId: fideId!,
+                              photoUrl: url,
+                              color: colors.secondary,
+                              linkColor: colors.accent,
+                              onOpen: onOpen,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

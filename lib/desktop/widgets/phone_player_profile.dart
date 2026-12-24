@@ -293,14 +293,6 @@ class _PhonePlayerHeader extends ConsumerWidget {
                 identity,
                 ratings,
               ],
-              if ((profile.fideId ?? 0) > 0 &&
-                  (profile.memorialSourceIdentity == null ||
-                      profile.memorialSourceIdentity == '${profile.fideId}') &&
-                  prep?.accountOnly != true)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: _ProfilePhotoCredit(profile.fideId!),
-                ),
             ],
           );
         },
