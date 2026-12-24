@@ -547,6 +547,8 @@ class SettingsPremiumSection extends HookConsumerWidget {
               ? 'Premium until ${settingsFormatDate(expiry)}'
               : ending
               ? 'Ends ${settingsFormatDate(expiry)}, won’t renew'
+              : sub.inTrial
+              ? 'Free trial, first payment ${settingsFormatDate(expiry)}'
               : 'Renews ${settingsFormatDate(expiry)}';
       final description =
           grace

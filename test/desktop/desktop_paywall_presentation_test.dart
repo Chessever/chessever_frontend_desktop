@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
@@ -11,12 +12,14 @@ import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
-import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_welcome.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -93,6 +96,7 @@ void main() {
     Size size = const Size(1040, 920),
     double scale = 1,
     bool visitor = false,
+    PremiumTrial? trial,
     DateTime? now,
     bool saleApplied = false,
     SitePremiumCheckout checkout = const SitePremiumCheckout(),
@@ -113,7 +117,7 @@ void main() {
           desktopPricingProvider.overrideWith(
             (_) async => pendingPrice ?? DesktopPricing.resolveForCountry('US'),
           ),
-          desktopTrialEligibilityProvider.overrideWith((_) async => false),
+          premiumTrialProvider.overrideWith((_) async => trial),
           storeRatingsProvider.overrideWith((_) async => ratings),
           saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
           // Outside the holiday sale unless a test asks for it.
@@ -372,6 +376,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(checkout.opened, hasLength(1));
   });
+
+  testWidgets('a payment after the paywall closed welcomes once and resumes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 860);
+    addTearDown(tester.view.reset);
+    final navigator = GlobalKey<NavigatorState>();
+    final membership = _Membership();
+    var resumed = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionProvider.overrideWith((_) => membership),
+          desktopEntitlementProvider.overrideWithValue(_member),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigator,
+          builder:
+              (_, child) =>
+                  DesktopPaywallHost(navigatorKey: navigator, child: child!),
+          home: const Scaffold(),
+        ),
+      ),
+    );
+    final member = SubscriptionState(
+      isSubscribed: true,
+      provider: 'stripe',
+      billingInterval: 'year',
+      expirationDate: DateTime.utc(2027, 12, 23),
+    );
+
+    // Premium that nobody bought here just now is not celebrated.
+    membership.set(member);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsNothing);
+    membership.set(SubscriptionState());
+
+    PremiumPurchases.instance.begin('free-member').resume = DesktopAccessResume(
+      run: () => resumed++,
+    );
+    membership.set(member);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsOneWidget);
+    expect(resumed, 0);
+    await tester.tap(find.text('Continue where you left off'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsNothing);
+    expect(resumed, 1);
+
+    membership
+      ..set(SubscriptionState())
+      ..set(member);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsNothing);
+    expect(resumed, 1);
+  });
+}
+
+class _Membership extends SubscriptionNotifier {
+  _Membership() : super.stub(SubscriptionState());
+  void set(SubscriptionState value) => state = value;
 }
 
 class _BrowserCheckout extends SitePremiumCheckout {

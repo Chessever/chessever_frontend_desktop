@@ -8,6 +8,7 @@ import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -64,6 +65,15 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
       ref.read(liveGroupBroadcastIdsProvider).valueOrNull ??
       await ref.read(liveGroupBroadcastIdsProvider.future);
 
+  // A failed player search still shows the events it came with, but is marked
+  // so the reader can retry, and is not cached.
+  var playersFailed = false;
+  List<SearchResult> onPlayersFailed(Object error) {
+    debugPrint('[Search] Player search failed: $error');
+    playersFailed = true;
+    return const [];
+  }
+
   final parallelResults = await Future.wait([
     // 1. Supabase RPC for events
     ref
@@ -79,10 +89,17 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
         ? _fetchTopCountryPlayers(
           fideCode: normalizedCountryKey,
           countryIso2: countryIso2!,
-        )
+        ).catchError(onPlayersFailed)
         : Future.value(<SearchResult>[]),
-    // 3. Direct chess_players search
-    _fetchPlayersByName(query: trimmedQuery, limit: 25),
+    // 3. Players by name
+    ref
+        .read(chessPlayerRepositoryProvider)
+        .searchPlayersByNameWords(query: trimmedQuery, limit: 25)
+        .then((found) {
+          if (!found.complete) playersFailed = true;
+          return _playerSearchResults(found.players);
+        })
+        .catchError(onPlayersFailed),
     // 4. Bundled reviewed Memorial index. This performs no network or database
     // work and therefore cannot lengthen existing player/event queries.
     searchBundledMemorialPlayers(
@@ -459,7 +476,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     playerResults: playerResults,
     allPlayers: allPlayers,
     countryFedCode: fideCountryCode,
+    playersFailed: playersFailed,
   );
+  if (playersFailed) return searchResult;
 
   // Cache the result
   _searchCache[cacheKey] = _SearchCacheEntry(
@@ -634,152 +653,98 @@ Future<List<SearchResult>> _fetchTopCountryPlayers({
     return cached.results;
   }
 
-  try {
-    final supabase = Supabase.instance.client;
-    final rows = await supabase
-        .from('chess_players')
-        .select('fideid, name, title, rating, country')
-        .eq('country', fideCode)
-        .or('rating.lt.3300,rating.is.null')
-        .order('rating', ascending: false, nullsFirst: false)
-        .limit(limit);
+  final supabase = Supabase.instance.client;
+  final rows = await supabase
+      .from('chess_players')
+      .select('fideid, name, title, rating, country')
+      .eq('country', fideCode)
+      .or('rating.lt.3300,rating.is.null')
+      .order('rating', ascending: false, nullsFirst: false)
+      .limit(limit);
 
-    final country = CountryService().findByCode(countryIso2)?.name ?? fideCode;
-    final placeholderTournament = GroupEventCardModel(
-      id: 'country_$fideCode',
-      title: '$country players',
-      dates: '',
-      maxAvgElo: 0,
-      timeUntilStart: '',
-      tourEventCategory: TourEventCategory.completed,
-      timeControl: 'Standard',
-      endDate: null,
-      startDate: null,
-      location: country,
-      searchTerms: const [],
-    );
+  final country = CountryService().findByCode(countryIso2)?.name ?? fideCode;
+  final placeholderTournament = GroupEventCardModel(
+    id: 'country_$fideCode',
+    title: '$country players',
+    dates: '',
+    maxAvgElo: 0,
+    timeUntilStart: '',
+    tourEventCategory: TourEventCategory.completed,
+    timeControl: 'Standard',
+    endDate: null,
+    startDate: null,
+    location: country,
+    searchTerms: const [],
+  );
 
-    final results =
-        (rows as List)
-            .map((row) {
-              final fideId = row['fideid'] as int?;
-              final name = row['name'] as String?;
-              if (name == null || name.isEmpty) return null;
-              final player = SearchPlayer(
-                id: 'country_${fideId ?? name.hashCode}',
-                name: name,
-                title: row['title'] as String?,
-                rating: (row['rating'] as num?)?.toInt(),
-                fideId: fideId,
-                fed: row['country'] as String?,
-                tournamentId: placeholderTournament.id,
-                tournamentName: placeholderTournament.title,
-              );
-              return SearchResult(
-                tournament: placeholderTournament,
-                score: 95.0,
-                matchedText: name,
-                type: SearchResultType.player,
-                player: player,
-              );
-            })
-            .whereType<SearchResult>()
-            .toList();
+  final results =
+      (rows as List)
+          .map((row) {
+            final fideId = row['fideid'] as int?;
+            final name = row['name'] as String?;
+            if (name == null || name.isEmpty) return null;
+            final player = SearchPlayer(
+              id: 'country_${fideId ?? name.hashCode}',
+              name: name,
+              title: row['title'] as String?,
+              rating: (row['rating'] as num?)?.toInt(),
+              fideId: fideId,
+              fed: row['country'] as String?,
+              tournamentId: placeholderTournament.id,
+              tournamentName: placeholderTournament.title,
+            );
+            return SearchResult(
+              tournament: placeholderTournament,
+              score: 95.0,
+              matchedText: name,
+              type: SearchResultType.player,
+              player: player,
+            );
+          })
+          .whereType<SearchResult>()
+          .toList();
 
-    _countryPlayerCache[fideCode] = _CountryPlayerCacheEntry(
-      results: results,
-      cachedAt: DateTime.now(),
-    );
-    return results;
-  } catch (_) {
-    return [];
-  }
+  _countryPlayerCache[fideCode] = _CountryPlayerCacheEntry(
+    results: results,
+    cachedAt: DateTime.now(),
+  );
+  return results;
 }
 
-/// Fetches players by name search directly from Supabase chess_players.
-/// Supports flexible word order: "guy gov", "gov guy", "gov, guy" all match "Gov, Guy"
-Future<List<SearchResult>> _fetchPlayersByName({
-  required String query,
-  int limit = 10,
-}) async {
-  if (query.trim().length < 2) return [];
-
-  try {
-    final supabase = Supabase.instance.client;
-    final searchQuery = query.trim();
-
-    // Split query into words for flexible matching
-    // "guy gov" → ["guy", "gov"] → matches "Gov, Guy"
-    final words =
-        searchQuery
-            .replaceAll(',', ' ')
-            .split(RegExp(r'\s+'))
-            .where((w) => w.isNotEmpty && w.length >= 2)
-            .toList();
-
-    if (words.isEmpty) return [];
-
-    // Build query - each word must appear in name (any order)
-    var queryBuilder = supabase
-        .from('chess_players')
-        .select('fideid, name, title, rating, country');
-
-    // Apply ILIKE filter for each word (AND logic)
-    for (final word in words) {
-      queryBuilder = queryBuilder.ilike('name', '%$word%');
-    }
-
-    queryBuilder = queryBuilder.or('rating.lt.3300,rating.is.null');
-
-    final rows = await queryBuilder
-        .order('rating', ascending: false, nullsFirst: false)
-        .limit(limit);
-
-    final placeholderTournament = GroupEventCardModel(
-      id: 'player_search',
-      title: 'Player Search',
-      dates: '',
-      maxAvgElo: 0,
-      timeUntilStart: '',
-      tourEventCategory: TourEventCategory.completed,
-      timeControl: 'Standard',
-      endDate: null,
-      startDate: null,
-      location: '',
-      searchTerms: const [],
-    );
-
-    final results =
-        (rows as List)
-            .map((row) {
-              final fideId = row['fideid'] as int?;
-              final name = row['name'] as String?;
-              if (name == null || name.isEmpty) return null;
-              final player = SearchPlayer(
-                id: 'search_${fideId ?? name.hashCode}',
-                name: name,
-                title: row['title'] as String?,
-                rating: (row['rating'] as num?)?.toInt(),
-                fideId: fideId,
-                fed: row['country'] as String?,
-                tournamentId: placeholderTournament.id,
-                tournamentName: placeholderTournament.title,
-              );
-              return SearchResult(
-                tournament: placeholderTournament,
-                score: 95.0,
-                matchedText: name,
-                type: SearchResultType.player,
-                player: player,
-              );
-            })
-            .whereType<SearchResult>()
-            .toList();
-
-    return results;
-  } catch (_) {
-    return [];
-  }
+List<SearchResult> _playerSearchResults(List<ChessPlayer> players) {
+  final placeholderTournament = GroupEventCardModel(
+    id: 'player_search',
+    title: 'Player Search',
+    dates: '',
+    maxAvgElo: 0,
+    timeUntilStart: '',
+    tourEventCategory: TourEventCategory.completed,
+    timeControl: 'Standard',
+    endDate: null,
+    startDate: null,
+    location: '',
+    searchTerms: const [],
+  );
+  return [
+    for (final player in players)
+      if (player.name.isNotEmpty)
+        SearchResult(
+          tournament: placeholderTournament,
+          score: 95.0,
+          matchedText: player.name,
+          type: SearchResultType.player,
+          player: SearchPlayer(
+            id: 'search_${player.fideid}',
+            name: player.name,
+            title: player.title,
+            rating: player.rating,
+            fideId: player.fideid,
+            fed: player.country,
+            tournamentId: placeholderTournament.id,
+            tournamentName: placeholderTournament.title,
+          ),
+        ),
+  ];
 }
 
 SearchResult _memorialSearchResult(MemorialPlayerSearchMatch match) {

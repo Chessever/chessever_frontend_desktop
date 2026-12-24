@@ -126,6 +126,7 @@ class PremiumMembership {
     this.endsAt,
     this.willRenew = true,
     this.gift = false,
+    this.inTrial = false,
     this.productId = '',
   });
 
@@ -157,6 +158,7 @@ class PremiumMembership {
       willRenew:
           known != PremiumPlanPeriod.lifetime && !gift && state.willRenew,
       gift: gift,
+      inTrial: state.inTrial,
       productId: productId,
     );
   }
@@ -166,6 +168,9 @@ class PremiumMembership {
   final DateTime? endsAt;
   final bool willRenew;
   final bool gift;
+
+  /// [endsAt] is the end of a free trial.
+  final bool inTrial;
   final String productId;
 
   bool get lifetime => period == PremiumPlanPeriod.lifetime;
@@ -245,7 +250,8 @@ const String kPremiumManageSubscriptionLabel = 'Manage subscription';
 const String kPremiumIncludedInLifetimeLabel = 'Included in Lifetime';
 const String kPremiumCheckingPlanLabel = 'Checking your plan…';
 
-/// "Renews Jan 12" or "Ends Jan 12" (with the year when it is not this one).
+/// "Renews Jan 12" or "Ends Jan 12", and during a free trial "Free until
+/// Jan 12, then your plan starts" (with the year when it is not this one).
 String? premiumRenewalLine(PremiumMembership member, {required DateTime now}) {
   final ends = member.endsAt;
   if (ends == null || member.lifetime) return null;
@@ -254,6 +260,9 @@ String? premiumRenewalLine(PremiumMembership member, {required DateTime now}) {
     local.year == now.toLocal().year ? 'MMM d' : 'MMM d, y',
     'en_US',
   ).format(local);
+  if (member.inTrial && member.willRenew) {
+    return 'Free until $date, then your plan starts';
+  }
   return member.willRenew ? 'Renews $date' : 'Ends $date';
 }
 

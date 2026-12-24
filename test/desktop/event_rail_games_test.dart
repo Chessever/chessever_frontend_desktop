@@ -820,6 +820,159 @@ void main() {
     },
   );
 
+  testWidgets('only a reader who saw the game end is taken to the next round', (
+    tester,
+  ) async {
+    final moved = DateTime.utc(2026, 12, 24, 8);
+    TournamentGameSummary row(
+      String id,
+      String round, {
+      GameStatus status = GameStatus.ongoing,
+      DateTime? lastMove,
+      DateTime? roundStartsAt,
+    }) => TournamentGameSummary(
+      id: id,
+      name: id,
+      whitePlayer: 'White $id',
+      blackPlayer: 'Black $id',
+      hasPgn: false,
+      tourId: 'tour-1',
+      roundId: round,
+      roundName: round,
+      boardNumber: 28,
+      status: status,
+      lastMoveTime: lastMove,
+      hasStarted: lastMove != null,
+      roundStartsAt: roundStartsAt,
+    );
+    TournamentGameSummary open(GameStatus status, int minute) => row(
+      'open',
+      'Round 1',
+      status: status,
+      lastMove: moved.add(Duration(minutes: minute)),
+      roundStartsAt: moved.subtract(const Duration(hours: 2)),
+    );
+    final now = DateTime.now();
+    final pairing = row(
+      'next',
+      'Round 2',
+      roundStartsAt: now.add(const Duration(hours: 1)),
+    );
+    // The rail does not refresh this row, so the schedule has to tell.
+    final due = row(
+      'next',
+      'Round 2',
+      roundStartsAt: now.subtract(const Duration(minutes: 1)),
+    );
+    final started = row(
+      'next',
+      'Round 2',
+      lastMove: moved.add(const Duration(minutes: 9)),
+    );
+    final over = open(GameStatus.whiteWins, 1);
+
+    Future<String?> endsOn(List<List<TournamentGameSummary>> looks) async {
+      BoardTabGameArgs args(List<TournamentGameSummary> games) =>
+          BoardTabGameArgs(
+            gameId: 'open',
+            pgn: '',
+            label: 'open',
+            whiteName: 'White',
+            blackName: 'Black',
+            tournamentTitle: 'Event',
+            eventGames: games,
+            sourceGame: gamesTourModelFromTournamentSummary(games.first),
+            eventGamesKey: const BoardTabEventGamesKey(
+              tourId: 'tour-1',
+              selectedGameId: 'open',
+              selectedRoundId: 'Round 1',
+              selectedBoardNumber: 28,
+            ),
+            gameListSelectedId: 'open',
+          );
+      final container = ProviderContainer(
+        overrides: [
+          currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(
+            _FakeGameRepository(
+              firstTourPage: const <Games>[],
+              selectedRoundPage: const <Games>[],
+              totalCount: 2,
+              roundCatalog: [
+                for (final round in ['Round 1', 'Round 2'])
+                  EventRailRoundMetadata(
+                    id: round,
+                    name: round,
+                    startsAt: null,
+                    createdAt: null,
+                  ),
+              ],
+            ),
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+          gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => {'fixture-board': args(looks.first)},
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                child: EventGamesTable(tabId: 'fixture-board'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final tabs = container.read(boardTabGameArgsByTabIdProvider.notifier);
+      for (final games in looks) {
+        tabs.state = {'fixture-board': args(games)};
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      final gameId = tabs.state['fixture-board']?.gameId;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 1));
+      container.dispose();
+      return gameId;
+    }
+
+    // A cold link: the game first, the rest of the event later.
+    expect(
+      await endsOn([
+        [over],
+        [over, pairing],
+        [over, due],
+        [over, started],
+      ]),
+      'open',
+    );
+    // A live watcher stays through the pairing and leaves when it starts.
+    final watched = [
+      [open(GameStatus.ongoing, 0)],
+      [open(GameStatus.ongoing, 1), pairing],
+      [over, pairing],
+    ];
+    expect(await endsOn(watched), 'open');
+    for (final start in [due, started]) {
+      expect(
+        await endsOn([
+          ...watched,
+          [over, start],
+        ]),
+        'next',
+      );
+    }
+  });
+
   testWidgets('the round catalog survives loading more pages', (tester) async {
     // Regression: loadMore rebuilt the state without carrying roundCatalog, so
     // it reset to empty on the first extra page. The rail then fell back to
@@ -3128,7 +3281,6 @@ void main() {
         ]);
       },
     );
-
 
     test(
       'same-tab selection changes retain the tour cursor and pages',

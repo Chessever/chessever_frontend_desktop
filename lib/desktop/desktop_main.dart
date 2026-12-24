@@ -36,6 +36,7 @@ import 'package:chessever/desktop/desktop_app.dart';
 import 'package:chessever/firebase_options.dart';
 import 'package:chessever/desktop/services/billing/desktop_deep_link_listener.dart';
 import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart'
     show resumeCollectionCheckoutReturn;
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
@@ -585,71 +586,78 @@ Future<void> _desktopBoot({
 
   // Listen for desktop app links. Billing keeps the existing entitlement
   // refresh path; broadcast website links route into a desktop tournament tab.
-  // ignore: discarded_futures
-  DesktopDeepLinkListener.instance.start(
-    onLink: (uri) {
-      if (uri.scheme == DesktopBuildIdentity.current.urlScheme &&
-          uri.host == 'billing') {
-        switch (uri.path) {
-          case '/success':
-          case '/portal-return':
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {'billing_path': uri.path, 'outcome': 'success'},
-            );
-            // ignore: discarded_futures
-            DesktopSubscriptionNotifier.current?.refreshFromBackend(
-              forceSessionRefresh: true,
-            );
-            break;
-          case '/collection-success':
-          case '/collection-cancel':
-            // A collection bought through Stripe Checkout. The open buy
-            // dialog takes the link; otherwise it is confirmed here. Either
-            // way only the server's confirm answer unlocks or celebrates.
-            final link = routeDesktopCollectionCheckoutLink(
-              uri,
-              resume:
-                  (link) => unawaited(
-                    resumeCollectionCheckoutReturn(container, link),
-                  ),
-            );
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {
-                'billing_path': uri.path,
-                'outcome':
-                    link == null
-                        ? 'invalid'
-                        : link.succeeded
-                        ? 'collection_success'
-                        : 'collection_cancel',
-              },
-            );
-            break;
-          case '/cancel':
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {'billing_path': uri.path, 'outcome': 'cancel'},
-            );
-            // user closed the Stripe tab — nothing to refresh
-            break;
-          default:
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {'billing_path': uri.path, 'outcome': 'unknown'},
-            );
-            break;
-        }
-        return;
+  void openLink(Uri uri) {
+    if (uri.scheme == DesktopBuildIdentity.current.urlScheme &&
+        uri.host == 'billing') {
+      switch (uri.path) {
+        case '/success':
+        case '/portal-return':
+          if (uri.path == '/success') {
+            PremiumCheckoutReturns.instance.add(PremiumCheckoutReturn.paid);
+          }
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {'billing_path': uri.path, 'outcome': 'success'},
+          );
+          // ignore: discarded_futures
+          DesktopSubscriptionNotifier.current?.refreshFromBackend(
+            forceSessionRefresh: true,
+          );
+          break;
+        case '/collection-success':
+        case '/collection-cancel':
+          // A collection bought through Stripe Checkout. The open buy
+          // dialog takes the link; otherwise it is confirmed here. Either
+          // way only the server's confirm answer unlocks or celebrates.
+          final link = routeDesktopCollectionCheckoutLink(
+            uri,
+            resume:
+                (link) =>
+                    unawaited(resumeCollectionCheckoutReturn(container, link)),
+          );
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {
+              'billing_path': uri.path,
+              'outcome':
+                  link == null
+                      ? 'invalid'
+                      : link.succeeded
+                      ? 'collection_success'
+                      : 'collection_cancel',
+            },
+          );
+          break;
+        case '/cancel':
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {'billing_path': uri.path, 'outcome': 'cancel'},
+          );
+          PremiumCheckoutReturns.instance.add(PremiumCheckoutReturn.canceled);
+          break;
+        default:
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {'billing_path': uri.path, 'outcome': 'unknown'},
+          );
+          break;
       }
-      unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
-    },
-  );
+      return;
+    }
+    unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
+  }
+
+  PremiumPurchases.instance.bringToFront = () async {
+    await windowManager.show();
+    await windowManager.focus();
+  };
+  // ignore: discarded_futures
+  DesktopDeepLinkListener.instance.start(onLink: openLink);
+  // Windows and Linux: a second launch hands its links over and exits.
   DesktopFileOpenService.instance.listenForForwardedLinks((uri) async {
     await windowManager.show();
     await windowManager.focus();
-    await container.read(desktopAttachmentDeliveryProvider).deliver(uri);
+    openLink(uri);
   });
   for (final uri in desktopDeepLinkUrisFromArguments(initialArguments)) {
     AnalyticsService.instance.trackEventDetached(
