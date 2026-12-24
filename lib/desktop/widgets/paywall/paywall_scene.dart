@@ -125,9 +125,16 @@ class PaywallScene {
 
 /// The scene, filling its box and dark under the words.
 class PaywallBackdrop extends StatelessWidget {
-  const PaywallBackdrop(this.scene, {super.key});
+  const PaywallBackdrop(
+    this.scene, {
+    super.key,
+    this.alignment = Alignment.topCenter,
+  });
 
   final PaywallScene scene;
+
+  /// What a box much wider than the scene shows of it.
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
@@ -142,7 +149,7 @@ class PaywallBackdrop extends StatelessWidget {
             Image.asset(
               scene.art._asset,
               fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
+              alignment: alignment,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
             DecoratedBox(
@@ -361,22 +368,25 @@ class _Lineup extends StatelessWidget {
         spacing: 10,
         children: switch (players.take(3).toList()) {
           [final first, final second, final third] => [
-            _PlayerCard(second, 108),
+            PaywallPlayerCard(second, 108),
             Padding(
               padding: const EdgeInsets.only(bottom: 18),
-              child: _PlayerCard(first, 126),
+              child: PaywallPlayerCard(first, 126),
             ),
-            _PlayerCard(third, 108),
+            PaywallPlayerCard(third, 108),
           ],
-          final fewer => [for (final player in fewer) _PlayerCard(player, 126)],
+          final fewer => [
+            for (final player in fewer) PaywallPlayerCard(player, 126),
+          ],
         },
       ),
     ),
   );
 }
 
-class _PlayerCard extends ConsumerWidget {
-  const _PlayerCard(this.player, this.width);
+/// A favorite as a card: photo, title, flag and rating.
+class PaywallPlayerCard extends ConsumerWidget {
+  const PaywallPlayerCard(this.player, this.width, {super.key});
 
   final FavoritePlayer player;
   final double width;

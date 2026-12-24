@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
@@ -91,6 +92,79 @@ class CollectionCoverThumb extends StatelessWidget {
         fadeInDuration: const Duration(milliseconds: 120),
         placeholder: (_, _) => well,
         errorWidget: (_, _, _) => well,
+      ),
+    );
+  }
+}
+
+/// A collection's cover at a catalog row's height: a book's whole standing
+/// jacket, an event's picture cropped to the same slot.
+class CollectionJacket extends StatelessWidget {
+  const CollectionJacket({
+    super.key,
+    required this.coverUrl,
+    required this.kind,
+    this.width = CollectionCatalogColumns.coverWidth,
+    this.alignment = Alignment.center,
+  });
+
+  /// Where a jacket narrower or shorter than its slot stands.
+  final Alignment alignment;
+
+  final String? coverUrl;
+  final CollectionKind kind;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final height = width * 1.4;
+    final event = kind == CollectionKind.event;
+    final radius = BorderRadius.circular(4);
+    final plate = Container(
+      width: width,
+      height: height,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.hover,
+        borderRadius: radius,
+        border: Border.all(color: colors.divider),
+      ),
+      child: Icon(
+        event ? Icons.emoji_events_outlined : Icons.auto_stories_outlined,
+        size: math.min(width * 0.45, 36),
+        color: colors.metadata,
+      ),
+    );
+    final url = coverUrl?.trim() ?? '';
+    if (url.isEmpty) return plate;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: CachedNetworkImage(
+        imageUrl: url,
+        // A jacket shown whole is never wider than its slot.
+        memCacheWidth:
+            event
+                ? collectionThumbDecodeWidth(context, width)
+                : (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
+        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+        fadeInDuration: const Duration(milliseconds: 120),
+        imageBuilder:
+            (context, image) => Align(
+              alignment: alignment,
+              child: ClipRRect(
+                borderRadius: radius,
+                child: Image(
+                  image: image,
+                  width: event ? width : null,
+                  height: event ? height : null,
+                  fit: event ? BoxFit.cover : BoxFit.contain,
+                ),
+              ),
+            ),
+        placeholder: (_, _) => plate,
+        errorWidget: (_, _, _) => plate,
       ),
     );
   }
@@ -552,7 +626,7 @@ class CollectionCatalogColumns {
   final bool showDates;
 
   static const double gutter = 16;
-  static const double coverWidth = 27;
+  static const double coverWidth = 40;
   static const double authorWidth = 160;
   static const double gamesWidth = 72;
   static const double viewsWidth = 60;
@@ -878,6 +952,8 @@ class CollectionCatalogRow extends ConsumerWidget {
   final VoidCallback onOpen;
   final ValueChanged<Offset>? onContextMenu;
 
+  static const double height = 76;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locked = watchCollectionLocked(ref, collection);
@@ -897,6 +973,7 @@ class CollectionCatalogRow extends ConsumerWidget {
     final lastGameAdded = collectionCatalogDate(collection.lastGameAddedAt);
     return LibraryCatalogRowFrame(
       selected: selected,
+      height: height,
       focusDebugLabel: 'collection-row-${collection.slug}',
       semanticsLabel: [
         collection.title,
@@ -915,18 +992,15 @@ class CollectionCatalogRow extends ConsumerWidget {
       onContextMenu: onContextMenu,
       builder:
           (context, hovered) => _CatalogColumnsLayout(
-            leading: CollectionCoverThumb(
+            leading: CollectionJacket(
               coverUrl: collection.coverUrl,
               kind: collection.kind,
-              size: CollectionCatalogColumns.coverWidth,
             ),
-            name: CollectionTitleLine(
+            name: _CatalogName(
               title: collection.title,
-              caption: caption,
+              caption: [offerNote, caption].nonNulls.join(' · '),
               selected: selected,
-              locked: locked,
-              lockReason: collectionLockReason(collection),
-              offerNote: offerNote,
+              lockReason: locked ? collectionLockReason(collection) : null,
             ),
             author: LibraryCatalogMutedCell(credit ?? ''),
             games: LibraryCatalogMutedCell(games, textAlign: TextAlign.right),
@@ -954,6 +1028,65 @@ class CollectionCatalogRow extends ConsumerWidget {
           ),
     );
   }
+}
+
+/// A row's title, with the Premium lock after it, over a quiet caption.
+class _CatalogName extends StatelessWidget {
+  const _CatalogName({
+    required this.title,
+    required this.caption,
+    required this.selected,
+    required this.lockReason,
+  });
+
+  final String title;
+  final String caption;
+  final bool selected;
+
+  /// What the lock glyph says it stands for; null on an open collection.
+  final String? lockReason;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text.rich(
+        TextSpan(
+          style: libraryCatalogTitleStyle(
+            context,
+            selected: selected,
+          ).copyWith(fontSize: 15, fontWeight: FontWeight.w600, height: 1.3),
+          children: [
+            TextSpan(text: title),
+            if (lockReason case final reason?)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 7),
+                  child: DesktopLockGlyph(reason: reason, size: 13),
+                ),
+              ),
+          ],
+        ),
+        maxLines: caption.isEmpty ? 2 : 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      if (caption.isNotEmpty) ...[
+        const SizedBox(height: 3),
+        Text(
+          caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.chessColors.metadata,
+            fontSize: 13,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    ],
+  );
 }
 
 class _CollectionDateCell extends StatelessWidget {

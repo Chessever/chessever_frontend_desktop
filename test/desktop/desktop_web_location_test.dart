@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/friend_attribution.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -43,6 +44,22 @@ BoardTabGameArgs game(String id) => BoardTabGameArgs(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('referral identity comes only from a trusted invitation path', () {
+    String? code(String url) => FriendAttribution.referralCode(Uri.parse(url));
+    expect(code('https://chessever.com/r/Knight_23/?code=spoof'), 'knight_23');
+    expect(code('https://chessever.com/r/2abcd234'), '2abcd234');
+    const legacy = '0123456789abcdef0123456789abcdef';
+    expect(code('https://chessever.com/r/$legacy'), legacy);
+    for (final url in [
+      'https://chessever.com/@knight_23',
+      'https://chessever.com/r/knight_23/extra',
+      'https://other.example/r/knight_23',
+      'https://user@chessever.com/r/knight_23',
+      'http://chessever.com/r/knight_23',
+    ]) {
+      expect(code(url), isNull);
+    }
+  });
 
   test('only Home uses the root URL', () {
     for (final kind in TabKind.values) {

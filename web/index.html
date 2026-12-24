@@ -20,8 +20,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="ChessEver">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <!-- Browsers keep icons for a long time: a changed drawing needs a new name.
+       The website (chessever-web-frontend, public/icons) ships the same files. -->
+  <link rel="icon" href="favicon.ico?v=2" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" href="icons/chessever-v2-96.png" sizes="96x96">
+  <link rel="icon" type="image/png" href="icons/chessever-v2-192.png" sizes="192x192">
+  <link rel="icon" type="image/svg+xml" href="icons/chessever-v2.svg" sizes="any">
+  <link rel="apple-touch-icon" href="icons/chessever-v2-apple-180.png" sizes="180x180">
 
   <title>ChessEver</title>
   <!-- The Worker can supply theme-color in the page metadata above. -->
@@ -367,7 +372,7 @@
         'player_unfollow ranking_filter game_save game_like collection_open pgn_import pgn_export ' +
         'repertoire_save share_click share_complete copy_link copy_pgn copy_fen game_start ' +
         'game_complete rematch news_select article_open stream_open sign_in_click login sign_up ' +
-        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click setup_view setup_complete setup_dismiss premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
         'promotion_view promotion_click promotion_dismiss web_app_ready feature_error').split(' '));
       var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
         'collection promotion site shell').split(' '));
