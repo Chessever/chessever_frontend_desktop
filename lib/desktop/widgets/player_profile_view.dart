@@ -120,6 +120,7 @@ import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
+import 'package:chessever/widgets/player_photo_credit.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
@@ -1017,6 +1018,10 @@ class _Header extends StatelessWidget {
                     ],
                   ),
             ),
+            if ((fideId ?? 0) > 0 &&
+                (memorialSourceIdentity == null ||
+                    memorialSourceIdentity == '$fideId'))
+              _ProfilePhotoCredit(fideId!),
           ],
         ),
       ),
@@ -1153,7 +1158,33 @@ class _HeaderMeta extends StatelessWidget {
 // Profile avatar and rating overview
 // ---------------------------------------------------------------------
 
-class _ProfileAvatar extends StatefulWidget {
+// The caption and avatar must refer to the same resolved file. Sharing this
+// lookup also avoids two simultaneous requests on a cold profile.
+final _profilePhoto = FutureProvider.autoDispose.family<String?, int>(
+  (ref, id) => FidePhotoService.getPhotoUrlOrNull('$id'),
+);
+
+class _ProfilePhotoCredit extends ConsumerWidget {
+  const _ProfilePhotoCredit(this.id);
+  final int id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (creatorPortraits.containsKey('$id')) return const SizedBox.shrink();
+    return PlayerPhotoCredit(
+      fideId: id,
+      photoUrl: ref.watch(_profilePhoto(id)).valueOrNull,
+      color: context.chessColors.secondary,
+      linkColor: context.chessColors.accent,
+      onOpen:
+          (uri) => unawaited(
+            ref.read(desktopEditorialLinkOpenerProvider)(context, uri),
+          ),
+    );
+  }
+}
+
+class _ProfileAvatar extends ConsumerWidget {
   const _ProfileAvatar({
     required this.fideId,
     required this.name,
@@ -1167,100 +1198,65 @@ class _ProfileAvatar extends StatefulWidget {
   final double size;
 
   @override
-  State<_ProfileAvatar> createState() => _ProfileAvatarState();
-}
-
-class _ProfileAvatarState extends State<_ProfileAvatar> {
-  Future<String?>? _photoFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _configurePhotoFuture();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ProfileAvatar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.fideId != widget.fideId ||
-        oldWidget.name != widget.name ||
-        oldWidget.memorialSourceIdentity != widget.memorialSourceIdentity) {
-      _configurePhotoFuture();
-    }
-  }
-
-  void _configurePhotoFuture() {
-    final fideId = widget.fideId;
-    final memorialUrl = memorialPlayerPhotoUrl(
-      playerName: widget.name,
-      sourceIdentity: widget.memorialSourceIdentity,
-    );
-    _photoFuture =
-        fideId != null && fideId > 0
-            ? (() async =>
-                await FidePhotoService.getPhotoUrlOrNull(fideId.toString()) ??
-                memorialUrl)()
-            : Future<String?>.value(memorialUrl);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final initials = getPlayerInitials(widget.name);
-
-    return FutureBuilder<String?>(
-      future: _photoFuture,
-      builder: (context, snapshot) {
-        final id = widget.fideId?.toString();
-        final photo = creatorPortraits[id];
-        if (id != null &&
-            widget.memorialSourceIdentity == null &&
-            (photo != null || reviewedYouTubePlayers.contains(id))) {
-          final placeholder = PlayerInitialsAvatar(
-            initials: initials,
-            size: widget.size,
-            borderRadius: 10,
-          );
-          if (snapshot.connectionState != ConnectionState.done) {
-            return placeholder;
-          }
-          void openChannel(String href) {
-            final open = ProviderScope.containerOf(
-              context,
-              listen: false,
-            ).read(desktopEditorialLinkOpenerProvider);
-            unawaited(open(context, Uri.parse(href)));
-          }
-
-          if (photo == null) {
-            return CreatorChannelAvatar(
-              key: ValueKey(id),
-              id: id,
-              name: widget.name,
-              size: widget.size,
-              radius: 10,
-              storageUrl: snapshot.data,
-              placeholder: placeholder,
-              onLink: openChannel,
-            );
-          }
-          return CreditedPlayerPortrait(
-            key: ValueKey(id),
-            photo: photo,
-            name: widget.name,
-            storageUrl: snapshot.data,
-            size: widget.size,
-            radius: 10,
-            placeholder: placeholder,
-            onLink: openChannel,
-          );
-        }
-        return PlayerInitialsAvatar(
-          photoUrl: snapshot.data,
-          initials: initials,
-          size: widget.size,
-          borderRadius: 10,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final initials = getPlayerInitials(name);
+    final resolved =
+        (fideId ?? 0) > 0 ? ref.watch(_profilePhoto(fideId!)) : null;
+    final url =
+        resolved?.valueOrNull ??
+        memorialPlayerPhotoUrl(
+          playerName: name,
+          sourceIdentity: memorialSourceIdentity,
         );
-      },
+    final id = fideId?.toString();
+    final photo = creatorPortraits[id];
+    if (id != null &&
+        memorialSourceIdentity == null &&
+        (photo != null || reviewedYouTubePlayers.contains(id))) {
+      final placeholder = PlayerInitialsAvatar(
+        initials: initials,
+        size: size,
+        borderRadius: 10,
+      );
+      if (resolved?.isLoading == true) {
+        return placeholder;
+      }
+      void openChannel(String href) {
+        final open = ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(desktopEditorialLinkOpenerProvider);
+        unawaited(open(context, Uri.parse(href)));
+      }
+
+      if (photo == null) {
+        return CreatorChannelAvatar(
+          key: ValueKey(id),
+          id: id,
+          name: name,
+          size: size,
+          radius: 10,
+          storageUrl: url,
+          placeholder: placeholder,
+          onLink: openChannel,
+        );
+      }
+      return CreditedPlayerPortrait(
+        key: ValueKey(id),
+        photo: photo,
+        name: name,
+        storageUrl: url,
+        size: size,
+        radius: 10,
+        placeholder: placeholder,
+        onLink: openChannel,
+      );
+    }
+    return PlayerInitialsAvatar(
+      photoUrl: url,
+      initials: initials,
+      size: size,
+      borderRadius: 10,
     );
   }
 }
