@@ -294,7 +294,8 @@ class _PhonePlayerHeader extends ConsumerWidget {
                 ratings,
               ],
               if ((profile.fideId ?? 0) > 0 &&
-                  profile.memorialSourceIdentity == null &&
+                  (profile.memorialSourceIdentity == null ||
+                      profile.memorialSourceIdentity == '${profile.fideId}') &&
                   prep?.accountOnly != true)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
