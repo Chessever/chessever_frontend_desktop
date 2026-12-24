@@ -91,6 +91,7 @@ html[data-theme="light"] #public-page-preview {
   & .profile .cover { width: 68px; aspect-ratio: 1; font-size: 19px; }
   & .profile h1 { font-size: 20px; }
   & .profile p { font-size: 12px; }
+  & .profile .photo-credit a { text-decoration: underline; color: var(--accent); }
   & .ratings { display: flex; margin-left: auto; gap: 8px; }
   & .ratings a { flex: 1; padding: 8px 14px; color: var(--muted); font-size: 12px; }
   & .ratings b { display: block; color: var(--ink, white); font-size: 21px; }
