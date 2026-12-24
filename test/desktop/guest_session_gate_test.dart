@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -336,5 +337,24 @@ void main() {
         same(board),
       );
     });
+  });
+
+  test('people from the dark-only apps stay dark, new installs follow the '
+      'computer, and a choice always wins', () async {
+    const session = {'sb-project-auth-token': '{}'};
+    Future<ThemeMode> start(Map<String, Object>? saved) {
+      if (saved != null) SharedPreferences.setMockInitialValues(saved);
+      return readThemeMode(installed: true);
+    }
+
+    expect(await start(session), ThemeMode.dark);
+    expect(await start({...session, themeModeKey: 'light'}), ThemeMode.light);
+    expect(await start({...session, themeModeKey: 'system'}), ThemeMode.system);
+
+    // A new install gets its account after the first start and stays as it is.
+    expect(await start({}), ThemeMode.system);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('sb-project-auth-token', '{}');
+    expect(await start(null), ThemeMode.system);
   });
 }

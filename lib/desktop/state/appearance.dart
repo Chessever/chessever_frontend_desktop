@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,7 +61,7 @@ class ThemePreference extends Notifier<ThemeMode> {
   }
 }
 
-Future<ThemeMode> readThemeMode() async {
+Future<ThemeMode> readThemeMode({bool installed = !kIsWeb}) async {
   try {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.containsKey(themeModeKey)) {
@@ -68,7 +69,15 @@ Future<ThemeMode> readThemeMode() async {
     }
     final legacy = prefs.get(lightModeKey);
     if (legacy is bool) return legacy ? ThemeMode.light : ThemeMode.dark;
-    return ThemeMode.system;
+    if (!installed) return ThemeMode.system;
+    // Installed apps were always dark before 24.0. Someone who already used
+    // one keeps that; a new install follows the computer. Startup reads this
+    // before a new install gets its first account, and the answer is kept, so
+    // later starts do not mistake a new install for an old one.
+    final usedBefore = prefs.getKeys().any((k) => k.endsWith('-auth-token'));
+    final first = usedBefore ? ThemeMode.dark : ThemeMode.system;
+    await prefs.setString(themeModeKey, first.name);
+    return first;
   } catch (_) {
     return ThemeMode.system;
   }
