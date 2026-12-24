@@ -8,6 +8,8 @@ import 'package:forui/forui.dart' show FIcons;
 
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/site_pages/content/landing_pages.dart'
+    show kDesktopPage, kDownloadPage;
 import 'package:chessever/desktop/site_pages/content/premium.dart'
     show kPremiumWebsiteFaqs;
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
@@ -19,6 +21,7 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/visitor_computer.dart';
 
 part 'site_download_pages.dart';
 part 'site_premium_sections.dart';
