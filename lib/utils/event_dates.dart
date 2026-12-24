@@ -31,8 +31,8 @@ String eventDatesLabel(DateTime? start, DateTime? end, {DateTime? now}) {
 
 /// [event]'s days for a reader, or the text it brings along without its days.
 ///
-/// [GroupEventCardModel.dates] itself is not for display: the order of Home's
-/// lists reads it back into dates, so its form must not change.
+/// [GroupEventCardModel.dates] itself is not for display: it is stored with
+/// starred and Smart Events in its old form, in the reader's time zone.
 String groupEventDatesLabel(GroupEventCardModel event, {DateTime? now}) {
   final label = eventDatesLabel(event.startDate, event.endDate, now: now);
   return label.isEmpty ? event.dates.trim() : label;

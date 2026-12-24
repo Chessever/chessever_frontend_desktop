@@ -4858,6 +4858,9 @@ class _ForYouEventSection extends ConsumerWidget {
   static const double eventCardWidth = 256;
   static const double eventToGamesGap = 18;
 
+  /// The row of an event without games: its picture, as wide as beside games.
+  static const double lowRowHeight = eventCardWidth / kEventCardCoverAspect;
+
   /// Space between one event's field and the next.
   static const double rowGap = 16;
 
@@ -4991,38 +4994,76 @@ class _ForYouEventSection extends ConsumerWidget {
       );
     }
 
+    // Without games there is no strip to stand beside: the row is as tall as
+    // the picture and its text takes the width. A pinned event that has not
+    // started opens this way too, so the rows below do not move once its
+    // empty list arrives.
+    final low = snapshotAsync.when(
+      skipLoadingOnRefresh: true,
+      skipLoadingOnReload: true,
+      data: (snapshot) => !snapshot.hasGames,
+      loading:
+          () =>
+              event.pinnedAt != null &&
+              event.tourEventCategory == TourEventCategory.upcoming,
+      error: (_, _) => false,
+    );
     final row = Padding(
       padding: EdgeInsets.only(top: isFirst ? 0 : rowGap),
       child: _ForYouEventField(
         event: event,
         onOpen: onOpen,
-        child: LayoutBuilder(
-          builder:
-              (context, constraints) => SizedBox(
-                height: DesktopForYouStripLayout.heightFor(
-                  layout,
-                  available:
-                      constraints.maxWidth - eventCardWidth - eventToGamesGap,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    KeyedSubtree(
-                      key: eventItemKey,
-                      child: SizedBox(
-                        width: eventCardWidth,
-                        child: _ForYouEventSummary(
-                          event: event,
-                          selected: selection?.isEvent ?? false,
+        child:
+            low
+                ? SizedBox(
+                  height: lowRowHeight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: KeyedSubtree(
+                          key: eventItemKey,
+                          child: _ForYouEventSummary(
+                            event: event,
+                            selected: selection?.isEvent ?? false,
+                            low: true,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: eventToGamesGap),
-                    Expanded(child: games),
-                  ],
+                      // Draws nothing, and reports that no game is in view.
+                      if (snapshotAsync.hasValue) games,
+                    ],
+                  ),
+                )
+                : LayoutBuilder(
+                  builder:
+                      (context, constraints) => SizedBox(
+                        height: DesktopForYouStripLayout.heightFor(
+                          layout,
+                          available:
+                              constraints.maxWidth -
+                              eventCardWidth -
+                              eventToGamesGap,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            KeyedSubtree(
+                              key: eventItemKey,
+                              child: SizedBox(
+                                width: eventCardWidth,
+                                child: _ForYouEventSummary(
+                                  event: event,
+                                  selected: selection?.isEvent ?? false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: eventToGamesGap),
+                            Expanded(child: games),
+                          ],
+                        ),
+                      ),
                 ),
-              ),
-        ),
       ),
     );
 
@@ -5230,17 +5271,24 @@ class _ForYouBoardState extends State<_ForYouBoard> {
 /// The event at the head of its row: picture, name and facts. The field
 /// around it takes the clicks.
 class _ForYouEventSummary extends StatelessWidget {
-  const _ForYouEventSummary({required this.event, required this.selected});
+  const _ForYouEventSummary({
+    required this.event,
+    required this.selected,
+    this.low = false,
+  });
 
   final GroupEventCardModel event;
   final bool selected;
+
+  /// The text beside the picture, over the whole row: an event without games.
+  final bool low;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       // Beside two rows of cards or a list there is no height for the picture
       // over the text.
-      final tall = constraints.maxHeight >= 250;
+      final tall = low || constraints.maxHeight >= 250;
       final title = Text(
         event.title,
         maxLines: tall ? 2 : 3,
@@ -5253,6 +5301,21 @@ class _ForYouEventSummary extends StatelessWidget {
           height: 1.24,
         ),
       );
+      if (low) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _picture(context, _ForYouEventSection.eventCardWidth),
+            const SizedBox(width: _ForYouEventSection.eventToGamesGap),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, const Spacer(), _facts(context)],
+              ),
+            ),
+          ],
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
