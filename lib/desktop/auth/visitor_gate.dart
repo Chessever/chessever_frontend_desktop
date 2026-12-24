@@ -102,7 +102,7 @@ enum VisitorGateAction {
     legacy: ['save favorite players', 'follow players'],
   ),
   favoriteEvent(
-    icon: DesktopNavIcons.favorites,
+    icon: Icons.star_border_rounded,
     title: 'Save this event, free',
     value: 'Keep the events you follow one tap away, on every device.',
     bullets: [
@@ -195,10 +195,10 @@ enum VisitorGateAction {
   openProfile(
     icon: DesktopNavIcons.myProfile,
     title: 'Your games and profile',
-    value: 'Your games against bots and friends, with your rating over time.',
+    value: 'Every game you play on ChessEver, with a rating for each clock.',
     bullets: [
-      'Every game you play, saved',
-      'Your rating curve and achievements',
+      'Your ratings for bullet, blitz and rapid',
+      'Your results over time',
       'Settings that follow you everywhere',
     ],
     placement: WebPlacement.account,
@@ -208,11 +208,11 @@ enum VisitorGateAction {
   viewInbox(
     icon: DesktopNavIcons.inbox,
     title: 'Your Inbox',
-    value: 'Round alerts, gifts and replies, in one place.',
+    value: 'News from ChessEver and tips for your chess.',
     bullets: [
-      'Alerts when your players start a round',
-      'Gifts and messages from ChessEver',
-      'Replies to the games you shared',
+      'What’s new on ChessEver',
+      'Tips for getting more out of it',
+      'Read them wherever you sign in',
     ],
     placement: WebPlacement.account,
     surface: 'web_account_pane',
