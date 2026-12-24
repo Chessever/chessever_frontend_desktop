@@ -308,7 +308,7 @@ class ServerGameReportClient {
   }
 
   String _statusMessage(String status) => switch (status) {
-    'queued' => 'Waiting for an analysis slot…',
+    'queued' => 'Starting the analysis…',
     'analyzing' => 'Analyzing on the server…',
     'storing' => 'Finishing up…',
     _ => 'Analyzing…',

@@ -8,6 +8,7 @@ import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever/desktop/services/engine/lichess_judgment.dart';
 import 'package:chessever/desktop/services/engine/move_position_facts.dart';
+import 'package:chessever/utils/report_progress_pace.dart';
 
 enum GameReportStatus { idle, running, completed, cancelled, failed }
 
@@ -288,26 +289,9 @@ class GameAnalysisReportController extends ChangeNotifier {
   /// the per-position completion always snaps to the full slice regardless.
   static const double reportKnodeReference = 500;
 
-  /// How often the bar is redrawn while a server report is in flight. Shorter
-  /// than the progress widget's 220ms ease on purpose: a tick that lands before
-  /// the previous one has finished easing reads as one continuous slide, where
-  /// a slower tick reads as step-pause-step. Only the bar's own subtree
-  /// rebuilds, so five frames a second costs nothing.
-  static const Duration remoteProgressTick = Duration(milliseconds: 200);
-
-  /// How quickly the creep spends its allowance. One time constant in, it has
-  /// covered ~63% of what it is allowed to cover, and it keeps slowing after —
-  /// so a long silence still moves the bar, just less and less.
-  static const Duration remoteProgressTimeConstant = Duration(seconds: 45);
-
-  /// The fraction of the remaining distance the creep may cover on its own.
-  /// Deliberately under half: this is a sign of life, not a claim about how
-  /// much of the report is done.
-  static const double remoteProgressCreepShare = 0.35;
-
-  /// The creep's asymptote. Only a real server fraction may take the bar above
-  /// this, and only the finished report takes it to 1.
-  static const double remoteProgressCeiling = 0.97;
+  /// How often the bar moves while a server report is in flight. Only the
+  /// bar's own subtree rebuilds. Its pace is in `report_progress_pace.dart`.
+  static const Duration remoteProgressTick = Duration(milliseconds: 100);
 
   /// Listeners hear running progress at most this often. Stockfish reports
   /// nodes on nearly every info line, far faster than a bar can show, and the
@@ -327,9 +311,13 @@ class GameAnalysisReportController extends ChangeNotifier {
   int _generation = 0;
   bool _disposed = false;
   Timer? _remoteProgressTimer;
-  final Stopwatch _remoteProgressSilence = Stopwatch();
-  double _remoteProgressAnchor = 0;
+  final Stopwatch _remoteClock = Stopwatch();
+  ReportProgressPace? _remotePace;
   String _remoteProgressMessage = '';
+
+  /// Where a server report that failed left the bar. The local passes go on
+  /// from there.
+  double _handedOver = 0;
   Timer? _progressNotifyCooldown;
   bool _progressNotifyPending = false;
 
@@ -385,6 +373,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     int? blackRating,
   }) async {
     if (_state.isRunning || game.mainline.isEmpty) return;
+    _handedOver = 0;
 
     // The server runs this same algorithm on the same engine, so when it is
     // reachable it produces this report without spending the user's CPU on it.
@@ -412,8 +401,12 @@ class GameAnalysisReportController extends ChangeNotifier {
     _setState(
       GameReportState(
         status: GameReportStatus.running,
+        progress: _handedOver,
         totalPositions: primaryAndRefineUnits,
-        message: 'Preparing Stockfish…',
+        message:
+            _handedOver > 0
+                ? 'Continuing on this device…'
+                : 'Preparing Stockfish…',
       ),
     );
 
@@ -464,7 +457,7 @@ class GameAnalysisReportController extends ChangeNotifier {
         final done = i + 1;
         _reportProgress(
           generation: generation,
-          progress: done / primaryAndRefineUnits,
+          progress: _localProgress(done / primaryAndRefineUnits),
           completedPositions: done,
           totalPositions: primaryAndRefineUnits,
           message: 'Analyzing position $done of ${fens.length}',
@@ -510,7 +503,7 @@ class GameAnalysisReportController extends ChangeNotifier {
         final done = completedBefore + 1;
         _reportProgress(
           generation: generation,
-          progress: done / primaryAndRefineUnits,
+          progress: _localProgress(done / primaryAndRefineUnits),
           completedPositions: done,
           totalPositions: primaryAndRefineUnits,
           message: 'Refining move ${moveIndex + 1} of $totalMoves',
@@ -636,20 +629,17 @@ class GameAnalysisReportController extends ChangeNotifier {
   }) async {
     final generation = ++_generation;
     final fingerprint = gameReportFingerprint(game);
-    // The server reports one fraction for the whole job rather than a position
-    // count, so the progress UI is driven by that fraction alone. Totals are
-    // set to the move count purely so the existing widgets have a scale.
     final totalUnits = game.mainline.length;
+    // No position count: the server reports one fraction for the whole job.
     _setState(
-      GameReportState(
+      const GameReportState(
         status: GameReportStatus.running,
-        totalPositions: totalUnits,
         message: 'Sending game for analysis…',
       ),
     );
     _startRemoteProgress(
       generation: generation,
-      totalUnits: totalUnits,
+      game: game,
       message: 'Sending game for analysis…',
     );
 
@@ -659,9 +649,8 @@ class GameAnalysisReportController extends ChangeNotifier {
         whiteRating: whiteRating,
         blackRating: blackRating,
         onProgress:
-            (progress, message) => _anchorRemoteProgress(
+            (progress, message) => _takeServerProgress(
               generation: generation,
-              totalUnits: totalUnits,
               serverProgress: progress,
               message: message,
             ),
@@ -675,6 +664,16 @@ class GameAnalysisReportController extends ChangeNotifier {
         _fail('The server analysed a different game.');
         return true;
       }
+      _stopRemoteProgress();
+      _setState(
+        const GameReportState(
+          status: GameReportStatus.running,
+          progress: 1,
+          message: 'Report ready',
+        ),
+      );
+      await Future<void>.delayed(kReportFinishFill);
+      if (_disposed || generation != _generation) return true;
       _setState(
         GameReportState(
           status: GameReportStatus.completed,
@@ -695,97 +694,67 @@ class GameAnalysisReportController extends ChangeNotifier {
       debugPrint(
         '[GameReport] server analysis unavailable ($error); analysing locally',
       );
+      _handedOver = _state.progress;
       return false;
     } finally {
       _stopRemoteProgress();
     }
   }
 
-  /// Keeps the progress bar moving while the server is quiet.
-  ///
-  /// A server report only speaks on its poll interval, and its first spoken
-  /// fraction can be a minute away: the job queues, then a container cold
-  /// starts, and only then does the first callback land. A determinate bar
-  /// parked at 0% through that reads as a hang, and the user cancels a report
-  /// that was working fine. So between server updates the bar creeps — it eases
-  /// toward, but never reaches, [remoteProgressCeiling], covering at most
-  /// [remoteProgressCreepShare] of the distance still to run, on a
-  /// [remoteProgressTimeConstant] curve that slows the longer the silence
-  /// lasts. Every real fraction re-anchors the curve, so the creep is always a
-  /// floor under the truth and never races ahead of it.
+  /// Moves the bar while the server works. Its first fraction can come late,
+  /// so [ReportProgressPace] follows the time such a report usually takes.
   void _startRemoteProgress({
     required int generation,
-    required int totalUnits,
+    required ChessGame game,
     required String message,
   }) {
     _stopRemoteProgress();
-    _remoteProgressAnchor = 0;
+    _remotePace = ReportProgressPace(
+      expectedSeconds: reportExpectedSeconds(
+        plies: game.mainline.length,
+        evaluatedPlies: game.mainline.where((move) => move.eval != null).length,
+      ),
+    );
     _remoteProgressMessage = message;
-    _remoteProgressSilence
+    _remoteClock
       ..reset()
       ..start();
     _remoteProgressTimer = Timer.periodic(
       remoteProgressTick,
-      (_) =>
-          _emitRemoteProgress(generation: generation, totalUnits: totalUnits),
+      (_) => _emitRemoteProgress(generation),
     );
   }
 
   void _stopRemoteProgress() {
     _remoteProgressTimer?.cancel();
     _remoteProgressTimer = null;
-    _remoteProgressSilence.stop();
+    _remoteClock.stop();
   }
 
-  /// Takes a real fraction from the server and restarts the creep from it.
-  ///
-  /// The anchor never drops below what is already on screen: the Worker's own
-  /// fraction is monotonic, but a value that lands below the creep would
-  /// otherwise freeze the bar until the curve climbed back to where it already
-  /// was — the exact stall this is here to prevent.
-  void _anchorRemoteProgress({
+  double get _remoteSeconds => _remoteClock.elapsedMilliseconds / 1000;
+
+  void _takeServerProgress({
     required int generation,
-    required int totalUnits,
     required double serverProgress,
     required String message,
   }) {
     if (_disposed || generation != _generation) return;
-    // Capped at 0.99 even for a server that says 1: a bar reaching full while
-    // the report is still being fetched is its own kind of stall.
-    _remoteProgressAnchor = math.max(
-      serverProgress.clamp(0.0, 0.99),
-      _state.progress,
-    );
+    _remotePace?.serverFraction(serverProgress, _remoteSeconds);
     _remoteProgressMessage = message;
-    _remoteProgressSilence
-      ..reset()
-      ..start();
-    _emitRemoteProgress(generation: generation, totalUnits: totalUnits);
+    _emitRemoteProgress(generation);
   }
 
-  void _emitRemoteProgress({required int generation, required int totalUnits}) {
-    if (_disposed || generation != _generation) {
+  void _emitRemoteProgress(int generation) {
+    final pace = _remotePace;
+    if (pace == null || _disposed || generation != _generation) {
       _stopRemoteProgress();
       return;
     }
-    final anchor = _remoteProgressAnchor;
-    final headroom = remoteProgressCeiling - anchor;
-    final creep =
-        headroom <= 0
-            ? 0.0
-            : headroom *
-                remoteProgressCreepShare *
-                (1 -
-                    math.exp(
-                      -_remoteProgressSilence.elapsedMilliseconds /
-                          remoteProgressTimeConstant.inMilliseconds,
-                    ));
-    final displayed = math.min(0.99, anchor + creep);
     _reportProgress(
       generation: generation,
-      progress: displayed,
-      completedPositions: (totalUnits * displayed).round(),
-      totalPositions: totalUnits,
+      progress: pace.at(_remoteSeconds),
+      completedPositions: 0,
+      totalPositions: 0,
       message: _remoteProgressMessage,
     );
   }
@@ -898,7 +867,9 @@ class GameAnalysisReportController extends ChangeNotifier {
             final within = 1 - 1 / (1 + knodes / reportKnodeReference);
             _reportProgress(
               generation: generation,
-              progress: (progress + 0.02 * within).clamp(0.0, 0.99),
+              progress: _localProgress(
+                (progress + 0.02 * within).clamp(0.0, 0.99),
+              ),
               completedPositions: completedPositions,
               totalPositions: totalPositions,
               message: message,
@@ -1016,6 +987,9 @@ class GameAnalysisReportController extends ChangeNotifier {
       GameReportState(status: GameReportStatus.failed, message: message),
     );
   }
+
+  double _localProgress(double fraction) =>
+      reportProgressAfterHandover(_handedOver, fraction);
 
   /// Pushes a running-progress update. Refuses to move the bar backwards and
   /// drops only exact-duplicate writes, so the bar streams forward as fast as
