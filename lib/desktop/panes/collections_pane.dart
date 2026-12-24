@@ -1323,7 +1323,7 @@ class _CatalogList extends HookConsumerWidget {
         controller: scrollController,
         physics: const DesktopScrollPhysics(),
         padding: EdgeInsets.zero,
-        itemExtent: kLibraryCatalogRowHeight,
+        itemExtent: CollectionCatalogRow.height,
         itemCount: items.length + (hasFooter ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= items.length) {
