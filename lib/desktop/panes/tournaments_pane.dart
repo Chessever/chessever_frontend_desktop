@@ -57,6 +57,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsQueryProvider;
 import 'package:chessever/desktop/reports/reports_query.dart';
+import 'package:chessever/desktop/setup/web_setup_card.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_event_context_menu.dart';
@@ -4588,11 +4589,20 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                     const shelf = RepaintBoundary(
                       child: DesktopSmartEventShelf(),
                     );
+                    const setup = WebSetupCard(
+                      padding: EdgeInsets.only(bottom: 20),
+                    );
                     if (cards == null) {
-                      if (fallback) return status ?? const SizedBox.shrink();
-                      return widget.readOnlyPresentation
-                          ? const SizedBox.shrink()
-                          : shelf;
+                      if (widget.readOnlyPresentation) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          setup,
+                          if (!fallback) shelf else if (status != null) status,
+                        ],
+                      );
                     }
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4601,6 +4611,7 @@ class _ForYouFeedState extends ConsumerState<_ForYouFeed> {
                           padding: const EdgeInsets.fromLTRB(4, 0, 4, 20),
                           child: cards,
                         ),
+                        if (!widget.readOnlyPresentation) setup,
                         if (status != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 20),

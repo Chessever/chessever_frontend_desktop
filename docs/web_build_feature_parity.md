@@ -77,6 +77,14 @@ above show that feature's preview with links to public pages instead of a
 bare card. The sidebar and phone menu Sign in open the sheet in place. The
 funnel is `visitor_gate_view`, `visitor_gate_dismiss` and
 `visitor_signup_start`, then `login` / `sign_up` (`docs/web_analytics.md`).
+The browser has a short setup (`lib/desktop/setup/`): country, up to three
+favorite players, then the free account for a visitor or the phone app for a
+signed-in reader. It opens by itself once, on a calm page, for an account made
+in the last 15 minutes that follows nobody. Everyone else is only offered it by
+a card on Home's For You, until it is finished or closed twice (two weeks
+apart). A visitor's picks stay in the browser for 30 minutes and are saved at
+sign-in, also when the sign-in reloads the page; an account that already has a
+country keeps it. The native desktop app does not have this setup.
 Visitors get the same free Opening Explorer statistics and position games as
 the board (up to move 10, then the Premium notice) on `/analysis` and
 `/explorer`, which is one column at phone width. A paywall shown to a visitor
