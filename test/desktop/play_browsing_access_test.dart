@@ -20,13 +20,10 @@ import 'package:chessever/desktop/services/play/play_achievements.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_server.dart';
-import 'package:chessever/desktop/setup/account_visitor_pages.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
-import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart'
-    show loadPremiumSerif;
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
@@ -44,8 +41,6 @@ void main() {
       rootBundle.load('assets/fonts/Geist-VariableFont_wght.ttf'),
     );
     await appFont.load();
-    // Loaded by a page itself, it could arrive after the page is gone.
-    await loadPremiumSerif();
     final font = FontLoader(FThemes.zinc.dark.typography.defaultFontFamily);
     for (final weight in ['Regular', 'SemiBold', 'Bold', 'Black']) {
       font.addFont(
@@ -131,7 +126,7 @@ void main() {
     ) async {
       await pumpPlay(tester, visitor: true, size: size);
       await _tap(tester, find.text('Profile'));
-      expect(find.byType(ProfileVisitorPage), findsOneWidget);
+      expect(find.text('Sign in to open your profile'), findsOneWidget);
       expect(find.byType(PlayProfilePane), findsNothing);
       await _tap(tester, find.text('Events'));
       expect(find.text('No events played yet'), findsOneWidget);

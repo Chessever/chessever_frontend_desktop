@@ -1,5 +1,4 @@
 export 'src/board_color_scheme.dart';
-export 'src/drag_piece_layer.dart';
 export 'src/draw_shape_options.dart';
 export 'src/board_settings.dart';
 export 'src/fen.dart';

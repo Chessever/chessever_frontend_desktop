@@ -68,9 +68,6 @@ class ChessboardController extends ChangeNotifier {
   CurvedAnimation? _translationAnimation;
   CurvedAnimation? _fadeAnimation;
   VoidCallback? _onCancelPieceGesture;
-  VoidCallback? _onSlidesStart;
-  VoidCallback? _onSlidesEnd;
-  bool Function(Square to)? _hasArrived;
 
   // --- Public API ---
 
@@ -129,9 +126,6 @@ class ChessboardController extends ChangeNotifier {
     return _fadeAnimation ?? kAlwaysCompleteAnimation;
   }
 
-  /// How a piece moves to its square.
-  static const Cubic slideCurve = Curves.easeInOut;
-
   // --- Lifecycle (called by _BoardState) ---
 
   @internal
@@ -139,18 +133,12 @@ class ChessboardController extends ChangeNotifier {
     TickerProvider vsync,
     Duration animationDuration, {
     VoidCallback? onCancelPieceGesture,
-    VoidCallback? onSlidesStart,
-    VoidCallback? onSlidesEnd,
-    bool Function(Square to)? hasArrived,
   }) {
     assert(
       _animationController == null,
       'ChessboardController is already attached.',
     );
     _onCancelPieceGesture = onCancelPieceGesture;
-    _onSlidesStart = onSlidesStart;
-    _onSlidesEnd = onSlidesEnd;
-    _hasArrived = hasArrived;
     _animationController = AnimationController(
       animationBehavior: AnimationBehavior.preserve,
       duration: animationDuration,
@@ -158,9 +146,7 @@ class ChessboardController extends ChangeNotifier {
     );
     _translationAnimation = CurvedAnimation(
       parent: _animationController!,
-      // A cubic curve moves a piece 45 px between two pictures at 120 Hz on a
-      // four-square move, which looks like dropped frames. This one: 29 px.
-      curve: slideCurve,
+      curve: Curves.easeInOutCubic,
     );
     _fadeAnimation = CurvedAnimation(
       parent: _animationController!,
@@ -195,15 +181,11 @@ class ChessboardController extends ChangeNotifier {
       _fadingPiecesNotifier.value = {};
     }
     _translationOriginsNotifier.value = {};
-    _onSlidesEnd?.call();
   }
 
   @internal
   void detach() {
     _onCancelPieceGesture = null;
-    _onSlidesStart = null;
-    _onSlidesEnd = null;
-    _hasArrived = null;
     _animationController?.removeStatusListener(_onAnimationStatusChanged);
     _fadeAnimation?.dispose();
     _translationAnimation?.dispose();
@@ -328,7 +310,6 @@ class ChessboardController extends ChangeNotifier {
       _piecesNotifier.value = readFen(game.fen);
       _gameNotifier.value = game;
       if (resetPremove) _premoveNotifier.value = null;
-      _onSlidesEnd?.call();
       notifyListeners();
       return;
     }
@@ -337,12 +318,7 @@ class ChessboardController extends ChangeNotifier {
       final lastDrop = _lastDropMove;
       _lastDropMove = null;
       final oldPieces = _piecesNotifier.value;
-      // A slide drawn outside the board keeps its own time. Once it is there
-      // it is not carried on, however fast the steps follow each other.
-      final previous = {
-        for (final entry in _translatingPiecesNotifier.value.entries)
-          if (!(_hasArrived?.call(entry.key) ?? false)) entry.key: entry.value,
-      };
+      final previous = _translatingPiecesNotifier.value;
       final previousOrigins = _translationOriginsNotifier.value;
       final progress = translationAnimation.value;
       _translatingPiecesNotifier.value = {};
@@ -374,11 +350,6 @@ class ChessboardController extends ChangeNotifier {
         _animationController?.forward(from: 0.0);
       } else {
         _animationController?.stop();
-      }
-      if (_translatingPiecesNotifier.value.isNotEmpty) {
-        _onSlidesStart?.call();
-      } else {
-        _onSlidesEnd?.call();
       }
 
       _piecesNotifier.value = newPieces;

@@ -58,9 +58,7 @@ server derives from the synced rows.
 - A synced account never calls `set_repertoire_alerts`; only a server without
   the sync tables falls back to it.
 - The first sign-in on a device adopts the account's and every guest scope's
-  entries and drops nothing. An account that was here before does not look
-  again: what a visitor picked on the website's Repertoire page is added by
-  `keepVisitorOpenings`, within the account's limit.
+  entries and drops nothing.
 - Premium: every Repertoire game is Premium (`repertoireUnionGamesOpen`,
   `repertoireEntryGamesOpen`), including a repertoire of positions only. A
   free reader sees the locked note before any game, and a link naming an

@@ -46,13 +46,6 @@ external JSFunction? get _trackWrites;
 @JS('__chesseverSending')
 external JSFunction? get _sending;
 
-/// package:web types these as int, but Chrome reports fractions of a pixel for
-/// a real mouse, and reading one as an int throws.
-extension type _PressPoint(JSObject _) implements JSObject {
-  external double get clientX;
-  external double get clientY;
-}
-
 /// Moves a long-open browser tab to the newest build at a page change.
 /// WebUrlSync tells it about page changes; see web_auto_update.dart.
 class WebAutoUpdate {
@@ -103,7 +96,7 @@ class WebAutoUpdate {
   DateTime? _actedBefore;
   DateTime? _pressed;
   DateTime? _movedAt;
-  ({double x, double y})? _pressedAt;
+  ({num x, num y})? _pressedAt;
 
   /// A press that already counted, until its click arrives.
   DateTime? _released;
@@ -142,13 +135,13 @@ class WebAutoUpdate {
           final now = DateTime.now();
           switch (event.type) {
             case 'pointerdown':
-              final at = _PressPoint(event);
+              final at = event as web.PointerEvent;
               _pressed = now;
               _pressedAt = (x: at.clientX, y: at.clientY);
               return;
             case 'pointerup':
               // A finger that moved was scrolling.
-              final at = _PressPoint(event), from = _pressedAt;
+              final at = event as web.PointerEvent, from = _pressedAt;
               if (from == null ||
                   (at.clientX - from.x).abs() + (at.clientY - from.y).abs() >
                       12) {

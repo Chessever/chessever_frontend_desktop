@@ -63,10 +63,6 @@ import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
-import 'package:chessever/desktop/setup/account_visitor_pages.dart';
-import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
-import 'package:chessever/desktop/setup/library_visitor_page.dart';
-import 'package:chessever/desktop/setup/repertoire_visitor_page.dart';
 import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -1638,7 +1634,6 @@ Widget resolveDesktopTabContent(
       return WebAccountSignInPane(
         action: 'view your inbox',
         gate: VisitorGateAction.viewInbox,
-        preview: const InboxVisitorPage(),
         child: InboxPane(tabId: tab.id),
       );
     case TabKind.board:
@@ -1668,7 +1663,6 @@ Widget resolveDesktopTabContent(
       return WebAccountSignInPane(
         action: 'open your repertoire',
         gate: VisitorGateAction.openRepertoire,
-        preview: const RepertoireVisitorPage(),
         child: RepertoirePane(tabId: tab.id),
       );
     case TabKind.sitePage:
@@ -1689,7 +1683,6 @@ Widget resolveDesktopTabContent(
                 likes
                     ? VisitorGateAction.myLikes
                     : VisitorGateAction.openLibrary,
-            preview: likes ? null : const LibraryVisitorPage(),
             child: child!,
           );
         },
@@ -1719,7 +1712,6 @@ Widget resolveDesktopTabContent(
       return const WebAccountSignInPane(
         action: 'view your favorites',
         gate: VisitorGateAction.viewFavorites,
-        preview: FavoritesVisitorPage(),
         child: FavoritesPane(),
       );
     case TabKind.players:
@@ -1773,7 +1765,6 @@ Widget resolveDesktopTabContent(
       return WebAccountSignInPane(
         action: 'open your profile',
         gate: VisitorGateAction.openProfile,
-        preview: const ProfileVisitorPage(),
         child: PlayProfilePane(hostTabId: tab.id),
       );
     case TabKind.boardSettings:

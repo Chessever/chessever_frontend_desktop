@@ -1,5 +1,3 @@
-import photoCredits from '../assets/data/player-photo-credits.json' with { type: 'json' };
-
 // Keep the order and breakpoints aligned with desktop_main_routes.dart,
 // desktop_shell.dart and PhoneDock. Links resolve against the mount's <base>.
 const routes = [
@@ -67,22 +65,6 @@ export function appShell(path, title, body) {
     `<div class="pane">${body}</div></div></main>`;
 }
 
-function photoCaption(row) {
-  if (!row) return '';
-  const { credit, license, licenseUrl, source, cropped } = row;
-  function link(href, label) {
-    const url = URL.parse(href);
-    return url?.protocol === 'https:' && !url.username && !url.password
-      ? `<a href="${escape(url.href)}" rel="external">${escape(label)}</a>`
-      : escape(label);
-  }
-  const text = credit.startsWith('Photo:') ? credit : 'Photo: ' + credit;
-  const index = text.indexOf(license);
-  const byline = index < 0 ? escape(text) + ' · ' + link(licenseUrl, license)
-    : escape(text.slice(0, index)) + link(licenseUrl, license) + escape(text.slice(index + license.length));
-  return `<p class="photo-credit">${byline}${cropped ? ' · Cropped' : ''} · ${link(source, 'Source')}</p>`;
-}
-
 export function profileHeader(person, canonical, active, links, { showPhoto = true } = {}) {
   const base = canonical.pathname.slice(1).replace(/\/(?:overview|about|games|events|news)\/?$/, '').replace(/\/$/, '');
   const id = base.split('/')[2];
@@ -107,7 +89,7 @@ export function profileHeader(person, canonical, active, links, { showPhoto = tr
   }).join('');
   links.delete('/' + base);
   return `<header class="profile">${cover(photo, initials)}<div class="identity"><h1>${escape(name)}</h1>` +
-    `<p>${meta.map(escape).join(' · ')}</p>${photoCaption(photo && photoCredits[id])}</div><div class="ratings">${ratings}</div></header>` +
+    `<p>${meta.map(escape).join(' · ')}</p></div><div class="ratings">${ratings}</div></header>` +
     `<nav class="tabs" aria-label="Player sections">${tabs}</nav>`;
 }
 

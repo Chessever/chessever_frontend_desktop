@@ -34,7 +34,6 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/web/visitor_computer.dart';
 
 /// Widest the page's text runs. The column starts on the page grid's edge
 /// ([PageGrid.inset]), where every other page's title and content start.
@@ -456,9 +455,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     (_, ref, _) => SiteDownloadChoices(
                       document: document,
                       onLink: _openHref,
-                      platform:
-                          _siteLocation(ref)?.queryParameters['platform'] ??
-                          visitorComputer(),
+                      platform: _siteLocation(ref)?.queryParameters['platform'],
                     ),
               ),
         ),

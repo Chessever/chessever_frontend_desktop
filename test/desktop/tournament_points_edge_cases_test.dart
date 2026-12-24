@@ -4,7 +4,6 @@ import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -95,47 +94,6 @@ class _EvolvingIdentityRosterRepository implements TourRepository {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
-/// Answers each roster read with [answer], given the number of the read.
-class _ScriptedRosterRepository implements TourRepository {
-  _ScriptedRosterRepository(this.answer);
-
-  final List<TournamentPlayer>? Function(int read) answer;
-  final List<Duration> readAt = [];
-  late Duration Function() elapsed;
-
-  @override
-  Future<List<TournamentPlayer>?> getTourPlayers(String tourId) async {
-    readAt.add(elapsed());
-    return answer(readAt.length);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// Watches the standings of one tour for [length] and returns the last value.
-AsyncValue<List<PlayerStandingModel>> _watchRoster(
-  _ScriptedRosterRepository repository,
-  Duration length,
-) => fakeAsync((async) {
-  repository.elapsed = () => async.elapsed;
-  final container = ProviderContainer(
-    overrides: [
-      tourRepositoryProvider.overrideWithValue(repository),
-      playerTourStandingsSnapshotProvider.overrideWith(
-        _EmptyLiveSnapshotNotifier.new,
-      ),
-    ],
-  );
-  final provider = tournamentRosterStandingsProvider('Mauricie Open 2026');
-  final subscription = container.listen(provider, (_, _) {});
-  async.elapse(length);
-  final value = subscription.read();
-  container.dispose();
-  async.flushMicrotasks();
-  return value;
-});
-
 ProviderContainer _pendingContainer(_PendingRosterRepository repository) {
   return ProviderContainer(
     overrides: [
@@ -154,38 +112,6 @@ ProviderContainer _pendingContainer(_PendingRosterRepository repository) {
 }
 
 void main() {
-  test('a tour that does not exist is asked for once', () {
-    final repository = _ScriptedRosterRepository((_) => null);
-    final standings = _watchRoster(repository, const Duration(minutes: 30));
-    expect(repository.readAt, [Duration.zero]);
-    expect(standings.valueOrNull, isEmpty);
-    expect(standings.hasError, isFalse);
-  });
-
-  test('a failing roster read slows down and recovers', () {
-    final repository = _ScriptedRosterRepository(
-      (read) =>
-          read <= 5
-              ? throw Exception('offline')
-              : [
-                TournamentPlayer(
-                  federation: 'CAN',
-                  name: 'Back Online',
-                  fideId: 7,
-                  played: 1,
-                  rating: 2400,
-                  score: 1,
-                ),
-              ],
-    );
-    final standings = _watchRoster(repository, const Duration(minutes: 4));
-    expect(
-      [for (final at in repository.readAt.take(6)) at.inSeconds],
-      [0, 3, 9, 21, 81, 141],
-    );
-    expect(standings.valueOrNull?.single.name, 'Back Online');
-  });
-
   test('in-flight roster success is inert after provider disposal', () async {
     final repository = _PendingRosterRepository();
     final container = _pendingContainer(repository);

@@ -19,7 +19,6 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 import 'package:chessever/desktop/services/desktop_updater.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/appearance.dart';
-import 'package:chessever/web/board_drag_piece.dart';
 import 'package:chessever/web/boot_timings.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_appearance.dart';
@@ -171,7 +170,6 @@ void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
   WidgetsFlutterBinding.ensureInitialized();
-  installBoardDragPiece();
   // Replace flutter_cache_manager's default web manager (10-slot global queue
   // with no timeout, no cache hits, and unbounded MemoryFileSystem copies) so
   // slow or stalled hosts cannot wedge image loading across the app.

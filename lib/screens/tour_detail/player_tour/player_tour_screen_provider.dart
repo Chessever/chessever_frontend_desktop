@@ -231,10 +231,6 @@ final tournamentRosterRetryDelayProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 3),
 );
 
-/// Quick retries after a failed roster read, each twice as slow as the last.
-/// After them the read waits for the ordinary refresh.
-const int _rosterQuickRetries = 3;
-
 enum _StandingSnapshotSource { roster, live }
 
 class _StandingSnapshotAccumulator {
@@ -416,9 +412,6 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       var hasListeners = false;
       var listenerGeneration = 0;
       var rosterAuthoritativelyEmpty = false;
-      // The database has no such tour, so asking again cannot help.
-      var tourMissing = false;
-      var failures = 0;
       List<PlayerStandingModel> gameRows = const [];
       Future<void>? activeRefresh;
       var refreshQueued = false;
@@ -458,7 +451,7 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
         timer?.cancel();
         timer = null;
         dueWhileHidden = null;
-        if (disposed || !hasListeners || tourMissing) return;
+        if (disposed || !hasListeners) return;
         if (!tourOnScreen()) {
           dueWhileHidden = DateTime.now().add(delay);
           return;
@@ -472,12 +465,6 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
           final players =
               section?.players ?? await repository.getTourPlayers(tourId);
           if (disposed || !hasListeners || generation != listenerGeneration) {
-            return;
-          }
-          failures = 0;
-          if (players == null) {
-            tourMissing = true;
-            emit(const [], source: _StandingSnapshotSource.roster);
             return;
           }
           emit(
@@ -496,19 +483,12 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
             return;
           }
           controller.addError(error, stackTrace);
-          schedule(
-            failures < _rosterQuickRetries
-                ? retryDelay * (1 << failures)
-                : refreshInterval,
-          );
-          failures += 1;
+          schedule(retryDelay);
         }
       }
 
       refresh = () {
-        if (disposed || !hasListeners || tourMissing) {
-          return Future<void>.value();
-        }
+        if (disposed || !hasListeners) return Future<void>.value();
         final inFlight = activeRefresh;
         if (inFlight != null) {
           refreshQueued = true;

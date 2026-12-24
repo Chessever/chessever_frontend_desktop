@@ -31,7 +31,6 @@ enum PaywallArt {
   final Color ground;
 
   String get _asset => 'assets/site_pages/scene-$name.webp';
-  String get _wideAsset => 'assets/site_pages/scene-$name-wide.webp';
 }
 
 enum PaywallSubject {
@@ -130,13 +129,9 @@ class PaywallBackdrop extends StatelessWidget {
     this.scene, {
     super.key,
     this.alignment = Alignment.topCenter,
-    this.wide = false,
   });
 
   final PaywallScene scene;
-
-  /// Behind a whole page: a larger drawing of the scene's upper half.
-  final bool wide;
 
   /// What a box much wider than the scene shows of it.
   final Alignment alignment;
@@ -152,7 +147,7 @@ class PaywallBackdrop extends StatelessWidget {
           children: [
             ColoredBox(color: ground),
             Image.asset(
-              wide ? scene.art._wideAsset : scene.art._asset,
+              scene.art._asset,
               fit: BoxFit.cover,
               alignment: alignment,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -331,8 +326,8 @@ class PaywallPicture extends StatelessWidget {
 }
 
 /// The dark card in which a scene shows the app's own things.
-class PaywallCard extends StatelessWidget {
-  const PaywallCard({super.key, this.padding, required this.child});
+class _Card extends StatelessWidget {
+  const _Card({this.padding, required this.child});
 
   final EdgeInsets? padding;
   final Widget child;
@@ -389,26 +384,26 @@ class _Lineup extends StatelessWidget {
   );
 }
 
-/// "Carlsen, Magnus" leads with the surname; "Magnus Carlsen" ends in it, and
-/// "Praggnanandhaa R" in an initial.
-String playerSurname(String fullName) {
-  final name = fullName.trim();
-  final comma = name.indexOf(',');
-  if (comma > 0) return name.substring(0, comma).trim();
-  return name
-      .split(RegExp(r'\s+'))
-      .lastWhere(
-        (part) => part.replaceAll('.', '').length > 1,
-        orElse: () => name,
-      );
-}
-
 /// A favorite as a card: photo, title, flag and rating.
 class PaywallPlayerCard extends ConsumerWidget {
   const PaywallPlayerCard(this.player, this.width, {super.key});
 
   final FavoritePlayer player;
   final double width;
+
+  /// "Carlsen, Magnus" leads with the surname; "Magnus Carlsen" ends in it,
+  /// and "Praggnanandhaa R" in an initial.
+  String get _surname {
+    final name = player.playerName.trim();
+    final comma = name.indexOf(',');
+    if (comma > 0) return name.substring(0, comma).trim();
+    return name
+        .split(RegExp(r'\s+'))
+        .lastWhere(
+          (part) => part.replaceAll('.', '').length > 1,
+          orElse: () => name,
+        );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -422,7 +417,7 @@ class PaywallPlayerCard extends ConsumerWidget {
     // FIDE's photos hold the face in their upper part, over a good deal of
     // jacket and table.
     final near = url == null ? width : width * 1.5;
-    return PaywallCard(
+    return _Card(
       child: SizedBox(
         width: width,
         child: Column(
@@ -466,7 +461,7 @@ class PaywallPlayerCard extends ConsumerWidget {
                                   color: Color(0xFFF6C37A),
                                 ),
                               ),
-                            TextSpan(text: playerSurname(player.playerName)),
+                            TextSpan(text: _surname),
                           ],
                         ),
                         maxLines: 1,
@@ -594,7 +589,7 @@ class _Game extends StatelessWidget {
   Widget build(BuildContext context) {
     // Lichess's winning chances from centipawns.
     final white = 1 / (1 + math.exp(-.00368208 * at.cp));
-    return PaywallCard(
+    return _Card(
       padding: const EdgeInsets.all(10),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(5),
@@ -678,7 +673,7 @@ class _Stack extends StatelessWidget {
           offset: Offset(size * dx, turn == 0 ? 0 : size * .04),
           child: Transform.rotate(
             angle: turn,
-            child: PaywallCard(
+            child: _Card(
               padding: const EdgeInsets.all(7),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(5),

@@ -194,13 +194,24 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
   Future<void> _searchPlayers(String query, int id) async {
     final repo = ref.read(chessPlayerRepositoryProvider);
     try {
-      final result = await repo.searchPlayersByNameOrTitle(
+      final result = await repo.searchPlayersByNameWords(
         query: query,
         limit: 40,
       );
       if (!mounted || id != _searchId) return;
+      var found = result.players;
+      // A title typed alone ("WGM") or a single letter matches no name word.
+      if (found.isEmpty) {
+        final title = query.toUpperCase();
+        if (_fideTitles.contains(title)) {
+          found = await repo.getTopPlayers(limit: 40, titles: [title]);
+        } else if (RegExp(r'^[a-zA-Z]$').hasMatch(query)) {
+          found = await repo.searchAllPlayers(query: query, limit: 40);
+        }
+      }
+      if (!mounted || id != _searchId) return;
       setState(() {
-        _found = result.players;
+        _found = found;
         _failed = !result.complete;
       });
     } catch (_) {
@@ -403,6 +414,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     ),
   );
 }
+
+const _fideTitles = {'GM', 'WGM', 'IM', 'WIM', 'FM', 'WFM', 'CM', 'WCM'};
 
 /// Height of one picker row, fixed so the keyboard highlight can be scrolled
 /// into view without measuring.

@@ -8,8 +8,6 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/web/visitor_computer.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -356,35 +354,5 @@ void main() {
     );
     expect(SitePage.gift.label, 'Gift Premium');
     expect(sitePageForTab(tab, const {}), SitePage.gift);
-  });
-
-  test('only a real computer is offered the desktop download first', () {
-    String? computer(
-      TargetPlatform platform, {
-      String userAgent = 'Mozilla/5.0',
-      bool touchFirst = false,
-    }) => computerFor(
-      platform: platform,
-      userAgent: userAgent,
-      touchFirst: touchFirst,
-    );
-
-    expect(computer(TargetPlatform.windows), 'windows');
-    expect(computer(TargetPlatform.macOS), 'macos');
-    expect(computer(TargetPlatform.linux), 'linux');
-    expect(computer(TargetPlatform.android), isNull);
-    expect(computer(TargetPlatform.iOS), isNull);
-    // An Android tablet that asks for the desktop site, a Chromebook, and
-    // search engines, which keep the page they know.
-    expect(computer(TargetPlatform.linux, touchFirst: true), isNull);
-    for (final agent in [
-      'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/143.0.0.0',
-      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
-      'facebookexternalhit/1.1',
-    ]) {
-      expect(computer(TargetPlatform.linux, userAgent: agent), isNull);
-    }
-    // The installed app is not a visitor.
-    expect(visitorComputer(), isNull);
   });
 }

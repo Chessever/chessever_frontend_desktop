@@ -1251,7 +1251,7 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
           PhoneEventButton(
             label: favorite ? 'Remove favorite player' : 'Favorite this player',
             icon: Icon(
-              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              favorite ? Icons.star_rounded : Icons.star_border_rounded,
               color:
                   favorite
                       ? context.chessColors.accent
