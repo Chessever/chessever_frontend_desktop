@@ -115,10 +115,16 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
-  const friend = /^\/r\/([2-9a-hj-km-np-z]{8}|[a-f0-9]{32})\/?$/.exec(path);
+  // Public profiles never mint a click until the visitor chooses to join.
+  const profile = /^\/@([a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
+  if (profile && ['GET', 'HEAD'].includes(request.method)) {
+    return env.RANKINGS_SITE.fetch(new Request(
+      url.origin + '/api/friends/profile?username=' + profile[1].toLowerCase(), request));
+  }
+  const friend = /^\/r\/([2-9a-hj-km-np-z]{8}|[a-f0-9]{32}|[a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
   if (friend && ['GET', 'HEAD'].includes(request.method)) {
     return env.RANKINGS_SITE.fetch(new Request(
-      url.origin + '/api/friends/click?code=' + friend[1], request));
+      url.origin + '/api/friends/click?code=' + friend[1].toLowerCase(), request));
   }
   const moved = APEX_REDIRECTS.get(path.replace(/\/$/, ''));
   if (moved && (request.method === 'GET' || request.method === 'HEAD')) {
