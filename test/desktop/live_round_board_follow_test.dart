@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/state/live_round_board_follow.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 LiveRoundBoardGameFacts _game(
@@ -17,7 +18,163 @@ LiveRoundBoardGameFacts _game(
   isFinished: isFinished,
 );
 
+/// One reader on one tab: every look at the open game and the loaded rounds
+/// goes through both steps, the way the games rail does it.
+class _Reader {
+  WatchedGame? _watched;
+  LiveRoundBoardFollowState? _follow;
+
+  String? look(
+    String gameId, {
+    required GameStatus status,
+    required DateTime? lastMove,
+    LiveRoundBoardGameFacts? nextRoundBoard,
+  }) {
+    _watched = observeWatchedGame(
+      previous: _watched,
+      gameId: gameId,
+      isFinished: status.isFinished,
+      lastMoveTime: lastMove,
+    );
+    final decision = decideLiveRoundBoardFollow(
+      previous: _follow,
+      focusedGameId: gameId,
+      rounds: [
+        if (nextRoundBoard != null)
+          LiveRoundBoardRoundFacts(roundId: 'next', games: [nextRoundBoard]),
+        LiveRoundBoardRoundFacts(
+          roundId: 'open',
+          games: [
+            LiveRoundBoardGameFacts.fromStatus(
+              id: gameId,
+              boardNumber: 28,
+              displayIndex: 28,
+              status: status,
+              hasMoves: lastMove != null,
+            ),
+          ],
+        ),
+      ],
+      sawFocusedGameEnd: _watched?.sawEnd ?? false,
+      isUserAnalysing: () => false,
+    );
+    _follow = decision.state;
+    return decision.followGameId;
+  }
+
+  void hide() => _watched = watchedGameAfterHiding(_watched);
+}
+
+LiveRoundBoardGameFacts _next({
+  required bool hasMoves,
+  bool roundHasStarted = false,
+}) => LiveRoundBoardGameFacts.fromStatus(
+  id: 'next-game',
+  boardNumber: 28,
+  displayIndex: 28,
+  status: GameStatus.ongoing,
+  hasMoves: hasMoves,
+  roundHasStarted: roundHasStarted,
+);
+
 void main() {
+  group('who may be taken to the next round', () {
+    final opened = DateTime.utc(2026, 12, 24, 8);
+    final longAgo = opened.subtract(const Duration(hours: 2));
+    DateTime after(int seconds) => opened.add(Duration(seconds: seconds));
+
+    test('a link to a finished game stays, however late the round loads', () {
+      final reader = _Reader();
+      for (final next in [
+        null,
+        // The rest of the event arrives, then the round really starts.
+        _next(hasMoves: false),
+        _next(hasMoves: false, roundHasStarted: true),
+        _next(hasMoves: true, roundHasStarted: true),
+      ]) {
+        final target = reader.look(
+          'linked',
+          status: GameStatus.whiteWins,
+          lastMove: longAgo,
+          nextRoundBoard: next,
+        );
+        expect(target, isNull);
+      }
+    });
+
+    test('a stale row that still says live does not count as watching', () {
+      final reader = _Reader();
+      reader.look(
+        'linked',
+        status: GameStatus.ongoing,
+        lastMove: longAgo.subtract(const Duration(minutes: 5)),
+      );
+      for (final hasMoves in [false, true]) {
+        expect(
+          reader.look(
+            'linked',
+            status: GameStatus.whiteWins,
+            lastMove: longAgo,
+            nextRoundBoard: _next(hasMoves: hasMoves),
+          ),
+          isNull,
+        );
+      }
+    });
+
+    test('a live watcher moves on the first move, not on the pairing', () {
+      final reader = _Reader();
+      String? look(
+        int seconds,
+        GameStatus status, {
+        LiveRoundBoardGameFacts? next,
+      }) => reader.look(
+        'watched',
+        status: status,
+        lastMove: after(seconds < 90 ? seconds - 5 : 85),
+        nextRoundBoard: next,
+      );
+      expect(look(0, GameStatus.ongoing), isNull);
+      expect(look(60, GameStatus.ongoing), isNull);
+      expect(look(90, GameStatus.draw), isNull);
+      expect(look(300, GameStatus.draw, next: _next(hasMoves: false)), isNull);
+      expect(
+        look(600, GameStatus.draw, next: _next(hasMoves: true)),
+        'next-game',
+      );
+      // Back on the finished game: opened again, not watched to its end.
+      reader.look(
+        'next-game',
+        status: GameStatus.ongoing,
+        lastMove: after(605),
+      );
+      expect(look(620, GameStatus.draw), isNull);
+      expect(look(625, GameStatus.draw, next: _next(hasMoves: true)), isNull);
+    });
+
+    test('an ending behind a hidden tab was not seen, a seen one is kept', () {
+      for (final hiddenBeforeEnd in [true, false]) {
+        final reader = _Reader();
+        String? look(int seconds, GameStatus status, {bool next = false}) =>
+            reader.look(
+              'watched',
+              status: status,
+              lastMove: after(seconds < 60 ? seconds : 60),
+              nextRoundBoard: next ? _next(hasMoves: true) : null,
+            );
+        look(0, GameStatus.ongoing);
+        look(30, GameStatus.ongoing);
+        if (hiddenBeforeEnd) reader.hide();
+        if (!hiddenBeforeEnd) look(65, GameStatus.draw);
+        if (!hiddenBeforeEnd) reader.hide();
+        expect(
+          look(900, GameStatus.draw, next: true),
+          hiddenBeforeEnd ? isNull : 'next-game',
+        );
+      }
+    });
+  });
+
   test(
     'jumps from finished Round 1 board 1 to newly created Round 2 board 1',
     () {
@@ -34,6 +191,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(first.followGameId, isNull);
@@ -60,6 +218,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(second.followGameId, 'r2-b1');
@@ -85,6 +244,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(initial.followGameId, isNull);
@@ -108,6 +268,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(started.followGameId, 'r2-b3');
@@ -135,6 +296,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(openedPast.followGameId, isNull);
@@ -164,6 +326,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(round3Started.followGameId, isNull);
@@ -184,6 +347,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
 
@@ -205,6 +369,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(held.followGameId, isNull);
@@ -227,6 +392,7 @@ void main() {
             ],
           ),
         ],
+        sawFocusedGameEnd: true,
         isUserAnalysing: () => false,
       );
       expect(jumped.followGameId, 'r2-b1');
@@ -245,6 +411,7 @@ void main() {
           ],
         ),
       ],
+      sawFocusedGameEnd: true,
       isUserAnalysing: () => true,
     );
     final next = decideLiveRoundBoardFollow(
@@ -264,6 +431,7 @@ void main() {
           ],
         ),
       ],
+      sawFocusedGameEnd: true,
       isUserAnalysing: () => true,
     );
     expect(next.followGameId, isNull);
@@ -282,6 +450,7 @@ void main() {
           ],
         ),
       ],
+      sawFocusedGameEnd: true,
       isUserAnalysing: () => false,
     );
     final next = decideLiveRoundBoardFollow(
@@ -303,6 +472,7 @@ void main() {
           ],
         ),
       ],
+      sawFocusedGameEnd: true,
       isUserAnalysing: () => false,
     );
     expect(next.followGameId, 'r2-g2');
