@@ -149,9 +149,19 @@ typedef FederationOverview =
       List<FederationEvent> events,
     });
 
+typedef PlayerPeakRating = ({int rating, String? month});
+
 typedef PlayerBiography =
     ({
       List<String> summary,
+
+      /// A checked birth date, as precise as the source: a year, a month or a
+      /// day.
+      String? birthDate,
+      String? birthPlace,
+
+      /// When FIDE awarded the player's current title.
+      String? titleYear,
       List<({String? year, String label})> achievements,
       List<({String label, Uri url})> sources,
     });
@@ -175,6 +185,7 @@ typedef PlayerEditorial =
       List<PlayerNewsGroup>? news,
       int newsCount,
       int? birthYear,
+      PlayerPeakRating? peakClassical,
       List<PlayerPublicAccount> accounts,
     });
 
@@ -507,11 +518,21 @@ class RankingsReader {
           year is int && year >= 1000 && year <= DateTime.now().year
               ? year
               : null,
+      peakClassical: switch (data['peakClassical']) {
+        {'rating': final int rating, 'month': final month} when rating > 0 => (
+          rating: rating,
+          month: month is String ? month : null,
+        ),
+        _ => null,
+      },
       about:
           about == null
               ? null
               : (
                 summary: (about['summary'] as List).cast<String>(),
+                birthDate: about['birthDate'] as String?,
+                birthPlace: about['birthPlace'] as String?,
+                titleYear: about['titleYear'] as String?,
                 achievements: (about['achievements'] as List)
                     .cast<Map<String, dynamic>>()
                     .map(

@@ -626,7 +626,9 @@ class _PhoneCollectionCover extends StatelessWidget {
               )
               : SizedBox.square(
                 dimension: width * .46,
-                child: const CustomPaint(painter: _BookPlatePainter()),
+                child: CustomPaint(
+                  painter: _BookPlatePainter(context.chessColors.foreground),
+                ),
               ),
     );
     return ClipRRect(
@@ -634,7 +636,7 @@ class _PhoneCollectionCover extends StatelessWidget {
       child: Container(
         width: width,
         height: width * .8,
-        color: const Color(0xff151517),
+        color: context.chessColors.hover,
         child:
             address.isEmpty
                 ? fallback
@@ -653,28 +655,31 @@ class _PhoneCollectionCover extends StatelessWidget {
 
 // The phone library's three stacked boards, on a 16-unit pixel grid.
 class _BookPlatePainter extends CustomPainter {
-  const _BookPlatePainter();
+  const _BookPlatePainter(this.ink);
+
+  /// The theme's text colour; the boards are tints of it.
+  final Color ink;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..isAntiAlias = false;
     final step = size.shortestSide / 16;
-    void square(int x, int y, int side, int color) => canvas.drawRect(
+    void square(int x, int y, int side, double tint) => canvas.drawRect(
       Rect.fromLTWH(x * step, y * step, side * step, side * step),
-      paint..color = Color(color),
+      paint..color = ink.withValues(alpha: tint),
     );
-    square(0, 0, 12, 0xff2b2b2f);
-    square(2, 2, 12, 0xff3a3a40);
-    square(4, 4, 12, 0xff55555c);
+    square(0, 0, 12, .08);
+    square(2, 2, 12, .08);
+    square(4, 4, 12, .16);
     for (int row = 0; row < 4; row++) {
       for (int col = 0; col < 4; col++) {
-        if ((row + col).isEven) square(4 + 3 * col, 4 + 3 * row, 3, 0xffb9b9c0);
+        if ((row + col).isEven) square(4 + 3 * col, 4 + 3 * row, 3, .5);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_BookPlatePainter oldDelegate) => false;
+  bool shouldRepaint(_BookPlatePainter oldDelegate) => oldDelegate.ink != ink;
 }
 
 class _PhoneCollectionScope extends StatelessWidget {

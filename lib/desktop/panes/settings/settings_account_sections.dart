@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/chess_username.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -205,6 +206,7 @@ class SettingsAccountSection extends HookConsumerWidget {
                 onPress: () => openCurrentUserProfileTab(ref),
               ),
             ),
+            const ChessUsernameSettings(),
             SettingsRow(
               label: 'Linked chess accounts',
               description:
