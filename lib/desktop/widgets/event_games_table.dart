@@ -2110,7 +2110,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           rowMove == null || (sourceMove?.isAfter(rowMove) ?? false)
               ? sourceMove
               : rowMove,
-      now: DateTime.now(),
     );
     return _watchedGame?.sawEnd ?? false;
   }
@@ -2241,7 +2240,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   boardNumber: current.boardNumber,
                   displayIndex: index + 1,
                   status: effectiveStatus,
-                  hasMoves: current.hasStarted || pgnHasMoves(current.pgn),
+                  // The streamed copy of a row drops `hasStarted`.
+                  hasMoves:
+                      raw.hasStarted ||
+                      current.hasStarted ||
+                      _hasPlayedPosition(raw) ||
+                      _hasPlayedPosition(current),
                 );
               }(),
           ],

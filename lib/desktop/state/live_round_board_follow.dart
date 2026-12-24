@@ -12,18 +12,17 @@ import 'package:flutter/foundation.dart';
 class WatchedGame {
   const WatchedGame({
     required this.gameId,
-    required this.unfinishedSince,
+    this.lastMoveTime,
     this.sawMove = false,
     this.sawEnd = false,
   });
 
   final String gameId;
 
-  /// When this tab first had the game on the board without a result; null when
-  /// the game was already over.
-  final DateTime? unfinishedSince;
+  /// The latest move seen while the game had no result.
+  final DateTime? lastMoveTime;
 
-  /// A move was played after [unfinishedSince].
+  /// A further move arrived while the reader watched.
   final bool sawMove;
 
   /// The result arrived while the reader watched.
@@ -34,32 +33,29 @@ class WatchedGame {
 ///
 /// "Not finished" alone proves nothing: a list row or a slow answer can still
 /// say `*` for a game that ended long ago, and the result that follows seconds
-/// later then looks like an ending. So a move played after the reader arrived
-/// is required as well.
+/// later then looks like an ending. So the reader must also have seen a move
+/// arrive before the result. Only feed times are compared, never the reader's
+/// own clock, which may be wrong.
 WatchedGame? observeWatchedGame({
   required WatchedGame? previous,
   required String? gameId,
   required bool isFinished,
   required DateTime? lastMoveTime,
-  required DateTime now,
 }) {
   final id = gameId?.trim() ?? '';
   if (id.isEmpty) return null;
-  final since = previous?.gameId == id ? previous!.unfinishedSince : null;
-  if (since == null) {
-    return WatchedGame(gameId: id, unfinishedSince: isFinished ? null : now);
+  final before = previous?.gameId == id ? previous : null;
+  if (isFinished) {
+    final watched = before?.sawMove ?? false;
+    return WatchedGame(gameId: id, sawMove: watched, sawEnd: watched);
   }
-  final sawMove =
-      previous!.sawMove ||
-      (lastMoveTime != null && lastMoveTime.isAfter(since));
-  if (isFinished && !sawMove) {
-    return WatchedGame(gameId: id, unfinishedSince: null);
-  }
+  final known = before?.lastMoveTime;
+  final advanced =
+      known != null && lastMoveTime != null && lastMoveTime.isAfter(known);
   return WatchedGame(
     gameId: id,
-    unfinishedSince: since,
-    sawMove: sawMove,
-    sawEnd: isFinished,
+    lastMoveTime: known == null || advanced ? lastMoveTime : known,
+    sawMove: advanced || (before?.sawMove ?? false),
   );
 }
 

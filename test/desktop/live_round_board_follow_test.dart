@@ -26,7 +26,6 @@ class _Reader {
 
   String? look(
     String gameId, {
-    required DateTime at,
     required GameStatus status,
     required DateTime? lastMove,
     LiveRoundBoardGameFacts? nextRoundBoard,
@@ -36,7 +35,6 @@ class _Reader {
       gameId: gameId,
       isFinished: status.isFinished,
       lastMoveTime: lastMove,
-      now: at,
     );
     final decision = decideLiveRoundBoardFollow(
       previous: _follow,
@@ -84,25 +82,27 @@ void main() {
 
     test('a link to a finished game stays, however late the round loads', () {
       final reader = _Reader();
-      String? look(int seconds, {LiveRoundBoardGameFacts? next}) => reader.look(
-        'linked',
-        at: after(seconds),
-        status: GameStatus.whiteWins,
-        lastMove: longAgo,
-        nextRoundBoard: next,
-      );
-      expect(look(0), isNull);
-      // The rest of the event arrives, then the round really starts.
-      expect(look(5, next: _next(hasMoves: false)), isNull);
-      expect(look(60, next: _next(hasMoves: true)), isNull);
-      expect(look(120, next: _next(hasMoves: true)), isNull);
+      for (final next in [
+        null,
+        // The rest of the event arrives, then the round really starts.
+        _next(hasMoves: false),
+        _next(hasMoves: true),
+        _next(hasMoves: true),
+      ]) {
+        final target = reader.look(
+          'linked',
+          status: GameStatus.whiteWins,
+          lastMove: longAgo,
+          nextRoundBoard: next,
+        );
+        expect(target, isNull);
+      }
     });
 
     test('a stale row that still says live does not count as watching', () {
       final reader = _Reader();
       reader.look(
         'linked',
-        at: opened,
         status: GameStatus.ongoing,
         lastMove: longAgo.subtract(const Duration(minutes: 5)),
       );
@@ -110,7 +110,6 @@ void main() {
         expect(
           reader.look(
             'linked',
-            at: after(20),
             status: GameStatus.whiteWins,
             lastMove: longAgo,
             nextRoundBoard: _next(hasMoves: hasMoves),
@@ -128,7 +127,6 @@ void main() {
         LiveRoundBoardGameFacts? next,
       }) => reader.look(
         'watched',
-        at: after(seconds),
         status: status,
         lastMove: after(seconds < 90 ? seconds - 5 : 85),
         nextRoundBoard: next,
@@ -144,7 +142,6 @@ void main() {
       // Back on the finished game: opened again, not watched to its end.
       reader.look(
         'next-game',
-        at: after(610),
         status: GameStatus.ongoing,
         lastMove: after(605),
       );
@@ -158,7 +155,6 @@ void main() {
         String? look(int seconds, GameStatus status, {bool next = false}) =>
             reader.look(
               'watched',
-              at: after(seconds),
               status: status,
               lastMove: after(seconds < 60 ? seconds : 60),
               nextRoundBoard: next ? _next(hasMoves: true) : null,
