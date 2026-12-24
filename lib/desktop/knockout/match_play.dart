@@ -826,6 +826,9 @@ class MatchPlayFollowDecision {
 ///  - on the first observation of a focused game (opening a historical game
 ///    shows it, it does not jump);
 ///  - when the reader opened this game after a later one had already started;
+///  - unless the reader watched this game live to its end
+///    ([sawFocusedGameEnd], see `observeWatchedGame`): a later game that merely
+///    loads late looks the same as one that has just started;
 ///  - while the reader is analysing on the board (the start is consumed, so
 ///    finishing the analysis does not jump either).
 /// A start seen before the focused game's own result has landed waits for it.
@@ -837,6 +840,7 @@ MatchPlayFollowDecision decideMatchPlayFocusFollow({
   required MatchPlayFollowState? previous,
   required String? focusedGameId,
   required List<MatchPlayGameFacts>? matchGames,
+  required bool sawFocusedGameEnd,
   required bool Function() isUserAnalysing,
 }) {
   final focusId = focusedGameId?.trim() ?? '';
@@ -873,7 +877,9 @@ MatchPlayFollowDecision decideMatchPlayFocusFollow({
   if (previous.suppressed) return MatchPlayFollowDecision(state: consumed);
   // The next game's first move can arrive before this game's result.
   if (!focused.isFinished) return MatchPlayFollowDecision(state: previous);
-  if (isUserAnalysing()) return MatchPlayFollowDecision(state: consumed);
+  if (!sawFocusedGameEnd || isUserAnalysing()) {
+    return MatchPlayFollowDecision(state: consumed);
+  }
 
   MatchPlayGameFacts? target;
   for (final game in later.reversed) {
