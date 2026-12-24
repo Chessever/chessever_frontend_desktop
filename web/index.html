@@ -1129,13 +1129,13 @@
     </div>
   </template>
   <template id="holiday-gift">
-    <a class="site-season site-season--gift" href="https://chessever.com/gift">
+    <div class="site-season site-season--gift">
       <span class="site-season__line">
         <strong class="site-season__greeting">Happy Holidays<span class="site-season__from"> from ChessEver</span></strong>
         <span class="site-season__news">New: gift a year of Premium</span>
-        <span class="site-season__cta">Gift Premium</span>
+        <a class="site-season__cta" href="https://chessever.com/gift">Gift Premium</a>
       </span>
-    </a>
+    </div>
   </template>
   <script>
     // What the strip says at one moment, in the visitor's own time: the
@@ -1185,6 +1185,13 @@
           const midnight = root.querySelector('.site-season__midnight');
           const [clock, news] = midnight.children;
           strip.append(midnight);
+          const contest = document.createElement('a');
+          contest.className = 'site-season__cta site-season__contest';
+          contest.href = new URL('referrals/year-end', document.baseURI).href;
+          contest.textContent = 'Win a free year';
+          const end = Date.UTC(2027, 0, 5);
+          const embedded = new URLSearchParams(location.search).get('embedded') === '1';
+          root.querySelector('.site-season__line').append(contest);
           const tick = () => {
             const moment = seasonMoment(Date.now());
             root.querySelector('.site-season__greeting').firstChild.data = moment.greeting;
@@ -1195,7 +1202,11 @@
             clock.textContent = moment.clock ?? '';
             news.textContent = moment.news ?? '';
             // Browser timeouts use signed 32-bit milliseconds.
-            if (moment.next) this.seasonTimer = setTimeout(tick, Math.min(moment.next, 2 ** 31 - 1));
+            const remaining = end - Date.now();
+            contest.hidden = embedded || remaining <= 0;
+            strip.classList.toggle('has-contest', !contest.hidden);
+            const next = Math.min(moment.next || Infinity, remaining > 0 ? remaining : Infinity);
+            if (Number.isFinite(next)) this.seasonTimer = setTimeout(tick, Math.min(next, 2 ** 31 - 1));
           };
           tick();
         }

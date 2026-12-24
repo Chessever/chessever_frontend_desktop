@@ -65,6 +65,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.boardEditor => '/analysis?editor=1',
   TabKind.watch => '/watch',
   TabKind.playerScoreCard || TabKind.playerProfile => '/chess-players',
+  TabKind.referralContest => '/referrals/year-end',
   TabKind.referrals => '/app/referrals',
   TabKind.points => '/app/points',
   TabKind.userProfile => '/app/profile',
@@ -124,6 +125,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/countrymen' => TabKind.countrymen,
     '/how-to-use' => TabKind.howToUse,
     '/watch' => TabKind.watch,
+    '/referrals/year-end' => TabKind.referralContest,
     '/app/referrals' => TabKind.referrals,
     '/app/points' => TabKind.points,
     '/account' || '/app/profile' => TabKind.userProfile,
@@ -887,6 +889,7 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.openingExplorer ||
     TabKind.boardEditor ||
     TabKind.watch ||
+    TabKind.referralContest ||
     TabKind.referrals ||
     TabKind.points ||
     TabKind.userProfile ||

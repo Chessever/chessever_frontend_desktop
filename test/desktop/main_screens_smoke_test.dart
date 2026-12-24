@@ -8,6 +8,7 @@ import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/panes/desktop_news_pane.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'package:chessever/desktop/panes/players_pane.dart';
 import 'package:chessever/desktop/panes/repertoire_pane.dart';
 import 'package:chessever/desktop/panes/settings_pane.dart';
@@ -70,6 +71,9 @@ void main() {
     'Events': _mountEvents,
     'News': _mountNews,
     'Inbox': _mountInbox,
+    'Referral contest':
+        (tester, size) =>
+            _mountVisitorExample(tester, size, const ReferralContest()),
     'Repertoire': _mountRepertoire,
     'Favorites for a visitor': _mountVisitorFavorites,
     'Library for a visitor': _mountVisitorLibrary,

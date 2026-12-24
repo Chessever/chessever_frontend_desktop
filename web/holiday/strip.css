@@ -290,3 +290,15 @@ a.site-season:focus-visible { outline: 2px solid #a5f1ff; outline-offset: -2px; 
   mask-image: linear-gradient(to right, #000 calc(50% - 175px), transparent calc(50% - 147px), transparent calc(50% + 147px), #000 calc(50% + 175px));
  }
 }
+
+.site-season__contest[hidden] { display: none; }
+.site-season .site-season__contest { background: #f9d783; color: #162331; }
+@media (max-width: 900px) {
+ .has-contest .site-season__greeting, .has-contest .site-season__news,
+ .has-contest .site-season__cta--gift { display: none; }
+}
+@media (max-width: 620px) {
+ .has-contest .site-season__deal { display: none; }
+ .has-contest .site-season__line { gap: 6px; }
+ .has-contest .site-season__cta { padding-inline: 7px; font-size: 12px; }
+}

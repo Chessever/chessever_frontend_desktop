@@ -70,7 +70,11 @@ const double kHolidayStripHeight = 36;
 const double kCompactHolidayStripHeight = 44;
 
 /// Website paths the strip links to that the app shows itself.
-const Set<String> _inAppStripPaths = {'/premium', '/gift'};
+const Set<String> _inAppStripPaths = {
+  '/premium',
+  '/gift',
+  '/referrals/year-end',
+};
 
 /// Whether a link from the strip names a page the app opens in place
 /// (chessever.com/premium, /gift) instead of loading the site again.

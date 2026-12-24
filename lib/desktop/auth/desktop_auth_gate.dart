@@ -19,8 +19,6 @@ import 'package:chessever/desktop/services/desktop_web_navigation.dart'
     show openDesktopWebLocation;
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
-import 'package:chessever/desktop/site_pages/site_page_model.dart'
-    show SitePage;
 import 'package:chessever/desktop/widgets/mandatory_update_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_window_frame.dart';
 import 'package:chessever/repository/authentication/auth_repository.dart';
@@ -218,11 +216,9 @@ class DesktopAuthGate extends HookConsumerWidget {
               // Premium and Gift Premium open in place, as the sidebar's
               // Premium entry does, instead of reloading the whole app.
               openLink: (uri) {
-                final page = SitePage.ofPath(uri.path);
-                if (page == null) return;
                 unawaited(
                   openDesktopWebLocation(
-                    page.webAppUri,
+                    uri,
                     ProviderScope.containerOf(context, listen: false),
                   ),
                 );

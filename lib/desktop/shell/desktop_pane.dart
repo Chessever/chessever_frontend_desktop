@@ -136,6 +136,7 @@ DesktopPane? paneForTabKind(TabKind kind) {
       // workspace itself. Leaving the sidebar unselected also keeps Prepare
       // clickable as an explicit way back to opponent preparation.
       return null;
+    case TabKind.referralContest:
     case TabKind.referrals:
     case TabKind.points:
     case TabKind.boardSettings:

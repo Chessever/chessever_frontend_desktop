@@ -1762,6 +1762,13 @@ Widget resolveDesktopTabContent(
       return PlayerScoreCardPane(tabId: tab.id);
     case TabKind.playerProfile:
       return PlayerProfilePane(tabId: tab.id);
+    case TabKind.referralContest:
+      if (!contestWebEnabled) return const SizedBox.shrink();
+      return const WebAccountSignInPane(
+        action: 'join the referral contest',
+        gate: VisitorGateAction.openProfile,
+        child: ReferralContest(),
+      );
     case TabKind.referrals:
     case TabKind.points:
       return WebAccountSignInPane(

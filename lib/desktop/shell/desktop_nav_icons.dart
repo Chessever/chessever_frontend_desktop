@@ -116,6 +116,7 @@ IconData desktopTabIcon(TabKind kind, {SitePage? page, Uri? location}) {
     TabKind.likes => DesktopNavIcons.likes,
     TabKind.collections ||
     TabKind.collectionWorkspace => DesktopNavIcons.collections,
+    TabKind.referralContest ||
     TabKind.referrals ||
     TabKind.points ||
     TabKind.userProfile => DesktopNavIcons.myProfile,

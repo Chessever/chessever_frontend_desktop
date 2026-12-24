@@ -26,6 +26,7 @@ void main() {
     for (final href in [
       'https://chessever.com/premium',
       'https://chessever.com/gift',
+      'https://chessever.com/referrals/year-end',
       'https://www.chessever.com/gift/',
     ]) {
       expect(isInAppHolidayStripLink(Uri.parse(href)), isTrue, reason: href);

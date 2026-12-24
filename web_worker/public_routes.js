@@ -17,7 +17,7 @@ const WORKSPACE_PAGES = new Set([
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
-  '/app/referrals', '/app/points', '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
+  '/referrals/year-end', '/app/referrals', '/app/points', '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
   '/app/board', '/app/learn', '/app/rankings', '/app/events',
   '/app/events/current', '/app/events/past', '/app/events/upcoming',
   '/app/favorites', '/app/favorites/games', '/app/favorites/list',
