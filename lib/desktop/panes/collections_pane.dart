@@ -8,6 +8,8 @@
 /// surface is a Library widget; nothing here draws its own chrome.
 library;
 
+import 'package:chessever/desktop/state/collections_covers.dart';
+import 'package:chessever/desktop/widgets/collections/collection_cover_card.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 
@@ -321,6 +323,8 @@ class CollectionsPane extends HookConsumerWidget {
       return null;
     }, [awaitingSort, asked.isLoading, asked.error, sort.value]);
 
+    final covers = ref.watch(collectionsCoversProvider);
+
     // Keep the server's chronological order even when a collection is starred.
     final items = catalog.items;
     // A new order can leave the open collection off the first page. It stays
@@ -407,6 +411,7 @@ class CollectionsPane extends HookConsumerWidget {
 
     final catalogList = _CatalogList(
       key: listKey,
+      covers: covers,
       state: catalog,
       items: items,
       // An order never empties the catalog.
@@ -484,6 +489,13 @@ class CollectionsPane extends HookConsumerWidget {
                       onRefresh: refresh,
                       sort: sort.value,
                       onSort: (order) => sort.value = order,
+                      covers: covers,
+                      onCovers: (next) {
+                        selectedSlug.value = null;
+                        ref
+                            .read(collectionsCoversProvider.notifier)
+                            .choose(next);
+                      },
                     ),
                     Expanded(
                       child:
@@ -999,6 +1011,8 @@ class _CollectionsBar extends StatelessWidget {
     required this.onRefresh,
     required this.sort,
     required this.onSort,
+    required this.covers,
+    required this.onCovers,
   });
 
   final CollectionAuthor? author;
@@ -1011,6 +1025,8 @@ class _CollectionsBar extends StatelessWidget {
   final VoidCallback onRefresh;
   final CollectionCatalogSort sort;
   final ValueChanged<CollectionCatalogSort> onSort;
+  final bool covers;
+  final ValueChanged<bool> onCovers;
 
   @override
   Widget build(BuildContext context) {
@@ -1077,8 +1093,8 @@ class _CollectionsBar extends StatelessWidget {
                         onPress: () async {
                           final box =
                               buttonContext.findRenderObject()! as RenderBox;
-                          const options = [
-                            (
+                          final options = [
+                            const (
                               CollectionCatalogSort.standard(),
                               'Last game added: newest first',
                             ),
@@ -1103,6 +1119,44 @@ class _CollectionsBar extends StatelessWidget {
                               ),
                               'Published: oldest first',
                             ),
+                            // The list sorts these from its headings.
+                            if (covers) ...[
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.name,
+                                  ascending: true,
+                                ),
+                                'Title: A to Z',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.author,
+                                  ascending: true,
+                                ),
+                                'Author: A to Z',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.games,
+                                  ascending: false,
+                                ),
+                                'Most games',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.views,
+                                  ascending: false,
+                                ),
+                                'Most viewed',
+                              ),
+                              (
+                                CollectionCatalogSort.by(
+                                  CollectionSortColumn.stars,
+                                  ascending: false,
+                                ),
+                                'Most stars',
+                              ),
+                            ],
                           ];
                           final selected = await showDesktopContextMenu<
                             CollectionCatalogSort
@@ -1139,6 +1193,15 @@ class _CollectionsBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 DesktopHeaderIconButton(
+                  icon:
+                      covers
+                          ? Icons.view_list_rounded
+                          : Icons.grid_view_rounded,
+                  tooltip: covers ? 'Show as a list' : 'Show covers',
+                  onPress: () => onCovers(!covers),
+                ),
+                const SizedBox(width: 4),
+                DesktopHeaderIconButton(
                   icon: Icons.refresh_rounded,
                   tooltip: 'Refresh collections',
                   onPress: onRefresh,
@@ -1158,6 +1221,7 @@ enum _CollectionRowAction { open, star, share, copyLink, copyImage, saveImage }
 class _CatalogList extends HookConsumerWidget {
   const _CatalogList({
     super.key,
+    required this.covers,
     required this.state,
     required this.items,
     required this.searching,
@@ -1171,6 +1235,8 @@ class _CatalogList extends HookConsumerWidget {
     required this.onRetry,
   });
 
+  /// The wall of covers instead of the rows.
+  final bool covers;
   final CollectionCatalogState<Collection> state;
   final List<Collection> items;
   final bool searching;
@@ -1209,7 +1275,7 @@ class _CatalogList extends HookConsumerWidget {
       scrollController.addListener(maybeLoadMore);
       WidgetsBinding.instance.addPostFrameCallback((_) => maybeLoadMore());
       return () => scrollController.removeListener(maybeLoadMore);
-    }, [scrollController, items.length, state.hasMore]);
+    }, [scrollController, items.length, state.hasMore, covers]);
 
     // The preview takes the lower part of the page as it opens: the picked
     // row stays in sight above it.
@@ -1315,33 +1381,66 @@ class _CatalogList extends HookConsumerWidget {
     } else {
       final hasFooter =
           state.isLoadingMore || state.moreError != null || state.hasMore;
-      body = ListView.builder(
-        // A list of its own for each order, so none inherits a scroll.
-        key: ValueKey(shownSort),
-        controller: scrollController,
-        physics: const DesktopScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemExtent: CollectionCatalogRow.height,
-        itemCount: items.length + (hasFooter ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index >= items.length) {
-            return _CatalogFooter(
-              failed: state.moreError != null,
-              onRetry: onLoadMore,
-            );
-          }
-          final collection = items[index];
-          return CollectionCatalogRow(
-            key: ValueKey('collection-${collection.id}'),
-            collection: collection,
-            selected: collection.slug == selectedSlug,
-            onSelect: () => onSelect(collection),
-            onOpen: () => onOpen(collection),
-            onContextMenu:
-                (position) => unawaited(showMenu(collection, position)),
+      Widget cover(BuildContext context, int index) {
+        if (index >= items.length) {
+          return _CatalogFooter(
+            failed: state.moreError != null,
+            onRetry: onLoadMore,
           );
-        },
-      );
+        }
+        final collection = items[index];
+        return CollectionCoverCard(
+          key: ValueKey('collection-cover-${collection.id}'),
+          collection: collection,
+          onOpen: () => onOpen(collection),
+          onContextMenu:
+              (position) => unawaited(showMenu(collection, position)),
+        );
+      }
+
+      body =
+          covers
+              ? GridView.builder(
+                key: ValueKey(('covers', shownSort)),
+                controller: scrollController,
+                physics: const DesktopScrollPhysics(),
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 212,
+                  mainAxisExtent: CollectionCoverCard.heightFor(context),
+                  mainAxisSpacing: 24,
+                  crossAxisSpacing: 20,
+                ),
+                itemCount: items.length + (hasFooter ? 1 : 0),
+                itemBuilder: cover,
+              )
+              : ListView.builder(
+                // A list of its own for each order, so none inherits a scroll.
+                key: ValueKey(shownSort),
+                controller: scrollController,
+                physics: const DesktopScrollPhysics(),
+                padding: EdgeInsets.zero,
+                itemExtent: CollectionCatalogRow.height,
+                itemCount: items.length + (hasFooter ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (index >= items.length) {
+                    return _CatalogFooter(
+                      failed: state.moreError != null,
+                      onRetry: onLoadMore,
+                    );
+                  }
+                  final collection = items[index];
+                  return CollectionCatalogRow(
+                    key: ValueKey('collection-${collection.id}'),
+                    collection: collection,
+                    selected: collection.slug == selectedSlug,
+                    onSelect: () => onSelect(collection),
+                    onOpen: () => onOpen(collection),
+                    onContextMenu:
+                        (position) => unawaited(showMenu(collection, position)),
+                  );
+                },
+              );
     }
 
     return Container(
@@ -1356,7 +1455,8 @@ class _CatalogList extends HookConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CollectionCatalogHeader(sort: sort, onSort: onSort),
+                  if (!covers)
+                    CollectionCatalogHeader(sort: sort, onSort: onSort),
                   Expanded(child: body),
                 ],
               ),

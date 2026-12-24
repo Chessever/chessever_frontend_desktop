@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
@@ -104,7 +105,11 @@ class CollectionJacket extends StatelessWidget {
     required this.coverUrl,
     required this.kind,
     this.width = CollectionCatalogColumns.coverWidth,
+    this.alignment = Alignment.center,
   });
+
+  /// Where a jacket narrower or shorter than its slot stands.
+  final Alignment alignment;
 
   final String? coverUrl;
   final CollectionKind kind;
@@ -127,7 +132,7 @@ class CollectionJacket extends StatelessWidget {
       ),
       child: Icon(
         event ? Icons.emoji_events_outlined : Icons.auto_stories_outlined,
-        size: width * 0.45,
+        size: math.min(width * 0.45, 36),
         color: colors.metadata,
       ),
     );
@@ -138,11 +143,16 @@ class CollectionJacket extends StatelessWidget {
       height: height,
       child: CachedNetworkImage(
         imageUrl: url,
-        memCacheWidth: collectionThumbDecodeWidth(context, width),
+        // A jacket shown whole is never wider than its slot.
+        memCacheWidth:
+            event
+                ? collectionThumbDecodeWidth(context, width)
+                : (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
         imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
         fadeInDuration: const Duration(milliseconds: 120),
         imageBuilder:
-            (context, image) => Center(
+            (context, image) => Align(
+              alignment: alignment,
               child: ClipRRect(
                 borderRadius: radius,
                 child: Image(
