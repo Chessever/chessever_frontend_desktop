@@ -9,6 +9,7 @@ import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/local_storage/country_man/country_man_repository.dart';
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/repository/supabase/players/players_repository.dart';
 import 'package:chessever/utils/favorite_constants.dart';
 import 'package:chessever/web/visitor_nudge_storage.dart' as storage;
@@ -256,18 +257,29 @@ final webSetupPlayersProvider = FutureProvider.autoDispose
       ref,
       ask,
     ) async {
-      final players = PlayersRepository();
       final query = ask.query.trim();
-      var rows = <Map<String, dynamic>>[];
-      if (query.isEmpty) {
-        rows = await players.fetchOnboardingPlayers(
-          countryCode: ask.country,
-          countryLimit: 10,
-          globalLimit: 20,
-        );
-      } else {
-        rows = await players.searchPlayers(query: query, pageSize: 30);
+      if (query.isNotEmpty) {
+        final found = await ref
+            .read(chessPlayerRepositoryProvider)
+            .searchPlayersByNameOrTitle(query: query, limit: 30);
+        return [
+          for (final player in found.players)
+            if (WebSetupPlayer.fromRow({
+                  'fideId': player.fideid,
+                  'name': player.name,
+                  'title': player.title,
+                  'rating': player.rating,
+                  'fed': player.country,
+                })
+                case final player?)
+              player,
+        ];
       }
+      final rows = await PlayersRepository().fetchOnboardingPlayers(
+        countryCode: ask.country,
+        countryLimit: 10,
+        globalLimit: 20,
+      );
       return [
         for (final row in rows)
           if (WebSetupPlayer.fromRow(row) case final player?) player,
