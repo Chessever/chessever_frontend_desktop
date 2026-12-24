@@ -30,7 +30,9 @@ round and view renders as before.
   finished and a later game of the same match gets its first move while the
   reader watches, open it in that tab. Once per transition; never on first
   load, never after the reader opened an older game while a newer one had
-  started, never with unsaved analysis.
+  started, never with unsaved analysis. Only for a reader who saw a move and
+  then the result arrive in this tab (`observeWatchedGame`, shared with the
+  round follow in `live_round_board_follow.dart`).
 - Data: the rail reads the whole round (up to
   `kEventRailMatchPlayRoundLimit`) once its rows repeat a pairing; the Games
   tab merges named shells into stage rows (`hasMatchPlayPairing`).
