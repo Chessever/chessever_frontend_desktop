@@ -21,6 +21,8 @@ import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
+import 'package:chessever/desktop/state/my_prep_profile.dart'
+    show myPrepPlayerIdProvider;
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_button.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';

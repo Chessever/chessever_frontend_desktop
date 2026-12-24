@@ -168,7 +168,15 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
         icon: Icons.account_tree_outlined,
         onPress: () => _pick(PrepareTab.buildTree),
       ),
-      if (!layout.embedded) ...[
+      if (layout.embedded)
+        PhoneEventAction(
+          label: 'Use another prep profile',
+          icon: Icons.swap_horiz_rounded,
+          onPress:
+              () =>
+                  unawaited(ref.read(myPrepPlayerIdProvider.notifier).unlink()),
+        )
+      else ...[
         PhoneEventAction(
           label: 'Rename profile',
           icon: Icons.edit_outlined,
