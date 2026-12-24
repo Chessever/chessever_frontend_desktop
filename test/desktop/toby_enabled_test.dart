@@ -360,4 +360,41 @@ void main() {
       );
     });
   });
+
+  test('the power switch is remembered, and the engine waits for it', () async {
+    SharedPreferences.setMockInitialValues({});
+    ProviderContainer start() {
+      final container = ProviderContainer(
+        overrides: [tobyEnabledProvider.overrideWith(() => _Toby(true))],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    BoardAnalysisPreferences of(ProviderContainer container) =>
+        container.read(boardAnalysisPreferencesProvider);
+
+    // A new reader has the engine on.
+    final first = start();
+    expect(of(first).restored, isFalse);
+    await pumpEventQueue();
+    expect(of(first).restored, isTrue);
+    expect(of(first).paused, isFalse);
+
+    first.read(boardAnalysisPreferencesProvider.notifier).setPaused(true);
+    await pumpEventQueue();
+
+    // The next start does not know yet, so nothing may run; then it is off.
+    final second = start();
+    expect(of(second).restored, isFalse);
+    await pumpEventQueue();
+    expect(of(second).paused, isTrue);
+
+    second.read(boardAnalysisPreferencesProvider.notifier).setPaused(false);
+    await pumpEventQueue();
+    final third = start();
+    of(third);
+    await pumpEventQueue();
+    expect(of(third).paused, isFalse);
+  });
 }
