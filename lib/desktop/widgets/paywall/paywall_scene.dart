@@ -31,6 +31,7 @@ enum PaywallArt {
   final Color ground;
 
   String get _asset => 'assets/site_pages/scene-$name.webp';
+  String get _wideAsset => 'assets/site_pages/scene-$name-wide.webp';
 }
 
 enum PaywallSubject {
@@ -134,8 +135,7 @@ class PaywallBackdrop extends StatelessWidget {
 
   final PaywallScene scene;
 
-  /// Behind a whole page: a larger drawing of the scene's upper half. Only
-  /// dusk has one.
+  /// Behind a whole page: a larger drawing of the scene's upper half.
   final bool wide;
 
   /// What a box much wider than the scene shows of it.
@@ -152,9 +152,7 @@ class PaywallBackdrop extends StatelessWidget {
           children: [
             ColoredBox(color: ground),
             Image.asset(
-              wide && scene.art == PaywallArt.dusk
-                  ? 'assets/site_pages/scene-dusk-wide.webp'
-                  : scene.art._asset,
+              wide ? scene.art._wideAsset : scene.art._asset,
               fit: BoxFit.cover,
               alignment: alignment,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -333,8 +331,8 @@ class PaywallPicture extends StatelessWidget {
 }
 
 /// The dark card in which a scene shows the app's own things.
-class _Card extends StatelessWidget {
-  const _Card({this.padding, required this.child});
+class PaywallCard extends StatelessWidget {
+  const PaywallCard({super.key, this.padding, required this.child});
 
   final EdgeInsets? padding;
   final Widget child;
@@ -424,7 +422,7 @@ class PaywallPlayerCard extends ConsumerWidget {
     // FIDE's photos hold the face in their upper part, over a good deal of
     // jacket and table.
     final near = url == null ? width : width * 1.5;
-    return _Card(
+    return PaywallCard(
       child: SizedBox(
         width: width,
         child: Column(
@@ -596,7 +594,7 @@ class _Game extends StatelessWidget {
   Widget build(BuildContext context) {
     // Lichess's winning chances from centipawns.
     final white = 1 / (1 + math.exp(-.00368208 * at.cp));
-    return _Card(
+    return PaywallCard(
       padding: const EdgeInsets.all(10),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(5),
@@ -680,7 +678,7 @@ class _Stack extends StatelessWidget {
           offset: Offset(size * dx, turn == 0 ? 0 : size * .04),
           child: Transform.rotate(
             angle: turn,
-            child: _Card(
+            child: PaywallCard(
               padding: const EdgeInsets.all(7),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(5),

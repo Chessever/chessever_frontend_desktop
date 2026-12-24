@@ -332,7 +332,7 @@ class _WebSetupViewState extends ConsumerState<WebSetupView> {
               full: _full,
               code: wide,
             )
-            : _Nothing(_saving ? 'Saving your players…' : ''),
+            : WebSetupNothing(_saving ? 'Saving your players…' : ''),
     };
     final signedOut = _step == WebSetupStep.finish && visitor;
     return SafeArea(
@@ -730,8 +730,9 @@ class _Place extends StatelessWidget {
   );
 }
 
-class _Search extends StatelessWidget {
-  const _Search({
+class WebSetupSearch extends StatelessWidget {
+  const WebSetupSearch({
+    super.key,
     required this.controller,
     required this.hint,
     required this.inset,
@@ -762,8 +763,9 @@ class _Search extends StatelessWidget {
 }
 
 /// One pressable line of a list.
-class _Line extends StatefulWidget {
-  const _Line({
+class WebSetupLine extends StatefulWidget {
+  const WebSetupLine({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -776,10 +778,10 @@ class _Line extends StatefulWidget {
   final List<Widget> children;
 
   @override
-  State<_Line> createState() => _LineState();
+  State<WebSetupLine> createState() => _WebSetupLineState();
 }
 
-class _LineState extends State<_Line> {
+class _WebSetupLineState extends State<WebSetupLine> {
   bool _over = false;
   bool _focused = false;
 
@@ -908,7 +910,7 @@ class _CountryListState extends State<_CountryList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Search(
+        WebSetupSearch(
           controller: _search,
           hint: 'Search countries',
           inset: widget.inset,
@@ -917,7 +919,7 @@ class _CountryListState extends State<_CountryList> {
         Expanded(
           child:
               rows.isEmpty
-                  ? _Nothing('No country called “${_query.trim()}”')
+                  ? WebSetupNothing('No country called “${_query.trim()}”')
                   : ListView.builder(
                     controller: _scroll,
                     padding: EdgeInsets.symmetric(horizontal: widget.inset - 8),
@@ -925,7 +927,7 @@ class _CountryListState extends State<_CountryList> {
                     itemBuilder: (context, i) {
                       final country = rows[i];
                       final on = country.countryCode == widget.selected;
-                      return _Line(
+                      return WebSetupLine(
                         label: country.name,
                         selected: on,
                         onTap: () {
@@ -1037,7 +1039,7 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Search(
+        WebSetupSearch(
           controller: _search,
           hint: 'Search any player',
           focusNode: widget.searchFocus,
@@ -1059,7 +1061,7 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const _Nothing('The players could not be loaded.'),
+                      const WebSetupNothing('The players could not be loaded.'),
                       DesktopDialogButton(
                         label: 'Retry',
                         onPress:
@@ -1071,7 +1073,7 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
             data: (found) {
               final rows = _ordered(found);
               return rows.isEmpty
-                  ? _Nothing('No player called “$_query”')
+                  ? WebSetupNothing('No player called “$_query”')
                   : ListView.builder(
                     controller: _scroll,
                     padding: EdgeInsets.symmetric(horizontal: widget.inset - 8),
@@ -1130,7 +1132,7 @@ class _PlayerLine extends ConsumerWidget {
     final title = player.title ?? '';
     return Opacity(
       opacity: dim ? .5 : 1,
-      child: _Line(
+      child: WebSetupLine(
         label: '${picked ? 'Unfollow' : 'Follow'} '
                 '$title ${player.name}'
             .replaceAll('  ', ' '),
@@ -1212,8 +1214,8 @@ class _PlayerLine extends ConsumerWidget {
   }
 }
 
-class _Nothing extends StatelessWidget {
-  const _Nothing(this.text);
+class WebSetupNothing extends StatelessWidget {
+  const WebSetupNothing(this.text, {super.key});
 
   final String text;
 
@@ -1323,6 +1325,7 @@ class WebSetupSignInButtons extends StatelessWidget {
     required this.onSignIn,
     this.height = 44,
     this.radius = 8,
+    this.beside = false,
   });
 
   final bool busy;
@@ -1330,50 +1333,60 @@ class WebSetupSignInButtons extends StatelessWidget {
   final double height;
   final double radius;
 
+  /// Side by side, where there is room for both.
+  final bool beside;
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 10,
-    children: [
-      for (final button in [
-        SignInWithGoogleButton(
-          height: height,
-          borderRadius: radius,
-          onPressed:
-              busy ? null : () => onSignIn(DesktopAccountProvider.google),
+  Widget build(BuildContext context) {
+    final buttons = _buttons(context);
+    return beside
+        ? Row(
+          spacing: 10,
+          children: [for (final button in buttons) Expanded(child: button)],
+        )
+        : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: buttons,
+        );
+  }
+
+  List<Widget> _buttons(BuildContext context) => [
+    for (final button in [
+      SignInWithGoogleButton(
+        height: height,
+        borderRadius: radius,
+        onPressed: busy ? null : () => onSignIn(DesktopAccountProvider.google),
+      ),
+      SignInWithAppleButton(
+        height: height,
+        borderRadius: radius,
+        onPressed: busy ? null : () => onSignIn(DesktopAccountProvider.apple),
+      ),
+    ])
+      // White buttons, so the light theme needs their edge.
+      DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          border:
+              context.chessColors.isLight
+                  ? Border.all(color: const Color(0xFFC3D0D9))
+                  : null,
         ),
-        SignInWithAppleButton(
-          height: height,
-          borderRadius: radius,
-          onPressed: busy ? null : () => onSignIn(DesktopAccountProvider.apple),
-        ),
-      ])
-        // White buttons, so the light theme needs their edge.
-        DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            border:
-                context.chessColors.isLight
-                    ? Border.all(color: const Color(0xFFC3D0D9))
-                    : null,
+        // Their titles are part of the providers' marks and do not wrap.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.1,
+          child: LayoutBuilder(
+            builder:
+                (_, box) =>
+                    box.maxWidth < 280
+                        ? FittedBox(child: SizedBox(width: 280, child: button))
+                        : button,
           ),
-          // Their titles are part of the providers' marks and do not wrap.
-          child: MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.1,
-            child: LayoutBuilder(
-              builder:
-                  (_, box) =>
-                      box.maxWidth < 280
-                          ? FittedBox(
-                            child: SizedBox(width: 280, child: button),
-                          )
-                          : button,
-            ),
-          ),
         ),
-    ],
-  );
+      ),
+  ];
 }
 
 /// The phone app sends the alerts, so an account is shown the way there.
