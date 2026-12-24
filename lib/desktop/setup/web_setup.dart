@@ -225,6 +225,12 @@ final webSetupStoreProvider =
       (_) => WebSetupStore(),
     );
 
+/// The players a visitor has picked on the Favorites page. Kept above the
+/// page, so another tab does not lose them.
+final webVisitorPicksProvider = StateProvider<List<WebSetupPlayer>>(
+  (_) => const [],
+);
+
 /// Browser only: the native desktop app has its own welcome.
 final webSetupEnabledProvider = Provider<bool>((_) => kIsWeb);
 

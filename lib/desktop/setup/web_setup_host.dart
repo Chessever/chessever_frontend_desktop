@@ -72,6 +72,7 @@ class _WebSetupHostState extends ConsumerState<WebSetupHost> {
     if (!account.isPermanent || webSetupIsOpen) return;
     final store = ref.read(webSetupStoreProvider.notifier);
     final picks = store.takePicks();
+    ref.read(webVisitorPicksProvider.notifier).state = const [];
     if (picks != null) {
       final saved = await saveWebSetup(ref.read, picks, fresh: true);
       if (!mounted) return;
