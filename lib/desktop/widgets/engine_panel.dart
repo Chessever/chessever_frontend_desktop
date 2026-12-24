@@ -1774,6 +1774,10 @@ class _GameReportViewState extends State<GameReportView>
     with SingleTickerProviderStateMixin {
   final Map<String, int> _recapCycle = <String, int>{};
 
+  /// The running report has taken longer than reports usually do.
+  bool _slow = false;
+  Timer? _slowTimer;
+
   /// From the preview (0) to the report (1): the curve glides first, then the
   /// labels and numbers appear. A report without a preview starts at 1.
   late final AnimationController _settle;
@@ -1795,11 +1799,29 @@ class _GameReportViewState extends State<GameReportView>
       curve: const Interval(0.65, 1, curve: Curves.easeOut),
     ).animate(_settle);
     widget.preview?.addListener(_onPreview);
+    if (widget.state.isRunning) _watchForSlowReport();
+  }
+
+  void _watchForSlowReport() {
+    _slowTimer?.cancel();
+    _slow = false;
+    _slowTimer = Timer(_kSlowReportAfter, () => setState(() => _slow = true));
+  }
+
+  Future<void> _restart() async {
+    setState(_watchForSlowReport);
+    await widget.onRestart?.call();
   }
 
   @override
   void didUpdateWidget(covariant GameReportView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.state.isRunning) {
+      _slowTimer?.cancel();
+      _slow = false;
+    } else if (!oldWidget.state.isRunning) {
+      _watchForSlowReport();
+    }
     if (!identical(oldWidget.preview, widget.preview)) {
       oldWidget.preview?.removeListener(_onPreview);
       widget.preview?.addListener(_onPreview);
@@ -1816,6 +1838,7 @@ class _GameReportViewState extends State<GameReportView>
   @override
   void dispose() {
     widget.preview?.removeListener(_onPreview);
+    _slowTimer?.cancel();
     _settle.dispose();
     super.dispose();
   }
@@ -1866,11 +1889,9 @@ class _GameReportViewState extends State<GameReportView>
     // The report's own layout from the first moment, so the curve is already
     // where it will stay.
     if (_curve != null || (widget.preview?.value.pending ?? false)) {
-      if (status == GameReportStatus.running) {
-        return _layout(waiting: _waitingForReport());
-      }
-      if (status == GameReportStatus.failed) {
-        return _layout(waiting: _reportFailed());
+      if (status == GameReportStatus.running ||
+          status == GameReportStatus.failed) {
+        return _layout();
       }
     }
 
@@ -1900,21 +1921,71 @@ class _GameReportViewState extends State<GameReportView>
     };
   }
 
-  Widget _waitingForReport() {
-    Widget progress(GameReportState state) => _ReportProgress(
-      state: state,
-      onCancel: widget.onCancel,
-      onRestart: widget.onRestart,
-      besidePreview: true,
-    );
+  /// Follows the running report without rebuilding the panel around it.
+  Widget _withProgress(Widget Function(GameReportState state) build) {
     final controller = widget.progressController;
-    if (controller == null) return progress(widget.state);
+    if (controller == null) return build(widget.state);
     return ListenableBuilder(
       listenable: controller,
       builder:
-          (_, _) => progress(
+          (_, _) => build(
             controller.state.isRunning ? controller.state : widget.state,
           ),
+    );
+  }
+
+  Widget _waitingForReport() => _withProgress(
+    (state) => _ReportProgress(
+      state: state,
+      onCancel: widget.onCancel,
+      onRestart: _slow && widget.onRestart != null ? _restart : null,
+      besidePreview: true,
+    ),
+  );
+
+  /// What a panel too short for [_waitingForReport] shows in the title row.
+  Widget _shortStatus() {
+    final failed = widget.state.status == GameReportStatus.failed;
+    final style = TextStyle(color: context.chessColors.secondary, fontSize: 11);
+    // The curve is marked as a preview whatever becomes of the report.
+    final mark = _curve == null ? '' : 'Preview · ';
+    final (label, action, onPress) =
+        failed
+            ? ('not finished', 'Try Again', widget.onAnalyze)
+            : _slow && widget.onRestart != null
+            ? ('slow', 'Try Again', _restart)
+            : (null, 'Cancel', widget.onCancel);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(width: 8),
+        if (label != null)
+          Text('$mark$label', style: style)
+        else
+          _withProgress(
+            (state) => Text(
+              '$mark'
+              '${(state.progress.clamp(0.0, 1.0) * 100).round()}%',
+              key: const ValueKey('game-report-preview'),
+              style: style.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        const SizedBox(width: 10),
+        DesktopKeyboardAction(
+          label: failed || _slow ? 'Try the report again' : 'Cancel report',
+          onPress: () => unawaited(onPress()),
+          focusRingRadius: 4,
+          child: Text(
+            action,
+            style: style.copyWith(
+              color: context.chessColors.accent,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -2009,9 +2080,19 @@ class _GameReportViewState extends State<GameReportView>
     );
   }
 
-  /// The report, or with [waiting] the same layout around the preview.
-  Widget _layout({GameAnalysisReport? report, Widget? waiting}) {
+  /// The report, or without one the same layout around the preview.
+  Widget _layout({GameAnalysisReport? report}) => LayoutBuilder(
+    builder:
+        (context, box) =>
+            _reportList(report, short: box.maxHeight < _kFullStatusMinHeight),
+  );
+
+  /// In a [short] panel the graph is the last thing in view, so the status
+  /// goes into the title row and the bar into the gap above the graph. Neither
+  /// takes room, so the graph stays where the report will have it.
+  Widget _reportList(GameAnalysisReport? report, {required bool short}) {
     final curve = _curve;
+    final running = widget.state.isRunning;
     final game = widget.game!;
     final white = _header('White', 'White');
     final black = _header('Black', 'Black');
@@ -2057,7 +2138,9 @@ class _GameReportViewState extends State<GameReportView>
                   ),
                 ),
               ),
-              if (report == null && curve != null)
+              if (report == null && short)
+                _shortStatus()
+              else if (report == null && curve != null)
                 ExcludeSemantics(
                   child: Text(
                     'Preview',
@@ -2093,7 +2176,17 @@ class _GameReportViewState extends State<GameReportView>
             expectsRating: game.mainline.length > 1,
             expectsToby: tobyReadsVariant(widget.headers['Variant']),
           ),
-          const SizedBox(height: 12),
+          SizedBox(
+            height: 12,
+            child:
+                report == null && short && running
+                    ? Center(
+                      child: _withProgress(
+                        (state) => _ReportBar(progress: state.progress),
+                      ),
+                    )
+                    : null,
+          ),
           _ReportEvaluationGraph(
             report: report,
             preview: curve,
@@ -2109,8 +2202,8 @@ class _GameReportViewState extends State<GameReportView>
               opacity: _reveal,
               child: _classificationRecap(report, white, black),
             )
-          else if (waiting != null)
-            waiting,
+          else if (!short)
+            running ? _waitingForReport() : _reportFailed(),
           const SizedBox(height: 4),
         ],
       ),
@@ -2228,7 +2321,37 @@ class _ReportStart extends StatelessWidget {
 /// is slow and offers to ask again.
 const Duration _kSlowReportAfter = Duration(seconds: 30);
 
-class _ReportProgress extends StatefulWidget {
+/// The panel height from which the full status fits under the graph.
+const double _kFullStatusMinHeight = 400;
+
+/// The bar alone; the title row beside it says the percentage.
+class _ReportBar extends StatelessWidget {
+  const _ReportBar({required this.progress});
+
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: SizedBox(
+        height: 4,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: progress.clamp(0.0, 1.0)),
+          duration: const Duration(milliseconds: 200),
+          builder:
+              (context, value, _) => LinearProgressIndicator(
+                value: value,
+                color: context.chessColors.accent,
+                backgroundColor: context.chessColors.hover,
+              ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ReportProgress extends StatelessWidget {
   const _ReportProgress({
     required this.state,
     required this.onCancel,
@@ -2238,48 +2361,20 @@ class _ReportProgress extends StatefulWidget {
 
   final GameReportState state;
   final Future<void> Function() onCancel;
+
+  /// Set once the report is slow: says so and offers to ask again.
   final Future<void> Function()? onRestart;
 
   /// Under the preview's graph, instead of alone in the middle of the panel.
   final bool besidePreview;
 
   @override
-  State<_ReportProgress> createState() => _ReportProgressState();
-}
-
-class _ReportProgressState extends State<_ReportProgress> {
-  bool _slow = false;
-  Timer? _slowTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.besidePreview) {
-      _slowTimer = Timer(_kSlowReportAfter, () => setState(() => _slow = true));
-    }
-  }
-
-  @override
-  void dispose() {
-    _slowTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _restart() async {
-    _slowTimer?.cancel();
-    _slowTimer = Timer(_kSlowReportAfter, () => setState(() => _slow = true));
-    setState(() => _slow = false);
-    await widget.onRestart?.call();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final state = widget.state;
     final target = state.progress.clamp(0.0, 1.0);
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (!widget.besidePreview) ...[
+        if (!besidePreview) ...[
           Icon(
             Icons.memory_rounded,
             color: context.chessColors.accent,
@@ -2332,7 +2427,7 @@ class _ReportProgressState extends State<_ReportProgress> {
             );
           },
         ),
-        if (_slow) ...[
+        if (onRestart != null) ...[
           const SizedBox(height: 6),
           Text(
             'This is taking longer than usual.',
@@ -2349,17 +2444,17 @@ class _ReportProgressState extends State<_ReportProgress> {
             Expanded(
               child: FButton(
                 style: FButtonStyle.outline(),
-                onPress: widget.onCancel,
+                onPress: onCancel,
                 prefix: const Icon(Icons.stop_rounded, size: 14),
                 child: const Text('Cancel'),
               ),
             ),
-            if (_slow && widget.onRestart != null) ...[
+            if (onRestart != null) ...[
               const SizedBox(width: 8),
               Expanded(
                 child: FButton(
                   style: FButtonStyle.outline(),
-                  onPress: _restart,
+                  onPress: onRestart,
                   prefix: const Icon(Icons.refresh_rounded, size: 14),
                   child: const Text('Try Again'),
                 ),
