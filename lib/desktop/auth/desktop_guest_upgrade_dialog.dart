@@ -162,15 +162,11 @@ class WebAccountSignInPane extends ConsumerStatefulWidget {
     super.key,
     this.action,
     this.gate,
-    this.preview,
     required this.child,
   }) : assert(action != null || gate != null);
 
   final String? action;
   final VisitorGateAction? gate;
-
-  /// The visitor's own page for this pane, in place of the sign-in card.
-  final Widget? preview;
   final Widget child;
 
   VisitorGateAction get resolvedGate =>
@@ -200,7 +196,6 @@ class _WebAccountSignInPaneState extends ConsumerState<WebAccountSignInPane> {
       _viewTracked = true;
       WebEvent.visitorGateView.track(gate.placement);
     }
-    if (widget.preview case final preview?) return preview;
     final action = widget.action;
 
     return ColoredBox(

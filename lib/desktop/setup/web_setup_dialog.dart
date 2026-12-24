@@ -19,7 +19,6 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
-import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart'
@@ -310,7 +309,7 @@ class _WebSetupViewState extends ConsumerState<WebSetupView> {
         inset: inset,
         onSelect: (code) => setState(() => _country = code),
       ),
-      WebSetupStep.players => WebSetupPlayerList(
+      WebSetupStep.players => _PlayerList(
         key: const ValueKey('players'),
         country: _countryCode,
         picked: _players,
@@ -323,7 +322,8 @@ class _WebSetupViewState extends ConsumerState<WebSetupView> {
               inset: inset,
               players: _players,
               busy: _signingIn,
-              onSignIn: (provider) => unawaited(_signIn(provider)),
+              onGoogle: () => unawaited(_signIn(DesktopAccountProvider.google)),
+              onApple: () => unawaited(_signIn(DesktopAccountProvider.apple)),
             )
             : _saved
             ? _PhoneApp(
@@ -332,7 +332,7 @@ class _WebSetupViewState extends ConsumerState<WebSetupView> {
               full: _full,
               code: wide,
             )
-            : WebSetupNothing(_saving ? 'Saving your players…' : ''),
+            : _Nothing(_saving ? 'Saving your players…' : ''),
     };
     final signedOut = _step == WebSetupStep.finish && visitor;
     return SafeArea(
@@ -522,7 +522,7 @@ class _Picture extends StatelessWidget {
               ? const PaywallPicture(
                 PaywallScene(PaywallArt.dawn, PaywallSubject.board),
               )
-              : WebSetupLineup(players, open: step == WebSetupStep.players),
+              : _Lineup(players, open: step == WebSetupStep.players),
       words: Padding(
         padding: EdgeInsets.fromLTRB(20, 0, 20, wide ? 34 : 14),
         child: Column(
@@ -556,26 +556,13 @@ class _Picture extends StatelessWidget {
 
 /// The picked players as cards, and an empty place for each one still to pick.
 /// The first pick stands in the middle.
-class WebSetupLineup extends StatelessWidget {
-  const WebSetupLineup(
-    this.players, {
-    super.key,
-    required this.open,
-    this.onRemove,
-    this.onOpenPlace,
-  });
+class _Lineup extends StatelessWidget {
+  const _Lineup(this.players, {required this.open});
 
   final List<WebSetupPlayer> players;
 
   /// Shows the places not taken yet.
   final bool open;
-
-  /// Puts a button on each card that takes the player out again. Without one
-  /// the lineup is only a picture.
-  final ValueChanged<WebSetupPlayer>? onRemove;
-
-  /// A press on a place not taken yet.
-  final VoidCallback? onOpenPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -584,7 +571,6 @@ class WebSetupLineup extends StatelessWidget {
     final order =
         three ? [at(1), at(0), at(2)] : [for (final player in players) player];
     return ExcludeSemantics(
-      excluding: onRemove == null,
       child: MediaQuery.withNoTextScaling(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
@@ -623,13 +609,11 @@ class WebSetupLineup extends StatelessWidget {
                               ? _Place(
                                 key: ValueKey('open-$i'),
                                 width: three && i != 1 ? 108 : 126,
-                                onTap: onOpenPlace,
                               )
-                              : _LineupCard(
+                              : PaywallPlayerCard(
                                 key: ValueKey(player.fideId),
-                                player,
+                                player.asFavorite,
                                 three && i != 1 ? 108 : 126,
-                                onRemove: onRemove,
                               ),
                     ),
                   ),
@@ -642,79 +626,13 @@ class WebSetupLineup extends StatelessWidget {
   }
 }
 
-class _LineupCard extends StatelessWidget {
-  const _LineupCard(
-    this.player,
-    this.width, {
-    super.key,
-    required this.onRemove,
-  });
-
-  final WebSetupPlayer player;
-  final double width;
-  final ValueChanged<WebSetupPlayer>? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final card = PaywallPlayerCard(player.asFavorite, width);
-    final remove = onRemove;
-    if (remove == null) return card;
-    return Stack(
-      children: [
-        // The list beside it already says who is picked.
-        ExcludeSemantics(child: card),
-        Positioned(
-          top: 0,
-          right: 0,
-          child: DesktopTappable(
-            semanticsLabel: 'Remove ${player.name}',
-            onPress: () => remove(player),
-            borderRadius: BorderRadius.circular(18),
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Container(
-                width: 22,
-                height: 22,
-                decoration: const BoxDecoration(
-                  color: Color(0xC70C0C0E),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.close_rounded,
-                  size: 14,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _Place extends StatelessWidget {
-  const _Place({super.key, required this.width, this.onTap});
+  const _Place({super.key, required this.width});
 
   final double width;
 
-  /// For the pointer only: a keyboard is already on its way to the search.
-  final VoidCallback? onTap;
-
   @override
-  Widget build(BuildContext context) {
-    final place = ExcludeSemantics(child: _place());
-    if (onTap == null) return place;
-    return ClickCursor(
-      child: GestureDetector(
-        onTap: onTap,
-        excludeFromSemantics: true,
-        child: place,
-      ),
-    );
-  }
-
-  Widget _place() => Container(
+  Widget build(BuildContext context) => Container(
     width: width,
     height: width + 57,
     decoration: BoxDecoration(
@@ -730,17 +648,14 @@ class _Place extends StatelessWidget {
   );
 }
 
-class WebSetupSearch extends StatelessWidget {
-  const WebSetupSearch({
-    super.key,
+class _Search extends StatelessWidget {
+  const _Search({
     required this.controller,
     required this.hint,
     required this.inset,
     required this.onChanged,
-    this.focusNode,
   });
 
-  final FocusNode? focusNode;
   final TextEditingController controller;
   final String hint;
   final double inset;
@@ -753,7 +668,6 @@ class WebSetupSearch extends StatelessWidget {
       data: context.chessColors.forui,
       child: FTextField(
         controller: controller,
-        focusNode: focusNode,
         hint: hint,
         onChange: onChanged,
         autocorrect: false,
@@ -763,9 +677,8 @@ class WebSetupSearch extends StatelessWidget {
 }
 
 /// One pressable line of a list.
-class WebSetupLine extends StatefulWidget {
-  const WebSetupLine({
-    super.key,
+class _Line extends StatefulWidget {
+  const _Line({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -778,10 +691,10 @@ class WebSetupLine extends StatefulWidget {
   final List<Widget> children;
 
   @override
-  State<WebSetupLine> createState() => _WebSetupLineState();
+  State<_Line> createState() => _LineState();
 }
 
-class _WebSetupLineState extends State<WebSetupLine> {
+class _LineState extends State<_Line> {
   bool _over = false;
   bool _focused = false;
 
@@ -910,7 +823,7 @@ class _CountryListState extends State<_CountryList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WebSetupSearch(
+        _Search(
           controller: _search,
           hint: 'Search countries',
           inset: widget.inset,
@@ -919,7 +832,7 @@ class _CountryListState extends State<_CountryList> {
         Expanded(
           child:
               rows.isEmpty
-                  ? WebSetupNothing('No country called “${_query.trim()}”')
+                  ? _Nothing('No country called “${_query.trim()}”')
                   : ListView.builder(
                     controller: _scroll,
                     padding: EdgeInsets.symmetric(horizontal: widget.inset - 8),
@@ -927,7 +840,7 @@ class _CountryListState extends State<_CountryList> {
                     itemBuilder: (context, i) {
                       final country = rows[i];
                       final on = country.countryCode == widget.selected;
-                      return WebSetupLine(
+                      return _Line(
                         label: country.name,
                         selected: on,
                         onTap: () {
@@ -971,16 +884,13 @@ class _CountryListState extends State<_CountryList> {
   }
 }
 
-class WebSetupPlayerList extends ConsumerStatefulWidget {
-  const WebSetupPlayerList({
+class _PlayerList extends ConsumerStatefulWidget {
+  const _PlayerList({
     super.key,
     required this.country,
     required this.picked,
     required this.inset,
     required this.onToggle,
-    this.worldAfter,
-    this.counts = true,
-    this.searchFocus,
   });
 
   final String country;
@@ -988,19 +898,11 @@ class WebSetupPlayerList extends ConsumerStatefulWidget {
   final double inset;
   final ValueChanged<WebSetupPlayer>? onToggle;
 
-  /// How many of the country's players lead the list, before everyone else by
-  /// rating. Null keeps all of them ahead of the world.
-  final int? worldAfter;
-
-  /// Says under the list how many are picked.
-  final bool counts;
-  final FocusNode? searchFocus;
-
   @override
-  ConsumerState<WebSetupPlayerList> createState() => _WebSetupPlayerListState();
+  ConsumerState<_PlayerList> createState() => _PlayerListState();
 }
 
-class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
+class _PlayerListState extends ConsumerState<_PlayerList> {
   final _search = TextEditingController();
   final _scroll = DesktopScrollController();
   Timer? _typing;
@@ -1011,16 +913,6 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
     _typing = Timer(const Duration(milliseconds: 280), () {
       if (mounted) setState(() => _query = value.trim());
     });
-  }
-
-  List<WebSetupPlayer> _ordered(List<WebSetupPlayer> rows) {
-    final lead = widget.worldAfter;
-    if (lead == null || _query.isNotEmpty) return rows;
-    return [
-      ...rows.take(lead),
-      ...rows.skip(lead).toList()
-        ..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0)),
-    ];
   }
 
   @override
@@ -1039,10 +931,9 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WebSetupSearch(
+        _Search(
           controller: _search,
           hint: 'Search any player',
-          focusNode: widget.searchFocus,
           inset: widget.inset,
           onChanged: _type,
         ),
@@ -1061,7 +952,7 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const WebSetupNothing('The players could not be loaded.'),
+                      const _Nothing('The players could not be loaded.'),
                       DesktopDialogButton(
                         label: 'Retry',
                         onPress:
@@ -1070,49 +961,49 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
                     ],
                   ),
                 ),
-            data: (found) {
-              final rows = _ordered(found);
-              return rows.isEmpty
-                  ? WebSetupNothing('No player called “$_query”')
-                  : ListView.builder(
-                    controller: _scroll,
-                    padding: EdgeInsets.symmetric(horizontal: widget.inset - 8),
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) {
-                      final player = rows[i];
-                      final on = widget.picked.any(
-                        (p) => p.fideId == player.fideId,
-                      );
-                      final toggle = widget.onToggle;
-                      return _PlayerLine(
-                        player,
-                        picked: on,
-                        onTap:
-                            toggle == null || (full && !on)
-                                ? null
-                                : () => toggle(player),
-                      );
-                    },
-                  );
-            },
+            data:
+                (rows) =>
+                    rows.isEmpty
+                        ? _Nothing('No player called “$_query”')
+                        : ListView.builder(
+                          controller: _scroll,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: widget.inset - 8,
+                          ),
+                          itemCount: rows.length,
+                          itemBuilder: (context, i) {
+                            final player = rows[i];
+                            final on = widget.picked.any(
+                              (p) => p.fideId == player.fideId,
+                            );
+                            final toggle = widget.onToggle;
+                            return _PlayerLine(
+                              player,
+                              picked: on,
+                              onTap:
+                                  toggle == null || (full && !on)
+                                      ? null
+                                      : () => toggle(player),
+                            );
+                          },
+                        ),
           ),
         ),
-        if (widget.counts)
-          Padding(
-            padding: EdgeInsets.fromLTRB(widget.inset, 8, widget.inset, 0),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                '${widget.picked.length} of $kWebSetupPlayers picked',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: context.chessColors.secondary,
-                  fontSize: 13,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(widget.inset, 8, widget.inset, 0),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              '${widget.picked.length} of $kWebSetupPlayers picked',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
+        ),
       ],
     );
   }
@@ -1132,7 +1023,7 @@ class _PlayerLine extends ConsumerWidget {
     final title = player.title ?? '';
     return Opacity(
       opacity: dim ? .5 : 1,
-      child: WebSetupLine(
+      child: _Line(
         label: '${picked ? 'Unfollow' : 'Follow'} '
                 '$title ${player.name}'
             .replaceAll('  ', ' '),
@@ -1214,8 +1105,8 @@ class _PlayerLine extends ConsumerWidget {
   }
 }
 
-class WebSetupNothing extends StatelessWidget {
-  const WebSetupNothing(this.text, {super.key});
+class _Nothing extends StatelessWidget {
+  const _Nothing(this.text);
 
   final String text;
 
@@ -1279,13 +1170,15 @@ class _Account extends StatelessWidget {
     required this.inset,
     required this.players,
     required this.busy,
-    required this.onSignIn,
+    required this.onGoogle,
+    required this.onApple,
   });
 
   final double inset;
   final List<WebSetupPlayer> players;
   final bool busy;
-  final ValueChanged<DesktopAccountProvider> onSignIn;
+  final VoidCallback onGoogle;
+  final VoidCallback onApple;
 
   @override
   Widget build(BuildContext context) => _Last(
@@ -1305,8 +1198,37 @@ class _Account extends StatelessWidget {
         style: _quiet(context),
       ),
       const SizedBox(height: 22),
-      WebSetupSignInButtons(busy: busy, height: 48, onSignIn: onSignIn),
-      const SizedBox(height: 10),
+      for (final button in [
+        SignInWithGoogleButton(height: 48, onPressed: busy ? null : onGoogle),
+        SignInWithAppleButton(height: 48, onPressed: busy ? null : onApple),
+      ])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          // White buttons, so the light theme needs their edge.
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border:
+                  context.chessColors.isLight
+                      ? Border.all(color: const Color(0xFFC3D0D9))
+                      : null,
+            ),
+            // Their titles are part of the providers' marks and do not wrap.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.1,
+              child: LayoutBuilder(
+                builder:
+                    (_, box) =>
+                        box.maxWidth < 280
+                            ? FittedBox(
+                              child: SizedBox(width: 280, child: button),
+                            )
+                            : button,
+              ),
+            ),
+          ),
+        ),
       if (busy)
         Text(
           'Finish signing in in the other window.',
@@ -1315,78 +1237,6 @@ class _Account extends StatelessWidget {
         ),
     ],
   );
-}
-
-/// Google and Apple, one above the other.
-class WebSetupSignInButtons extends StatelessWidget {
-  const WebSetupSignInButtons({
-    super.key,
-    required this.busy,
-    required this.onSignIn,
-    this.height = 44,
-    this.radius = 8,
-    this.beside = false,
-  });
-
-  final bool busy;
-  final ValueChanged<DesktopAccountProvider> onSignIn;
-  final double height;
-  final double radius;
-
-  /// Side by side, where there is room for both.
-  final bool beside;
-
-  @override
-  Widget build(BuildContext context) {
-    final buttons = _buttons(context);
-    return beside
-        ? Row(
-          spacing: 10,
-          children: [for (final button in buttons) Expanded(child: button)],
-        )
-        : Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 10,
-          children: buttons,
-        );
-  }
-
-  List<Widget> _buttons(BuildContext context) => [
-    for (final button in [
-      SignInWithGoogleButton(
-        height: height,
-        borderRadius: radius,
-        onPressed: busy ? null : () => onSignIn(DesktopAccountProvider.google),
-      ),
-      SignInWithAppleButton(
-        height: height,
-        borderRadius: radius,
-        onPressed: busy ? null : () => onSignIn(DesktopAccountProvider.apple),
-      ),
-    ])
-      // White buttons, so the light theme needs their edge.
-      DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          border:
-              context.chessColors.isLight
-                  ? Border.all(color: const Color(0xFFC3D0D9))
-                  : null,
-        ),
-        // Their titles are part of the providers' marks and do not wrap.
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.1,
-          child: LayoutBuilder(
-            builder:
-                (_, box) =>
-                    box.maxWidth < 280
-                        ? FittedBox(child: SizedBox(width: 280, child: button))
-                        : button,
-          ),
-        ),
-      ),
-  ];
 }
 
 /// The phone app sends the alerts, so an account is shown the way there.

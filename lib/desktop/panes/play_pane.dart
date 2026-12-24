@@ -20,7 +20,6 @@ import 'package:chessever/desktop/panes/play_events_pane.dart';
 import 'package:chessever/desktop/panes/play_profile_pane.dart';
 import 'package:chessever/desktop/panes/play_tournaments_pane.dart';
 import 'package:chessever/desktop/services/play/play_achievements.dart';
-import 'package:chessever/desktop/setup/account_visitor_pages.dart';
 import 'package:chessever/desktop/services/play/bot_identity.dart';
 import 'package:chessever/desktop/services/play/engine_installer.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
@@ -99,7 +98,6 @@ class PlayPane extends ConsumerWidget {
               PlayPaneTab.profile => WebAccountSignInPane(
                 action: 'open your profile',
                 gate: VisitorGateAction.openProfile,
-                preview: const ProfileVisitorPage(),
                 child: PlayProfilePane(playTabId: tabId),
               ),
             };

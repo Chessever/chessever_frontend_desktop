@@ -1722,7 +1722,7 @@ class _PlayerRow extends ConsumerWidget {
             DesktopContextMenuItem(
               value: 'favorite',
               label: favorite ? 'Remove from favorites' : 'Add to favorites',
-              icon: favorite ? FIcons.heartOff : FIcons.heart,
+              icon: favorite ? FIcons.starOff : FIcons.star,
             ),
           ],
         );

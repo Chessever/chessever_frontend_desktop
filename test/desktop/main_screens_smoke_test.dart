@@ -17,12 +17,6 @@ import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
-import 'package:chessever/desktop/setup/account_visitor_pages.dart';
-import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
-import 'package:chessever/desktop/setup/library_visitor_page.dart';
-import 'package:chessever/desktop/setup/repertoire_visitor_page.dart';
-import 'package:chessever/desktop/setup/visitor_picks.dart';
-import 'package:chessever/desktop/setup/web_setup.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
@@ -35,15 +29,10 @@ import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
-    show playerPhotoProvider;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
-import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart'
-    show loadPremiumSerif;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -59,11 +48,7 @@ import 'support/watch_library_fixture.dart';
 /// error or an overflow. A new main screen gets a line here; how a screen
 /// looks does not.
 void main() {
-  setUpAll(() async {
-    await loadPhoneFonts();
-    // Loaded by a page itself, it could arrive after the page is gone.
-    await loadPremiumSerif();
-  });
+  setUpAll(loadPhoneFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   final screens = <String, Future<void> Function(WidgetTester, Size)>{
@@ -71,15 +56,6 @@ void main() {
     'News': _mountNews,
     'Inbox': _mountInbox,
     'Repertoire': _mountRepertoire,
-    'Favorites for a visitor': _mountVisitorFavorites,
-    'Library for a visitor': _mountVisitorLibrary,
-    'Repertoire for a visitor': _mountVisitorRepertoire,
-    'Inbox for a visitor':
-        (tester, size) =>
-            _mountVisitorExample(tester, size, const InboxVisitorPage()),
-    'Profile for a visitor':
-        (tester, size) =>
-            _mountVisitorExample(tester, size, const ProfileVisitorPage()),
     'Settings': _mountSettings,
     'Rankings': (tester, size) => _mountRankings(tester, size, '/rankings'),
     'Watch': (tester, size) => _mountSitePage(tester, size, SitePage.watch),
@@ -401,158 +377,6 @@ class _EmptyFeed extends RepertoireFeedNotifier {
 }
 
 const _account = 'user-1';
-
-/// Also picks a player and takes them out again: what the browser holds is all
-/// that brings the picks to the account.
-Future<void> _mountVisitorFavorites(WidgetTester tester, Size size) async {
-  _size(tester, size);
-  final kept = <String, String>{};
-  WebSetupStore store() => WebSetupStore(
-    read: (key) => kept[key],
-    write: (key, value) => kept[key] = value,
-  );
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        webSetupStoreProvider.overrideWith((_) => store()),
-        playerPhotoProvider.overrideWith((_, _) async => null),
-        webSetupPlayersProvider.overrideWith(
-          (_, _) async => const [
-            WebSetupPlayer(fideId: '1', name: 'First, A', title: 'GM'),
-            WebSetupPlayer(fideId: '2', name: 'Second, B', rating: 2700),
-          ],
-        ),
-      ],
-      child: MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const Scaffold(body: FavoritesVisitorPage()),
-      ),
-    ),
-  );
-  await tester.pump(const Duration(milliseconds: 300));
-  await tester.tap(find.bySemanticsLabel('Follow Second, B'));
-  await tester.pumpAndSettle();
-  expect(store().takePicks()!.players.single.fideId, '2');
-  await tester.tap(find.bySemanticsLabel('Remove Second, B'));
-  await tester.pump(const Duration(milliseconds: 300));
-  expect(store().takePicks(), isNull);
-}
-
-/// Also saves a game: what the browser holds is all that brings it to the
-/// account.
-Future<void> _mountVisitorLibrary(WidgetTester tester, Size size) async {
-  _size(tester, size);
-  final kept = <String, String>{};
-  WebSetupStore store() => WebSetupStore(
-    read: (key) => kept[key],
-    write: (key, value) => kept[key] = value,
-  );
-  final games = visitorTopGames({
-    'games': [
-      for (final id in ['a', 'b'])
-        {
-          'id': id,
-          'round_id': 'r',
-          'round_slug': 'round-1',
-          'tour_id': 't',
-          'tour_slug': 't',
-          'event_name': 'An Open with a rather long name 2026/27',
-          'status': '1-0',
-          'fen': '8/6r1/8/4R3/kp1NPK2/7P/8/8 b - - 3 63',
-          'last_move': 'g3f4',
-          'last_move_time': '2026-12-17T12:00:00Z',
-          'players': [
-            for (final side in ['White', 'Black'])
-              {
-                'name': '$side$id, X',
-                'title': 'GM',
-                'rating': 2600,
-                'fideId': 1,
-                'fed': 'NED',
-                'clock': 0,
-              },
-          ],
-        },
-    ],
-  });
-  await tester.pumpWidget(
-    ProviderScope(
-      key: UniqueKey(),
-      overrides: [
-        webSetupStoreProvider.overrideWith((_) => store()),
-        visitorTopGamesProvider.overrideWith((_) async => games),
-      ],
-      child: MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const Scaffold(body: LibraryVisitorPage()),
-      ),
-    ),
-  );
-  await tester.pump(const Duration(milliseconds: 300));
-  await tester.tap(find.bySemanticsLabel('Save Whitea – Blacka'));
-  await tester.pump(const Duration(milliseconds: 400));
-  expect(store().takeGames(), ['a']);
-  await tester.tap(find.bySemanticsLabel('Remove Whitea – Blacka').last);
-  await tester.pump(const Duration(milliseconds: 400));
-  expect(store().takeGames(), isEmpty);
-}
-
-/// Also follows an opening: it lands in the browser's signed-out Repertoire,
-/// which the account takes over.
-Future<void> _mountVisitorRepertoire(WidgetTester tester, Size size) async {
-  _size(tester, size);
-  final prefs = (await SharedPreferencesService.instance.ensureInitialized())!;
-  await prefs.clear();
-  final container = ProviderContainer();
-  addTearDown(container.dispose);
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      key: UniqueKey(),
-      container: container,
-      child: MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: const Scaffold(body: RepertoireVisitorPage()),
-      ),
-    ),
-  );
-  await tester.pump(const Duration(milliseconds: 300));
-  await tester.enterText(find.byType(EditableText), 'caro');
-  await tester.pump(const Duration(milliseconds: 400));
-  await tester.tap(find.bySemanticsLabel('Follow Caro-Kann defence').first);
-  await tester.pump();
-  // The line plays out and rests on its last move.
-  for (var i = 0; i < 4; i++) {
-    await tester.pump(const Duration(milliseconds: 350));
-  }
-  expect(
-    RepertoireState.decode(
-      prefs.getString(repertoireOpeningsStorageKey(null)),
-    ).openings.single.selection.movePath,
-    ['e4', 'c6'],
-  );
-  expect(
-    tester
-        .widgetList<RepertoireBoard>(find.byType(RepertoireBoard))
-        .first
-        .lastMove
-        ?.uci,
-    'c7c6',
-  );
-}
-
-Future<void> _mountVisitorExample(
-  WidgetTester tester,
-  Size size,
-  Widget page,
-) async {
-  _size(tester, size);
-  await tester.pumpWidget(
-    ProviderScope(
-      child: MaterialApp(theme: AppTheme.darkTheme, home: Scaffold(body: page)),
-    ),
-  );
-  await tester.pump(const Duration(milliseconds: 300));
-}
 
 Future<void> _mountRepertoire(
   WidgetTester tester,

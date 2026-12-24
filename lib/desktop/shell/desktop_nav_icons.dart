@@ -24,7 +24,7 @@ abstract final class DesktopNavIcons {
   static const IconData howToUse = Icons.help_outline;
 
   // Places opened from Home's Discovery grid and the command palette.
-  static const IconData favorites = Icons.favorite_border_rounded;
+  static const IconData favorites = Icons.star_border_rounded;
   static const IconData countrymen = Icons.flag_outlined;
   static const IconData likes = Icons.favorite_border_rounded;
   static const IconData collections = Icons.auto_stories_outlined;
@@ -116,9 +116,7 @@ IconData desktopTabIcon(TabKind kind, {SitePage? page, Uri? location}) {
     TabKind.likes => DesktopNavIcons.likes,
     TabKind.collections ||
     TabKind.collectionWorkspace => DesktopNavIcons.collections,
-    TabKind.referrals ||
-    TabKind.points ||
-    TabKind.userProfile => DesktopNavIcons.myProfile,
+    TabKind.referrals || TabKind.points || TabKind.userProfile => DesktopNavIcons.myProfile,
     TabKind.repertoire => DesktopNavIcons.repertoire,
     TabKind.reports => DesktopNavIcons.reports,
     TabKind.news => DesktopNavIcons.news,
