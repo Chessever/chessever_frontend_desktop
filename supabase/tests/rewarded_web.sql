@@ -96,3 +96,63 @@ begin
 end;
 $friends$;
 rollback;
+
+-- Username generation, privacy, ownership and backward-compatible attribution.
+begin;
+do $handles$
+declare
+  a uuid:=gen_random_uuid();
+  b uuid:=gen_random_uuid();
+  guest uuid:=gen_random_uuid();
+  prior text;
+  token uuid;
+begin
+  if to_regprocedure('public.my_chess_username(text,uuid)') is null then return; end if;
+  assert not has_function_privilege('anon','public.my_chess_username(text,uuid)','execute');
+  assert not has_function_privilege('authenticated','public.chess_public_profile(text)','execute');
+  insert into auth.users(id,email,email_confirmed_at,is_anonymous,raw_user_meta_data)
+    values(a,'first@example.invalid',now(),false,'{"full_name":"Zoë Knight"}'),
+          (b,'second@example.invalid',now(),false,'{"name":"Zoë Knight"}'),
+          (guest,'third@example.invalid',null,true,'{"name":"third@example.invalid"}');
+  assert (select handle='zoeknight' from friend_rewards.usernames where owner=a);
+  assert (select handle like 'zoeknight_%' from friend_rewards.usernames where owner=b);
+  assert not exists(select from friend_rewards.usernames where owner=guest);
+  update auth.users set is_anonymous=false,email_confirmed_at=now() where id=guest;
+  assert (select handle like 'player_%' from friend_rewards.usernames where owner=guest);
+  assert public.chess_public_profile('ZoEKnight')=
+    jsonb_build_object('username','zoeknight','displayName','Zoë Knight');
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  insert into friend_rewards.links(owner,code,legacy_code) values(a,'k7m2pz94',repeat('b',32));
+  prior:=public.my_chess_username()->>'username';
+  begin
+    perform public.my_chess_username('stolen',b);
+    raise exception 'An account change should be rejected';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.my_chess_username('admin',a);
+    raise exception 'Reserved username accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.my_chess_username('k7m2pz94',a);
+    raise exception 'Existing referral code claimed';
+  exception when unique_violation then null; end;
+  assert public.my_chess_username('Zoe_42',a)->>'username'='zoe_42';
+  assert public.chess_public_profile(prior) is null;
+  assert public.chess_public_profile('zoe_42')->>'displayName'='Zoë Knight';
+  update friend_rewards.switches set awarding=true;
+  assert public.friend_dashboard()->>'code'='zoe_42';
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  foreach prior in array array['zoe_42','zoeknight'] loop
+    begin
+      perform public.my_chess_username(upper(prior),b);
+      raise exception 'Another account claimed a current or former username';
+    exception when unique_violation then null; end;
+  end loop;
+  foreach prior in array array['zoe_42','zoeknight','k7m2pz94',repeat('b',32)] loop
+    token:=public.friend_click(prior);
+    assert (select owner=a from friend_rewards.clicks where id=token);
+  end loop;
+  assert (select clicks=4 from friend_rewards.links where owner=a);
+end;
+$handles$;
+rollback;

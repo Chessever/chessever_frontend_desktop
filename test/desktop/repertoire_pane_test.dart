@@ -226,7 +226,7 @@ void main() {
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.text('Add a position'), findsNothing);
-    expect(find.text('Saved lines'), findsWidgets);
+    expect(find.text('Newest first'), findsNothing);
     expect(find.text('IQP'), findsOneWidget);
     expect(find.text('My IQP'), findsWidgets);
   });
@@ -247,7 +247,7 @@ void main() {
     }
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('Saved lines'), findsNothing);
+    expect(find.byKey(const ValueKey('repertoire_select')), findsNothing);
     expect(
       find.text('No recent games in your repertoire yet.'),
       findsOneWidget,

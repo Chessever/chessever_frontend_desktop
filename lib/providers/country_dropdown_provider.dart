@@ -39,7 +39,12 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
 
   final Ref ref;
 
+  /// How often the reader chose. A load that began before a choice never
+  /// replaces it.
+  int _choices = 0;
+
   Future<void> _loadSavedCountry() async {
+    final choices = _choices;
     try {
       // Read from SQLite only for instant UI render on cold start.
       // The existing syncFromSupabase() in auth_state_listener corrects
@@ -67,6 +72,7 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
           matchedCountry = CountryService().findByCode(savedValue);
         }
 
+        if (choices != _choices) return;
         if (matchedCountry != null) {
           state = AsyncValue.data(matchedCountry);
           return;
@@ -76,9 +82,11 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
       // No saved country or failed to find - use location-based detection
       final countryCode =
           await ref.read(locationRepositoryProvider).getCountryCode();
+      if (choices != _choices) return;
       final country = CountryService().findByCode(countryCode);
       state = AsyncValue.data(country ?? _defaultCountry());
     } catch (e) {
+      if (choices != _choices) return;
       try {
         state = AsyncValue.data(_defaultCountry());
       } catch (e, st) {
@@ -90,6 +98,7 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
   void selectCountry(String countryCode) {
     final country = CountryService().findByCode(countryCode);
     if (country != null) {
+      _choices++;
       // Update state immediately for instant UI response
       state = AsyncValue.data(country);
       // Persist in background (fire-and-forget)
@@ -119,6 +128,7 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
   /// Reload country selection from Supabase (source of truth)
   /// Call this after user authentication to fetch their saved selection
   Future<void> syncFromSupabase() async {
+    final choices = _choices;
     try {
       final savedValue =
           await ref.read(countryManRepository).getSavedCountryMan();
@@ -141,6 +151,7 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
           matchedCountry = CountryService().findByCode(savedValue);
         }
 
+        if (choices != _choices) return;
         if (matchedCountry != null) {
           state = AsyncValue.data(matchedCountry);
           return;
@@ -150,6 +161,7 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
       // No saved country found in Supabase - use location-based detection
       final countryCode =
           await ref.read(locationRepositoryProvider).getCountryCode();
+      if (choices != _choices) return;
       final country = CountryService().findByCode(countryCode);
       state = AsyncValue.data(country ?? _defaultCountry());
     } catch (e) {

@@ -8,6 +8,10 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/memorial_player_about_view.dart'
+    show formatMemorialProfileDate;
+import 'package:chessever/desktop/widgets/player_about_layout.dart';
+import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -27,110 +31,148 @@ TextStyle _label(BuildContext context) => TextStyle(
 );
 TextStyle _body(BuildContext context) =>
     TextStyle(color: context.chessColors.secondary, fontSize: 14, height: 1.5);
-TextStyle _paragraph(BuildContext context) =>
-    TextStyle(color: context.chessColors.foreground, fontSize: 15, height: 1.6);
-
 EdgeInsets _editorialPadding(BuildContext context) =>
     isCompactWebLayout(context)
         ? const EdgeInsets.fromLTRB(16, 12, 16, 128)
         : const EdgeInsets.all(20);
 
-class PlayerBiographyView extends StatelessWidget {
+/// A regular player's About page, in the Memorial page's design.
+///
+/// The results come from the same statistics the Overview tab shows, so this
+/// page asks the server for nothing of its own.
+class PlayerBiographyView extends ConsumerWidget {
   const PlayerBiographyView({
     super.key,
     required this.biography,
     required this.title,
     required this.birthday,
+    required this.peakClassical,
+    required this.playerKey,
   });
 
   final PlayerBiography biography;
   final String? title;
+
+  /// The birth year on the player's FIDE record.
   final String? birthday;
+  final PlayerPeakRating? peakClassical;
+  final PlayerProfileKey playerKey;
 
   @override
-  Widget build(BuildContext context) {
-    final facts = [
-      if (birthday != null && birthday!.trim().isNotEmpty) ('Born', birthday!),
-      if (title != null && title!.trim().isNotEmpty) ('Chess title', title!),
-    ];
-    return SingleChildScrollView(
-      primary: false,
-      padding: _editorialPadding(context),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Player biography', style: _heading(context)),
-              if (facts.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 24,
-                  runSpacing: 10,
-                  children: [
-                    for (final (label, value) in facts)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(label, style: _body(context)),
-                          Text(value, style: _label(context)),
-                        ],
-                      ),
-                  ],
-                ),
-              ],
-              for (final paragraph in biography.summary) ...[
-                const SizedBox(height: 12),
-                Text(paragraph, style: _paragraph(context)),
-              ],
-              if (biography.achievements.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Text('Career highlights', style: _heading(context)),
-                for (final achievement in biography.achievements)
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    padding: const EdgeInsetsDirectional.only(start: 12),
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(
-                          color: context.chessColors.accent,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    child: Text(
-                      [
-                        if (achievement.year case final year?) year,
-                        achievement.label,
-                      ].join(' · '),
-                      style: _paragraph(context),
-                    ),
-                  ),
-              ],
-              if (biography.sources.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Text('Sources', style: _heading(context)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final source in biography.sources)
-                      _EditorialAction(
-                        source.label,
-                        () => unawaited(_openSource(context, source.url)),
-                        external: true,
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(
+      twicPlayerStatsProvider(
+        TwicPlayerStatsRequest(
+          playerKey: playerKey,
+          scope: TwicStatsScope.allGames,
         ),
       ),
     );
+    final analytics = stats.valueOrNull;
+    final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
+    final facts = _facts();
+    return PlayerAboutLayout(
+      facts:
+          facts.isEmpty
+              ? null
+              : PlayerAboutPanel(
+                title: 'At a glance',
+                child: Column(
+                  children: [
+                    for (final (index, fact) in facts.indexed)
+                      PlayerAboutFact(
+                        first: index == 0,
+                        label: fact.label,
+                        value: fact.value,
+                        detail: fact.detail,
+                        last: index == facts.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+      story: PlayerAboutStory(
+        summary: biography.summary,
+        highlights: biography.achievements,
+        footer:
+            biography.sources.isEmpty
+                ? null
+                : _BiographySources(biography.sources),
+      ),
+      record:
+          hasGames || (analytics == null && stats.isLoading)
+              ? PlayerAboutRecord(analytics: analytics)
+              : null,
+    );
   }
+
+  List<({String label, String value, String? detail})> _facts() {
+    final born = biography.birthDate ?? birthday?.trim();
+    final titleName = _titleNames[title?.trim().toUpperCase()];
+    return [
+      if (born != null && born.isNotEmpty)
+        (
+          label: 'Born',
+          value: formatMemorialProfileDate(born),
+          detail: biography.birthPlace,
+        ),
+      if (titleName != null)
+        (
+          label: 'Chess title',
+          value: titleName,
+          detail: switch (biography.titleYear) {
+            final year? => 'Since $year',
+            null => null,
+          },
+        ),
+      if (peakClassical case final peak?)
+        (
+          label: 'Peak classical',
+          value: '${peak.rating}',
+          detail: switch (peak.month) {
+            final month? => formatMemorialProfileDate(month),
+            null => null,
+          },
+        ),
+    ];
+  }
+}
+
+const _titleNames = {
+  'GM': 'Grandmaster',
+  'IM': 'International Master',
+  'FM': 'FIDE Master',
+  'CM': 'Candidate Master',
+  'WGM': 'Woman Grandmaster',
+  'WIM': 'Woman International Master',
+  'WFM': 'Woman FIDE Master',
+  'WCM': 'Woman Candidate Master',
+};
+
+class _BiographySources extends StatelessWidget {
+  const _BiographySources(this.sources);
+
+  final List<({String label, Uri url})> sources;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const PlayerAboutHeading('Sources'),
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final source in sources)
+            _EditorialAction(
+              source.label,
+              () => unawaited(_openSource(context, source.url)),
+              external: true,
+            ),
+        ],
+      ),
+    ],
+  );
 
   Future<void> _openSource(BuildContext context, Uri url) async {
     try {
