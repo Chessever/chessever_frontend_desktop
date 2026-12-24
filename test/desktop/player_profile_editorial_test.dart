@@ -36,18 +36,22 @@ void main() {
     },
   );
 
-  test(
-    'only published profile destinations and readable news appear',
-    () async {
-      final client = MockClient((request) async {
-        expect(
-          request.url.path,
-          '/_rankings/api/chess-players/player/1503014/editorial',
-        );
-        return http.Response.bytes(
-          utf8.encode(
-            jsonEncode({
-              'birthYear': 1990,
+  test('only published profile destinations and readable news appear', () async {
+    final client = MockClient((request) async {
+      final private = request.url.path.endsWith('/links');
+      expect(
+        request.url.path,
+        '/_rankings/api/chess-players/player/1503014/${private ? "links" : "editorial"}',
+      );
+      expect(
+        request.headers['Authorization'],
+        private ? 'Bearer member' : null,
+      );
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'birthYear': 1990,
+            if (private)
               'accounts': [
                 for (final (provider, label, url) in [
                   (
@@ -85,53 +89,67 @@ void main() {
                   {'provider': provider, 'label': label, 'url': url},
                 null,
               ],
-              'news': {
-                'totalCount': 3,
-                'items': [
-                  {
-                    'path': '/news/42/first',
-                    'title': 'First',
-                    'articles': [
-                      {
-                        'path': '/news/partners/rookreview/12/second',
-                        'title': 'Partner',
-                      },
-                      {'path': '/auxnews/1/old', 'title': 'Archived'},
-                      {
-                        'path': '//example.com/news/2/third',
-                        'title': 'External',
-                      },
-                      {'path': '/news', 'title': 'Listing'},
-                    ],
-                  },
-                  {'path': '/auxnews/1/old', 'title': 'Archived'},
-                  {'path': '/chess-players', 'title': 'Unrelated'},
-                ],
-              },
-            }),
-          ),
-          200,
+            'news': {
+              'totalCount': 3,
+              'items': [
+                {
+                  'path': '/news/42/first',
+                  'title': 'First',
+                  'articles': [
+                    {
+                      'path': '/news/partners/rookreview/12/second',
+                      'title': 'Partner',
+                    },
+                    {'path': '/auxnews/1/old', 'title': 'Archived'},
+                    {'path': '//example.com/news/2/third', 'title': 'External'},
+                    {'path': '/news', 'title': 'Listing'},
+                  ],
+                },
+                {'path': '/auxnews/1/old', 'title': 'Archived'},
+                {'path': '/chess-players', 'title': 'Unrelated'},
+              ],
+            },
+          }),
+        ),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final reader = RankingsReader(client, rankingsApiBase(inBrowser: true));
+    final profile = await reader.playerEditorial(1503014);
+    final accounts = await reader.playerLinks(1503014, 'member');
+    expect(profile.birthYear, 1990);
+    expect(accounts.map((a) => a.label), [
+      'FIDE · 1503014',
+      'Lichess',
+      'Account one',
+      'Account two',
+      'YouTube',
+    ]);
+    expect(profile.newsCount, 1);
+    expect(profile.news!.single.articles.single.title, 'Partner');
+  });
+
+  test('link denial and throttling have distinct outcomes', () async {
+    for (final (status, error) in [
+      (401, PlayerLinksError.unauthorized),
+      (429, PlayerLinksError.limited),
+      (503, PlayerLinksError.unavailable),
+    ]) {
+      final client = MockClient((request) async {
+        expect(
+          request.url.toString(),
+          'https://chessever.com/api/chess-players/player/123/links',
         );
+        return http.Response('', status);
       });
       addTearDown(client.close);
-      final profile = await RankingsReader(
-        client,
-        rankingsApiBase(inBrowser: true),
-      ).playerEditorial(1503014);
-      expect(profile.birthYear, 1990);
-      expect(profile.accounts.map((a) => a.label), [
-        'FIDE · 1503014',
-        'Lichess',
-        'Account one',
-        'Account two',
-        'YouTube',
-      ]);
-      expect(profile.newsCount, 1);
-      expect(profile.news!.single.articles.single.title, 'Partner');
-    },
-  );
+      final reader = RankingsReader(client, rankingsApiBase(inBrowser: false));
+      await expectLater(reader.playerLinks(123, 'member'), throwsA(error));
+    }
+  });
 
-  test('an empty publication has no guessed accounts, news or year', () async {
+  test('an empty publication has no guessed news or year', () async {
     final client = MockClient(
       (_) async => http.Response(
         '{"birthYear":9999,"news":{"items":[],"totalCount":0}}',
@@ -144,7 +162,6 @@ void main() {
       rankingsApiBase(inBrowser: false),
     ).playerEditorial(1);
     expect(profile.birthYear, isNull);
-    expect(profile.accounts, isEmpty);
     expect(profile.news, isEmpty);
     expect(profile.about, isNull);
   });
