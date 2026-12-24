@@ -225,6 +225,8 @@ class CollectionsPane extends HookConsumerWidget {
     final selectedSlug = useState<String?>(null);
     final splitController = useMemoized(ResizableSplitViewController.new);
     final catalogPanels = useMemoized(ResizableSplitViewController.new);
+    // The list keeps its place when the preview opens under it.
+    final listKey = useMemoized(GlobalKey.new);
 
     // A public link or an opened collection's author credit always shows the
     // requested catalog, even if a previous search or collapsed pane hid it.
@@ -403,6 +405,27 @@ class CollectionsPane extends HookConsumerWidget {
       );
     }
 
+    final catalogList = _CatalogList(
+      key: listKey,
+      state: catalog,
+      items: items,
+      // An order never empties the catalog.
+      searching:
+          text.trim().isNotEmpty ||
+          _collectionFilterCount(filter.value) > 0 ||
+          shownAuthor != null,
+      sort: sort.value,
+      shownSort: shownSort.value,
+      onSort: pressSort,
+      selectedSlug: selectedSlug.value,
+      onSelect: (collection) => selectedSlug.value = collection.slug,
+      onOpen: (collection) => openCollectionTab(ref, collection),
+      onLoadMore:
+          () => ref.read(collectionCatalogProvider(query).notifier).loadMore(),
+      onRetry:
+          () => ref.read(collectionCatalogProvider(query).notifier).refresh(),
+    );
+
     return FTheme(
       data: context.chessColors.forui,
       child: Container(
@@ -463,85 +486,40 @@ class CollectionsPane extends HookConsumerWidget {
                       onSort: (order) => sort.value = order,
                     ),
                     Expanded(
-                      child: ResizableSplitView(
-                        axis: Axis.vertical,
-                        storageKey: 'collections_pane.home_split',
-                        controller: catalogPanels,
-                        children: [
-                          SplitChild(
-                            // Room for the column header and four rows; at
-                            // 0.30 two of seven collections were hidden with
-                            // no sign that the list scrolls.
-                            minSize: 220,
-                            initialWeight: 0.45,
-                            label: 'Catalog',
-                            child: _CatalogList(
-                              state: catalog,
-                              items: items,
-                              // An order never empties the catalog.
-                              searching:
-                                  text.trim().isNotEmpty ||
-                                  _collectionFilterCount(filter.value) > 0 ||
-                                  shownAuthor != null,
-                              sort: sort.value,
-                              shownSort: shownSort.value,
-                              onSort: pressSort,
-                              selectedSlug: selectedSlug.value,
-                              onSelect:
-                                  (collection) =>
-                                      selectedSlug.value = collection.slug,
-                              onOpen:
-                                  (collection) =>
-                                      openCollectionTab(ref, collection),
-                              onLoadMore:
-                                  () =>
-                                      ref
-                                          .read(
-                                            collectionCatalogProvider(
-                                              query,
-                                            ).notifier,
-                                          )
-                                          .loadMore(),
-                              onRetry:
-                                  () =>
-                                      ref
-                                          .read(
-                                            collectionCatalogProvider(
-                                              query,
-                                            ).notifier,
-                                          )
-                                          .refresh(),
-                            ),
-                          ),
-                          SplitChild(
-                            minSize: 260,
-                            initialWeight: 0.55,
-                            label: 'Preview',
-                            child:
-                                selected != null
-                                    ? _CollectionPreview(
-                                      key: ValueKey(selected.slug),
-                                      collection: selected,
-                                    )
-                                    : shownAuthor != null
-                                    ? _AuthorAbout(
-                                      author: shownAuthor,
-                                      listed: catalog.total,
-                                    )
-                                    : const LibraryEmptyState(
-                                      icon: Icons.auto_stories_outlined,
-                                      title: 'About collections',
-                                      message:
-                                          'Explore curated chess games with '
-                                          'their original PGN annotations and '
-                                          'variations. Select a collection to '
-                                          'preview its games here, or open it '
-                                          'to read about it and browse its '
-                                          'players.',
-                                    ),
-                          ),
-                        ],
-                      ),
+                      child:
+                          selected == null && shownAuthor == null
+                              // Nothing to preview yet: the whole page is the
+                              // catalog.
+                              ? catalogList
+                              : ResizableSplitView(
+                                axis: Axis.vertical,
+                                storageKey: 'collections_pane.home_split',
+                                controller: catalogPanels,
+                                children: [
+                                  SplitChild(
+                                    // Room for the column header and two rows.
+                                    minSize: 220,
+                                    initialWeight: 0.45,
+                                    label: 'Catalog',
+                                    child: catalogList,
+                                  ),
+                                  SplitChild(
+                                    minSize: 260,
+                                    initialWeight: 0.55,
+                                    label: 'Preview',
+                                    child:
+                                        selected != null
+                                            ? _CollectionPreview(
+                                              key: ValueKey(selected.slug),
+                                              collection: selected,
+                                            )
+                                            : _AuthorAbout(
+                                              author: shownAuthor!,
+                                              listed: catalog.total,
+                                            ),
+                                  ),
+                                ],
+                              ),
                     ),
                   ],
                 ),
@@ -1179,6 +1157,7 @@ enum _CollectionRowAction { open, star, share, copyLink, copyImage, saveImage }
 
 class _CatalogList extends HookConsumerWidget {
   const _CatalogList({
+    super.key,
     required this.state,
     required this.items,
     required this.searching,
@@ -1231,6 +1210,25 @@ class _CatalogList extends HookConsumerWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) => maybeLoadMore());
       return () => scrollController.removeListener(maybeLoadMore);
     }, [scrollController, items.length, state.hasMore]);
+
+    // The preview takes the lower part of the page as it opens: the picked
+    // row stays in sight above it.
+    useEffect(() {
+      final index = items.indexWhere((item) => item.slug == selectedSlug);
+      if (index < 0) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !scrollController.hasClients) return;
+        final position = scrollController.position;
+        final top = index * CollectionCatalogRow.height;
+        final end = top + CollectionCatalogRow.height;
+        if (top < position.pixels) {
+          scrollController.jumpTo(top);
+        } else if (end > position.pixels + position.viewportDimension) {
+          scrollController.jumpTo(end - position.viewportDimension);
+        }
+      });
+      return null;
+    }, [selectedSlug]);
 
     Future<void> showMenu(Collection collection, Offset position) async {
       final starred = ref.read(collectionStarredProvider(collection.slug));
