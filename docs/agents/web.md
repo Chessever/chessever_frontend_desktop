@@ -9,6 +9,7 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - Website UI, pages and paywall screens go here; APIs, checkout, sitemap, SEO data and unmigrated pages go to the backend. Add the Flutter page or Worker handler here before removing a migrated route there, and keep this summary in sync with the backend repo's `AGENTS.md`.
 - The web workflow also updates the compatibility Worker `chessever-app` (`wrangler.web.jsonc`); keep its access-protected legacy route intact.
 - `broadcast.chessever.com` and `broadcasting.chessever.com` belong to `chessever-legacy-hosts`, which is deployed by hand: `npx wrangler@4 deploy -c wrangler.legacy-hosts.jsonc`.
+- Old addresses of an event whose sections were merged, renamed or deleted: `web_worker/moved_sections.js`. A deleted section's addresses move only once `/api/events/resolve` answers 404 for it, so the table can go live before the data changes. The apps open such links themselves and do not use it.
 
 ## Parity
 

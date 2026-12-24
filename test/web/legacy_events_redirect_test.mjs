@@ -72,3 +72,96 @@ test('utilities, game links and unresolved or invalid results retain the existin
   lookup.mock.mockImplementation(async () => Response.json({ path: '/events/../other' }));
   assert.equal(await (await worker.fetch(preview('/broadcast/league/tour'), page)).text(), 'Flutter');
 });
+
+const EVENT = '/events/fide-world-rapid-blitz-2026';
+const SECTION = 'fide-world-rapid-blitz-championships-2026-';
+const MERGED = ['TJVFnFcL', 'at3BwiaH', 'PVuyLaQd', 'ohoeQnUv'];
+
+// The public site, with a catalog that answers `lookup(id)` for a section.
+async function openApex(path, lookup) {
+  const asked = [];
+  const response = await worker.fetch(new Request(`https://chessever.com${path}`), {
+    WEB_APEX_CUTOVER: '1',
+    ASSETS: { fetch: () => new Response('Flutter') },
+    RANKINGS_SITE: { fetch: (request) => {
+      const url = new URL(request.url);
+      if (url.pathname !== '/api/events/resolve') return new Response('', { status: 404 });
+      asked.push(url.searchParams.get('id'));
+      return lookup(url.searchParams.get('id'));
+    } },
+  });
+  return { status: response.status, location: response.headers.get('Location'),
+    cache: response.headers.get('Cache-Control'), asked };
+}
+const found = (id) => Response.json({ path: `${EVENT}/games?tour=${id}` });
+const missing = () => Response.json({ error: 'Event not found' }, { status: 404 });
+const afterMerge = (id) => MERGED.includes(id) ? missing() : found(id);
+
+test('merged World Rapid & Blitz sections lead to the section that took their boards', async () => {
+  for (const [path, target] of [
+    [`/broadcast/${SECTION}rapid-open-boards-31/TJVFnFcL`, `${EVENT}/games?tour=wUgQa6Qd`],
+    ['/broadcast/any-slug/at3BwiaH', `${EVENT}/games?tour=6IfWO9Z4`],
+    ['/broadcast/any-slug/TJVFnFcL?tab=standings', `${EVENT}/results?tour=wUgQa6Qd`],
+    ['/broadcast/any-slug/TJVFnFcL?tab=players', `${EVENT}/player-standings?tour=wUgQa6Qd`],
+    ['/broadcast/any-slug/TJVFnFcL/round/round-6', `${EVENT}/games?tour=wUgQa6Qd&round=round-6`],
+    ['/broadcast/any-slug/TJVFnFcL/round/ZNfpgTAm', `${EVENT}/games?tour=wUgQa6Qd&round=G1U6CbQm`],
+    ['/broadcast/any-slug/6HIueMc7', `${EVENT}/games?tour=6IfWO9Z4&round=yZOMa3Si`],
+    ['/broadcast/any-slug/TJVFnFcL/player/1503014', `/broadcast/${SECTION}rapid-open/wUgQa6Qd/player/1503014`],
+    ['/broadcast/any-slug/at3BwiaH?embed=1', `/broadcast/${SECTION}blitz-open/6IfWO9Z4?embed=1`],
+    [`${EVENT}/games?tour=TJVFnFcL&round=UTLqimSQ`, `${EVENT}/games?tour=wUgQa6Qd&round=NlCPBXB4`],
+    [`${EVENT}/player-standings?tour=at3BwiaH`, `${EVENT}/player-standings?tour=6IfWO9Z4`],
+    [`/events/${SECTION}rapid-open-boards-31/standings`, `${EVENT}/standings?tour=wUgQa6Qd`],
+  ]) {
+    const { status, location, cache } = await openApex(path, afterMerge);
+    assert.deepEqual([status, location], [308, target], path);
+    assert.equal(cache, 'public, max-age=3600');
+  }
+  // The other kind of round address takes the site's usual step in between.
+  const step = await openApex('/broadcast/any-slug/round-1/UTLqimSQ', afterMerge);
+  assert.equal((await openApex(step.location, afterMerge)).location, `${EVENT}/games?tour=wUgQa6Qd&round=NlCPBXB4`);
+});
+
+test('the finals lead to the event for now, never for good', async () => {
+  for (const [path, target] of [
+    ['/broadcast/any-slug/PVuyLaQd', `${EVENT}/games`],
+    ['/broadcast/any-slug/ohoeQnUv/round/finals-game-1', `${EVENT}/games`],
+    ['/broadcast/any-slug/CovD9SWa', `${EVENT}/games`],
+    [`${EVENT}/standings?tour=ohoeQnUv&round=v940WbYd`, `${EVENT}/standings`],
+    [`/events/${SECTION}blitz-stage-2-open`, EVENT],
+  ]) {
+    const { status, location, cache } = await openApex(path, afterMerge);
+    assert.deepEqual([status, location, cache], [307, target, 'no-store'], path);
+  }
+});
+
+test('old sections keep working while the catalog has them or cannot be asked', async () => {
+  for (const id of MERGED) {
+    const { status, location, asked } = await openApex(`/broadcast/any-slug/${id}/round/round-2`, found);
+    assert.deepEqual([status, location], [307, `${EVENT}/games?tour=${id}&round=round-2`]);
+    assert.deepEqual(asked, [id], 'one lookup');
+    for (const lookup of [found, () => new Response('', { status: 503 }), () => { throw new Error('offline'); }]) {
+      assert.equal((await openApex(`${EVENT}/games?tour=${id}`, lookup)).status, 200);
+    }
+    assert.equal((await openApex(`/broadcast/any-slug/${id}`, () => new Response('', { status: 503 }))).status, 200);
+  }
+});
+
+test('renamed sections and the empty twin of the event move at any time, without a lookup', async () => {
+  for (const [path, target] of [
+    [`/events/${SECTION}rapid-open-boards-1-30`, `${EVENT}?tour=wUgQa6Qd`],
+    [`/events/${SECTION}rapid-open-boards-1-30/games?round=round-3`, `${EVENT}/games?tour=wUgQa6Qd&round=round-3`],
+    [`/events/${SECTION}blitz-stage-1-open-boards-1-30/standings`, `${EVENT}/standings?tour=6IfWO9Z4`],
+    [`/events/${SECTION}blitz-stage-1-women`, `${EVENT}?tour=rsPSCskS`],
+    [`/events/${SECTION}rapid-open`, `${EVENT}?tour=wUgQa6Qd`],
+    ['/events/fide_world_rapid_blitz_championship_2026', EVENT],
+    ['/events/fide_world_rapid_blitz_championships_2026/standings', `${EVENT}/standings`],
+    ['/broadcast/event/fide_world_rapid_blitz_championship_2026', `${EVENT}/games`],
+  ]) {
+    const { status, location, asked } = await openApex(path, found);
+    assert.deepEqual([status, location, asked], [308, target, []], path);
+  }
+  // The sections that stay, and the event itself, are left alone.
+  for (const path of [EVENT, `${EVENT}/games?tour=wUgQa6Qd&round=NlCPBXB4`, `${EVENT}/standings?tour=ZgU5O7qM`]) {
+    assert.deepEqual((await openApex(path, found)).location, null, path);
+  }
+});
