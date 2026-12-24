@@ -359,6 +359,65 @@ void main() {
       expect(names(), ['Zzqxfail, Test']);
     },
   );
+
+  test('the World Championship leads a search for it', () {
+    // Typed without "Chess", it was fifth, behind the Freestyle, the Rapid &
+    // Blitz and a youth event.
+    List<String> search(String query, Map<String, String> events) {
+      final found = [
+        for (final MapEntry(key: name, value: date) in events.entries)
+          GroupBroadcast(
+            id: name,
+            createdAt: DateTime.utc(2026),
+            name: name,
+            search: const [],
+            dateStart: DateTime.parse(date),
+          ),
+      ];
+      sortEventsForSearch(found, query);
+      return [for (final event in found) event.name];
+    }
+
+    const world = {
+      'FIDE World Rapid & Blitz Championships 2026': '2026-12-26',
+      'FIDE World Rapid and Blitz U7-U17 Chess Championships 2026':
+          '2026-12-09',
+      'FIDE Freestyle Chess World Championship 2027 - Qualifiers': '2026-11-30',
+      'FIDE World Chess Championship 2026': '2026-11-24',
+      'FIDE Freestyle Chess World Championship 2026': '2026-02-13',
+      'FIDE World Championship 2024': '2024-11-25',
+    };
+    expect(search('world championship 2026', world).take(2), [
+      'FIDE World Chess Championship 2026',
+      'FIDE Freestyle Chess World Championship 2026',
+    ]);
+    expect(search('World Championship', world).take(2), [
+      'FIDE World Chess Championship 2026',
+      'FIDE World Championship 2024',
+    ]);
+
+    const speed = {
+      'Speed Chess Championship XI (2026–27)': '2026-11-16',
+      "Women's Speed Chess Championship 2026": '2026-07-06',
+      'Chess.com Speed Chess Championship 2025': '2026-02-07',
+    };
+    expect(
+      search('speed chess championship', speed).first,
+      'Speed Chess Championship XI (2026–27)',
+    );
+    // The brand is not the word "chess".
+    expect(
+      search('chess.com', speed).first,
+      'Chess.com Speed Chess Championship 2025',
+    );
+    expect(
+      search('chess', const {
+        'Norway Open': '2026-06-02',
+        'Norway Chess': '2026-05-25',
+      }).first,
+      'Norway Chess',
+    );
+  });
 }
 
 class _NoEvents extends Fake implements GroupBroadcastRepository {
