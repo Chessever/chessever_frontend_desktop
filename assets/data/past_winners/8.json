@@ -1,6 +1,6 @@
 {"series":{
 "aero":{"name":"Aeroflot Open","editions":[
-{"year":2026,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
+{"year":2026,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}],"end":"2026-03-05"},
 {"year":2025,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
 {"year":2024,"city":"Moscow","winners":[{"name":"Amin Tabatabaei","fed":"IRI"}]},
 {"year":2020,"city":"Moscow","winners":[{"name":"Aydin Suleymanli","fed":"AZE"}],"note":"Rinat Jumabayev, Rauf Mamedov and Aravindh Chithambaram had the same points, Suleymanli won on tie-break"},
@@ -9,10 +9,10 @@
 {"year":2017,"city":"Moscow","winners":[{"name":"Vladimir Fedoseev","fed":"RUS"}]},
 {"year":2016,"city":"Moscow","winners":[{"name":"Evgeniy Najer","fed":"RUS"}],"note":"Boris Gelfand had the same points, Najer won on tie-break"},
 {"year":2015,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}],"note":"Daniil Dubov had the same points, Nepomniachtchi won on tie-break"},
-{"year":2013,"city":"Moscow","winners":[{"name":"Sergey Karjakin","fed":"RUS"}],"note":"Rapid tournament; no classical open that year"},
+{"year":2013,"city":"Moscow","winners":[{"name":"Sergey Karjakin","fed":"RUS"}],"note":"Rapid tournament, Karjakin beat Alexander Grischuk in the final; no classical open that year"},
 {"year":2013,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}],"note":"Blitz tournament"},
 {"year":2012,"city":"Moscow","winners":[{"name":"Mateusz Bartel","fed":"POL"}],"note":"Anton Korobov and Pavel Eljanov had the same points, Bartel won on tie-break"},
-{"year":2011,"city":"Moscow","winners":[{"name":"Le Quang Liem","fed":"VIE"}],"note":"Nikita Vitiugov and Evgeny Tomashevsky had the same points, Liêm won on tie-break"},
+{"year":2011,"city":"Moscow","winners":[{"name":"Le Quang Liem","fed":"VIE"}],"note":"Nikita Vitiugov and Evgeny Tomashevsky had the same points, Le Quang Liem won on tie-break"},
 {"year":2010,"city":"Moscow","winners":[{"name":"Le Quang Liem","fed":"VIE"}]},
 {"year":2009,"city":"Moscow","winners":[{"name":"Étienne Bacrot","fed":"FRA"}],"note":"Alexander Moiseenko had the same points, Bacrot won on tie-break"},
 {"year":2008,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
