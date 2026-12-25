@@ -73,6 +73,8 @@ import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
+import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart'
+    show gameReportHasFinalResult;
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
@@ -650,28 +652,105 @@ bool shouldShowDesktopBoardTobyBar(
     settings.showTobyBar &&
     tobyReadsVariant(variant);
 
+enum _ReportReveal {
+  /// Never asked for in this tab, or closed by the reader.
+  closed,
+
+  /// The reader asked for this game's report, or it was found while passing.
+  shown,
+
+  /// The reader moved here with a report open: look for an existing one.
+  looking,
+
+  /// Moved here with a report open, and this game has none.
+  absent,
+}
+
+/// Which game's report the reader sees. Pressing Report asks for it, and only
+/// that may start an analysis. Moving on to another game with a report open
+/// only looks for one that exists: found, it is shown; missing, nothing is.
 @visibleForTesting
+@immutable
 class GameReportRevealState {
-  const GameReportRevealState({this.gameFingerprint, this.isVisible = false});
+  const GameReportRevealState({this.gameFingerprint, bool isVisible = false})
+    : _reveal = isVisible ? _ReportReveal.shown : _ReportReveal.closed,
+      _keepsSpace = isVisible;
+
+  const GameReportRevealState._(
+    this.gameFingerprint,
+    this._reveal, {
+    bool keepsSpace = false,
+  }) : _keepsSpace = keepsSpace;
 
   final Object? gameFingerprint;
-  final bool isVisible;
+  final _ReportReveal _reveal;
+
+  /// Whether the report's space stays open. While looking it does only when a
+  /// report was on screen just before, so the board never jumps.
+  final bool _keepsSpace;
 
   GameReportRevealState activate(Object fingerprint) {
     if (gameFingerprint == fingerprint) return this;
-    return GameReportRevealState(gameFingerprint: fingerprint);
-  }
-
-  GameReportRevealState toggle() {
-    return GameReportRevealState(
-      gameFingerprint: gameFingerprint,
-      isVisible: !isVisible,
+    if (gameFingerprint == null || _reveal == _ReportReveal.closed) {
+      return GameReportRevealState._(
+        fingerprint,
+        _reveal,
+        keepsSpace: _keepsSpace,
+      );
+    }
+    return GameReportRevealState._(
+      fingerprint,
+      _ReportReveal.looking,
+      keepsSpace: _keepsSpace,
     );
   }
 
-  bool isVisibleFor(Object fingerprint) {
-    return isVisible && gameFingerprint == fingerprint;
+  /// The same game was opened again in this tab: the next [activate] keeps
+  /// what the reader asked for.
+  GameReportRevealState reopened() =>
+      GameReportRevealState._(null, _reveal, keepsSpace: _keepsSpace);
+
+  /// Another account is reading: what it may see has to be looked up again.
+  GameReportRevealState lookAgain() =>
+      _reveal == _ReportReveal.closed
+          ? this
+          : GameReportRevealState._(
+            gameFingerprint,
+            _ReportReveal.looking,
+            keepsSpace: _keepsSpace,
+          );
+
+  /// The answer to [isLookingFor]. Ignored once the reader moved on or asked.
+  GameReportRevealState settle(Object fingerprint, {required bool exists}) {
+    if (!isLookingFor(fingerprint)) return this;
+    return GameReportRevealState._(
+      fingerprint,
+      exists ? _ReportReveal.shown : _ReportReveal.absent,
+      keepsSpace: exists,
+    );
   }
+
+  GameReportRevealState show() => GameReportRevealState._(
+    gameFingerprint,
+    _ReportReveal.shown,
+    keepsSpace: true,
+  );
+
+  /// The Report button: closes an open report, else asks for this game's.
+  GameReportRevealState toggle() => _keepsSpace ? close() : show();
+
+  /// Nothing came of asking: only the Report button is left.
+  GameReportRevealState close() =>
+      GameReportRevealState(gameFingerprint: gameFingerprint);
+
+  bool isVisibleFor(Object fingerprint) =>
+      _reveal == _ReportReveal.shown && gameFingerprint == fingerprint;
+
+  bool isLookingFor(Object fingerprint) =>
+      _reveal == _ReportReveal.looking && gameFingerprint == fingerprint;
+
+  bool keepsSpaceFor(Object fingerprint) =>
+      _keepsSpace && gameFingerprint == fingerprint;
 }
 
 /// Whether the board notation ladder should paint the active-move highlight.
@@ -1462,7 +1541,14 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasCommittedSave.value = false;
         lastSavedAnalysisPgn.value = null;
         lastBroadcastPgn.value = null;
-        reportRevealState.value = const GameReportRevealState();
+        // The same game opened again keeps its report; another game only
+        // looks for an existing one (see GameReportRevealState.activate).
+        if (previous is BoardTabGameArgs &&
+            next is BoardTabGameArgs &&
+            previous.gameId != null &&
+            previous.gameId == next.gameId) {
+          reportRevealState.value = reportRevealState.value.reopened();
+        }
       },
     );
     if (activeTabId == null) {
@@ -1512,7 +1598,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     final gameReportVisible =
         allowGameAnalysis &&
         reportAccessAllowed &&
-        activeReportReveal.isVisibleFor(currentReportRevealKey);
+        activeReportReveal.keepsSpaceFor(currentReportRevealKey);
+    final reportLooking = activeReportReveal.isLookingFor(
+      currentReportRevealKey,
+    );
     // Opened from Discovery › Reports: the reader chose a report, so it shows
     // once the game's moves have loaded, as pressing Report would. The open
     // path already passed the report gate. Once per game activation, and only
@@ -1549,7 +1638,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             activation,
             gameReportFingerprint(chessGame.value),
           ));
-          reportRevealState.value = next.isVisible ? next : next.toggle();
+          reportRevealState.value = next.show();
           reportRevealRevision.value++;
         });
         return null;
@@ -1565,6 +1654,44 @@ class _BoardPaneContent extends HookConsumerWidget {
         lastAppliedPgn.value,
       ],
     );
+    // Moved here with a report open. A report this reader may open is shown at
+    // once; without one only the Report button remains, and nothing starts.
+    final canLookForReport =
+        reportLooking &&
+        allowGameAnalysis &&
+        reportAccessAllowed &&
+        activeGameLoadedForReportReveal;
+    useEffect(() {
+      if (!reportLooking) return null;
+      final key = currentReportRevealKey;
+      void settle(bool exists) {
+        if (!context.mounted || !reportRevealState.value.isLookingFor(key)) {
+          return;
+        }
+        reportRevealState.value = reportRevealState.value.settle(
+          key,
+          exists: exists,
+        );
+        reportRevealRevision.value++;
+      }
+
+      // A game slow to load must not hold the report's space. Its moves are a
+      // new fingerprint, so a report they bring is still found and shown.
+      final giveUp = Timer(const Duration(seconds: 1), () => settle(false));
+      if (canLookForReport) {
+        final game = chessGame.value;
+        final headers = pgnHeaders.value;
+        unawaited(
+          gameReportRequestCoordinatorFor(ref)
+              .hasOpenableReport(
+                game: game,
+                gameFinished: gameReportHasFinalResult(game, headers),
+              )
+              .then(settle, onError: (Object _) => settle(false)),
+        );
+      }
+      return giveUp.cancel;
+    }, [reportLooking, canLookForReport, currentReportRevealKey]);
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(
       isForeground: isForegroundTab,
       reportVisible: gameReportVisible,
@@ -2165,7 +2292,6 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasCommittedSave.value = false;
         lastSavedAnalysisPgn.value = null;
         lastBroadcastPgn.value = null;
-        reportRevealState.value = const GameReportRevealState();
         reportRevealRevision.value++;
       }
       final previousInitialFenKey = lastAppliedInitialFenKey.value;
@@ -3331,7 +3457,6 @@ class _BoardPaneContent extends HookConsumerWidget {
           hasCommittedSave.value = false;
           lastSavedAnalysisPgn.value = null;
           lastBroadcastPgn.value = null;
-          reportRevealState.value = const GameReportRevealState();
         }
         lastAppliedGameId.value = activeGameId;
         if (activeGameId != null) {
@@ -6176,7 +6301,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     final reportMatchesGame =
         completedReport != null &&
         completedReport.fingerprint == currentReportFingerprint;
-    final reportOutputVisible = gameReportVisible;
+    final reportOutputVisible = gameReportVisible && !reportLooking;
     final moveAnnotations = useMemoized(
       () {
         final reportAnalyzedPlies = <int>{
@@ -8122,6 +8247,24 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     }
                                   },
                                   reportVisible: gameReportVisible,
+                                  reportLooking: reportLooking,
+                                  onReportAccountChanged: () {
+                                    if (!context.mounted) return;
+                                    reportRevealState.value =
+                                        reportRevealState.value.lookAgain();
+                                    reportRevealRevision.value++;
+                                  },
+                                  onReportUnanswered: () {
+                                    if (!context.mounted ||
+                                        !reportRevealState.value.isVisibleFor(
+                                          currentReportRevealKey,
+                                        )) {
+                                      return;
+                                    }
+                                    reportRevealState.value =
+                                        reportRevealState.value.close();
+                                    reportRevealRevision.value++;
+                                  },
                                   reportStateSink: notationReportState,
                                   reportDatabaseGameId:
                                       boardReportDatabaseGameId(boardArgs),
