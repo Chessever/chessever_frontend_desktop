@@ -69,6 +69,10 @@ Settings > Botvinnik > AI data sharing can withdraw future sharing. The shared
 Flutter flow also applies to app.chessever.com. Saved chats are not deleted by
 withdrawing permission.
 
+GitHub drops the job after 15 minutes when no Apple Silicon Mac is free ("not
+acquired by Runner"). Set **runner** to `macos-26-intel` then: it has the same
+macOS and Xcode and builds the same universal package, only slower.
+
 **Submit review** and **Prepare review only** default to checked. After the
 read-only preflight passes, the workflow uploads once, waits for the exact source
 version/build to become VALID, and prepares the preserved version slot with
@@ -264,7 +268,7 @@ minutes:
 | macOS (Apple Silicon, Intel) | 90 min | 75 min (build, notarize and publish) |
 | Windows | 75 min | 30 min |
 | Linux | 60 min | 35 min |
-| Mac App Store | 75 min | 45 min, then 30 min for upload and review |
+| Mac App Store | 75 min (150 on `macos-26-intel`) | 45 min (110), then 30 min for upload and review |
 | macOS on Flutter master | 60 min | 40 min |
 
 Revisit the limits when release durations change. The review script waits at
