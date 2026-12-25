@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -25,22 +26,24 @@ import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 
 part 'phone_repertoire_openings.dart';
 
-/// What one saved batch did, for the picker to show and carry on from:
-/// how many it [added], the openings it [removed] (what Undo puts back),
-/// the repertoire's openings and free [room] after it, the picks that
-/// [failed] (still ticked, marked, so the reader can try again) and the
-/// adds a free reader had no room for ([limited], still ticked).
+/// The repertoire's openings, and the free plan's room left for more (null
+/// for Premium).
+typedef RepertoireRoom = ({List<OpeningSearchSelection> saved, int? room});
+
+/// What one saved batch did, for the picker to show and carry on from: the
+/// openings it [added] and [removed] (what Undo takes back), the repertoire
+/// after it, and the picks that [failed] (still ticked, marked, so the
+/// reader can try again).
 typedef OpeningBatchResult =
     ({
-      int added,
+      List<OpeningSearchSelection> added,
       List<OpeningSearchSelection> removed,
-      List<OpeningSearchSelection> saved,
-      int? room,
+      RepertoireRoom now,
       List<OpeningSearchSelection> failed,
-      List<OpeningSearchSelection> limited,
     });
 
 /// Saves one batch: the openings to [add] and the saved ones to [remove].
+/// Null when nothing was saved and every tick stays.
 typedef SaveOpeningBatch =
     Future<OpeningBatchResult?> Function(
       List<OpeningSearchSelection> add,
@@ -51,53 +54,40 @@ typedef SaveOpeningBatch =
 /// browses the whole opening tree ([ecoFilterBrowseTree], the phone's
 /// Opening filter tree), every family collapsed; typing filters that tree
 /// with the same search the field always had ([searchOpeningSuggestions]),
-/// opening the branches that lead to each match. [room] caps the selection
-/// for a free reader.
+/// opening the branches that lead to each match.
 ///
-/// With [onSave] the picker is an editing session over the reader's [saved]
-/// openings: they are listed first and read ticked, unticking one marks it
+/// The picker is an editing session over the reader's saved openings, which
+/// it follows [live], another device's changes included, with the room that
+/// caps a free reader's selection: they are listed first and read ticked, unticking one marks it
 /// for removal, and the save button applies every tick and untick at once
 /// and leaves the picker open to keep choosing. Only Done, Cancel, Esc or
-/// Back close it. Without [onSave] it returns the new ticks, and the
-/// openings in [savedIds] (and [saved]) read as in Repertoire, fixed.
-Future<List<OpeningSearchSelection>> showRepertoireOpeningPicker(
+/// Back close it.
+Future<void> showRepertoireOpeningPicker(
   BuildContext context, {
-  Set<String> savedIds = const {},
-  List<OpeningSearchSelection> saved = const [],
-  int? room,
-  SaveOpeningBatch? onSave,
+  required ValueListenable<RepertoireRoom> live,
+  required SaveOpeningBatch onSave,
 }) async {
   final compact = isCompactWebLayout(context);
-  return await showDesktopDialog<List<OpeningSearchSelection>>(
-        context,
-        builder:
-            (_) => CompactWebLayout(
-              enabled: compact,
-              child: RepertoireOpeningPicker(
-                savedIds: savedIds,
-                saved: saved,
-                room: room,
-                onSave: onSave,
-              ),
-            ),
-      ) ??
-      const [];
+  await showDesktopDialog<void>(
+    context,
+    builder:
+        (_) => CompactWebLayout(
+          enabled: compact,
+          child: RepertoireOpeningPicker(live: live, onSave: onSave),
+        ),
+  );
 }
 
 /// The body of [showRepertoireOpeningPicker].
 class RepertoireOpeningPicker extends StatefulWidget {
   const RepertoireOpeningPicker({
     super.key,
-    this.savedIds = const {},
-    this.saved = const [],
-    this.room,
-    this.onSave,
+    required this.live,
+    required this.onSave,
   });
 
-  final Set<String> savedIds;
-  final List<OpeningSearchSelection> saved;
-  final int? room;
-  final SaveOpeningBatch? onSave;
+  final ValueListenable<RepertoireRoom> live;
+  final SaveOpeningBatch onSave;
 
   @override
   State<RepertoireOpeningPicker> createState() =>
@@ -182,9 +172,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   final _searchClosed = <String>{};
   final _searchOpened = <String>{};
 
-  late List<OpeningSearchSelection> _saved = widget.saved;
+  late List<OpeningSearchSelection> _saved = widget.live.value.saved;
   late Set<String> _savedIds = _idsOf(_saved);
-  late int? _room = widget.room;
+  late int? _room = widget.live.value.room;
   bool _saving = false;
 
   /// What the last save did ("3 openings added"), until the next change.
@@ -196,16 +186,16 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   /// Picks the last save could not keep, marked on their rows.
   var _failedIds = const <String>{};
 
-  /// What the last save removed, for its Undo.
+  /// What the last save added and removed, for its Undo.
+  var _lastAdded = const <OpeningSearchSelection>[];
   var _lastRemoved = const <OpeningSearchSelection>[];
   final _repIds = <String, String>{};
   final _savedRows = <String, OpeningSearchSuggestion>{};
 
-  bool get _editable => widget.onSave != null;
+  bool get _canUndo => _lastAdded.isNotEmpty || _lastRemoved.isNotEmpty;
   bool get _pending => _selected.isNotEmpty || _removing.isNotEmpty;
 
-  Set<String> _idsOf(List<OpeningSearchSelection> saved) => {
-    ...widget.savedIds,
+  static Set<String> _idsOf(List<OpeningSearchSelection> saved) => {
     for (final selection in saved) RepertoireOpening(selection).id,
   };
 
@@ -256,7 +246,33 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    widget.live.addListener(_follow);
+  }
+
+  /// The repertoire changed under the picker: another device, or a plan that
+  /// changed. What is saved by now needs no tick, what is gone no removal.
+  void _follow() {
+    if (!mounted || _saving) return;
+    setState(() {
+      _land(widget.live.value);
+      _selected.removeWhere((id, _) => _savedIds.contains(id));
+      _removing.removeWhere((id, _) => !_savedIds.contains(id));
+      _roomFull = (_roomLeft ?? 0) < 0;
+    });
+  }
+
+  void _land(RepertoireRoom now) {
+    _saved = now.saved;
+    _savedIds = _idsOf(_saved);
+    _room = now.room;
+    _rebuildInPlace();
+  }
+
+  @override
   void dispose() {
+    widget.live.removeListener(_follow);
     _field.dispose();
     _fieldFocus.dispose();
     _treeFocus.dispose();
@@ -278,10 +294,6 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
 
   bool _isRemoving(OpeningSearchSuggestion suggestion) =>
       _removing.containsKey(_repId(suggestion));
-
-  /// Whether the reader can change the row: a saved one only while editing.
-  bool _canTick(OpeningSearchSuggestion suggestion) =>
-      _editable || !_isSaved(suggestion);
 
   // ---- Rows ---------------------------------------------------------------
 
@@ -322,7 +334,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     if (_searching) {
       _buildSearchRows(rows, selectedLines);
     } else if (!_noMatch) {
-      if (_editable && _saved.isNotEmpty) {
+      if (_saved.isNotEmpty) {
         rows.add(const _Row.volume(_savedSection));
         if (!_collapsedVolumes.contains(_savedSection)) {
           for (final selection in _saved) {
@@ -606,7 +618,6 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   /// Ticks or unticks one row. [to] forces a state (a range or select-all);
   /// returns whether the row changed. Does not rebuild the rows.
   bool _setTicked(OpeningSearchSuggestion suggestion, {bool? to}) {
-    if (!_canTick(suggestion)) return false;
     final id = _repId(suggestion);
     final want = to ?? !_ticked(suggestion);
     if (want == _ticked(suggestion)) return false;
@@ -638,6 +649,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
   void _changed() {
     _note = null;
     _error = null;
+    _lastAdded = const [];
     _lastRemoved = const [];
   }
 
@@ -775,13 +787,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     final position = _scroll.position;
     final phone = _phoneSearch.currentContext != null;
     final extent = phone ? _phoneRowExtent : _rowExtent;
-    final start =
-        phone
-            ? position.maxScrollExtent +
-                position.viewportDimension -
-                _rows.length * extent -
-                12
-            : 0.0;
+    final start = _listStart(position, phone);
     final top = start + index * extent;
     final bottom = top + extent;
     if (top < position.pixels) {
@@ -840,74 +846,78 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       if (item == null || _room == 0 || _isSaved(item)) return;
       add.add(item.selection);
     }
-    final save = widget.onSave;
-    if (save == null) {
-      Navigator.of(context).pop(add);
-      return;
-    }
     setState(() {
       _saving = true;
       _changed();
     });
     try {
-      final batch = await save(add, remove);
+      final batch = await widget.onSave(add, remove);
       if (!mounted || batch == null) return;
-      _saved = batch.saved;
-      _savedIds = _idsOf(_saved);
-      _room = batch.room;
-      final kept = {
-        for (final selection in [...batch.failed, ...batch.limited])
-          RepertoireOpening(selection).id,
-      };
       // What saved leaves the pending lists; what did not stays ticked.
-      _selected.removeWhere((id, _) => !kept.contains(id));
-      _removing.removeWhere((id, _) => !kept.contains(id));
       _failedIds = {for (final s in batch.failed) RepertoireOpening(s).id};
+      _selected.removeWhere((id, _) => !_failedIds.contains(id));
+      _removing.removeWhere((id, _) => !_failedIds.contains(id));
+      _lastAdded = batch.added;
       _lastRemoved = batch.removed;
-      _note = _batchNote(batch.added, batch.removed.length);
-      _error = switch ((batch.failed.length, batch.limited.length)) {
-        (0, 0) => null,
-        (0, final limited) =>
-          'No room for ${_openings(limited)} on the free plan. '
-              'Premium keeps any number.',
-        (final failed, _) =>
-          'Couldn’t save ${_openings(failed)}. '
-              'They stay ticked: try again.',
-      };
+      _note = _batchNote(batch.added.length, batch.removed.length);
+      _error =
+          batch.failed.isEmpty
+              ? null
+              : 'Couldn’t save ${_openings(batch.failed.length)}. '
+                  'They stay ticked: try again.';
       _roomFull = false;
-      _rebuildInPlace();
+      _land(batch.now);
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        _saving = false;
+        // Nothing saved, or a change that came meanwhile.
+        _follow();
+      }
     }
   }
 
   /// Rebuilds the rows after a save changed the saved section on top,
   /// keeping the rows the reader was looking at where they were.
   void _rebuildInPlace() {
+    final before = _rows;
     final position = _scroll.hasClients ? _scroll.position : null;
+    final phone = _phoneSearch.currentContext != null;
+    final extent = phone ? _phoneRowExtent : _rowExtent;
+    final start = position == null ? 0.0 : _listStart(position, phone);
+    _rows = _buildRows();
+    // On a phone the board's own matches stand in for the tree.
     if (position == null ||
-        position.pixels <= 0 ||
-        _phoneSearch.currentContext != null) {
-      _rows = _buildRows();
+        before.isEmpty ||
+        position.pixels <= start ||
+        phone && _query.isEmpty && _phoneLine.canUndo) {
       return;
     }
-    final first = (position.pixels / _rowExtent).floor().clamp(
-      0,
-      _rows.length - 1,
-    );
-    final anchor = _rows[first].id;
-    _rows = _buildRows();
-    final now =
-        anchor == null ? -1 : _rows.indexWhere((row) => row.id == anchor);
-    if (now < 0 || now == first) return;
-    final double target = (position.pixels + (now - first) * _rowExtent).clamp(
-      0.0,
-      math.max(0.0, _rows.length * _rowExtent - position.viewportDimension),
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(target);
-    });
+    final first = ((position.pixels - start) / extent).floor();
+    // The first row in view that is still there: a section's label or a row
+    // of the saved section can go.
+    for (var i = first.clamp(0, before.length - 1); i < before.length; i++) {
+      final id = before[i].id;
+      final now = id == null ? -1 : _rows.indexWhere((row) => row.id == id);
+      if (now < 0) continue;
+      if (now == i) return;
+      final target = position.pixels + (now - i) * extent;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+      });
+      return;
+    }
   }
+
+  /// Where the rows start in the scroll view: under the phone's board and
+  /// search field, at the top otherwise.
+  double _listStart(ScrollPosition position, bool phone) =>
+      phone
+          ? position.maxScrollExtent +
+              position.viewportDimension -
+              _rows.length * _phoneRowExtent -
+              12
+          : 0.0;
 
   static String? _batchNote(int added, int removed) {
     final parts = [
@@ -921,31 +931,31 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
         .replaceFirst(RegExp(r'^1 opening removed$'), 'Opening removed');
   }
 
-  /// Puts back what the last save removed, as one more save.
-  Future<void> _undoRemove() async {
-    final save = widget.onSave;
-    final removed = _lastRemoved;
-    if (save == null || removed.isEmpty || _saving) return;
+  /// Takes the last save back, as one more save: what it added leaves, what
+  /// it removed returns.
+  Future<void> _undo() async {
+    if (!_canUndo || _saving) return;
+    final back = _lastRemoved;
+    final out = _lastAdded;
     setState(() {
       _saving = true;
       _changed();
     });
     try {
-      final batch = await save(removed, const []);
+      final batch = await widget.onSave(back, out);
       if (!mounted || batch == null) return;
-      _saved = batch.saved;
-      _savedIds = _idsOf(_saved);
-      _room = batch.room;
-      final back = removed.length - batch.failed.length - batch.limited.length;
-      _note = back <= 0 ? null : 'Restored ${_openings(back)}';
+      _note =
+          batch.removed.isEmpty && batch.added.isNotEmpty
+              ? 'Restored ${_openings(batch.added.length)}'
+              : _batchNote(batch.added.length, batch.removed.length);
       _error =
-          back == removed.length
-              ? null
-              : 'Couldn’t restore '
-                  '${_openings(removed.length - math.max(back, 0))}.';
-      _rebuildInPlace();
+          batch.failed.isEmpty ? null : 'Couldn’t undo that. Nothing changed.';
+      _land(batch.now);
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        _saving = false;
+        _follow();
+      }
     }
   }
 
@@ -1068,14 +1078,12 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    _editable && _saved.isNotEmpty
-                        ? 'Edit openings'
-                        : 'Add openings',
+                    _saved.isNotEmpty ? 'Edit openings' : 'Add openings',
                     style: RepertoireType.heading(context),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _editable && _saved.isNotEmpty
+                    _saved.isNotEmpty
                         ? 'Tick openings to add them, untick saved ones to '
                             'remove them. Shift-click ticks a range. The '
                             'picker stays open until you press Done.'
@@ -1107,7 +1115,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                   Row(
                     children: [
                       Expanded(child: _footerNote()),
-                      if (_editable && _pending) ...[
+                      if (_pending) ...[
                         DesktopDialogButton(
                           key: const ValueKey('repertoire-opening-clear'),
                           label: 'Clear',
@@ -1119,7 +1127,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                       DesktopDialogButton(
                         key: const ValueKey('repertoire-opening-close'),
                         // Unsaved ticks are dropped on the way out.
-                        label: !_editable || _pending ? 'Cancel' : 'Done',
+                        label: _pending ? 'Cancel' : 'Done',
                         onPress:
                             _saving ? null : () => Navigator.of(context).pop(),
                       ),
@@ -1247,13 +1255,13 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       return Row(
         children: [
           Flexible(child: RepertoireAddedNote(note)),
-          if (_lastRemoved.isNotEmpty) ...[
+          if (_canUndo) ...[
             const SizedBox(width: 8),
             DesktopDialogButton(
               key: const ValueKey('repertoire-opening-undo'),
               label: 'Undo',
               tone: DesktopDialogButtonTone.ghost,
-              onPress: _saving ? null : _undoRemove,
+              onPress: _saving ? null : _undo,
             ),
           ],
         ],
@@ -1318,6 +1326,11 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     final ticked = _ticked(suggestion);
     final removing = _isRemoving(suggestion);
     final status = _rowStatus(suggestion);
+    void tick() {
+      setState(() => _previewRow(row));
+      _tick(suggestion);
+    }
+
     // While searching, the rows that only lead to a match step back.
     final lead = !_searching || row.matched;
     return ExcludeFocus(
@@ -1359,35 +1372,39 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
                         )
                         : null,
               ),
-              const SizedBox(width: 4),
-              FCheckbox(
-                key: ValueKey('repertoire-opening-check-${suggestion.id}'),
-                value: ticked,
-                enabled: _canTick(suggestion),
-                semanticsLabel:
-                    !saved
-                        ? 'Select ${suggestion.fullTitle}'
-                        : _editable
-                        ? '${suggestion.fullTitle}, in Repertoire. '
-                            '${removing ? 'Keep' : 'Remove'} it'
-                        : '${suggestion.fullTitle}, in Repertoire',
-                onChange: (_) {
-                  setState(() => _previewRow(row));
-                  _tick(suggestion);
-                },
-                style:
-                    (style) =>
-                        style.copyWith(size: 16, childPadding: EdgeInsets.zero),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _label(
-                  row.label,
-                  lead: lead,
-                  saved: saved && !_editable,
-                  struck: removing,
+              // The gaps beside the box tick too: a near miss on a branch
+              // would fold it instead.
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: tick,
+                child: SizedBox(
+                  height: _rowExtent,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4, right: 10),
+                    child: Center(
+                      child: FCheckbox(
+                        key: ValueKey(
+                          'repertoire-opening-check-${suggestion.id}',
+                        ),
+                        value: ticked,
+                        semanticsLabel:
+                            saved
+                                ? '${suggestion.fullTitle}, in Repertoire. '
+                                    '${removing ? 'Keep' : 'Remove'} it'
+                                : 'Select ${suggestion.fullTitle}',
+                        onChange: (_) => tick(),
+                        style:
+                            (style) => style.copyWith(
+                              size: 16,
+                              childPadding: EdgeInsets.zero,
+                            ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
+              Expanded(child: _label(row.label, lead: lead, struck: removing)),
               if (status != null) ...[const SizedBox(width: 10), status],
               const SizedBox(width: 12),
               Text(
@@ -1434,15 +1451,10 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     return null;
   }
 
-  Widget _label(
-    String label, {
-    required bool lead,
-    required bool saved,
-    bool struck = false,
-  }) {
+  Widget _label(String label, {required bool lead, bool struck = false}) {
     final base = RepertoireType.body(context).copyWith(
       color:
-          lead && !saved && !struck
+          lead && !struck
               ? context.chessColors.foreground
               : context.chessColors.secondary,
       decoration: struck ? TextDecoration.lineThrough : null,

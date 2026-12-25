@@ -393,12 +393,14 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
   /// picker session costs one device write and one sync push however many
   /// openings it touched. Removals land first and free their slots; a free
   /// reader's adds stop at the limit and the rest are returned in
-  /// [RepertoireOpeningsEdit.limited]. When the write fails nothing changes
-  /// ([RepertoireOpeningsEdit.failed]).
+  /// [RepertoireOpeningsEdit.limited]. With [whole] a batch that does not fit
+  /// saves nothing at all, so a multi-add never stops half-way. When the
+  /// write fails nothing changes ([RepertoireOpeningsEdit.failed]).
   Future<RepertoireOpeningsEdit> applyEdits({
     List<OpeningSearchSelection> add = const [],
     Set<String> removeIds = const {},
     required bool premium,
+    bool whole = false,
   }) async {
     final removed = [
       for (final item in state.openings)
@@ -434,7 +436,7 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
       items.add(opening);
       added.add(opening);
     }
-    if (added.isEmpty && removed.isEmpty) {
+    if (added.isEmpty && removed.isEmpty || whole && limited.isNotEmpty) {
       return RepertoireOpeningsEdit(
         duplicates: duplicates,
         limited: limited,

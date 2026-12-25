@@ -11,6 +11,7 @@ import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 const _account = 'user-1';
 
@@ -63,6 +64,9 @@ class _FakeServer implements RepertoireSyncRemote {
   RepertoireSyncSettings? settings;
   bool unsupported = false;
   bool offline = false;
+
+  /// A row this server never takes; a request with it fails as a whole.
+  String? refusedKey;
   int pulls = 0;
   int pushes = 0;
   final _changes = StreamController<void>.broadcast();
@@ -94,6 +98,9 @@ class _FakeServer implements RepertoireSyncRemote {
   Future<void> pushEntries(List<RepertoireSyncEntry> rows) async {
     _check();
     pushes++;
+    if (rows.any((row) => row.entryKey == refusedKey)) {
+      throw const PostgrestException(message: 'refused', code: '23514');
+    }
     rows.forEach(store);
   }
 
@@ -280,6 +287,34 @@ void main() {
       device.readOpenings(_account).openings.map((opening) => opening.id),
       [_london.id],
     );
+  });
+
+  test('one row the server refuses holds back neither the others nor the '
+      'pull', () async {
+    device.save(_account, RepertoireState());
+    final sync = controller();
+    await sync.sync();
+
+    server.refusedKey = _french.id;
+    // Another device saved a line meanwhile.
+    server.store(
+      RepertoireSyncEntry.fromOpening(_london, now: clock, sortOrder: 0),
+    );
+    final added = [_najdorf, _french, _caro];
+    device.save(_account, RepertoireState(openings: added));
+    added.forEach(sync.openingSaved);
+    await sync.sync();
+
+    expect(
+      server.liveKeys(RepertoireEntryKind.opening),
+      unorderedEquals([_london.id, _najdorf.id, _caro.id]),
+    );
+    // Nothing is lost here, and the refused line is still to be sent.
+    expect(
+      device.readOpenings(_account).openings.map((opening) => opening.id),
+      unorderedEquals([_london.id, _najdorf.id, _french.id, _caro.id]),
+    );
+    expect(sync.ledger.dirtyEntries.single.entryKey, _french.id);
   });
 
   test(

@@ -52,14 +52,27 @@ import 'package:chessever/theme/app_theme.dart';
   return (fen: end.fen, moves: tokens, error: null);
 }
 
+/// A board's position, ready to save under the last named opening on its way.
+RepertoirePosition? boardRepertoirePosition(String fen, List<String> moves) {
+  final opening = (PhoneRepertoireLine()..load(moves, fen: fen)).label;
+  return RepertoirePosition.fromJson({
+    'fen': fen,
+    'moves': moves,
+    'title': opening?.hierarchyLabel ?? 'Saved position',
+  });
+}
+
 /// A position from an existing game stays fixed. From Repertoire the reader
 /// can play a line or paste moves or a FEN, then continue from that position.
+/// With [onSave] the dialog stays open for the next position: [isSaved] marks
+/// one that is in Repertoire already, and [onUndo] takes the last save back.
 Future<RepertoirePosition?> showRepertoirePositionDialog(
   BuildContext context, {
   String? fen,
   List<String> moves = const [],
-  String? suggestedTitle,
   Future<bool> Function(RepertoirePosition)? onSave,
+  required Future<bool> Function(String id) onUndo,
+  required bool Function(String id) isSaved,
 }) {
   final compact = isCompactWebLayout(context);
   return showDesktopDialog<RepertoirePosition>(
@@ -69,8 +82,9 @@ Future<RepertoirePosition?> showRepertoirePositionDialog(
           compact: compact,
           fen: fen,
           moves: moves,
-          suggestedTitle: suggestedTitle,
           onSave: onSave,
+          onUndo: onUndo,
+          isSaved: isSaved,
         ),
   );
 }
@@ -80,15 +94,17 @@ class _PositionDialog extends HookWidget {
     required this.compact,
     required this.fen,
     required this.moves,
-    required this.suggestedTitle,
     required this.onSave,
+    required this.onUndo,
+    required this.isSaved,
   });
 
   final bool compact;
   final String? fen;
   final List<String> moves;
-  final String? suggestedTitle;
   final Future<bool> Function(RepertoirePosition)? onSave;
+  final Future<bool> Function(String id) onUndo;
+  final bool Function(String id) isSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +113,7 @@ class _PositionDialog extends HookWidget {
       () => PhoneRepertoireLine()..load(moves, fen: fen),
     );
     final revision = useState(0);
-    final title = useTextEditingController(text: suggestedTitle ?? '');
+    final title = useTextEditingController();
     final input = useTextEditingController();
     final entering = useState(false);
     final error = useState<String?>(null);
@@ -105,9 +121,12 @@ class _PositionDialog extends HookWidget {
     final label = opening?.hierarchyLabel;
     final saving = useState(false);
     final added = useState(false);
+    final id = repertoirePositionKey(line.position.fen);
+    final saved = isSaved(id);
     final ready =
         !saving.value &&
         !added.value &&
+        !saved &&
         error.value == null &&
         (fixed || !line.atStart);
 
@@ -141,6 +160,35 @@ class _PositionDialog extends HookWidget {
         if (context.mounted) saving.value = false;
       }
     }
+
+    Future<void> undo() async {
+      if (saving.value) return;
+      saving.value = true;
+      try {
+        if (await onUndo(id) && context.mounted) added.value = false;
+      } finally {
+        if (context.mounted) saving.value = false;
+      }
+    }
+
+    final note =
+        added.value
+            ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Flexible(child: RepertoireAddedNote('Position added')),
+                const SizedBox(width: 8),
+                DesktopDialogButton(
+                  key: const ValueKey('repertoire-position-undo'),
+                  label: 'Undo',
+                  tone: DesktopDialogButtonTone.ghost,
+                  onPress: saving.value ? null : undo,
+                ),
+              ],
+            )
+            : saved && error.value == null
+            ? Text('In Repertoire', style: RepertoireType.count(context))
+            : null;
 
     void changed() {
       added.value = false;
@@ -277,10 +325,7 @@ class _PositionDialog extends HookWidget {
             Row(
               children: [
                 Expanded(
-                  child:
-                      added.value
-                          ? const RepertoireAddedNote('Position added')
-                          : const SizedBox.shrink(),
+                  child: Align(alignment: Alignment.centerLeft, child: note),
                 ),
                 DesktopDialogButton(
                   label: onSave == null ? 'Cancel' : 'Done',
@@ -311,8 +356,8 @@ class _PositionDialog extends HookWidget {
       onSave: ready ? save : null,
       onChanged: changed,
       note:
-          added.value
-              ? const Center(child: RepertoireAddedNote('Position added'))
+          note != null
+              ? Center(child: note)
               : Text(
                 'Games that reach it show up, live ones too.',
                 textAlign: TextAlign.center,

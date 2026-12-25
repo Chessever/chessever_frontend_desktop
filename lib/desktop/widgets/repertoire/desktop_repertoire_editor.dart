@@ -81,7 +81,11 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
 
   void _flip() {
     _boardFocus.requestFocus();
-    setState(() => _line.orientation = _line.orientation.opposite);
+    setState(
+      () =>
+          PhoneRepertoireLine.orientation =
+              PhoneRepertoireLine.orientation.opposite,
+    );
   }
 
   @override

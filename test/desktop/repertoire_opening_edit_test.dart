@@ -51,4 +51,47 @@ void main() {
       expect(c.read(myRepertoireProvider(_account)).openings, hasLength(4));
     },
   );
+
+  test('a multi-add saves all of its openings or none, and undoes', () async {
+    final prefs =
+        (await SharedPreferencesService.instance.ensureInitialized())!;
+    await prefs.clear();
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final notifier = c.read(myRepertoireProvider(_account).notifier);
+    List<String> saved() => [
+      for (final o in c.read(myRepertoireProvider(_account)).openings) o.id,
+    ];
+    final picks = [for (final n in _roots.take(6)) n.suggestion.selection];
+    final ids = [for (final s in picks) RepertoireOpening(s).id];
+    await notifier.applyEdits(add: [picks[0]], premium: false, whole: true);
+
+    // Four more do not fit beside one; the removal in the batch waits too.
+    final over = await notifier.applyEdits(
+      add: picks.sublist(1),
+      removeIds: {ids[0]},
+      premium: false,
+      whole: true,
+    );
+    expect(over.limited, isNotEmpty);
+    expect(over.added, isEmpty);
+    expect(saved(), [ids[0]]);
+
+    // What fits is saved; one saved meanwhile is not saved twice.
+    final fits = await notifier.applyEdits(
+      add: picks.take(4).toList(),
+      premium: false,
+      whole: true,
+    );
+    expect(fits.duplicates, 1);
+    expect(saved(), ids.take(4));
+
+    // Undo takes out what that batch added and nothing else.
+    await notifier.applyEdits(
+      removeIds: {for (final o in fits.added) o.id},
+      premium: false,
+      whole: true,
+    );
+    expect(saved(), [ids[0]]);
+  });
 }

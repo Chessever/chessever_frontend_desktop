@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -131,17 +131,31 @@ Future<String?> addRepertoireOpening(
     for (final opening in ref.read(myRepertoireProvider(scope)).openings)
       opening.id,
   };
-  List<OpeningSearchSelection> saved() => [
-    for (final opening in ref.read(myRepertoireProvider(scope)).openings)
-      opening.selection,
+  final container = ProviderScope.containerOf(context, listen: false);
+  RepertoireRoom now() {
+    final openings = container.read(myRepertoireProvider(scope)).openings;
+    final positions = container.read(repertoirePositionsProvider(scope));
+    return (
+      saved: [for (final opening in openings) opening.selection],
+      room:
+          container.read(subscriptionProvider).isSubscribed
+              ? null
+              : (freeRepertoireEntries - openings.length - positions.length)
+                  .clamp(0, freeRepertoireEntries),
+    );
+  }
+
+  // The picker follows the account while it is open: an entry saved on
+  // another device reads as saved here and takes its free slot at once.
+  final live = ValueNotifier(now());
+  final following = [
+    for (final provider in <ProviderListenable<Object?>>[
+      myRepertoireProvider(scope),
+      repertoirePositionsProvider(scope),
+      subscriptionProvider,
+    ])
+      container.listen(provider, (_, _) => live.value = now()),
   ];
-  int? room() =>
-      _subscribed(ref)
-          ? null
-          : (freeRepertoireEntries -
-                  ref.read(myRepertoireProvider(scope)).openings.length -
-                  ref.read(repertoirePositionsProvider(scope)).length)
-              .clamp(0, freeRepertoireEntries);
 
   // A removal that empties the repertoire takes the star with it; the next
   // add in the same session gives it back, as Undo does on the page.
@@ -161,8 +175,19 @@ Future<String?> addRepertoireOpening(
             for (final selection in remove) RepertoireOpening(selection).id,
           },
           premium: _subscribed(ref),
+          whole: true,
         );
     if (!context.mounted || repertoireScope(ref) != scope) return null;
+    if (edit.limited.isNotEmpty) {
+      // More than the free plan has room for: nothing was saved, the ticks
+      // stay. With Premium now on, the same batch goes through.
+      await ref.read(repertoirePremiumPromptProvider)(
+        context,
+        RepertoirePremiumAsk.entries,
+      );
+      if (!context.mounted || !_subscribed(ref)) return null;
+      return save(add, remove);
+    }
     final starNow = ref.read(provider).star;
     if (starNow == RepertoireStarChoice.off &&
         starBefore != RepertoireStarChoice.off) {
@@ -176,29 +201,22 @@ Future<String?> addRepertoireOpening(
     if (edit.added.isNotEmpty) {
       WebEvent.repertoireSave.track(WebPlacement.library);
     }
-    if (edit.limited.isNotEmpty && context.mounted) {
-      await ref.read(repertoirePremiumPromptProvider)(
-        context,
-        RepertoirePremiumAsk.entries,
-      );
-    }
     if (!context.mounted || repertoireScope(ref) != scope) return null;
     return (
-      added: edit.added.length,
+      added: [for (final opening in edit.added) opening.selection],
       removed: [for (final opening in edit.removed) opening.selection],
-      saved: saved(),
-      room: room(),
+      now: now(),
       failed: edit.failed ? [...add, ...remove] : edit.unavailable,
-      limited: edit.limited,
     );
   }
 
-  await showRepertoireOpeningPicker(
-    context,
-    saved: saved(),
-    room: room(),
-    onSave: save,
-  );
+  try {
+    await showRepertoireOpeningPicker(context, live: live, onSave: save);
+  } finally {
+    for (final subscription in following) {
+      subscription.close();
+    }
+  }
   if (!context.mounted || repertoireScope(ref) != scope) return null;
   // Back on the page: one summary of what the session added (net of
   // anything removed again), with the way to its games when the page
@@ -219,17 +237,29 @@ Future<String?> addRepertoireOpening(
   return added.last;
 }
 
-/// Names and saves a position: [fen] and [moves] from a board, or typed in
-/// the dialog when null. Resolves to the saved position's id, or null.
+/// The saved position a board stands on, or null when it is not saved.
+RepertoirePosition? savedRepertoirePosition(WidgetRef ref, String fen) {
+  final key = repertoireKeyOfFen(fen);
+  return ref
+      .read(repertoirePositionsProvider(repertoireScope(ref)))
+      .where((position) => position.id == key)
+      .firstOrNull;
+}
+
+/// Saves a position: [fen] and [moves] from a board, or played and typed in
+/// the dialog when null. With [name] false a board's position is saved at
+/// once under its opening's name, so the reader stays on the board and adds
+/// the next one. Resolves to the saved position's id, or null.
 Future<String?> addRepertoirePosition(
   BuildContext context,
   WidgetRef ref, {
   String? fen,
   List<String> moves = const [],
-  String? suggestedTitle,
+  bool name = true,
   ValueChanged<String>? onSeeGames,
 }) async {
   final scope = repertoireScope(ref);
+  final container = ProviderScope.containerOf(context, listen: false);
   // A line typed or played in the dialog keeps the dialog open between
   // saves; a position from a board is one save.
   final keepOpen = fen == null;
@@ -240,17 +270,20 @@ Future<String?> addRepertoirePosition(
     );
     return null;
   }
-  if (fen != null) {
-    final key = repertoireKeyOfFen(fen);
-    if (ref
-        .read(repertoirePositionsProvider(scope))
-        .any((position) => position.id == key)) {
-      showDesktopToast(context, 'That position is already in your repertoire.');
-      return null;
-    }
+  if (fen != null && savedRepertoirePosition(ref, fen) != null) {
+    showDesktopToast(context, 'That position is already in your repertoire.');
+    return null;
   }
-  String? lastId;
-  var sessionAdded = 0;
+  // What this session saved and did not undo, in order.
+  final added = <String>[];
+  Future<bool> undo(String id) async {
+    final removed = await container
+        .read(repertoirePositionsProvider(scope).notifier)
+        .remove(id);
+    if (removed) added.remove(id);
+    return removed;
+  }
+
   Future<bool> save(RepertoirePosition position) async {
     if (!context.mounted || repertoireScope(ref) != scope) return false;
     final result = await ref
@@ -264,12 +297,14 @@ Future<String?> addRepertoirePosition(
           showDesktopToast(
             context,
             'Position added to Repertoire',
-            actionLabel: onSeeGames == null ? null : 'See games',
-            onAction: onSeeGames == null ? null : () => onSeeGames(position.id),
+            // Short: the toast lies over the board's move buttons, which
+            // the reader needs for the next position.
+            duration: const Duration(seconds: 4),
+            actionLabel: 'Undo',
+            onAction: () => unawaited(undo(position.id)),
           );
         }
-        lastId = position.id;
-        sessionAdded++;
+        added.add(position.id);
         return true;
       case PositionSave.duplicate:
         showDesktopToast(
@@ -291,32 +326,35 @@ Future<String?> addRepertoirePosition(
     return false;
   }
 
-  final position = await showRepertoirePositionDialog(
-    context,
-    fen: fen,
-    moves: moves,
-    suggestedTitle: suggestedTitle,
-    onSave: keepOpen ? save : null,
-  );
+  final position =
+      fen != null && !name
+          ? boardRepertoirePosition(fen, moves)
+          : await showRepertoirePositionDialog(
+            context,
+            fen: fen,
+            moves: moves,
+            onSave: keepOpen ? save : null,
+            onUndo: undo,
+            isSaved:
+                (id) => container
+                    .read(repertoirePositionsProvider(scope))
+                    .any((position) => position.id == id),
+          );
   if (position != null) await save(position);
   // Back on the page after a session of saves: one summary, with the way
   // to the last position's games when the page offers one.
-  final id = lastId;
-  if (keepOpen &&
-      sessionAdded > 0 &&
-      onSeeGames != null &&
-      context.mounted &&
-      id != null) {
+  final id = added.lastOrNull;
+  if (keepOpen && onSeeGames != null && context.mounted && id != null) {
     showDesktopToast(
       context,
-      sessionAdded == 1
+      added.length == 1
           ? 'Position added to Repertoire'
-          : '$sessionAdded positions added to Repertoire',
+          : '${added.length} positions added to Repertoire',
       actionLabel: 'See games',
       onAction: () => onSeeGames(id),
     );
   }
-  return lastId;
+  return id;
 }
 
 /// Removes an opening at once; the toast's Undo saves it again through the

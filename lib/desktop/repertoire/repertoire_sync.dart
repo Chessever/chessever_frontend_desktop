@@ -408,12 +408,33 @@ class RepertoireSyncController implements RepertoireLocalChanges {
     final rows = _ledger.dirtyEntries;
     final settings = _ledger.dirtySettings;
     if (rows.isEmpty && settings == null) return;
-    await _remote.pushEntries(rows);
+    var sent = rows;
+    try {
+      await _remote.pushEntries(rows);
+    } on PostgrestException catch (error) {
+      if (!_refused(error)) rethrow;
+      // One row the server will not take fails the whole request. Send them
+      // one by one, so it cannot hold back the others or the pull after it.
+      sent = [];
+      for (final row in rows) {
+        try {
+          await _remote.pushEntries([row]);
+          sent.add(row);
+        } on PostgrestException catch (error) {
+          if (!_refused(error)) rethrow;
+        }
+      }
+    }
     if (settings != null) await _remote.pushSettings(settings);
     if (_disposed) return;
-    _ledger = _ledger.markPushed(rows, settings);
+    _ledger = _ledger.markPushed(sent, settings);
     _save();
   }
+
+  /// Whether the server refused the content of a row (SQLSTATE classes 22
+  /// and 23), rather than the request.
+  static bool _refused(PostgrestException error) =>
+      RegExp(r'^2[23]\w{3}$').hasMatch(error.code ?? '');
 
   Future<void> _pull() async {
     final remote = await _remote.pull();

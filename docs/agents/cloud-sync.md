@@ -61,6 +61,11 @@ server derives from the synced rows.
   entries and drops nothing. An account that was here before does not look
   again: what a visitor picked on the website's Repertoire page is added by
   `keepVisitorOpenings`, within the account's limit.
+- Adding several: the opening picker's batch passes `whole` to `applyEdits`,
+  so a batch over the free limit saves nothing and asks for Premium first. The
+  picker follows the account while it is open. A row the server refuses is
+  skipped in the push and stays dirty; the other rows and the pull go on.
+- Entries hold no colour (White or Black), here or on the phone.
 - Premium: every Repertoire game is Premium (`repertoireUnionGamesOpen`,
   `repertoireEntryGamesOpen`), including a repertoire of positions only. A
   free reader sees the locked note before any game, and a link naming an
