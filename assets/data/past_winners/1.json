@@ -249,6 +249,33 @@
 {"year":1949,"city":"Łódź","winners":[{"name":"Róża Herman","fed":"POL"}]},
 {"year":1937,"city":"Warsaw","winners":[{"name":"Regina Gerlecka","fed":"POL"}]},
 {"year":1935,"city":"Warsaw","winners":[{"name":"Regina Gerlecka","fed":"POL"}]}
+]},
+"wteam":{"name":"World Team Championship","editions":[
+{"year":2022,"city":"Jerusalem","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Uzbekistan"},
+{"year":2019,"city":"Astana","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"England"},
+{"year":2017,"city":"Khanty-Mansiysk","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Russia"},
+{"year":2015,"city":"Tsaghkadzor","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Ukraine"},
+{"year":2013,"city":"Antalya","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"China"},
+{"year":2011,"city":"Ningbo","teams":[{"name":"Armenia","fed":"ARM"}],"runnerUp":"China"},
+{"year":2010,"city":"Bursa","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"United States","note":"The 2009 edition, played in January 2010"},
+{"year":2005,"city":"Beersheba","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"China"},
+{"year":2001,"city":"Yerevan","teams":[{"name":"Ukraine","fed":"UKR"}],"runnerUp":"Russia"},
+{"year":1997,"city":"Lucerne","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"United States"},
+{"year":1993,"city":"Lucerne","teams":[{"name":"United States","fed":"USA"}],"runnerUp":"Ukraine"},
+{"year":1989,"city":"Lucerne","teams":[{"name":"Soviet Union","fed":"URS"}],"runnerUp":"Yugoslavia"},
+{"year":1985,"city":"Lucerne","teams":[{"name":"Soviet Union","fed":"URS"}],"runnerUp":"Hungary"}
+]},
+"wteamw":{"name":"Women's World Team Championship","editions":[
+{"year":2025,"city":"Linares","teams":[{"name":"FIDE","fed":"FID"}],"runnerUp":"Azerbaijan","note":"Russian players under the FIDE flag"},
+{"year":2023,"city":"Bydgoszcz","teams":[{"name":"Georgia","fed":"GEO"}],"runnerUp":"Kazakhstan"},
+{"year":2021,"city":"Sitges","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"India","note":"Played under the name of the Chess Federation of Russia"},
+{"year":2019,"city":"Astana","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Russia"},
+{"year":2017,"city":"Khanty-Mansiysk","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"China"},
+{"year":2015,"city":"Chengdu","teams":[{"name":"Georgia","fed":"GEO"}],"runnerUp":"Russia"},
+{"year":2013,"city":"Astana","teams":[{"name":"Ukraine","fed":"UKR"}],"runnerUp":"China"},
+{"year":2011,"city":"Mardin","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Russia"},
+{"year":2009,"city":"Ningbo","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Russia"},
+{"year":2007,"city":"Yekaterinburg","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Russia"}
 ]}
 },
 "players":{
