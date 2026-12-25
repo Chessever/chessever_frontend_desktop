@@ -9,13 +9,14 @@ About shows who won a recurring event before. When About opens, `lib/utils/past_
 | `series.tsv` | the name of each series |
 | `events.json` | which event names show which series |
 | `own.tsv` | winners from our own final standings, made by `own.py`; a name or FIDE id corrected by hand is kept |
+| `weekly.tsv` | Titled Tuesday and Freestyle Friday, from our archive of the official results, made by `weekly.py` |
 | `own_names.tsv` | the event names of those series |
 
 After a change run `python3 tool/past_winners/build.py`, then `flutter test test/desktop/past_winners_test.dart`. The website has it after its next deploy; desktop with its next release.
 
 ## Adding a winner
 
-- Add the row only after the official result, with its source. Several winners are separated by `; `, a country is `team:India`, a club is `club:SC Viernheim (GER)`. A row with only one source gets `one-source` among its sources: it stays in the table and is not shown.
+- Add the row only after the official result, with its source. Several winners are separated by `; `, a country is `team:India`, a club is `club:SC Viernheim (GER)`. A row with only one source gets `one-source` among its sources: it stays in the table and is not shown. A series with such rows counts no titles.
 - Give the full `end` date. A title shows on its own last day, before the rest of the event is over; without a full date it waits for the whole event.
 - `key` starts with the year the edition is named after, which must be the year the event starts in.
 - A new winner also needs a row in `people.tsv`. Check the FIDE id against the player, not only the name.

@@ -28,6 +28,7 @@ void main() {
       'Tata Steel Chess 2026 – Challengers': 'tata-steel',
       'Speed Chess Championship 2026 (XI)': 'speed-chess',
       'Grenke Freestyle Chess Open 2026': 'grenke',
+      'Titled Tuesday Blitz, August 25 2026': 'titled-tuesday',
       'Tata Steel India Rapid & Blitz 2026': 'tata-steel-india',
       'Tata Steel Chess India 2027': 'tata-steel-india',
       'Norway Chess 2026': 'norway-chess',
@@ -42,6 +43,8 @@ void main() {
           'russian-championship',
       'President Cup 2026 · Tashkent': 'president-cup',
       'German Schachbundesliga 2026/27': 'german-bundesliga',
+      '1. Bundesliga Austria 2026/2027': 'austrian-bundesliga',
+      'European Chess Club Cup 2026 — Open and Women': 'european-club-cup',
       '25th European Women\'s Chess Championship 2026': 'european-women',
     };
     for (final MapEntry(key: name, value: rule) in events.entries) {
@@ -71,9 +74,9 @@ void main() {
       "2026 President's Cup: National College Chess Championship",
       'Vugar Gashimov Open 2026',
       'American Cup 2026 | Blitz',
-      '1. Bundesliga Austria 2026/2027',
       "German Women's Bundesliga 2026/27 (1. Frauenbundesliga)",
       '2. Bundesliga Nord',
+      'Freestyle Friday Finals',
       '5th IPCA European Individual Chess Championship 2025',
       'European Team Chess Championship 2025',
       'Aeroflot Open 2026 (Legends)',

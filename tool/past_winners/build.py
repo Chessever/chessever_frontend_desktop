@@ -8,6 +8,7 @@ editions.tsv  one row per edition: who won, runner-up, score, sources
 people.tsv    which player a winner is: FIDE id, flag, page, photo
 series.tsv    the title of each series
 events.json   which event names show which series
+weekly.tsv    weekly online events, from our archive of official results (weekly.py)
 own.tsv       winners from our own final standings (own.py), own_names.tsv their events
 """
 import csv
@@ -33,11 +34,15 @@ TEAMS = {
 }
 # The month a series without exact dates is played in, for the winner's flag.
 MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'hastings': 12, 'tata': 1}
+# Leagues that start in one year and end in the next.
+SEASONS = {'fncl', 'meester', 'extracz', 'buliat'}
 # Notes that explain the data, not the result.
 DULL = re.compile(r"edition$|^City of|Sources differ|organiser's list")
 
 
-ACCENTS = str.maketrans('áàâäãåéèêëíïóôöõøúüçčñńšșžł', 'aaaaaaeeeeiiooooouuccnnsszl')
+ACCENTS = {ord(letter): plain for plain, letters in {
+    'a': 'áàâäãåāăą', 'c': 'çčćĉ', 'd': 'ďđð', 'e': 'éèêëēėęě', 'g': 'ğģ', 'i': 'íìîïīįı', 'k': 'ķ', 'l': 'łļľ', 'n': 'ñńňņ', 'o': 'óòôöõøőō', 'r': 'řŕ', 's': 'šșşś', 't': 'țţť', 'u': 'úùûüūůűų', 'y': 'ýÿ', 'z': 'žżź',
+}.items() for letter in letters}
 
 
 def normalize(name):
@@ -67,10 +72,11 @@ def flag(person, when):
 
 def build():
     people = {row['name']: row for row in table('people.tsv')}
-    editions, used = {}, set()
+    editions, used, partial = {}, set(), set()
     for row in table('editions.tsv'):
         # Kept in the table until a second source confirms it.
         if 'one-source' in row['sources'].split('+'):
+            partial.add(row['series'])
             continue
         year = int(re.match(r'\d{4}', row['key']).group())
         start = row['start'] if '-' in row['start'] else f"{year}-{MONTH.get(row['series'], 7):02}"
@@ -95,9 +101,12 @@ def build():
                 item['winners'].append({'name': name, 'fed': fed} if fed else {'name': name})
         for source, target in (('runner_up', 'runnerUp'), ('score', 'score')):
             if row[source] not in ('', 'N/A'):
-                item[target] = row[source]
+                item[target] = re.sub(r'\b(?:team|club):([^;]+?)(?: \([A-Z]{3}\))?(?=;|$)', r'\1', row[source])
         if row['note'] and not DULL.search(row['note']):
             item['note'] = row['note']
+        if row['series'] in SEASONS:
+            season = f'Season {year}/{(year + 1) % 100:02}'
+            item['note'] = f"{season}. {item['note']}" if 'note' in item else season
         # Lets a title show before the rest of its event is over.
         if year >= 2026 and len(row['end']) == 10:
             item['end'] = row['end']
@@ -128,6 +137,19 @@ def build():
         editions.setdefault(row['series'], []).append((row['end'], row['start'], item))
         names[row['series']] = row['name']
     rules = json.loads((HERE / 'events.json').read_text(encoding='utf-8'))['events']
+    for row in table('weekly.tsv'):
+        name = known.get(row['fide_id']) or row['name']
+        if name not in people:
+            people[name] = {'profile_name': row['profile_name'], 'title': row['title'], 'fide_id': row['fide_id'],
+                            'memorial_id': '', 'memorial_route': '', 'photo': 'fide' if row['photo'] == 'fide' else ''}
+        used.add(name)
+        day = date.fromisoformat(row['date'])
+        item = {'year': day.year, 'label': f'{day:%b} {day.day}', 'end': row['date'],
+                'winners': [{'name': name, **({'fed': row['federation']} if row['federation'] else {})}]}
+        if row['runner_up']:
+            item['runnerUp'] = row['runner_up']
+        editions.setdefault(row['series'], []).append((row['date'], row['date'], item))
+        own.add(row['series'])
     spoken = {}
     for row in table('own_names.tsv'):
         spoken.setdefault(row['series'], set()).add(normalize(row['name']))
@@ -151,6 +173,8 @@ def build():
         id: {
             'name': names[id],
             **({'own': True} if id in own else {}),
+            # Rows are missing, so titles cannot be counted.
+            **({'partial': True} if id in partial else {}),
             'editions': [item for _, _, item in sorted(rows, key=lambda row: (row[2]['year'], row[0], row[1]), reverse=True)],
         }
         for id, rows in sorted(editions.items())
