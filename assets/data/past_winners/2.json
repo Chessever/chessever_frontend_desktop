@@ -63,7 +63,7 @@
 "fncl":{"name":"Four Nations Chess League (4NCL)","editions":[
 {"year":2025,"teams":[{"name":"Wood Green","fed":"ENG"}],"note":"Season 2025/26"},
 {"year":2024,"teams":[{"name":"Manx Liberty","fed":"IOM"}],"note":"Season 2024/25"},
-{"year":2023,"teams":[{"name":"Wood Green","fed":"ENG"}],"runnerUp":"club:Manx Liberty (IOM)","note":"Season 2023/24. Manx Liberty and The Sharks had the same match points, Wood Green won on game points"},
+{"year":2023,"teams":[{"name":"Wood Green","fed":"ENG"}],"runnerUp":"Manx Liberty","note":"Season 2023/24. Manx Liberty and The Sharks had the same match points, Wood Green won on game points"},
 {"year":2022,"teams":[{"name":"Manx Liberty","fed":"IOM"}],"note":"Season 2022/23"},
 {"year":2021,"teams":[{"name":"Manx Liberty","fed":"IOM"}],"note":"Season 2021/22"},
 {"year":2018,"teams":[{"name":"Guildford","fed":"ENG"}],"note":"Season 2018/19"},

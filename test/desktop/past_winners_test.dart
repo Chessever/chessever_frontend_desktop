@@ -43,6 +43,7 @@ void main() {
           'russian-championship',
       'President Cup 2026 · Tashkent': 'president-cup',
       'German Schachbundesliga 2026/27': 'german-bundesliga',
+      '1. Bundesliga Austria 2026/2027': 'austrian-bundesliga',
       'European Chess Club Cup 2026 — Open and Women': 'european-club-cup',
       '25th European Women\'s Chess Championship 2026': 'european-women',
     };
@@ -73,7 +74,6 @@ void main() {
       "2026 President's Cup: National College Chess Championship",
       'Vugar Gashimov Open 2026',
       'American Cup 2026 | Blitz',
-      '1. Bundesliga Austria 2026/2027',
       "German Women's Bundesliga 2026/27 (1. Frauenbundesliga)",
       '2. Bundesliga Nord',
       'Freestyle Friday Finals',

@@ -101,7 +101,7 @@ def build():
                 item['winners'].append({'name': name, 'fed': fed} if fed else {'name': name})
         for source, target in (('runner_up', 'runnerUp'), ('score', 'score')):
             if row[source] not in ('', 'N/A'):
-                item[target] = row[source]
+                item[target] = re.sub(r'\b(?:team|club):([^;]+?)(?: \([A-Z]{3}\))?(?=;|$)', r'\1', row[source])
         if row['note'] and not DULL.search(row['note']):
             item['note'] = row['note']
         if row['series'] in SEASONS:

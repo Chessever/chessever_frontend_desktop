@@ -81,7 +81,7 @@
 {"year":2000,"teams":[{"name":"Polonia Warszawa","fed":"POL"}]},
 {"year":1999,"teams":[{"name":"Polonia Warszawa","fed":"POL"}]},
 {"year":1998,"teams":[{"name":"Stilon Gorzów Wielkopolski","fed":"POL"}]},
-{"year":1997,"teams":[{"name":"Stilon Gorzów Wielkopolski","fed":"POL"}],"runnerUp":"club:Polonia Warszawa (POL)","note":"Polonia Warszawa had the same points, Stilon Gorzów won on tie-break"},
+{"year":1997,"teams":[{"name":"Stilon Gorzów Wielkopolski","fed":"POL"}],"runnerUp":"Polonia Warszawa","note":"Polonia Warszawa had the same points, Stilon Gorzów won on tie-break"},
 {"year":1996,"teams":[{"name":"Polonia Warszawa","fed":"POL"}]},
 {"year":1995,"teams":[{"name":"Stilon Gorzów Wielkopolski","fed":"POL"}]},
 {"year":1994,"teams":[{"name":"Stilon Gorzów Wielkopolski","fed":"POL"}]},
