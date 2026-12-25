@@ -2,6 +2,7 @@ name	profile_name	title	fide_id	federation	federation_history	memorial_id	memori
 Abhijeet Gupta	Gupta, Abhijeet	GM	5010608	IND				fide
 Adele Rivero				USA				
 Adelkis Remón				CUB				
+Adhiban Baskaran	Adhiban, B.	GM	5018471	IND				fide
 Akiba Rubinstein				POL				
 Albéric O'Kelly de Galway	O'Kelly de Galway, Albéric	GM		BEL		memorial:memorial-1a0785b238ab83a5	memorial-1a0785b238ab83a5	memorial
 Aleksandar Matanović	Matanović, Aleksandar	GM	900230	SRB		900230	900230	memorial
@@ -52,6 +53,7 @@ Andrei Sokolov	Sokolov, Andrei	GM	627089	FRA	1992-07:RUS 2001-07:FRA			fide
 Andrei Volokitin	Volokitin, Andrei	GM	14107090	UKR				fide
 Andrey Esipenko	Esipenko, Andrey	GM	24175439	RUS	2015-02:RUS 2022-03:FID 2024-06:RUS 2024-07:FID 2025-04:RUS 2026-12:FID			fide
 Andrzej Filipowicz	Filipowicz, Andrzej	IM	1100491	POL				fide
+Andy Woodward	Woodward, Andy	GM	30953499	USA				
 Anish Giri	Giri, Anish	GM	24116068	NED				fide
 Anjelina Belakovskaia	Belakovskaia, Anjelina	WGM	2008599	USA	1992-07:UKR 1994-01:USA			fide
 Anna Akhsharumova	Akhsharumova, Anna	WGM	2000784	USA	1986-07:ISR 1987-01:USA			
@@ -65,6 +67,7 @@ Antonio Medina				ESP
 Aravindh Chithambaram	Aravindh, Chithambaram VR.	GM	5072786	IND				fide
 Arghyadip Das	Das, Arghyadip	IM	5003610	IND				fide
 Arjun Erigaisi	Erigaisi Arjun	GM	35009192	IND				fide
+Arkadij Naiditsch	Naiditsch, Arkadij	GM	4650891	BUL	1999-01:GER 2015-07:AZE 2024-05:BUL			fide
 Arnold Denker	Denker, Arnold	GM		USA		2002264	2002264	memorial
 Arnold van den Hoek				NED				
 Arseniy Nesterov	Nesterov, Arseniy	GM	24198455	FID	2019-10:RUS 2022-04:FID 2022-12:RUS 2023-02:FID			fide
@@ -72,6 +75,7 @@ Arthur Bisguier	Bisguier, Arthur	GM		USA		2001098	2001098	memorial
 Arthur Wijnans				NED				
 Artur Frolov	Frolov, Artur	IM	14100134	UKR				fide
 Artur Yusupov	Jussupow, Artur	GM	4618777	GER	1992-07:RUS 1993-01:GER			fide
+Aswath S	Aswath, S	GM	46694919	IND				fide
 Awonder Liang	Liang, Awonder	GM	2056437	USA				fide
 Baadur Jobava	Jobava, Baadur	GM	13601520	GEO				fide
 Baira Kovanova	Kovanova, Baira	WGM	4164083	RUS				fide
@@ -93,9 +97,11 @@ Carlos Garcia Palermo	Garcia Palermo, Carlos Horacio	GM	110124	ITA	1984-07:ARG		
 Conel Hugh O'Donel Alexander				ENG				
 Conor Murphy	Murphy, Conor E	IM	421669	IRL				fide
 Curt Hansen	Hansen, Curt	GM	1400010	DEN				fide
+Daniel Fridman	Fridman, Daniel	GM	11600454	GER				fide
 Daniel Gormally	Gormally, Daniel W	GM	406465	ENG				fide
 Daniel Yanofsky	Yanofsky, Daniel	GM		CAN		2600080	2600080	memorial
 Daniil Dubov	Dubov, Daniil	GM	24126055	RUS				fide
+David Antón Guijarro	Anton Guijarro, David	GM	2285525	ESP				fide
 David Bronstein	Bronstein, David	GM		RUS		4101359	4101359	memorial
 David Howell	Howell, David W L	GM	410608	ENG				fide
 David Navara	Navara, David	GM	309095	CZE				fide
@@ -111,8 +117,8 @@ Eduardas Rozentalis	Rozentalis, Eduardas	GM	12800023	LTU				fide
 Efim Geller	Geller, Efim	GM		RUS		4100581	4100581	memorial
 Ekaterina Korbut	Korbut, Ekaterina	IM	4144228	RUS				fide
 Ekaterina Kovalevskaya	Kovalevskaya, Ekaterina	IM	4116704	RUS				fide
-Elena Akhmilovskaya				GEO				
-Elena Donaldson				USA				
+Elena Akhmilovskaya				USA	1980-01:GEO 1989-01:USA			
+Elina Danielian	Danielian, Elina	GM	13300210	ARM				fide
 Elina Groberman	Groberman, Elina	WIM	2014718	USA				
 Elisaveta Bykova				RUS				
 Emanuel Lasker				GER				
@@ -176,6 +182,7 @@ Irina Levitina	Levitina, Irina	WGM	2005956	USA				fide
 Irina Slavina Turova	Turova, Irina	IM	4120876	RUS				fide
 Ivan Cheparinov	Cheparinov, Ivan	GM	2905540	BUL	2001-04:BUL 2017-10:FID 2018-07:GEO 2020-10:BUL			fide
 Ivan Sokolov	Sokolov, Ivan	GM	14400030	NED	1993-01:BIH 2002-07:NED 2009-04:BIH 2011-01:NED			fide
+Ivan Šarić	Saric, Ivan	GM	14508150	CRO				fide
 Iván Morovic	Morovic Fernandez, Ivan	GM	3405400	CHI				fide
 Jaime Santos Latasa	Santos Latasa, Jaime	GM	2293307	ESP				fide
 Jakhongir Vakhidov	Vakhidov, Jakhongir	GM	14201801	UZB				fide
@@ -203,7 +210,7 @@ Joël Lautier	Lautier, Joel	GM	600016	FRA				fide
 Ju Wenjun	Ju, Wenjun	GM	8603006	CHN				fide
 Judit Polgar	Polgar, Judit	GM	700070	HUN				fide
 Julia Demina	Demina, Julia	WGM	4105621	RUS		4105621	4105621	fide
-Julio Granda Zúñiga	Granda Zuniga, Julio E	GM	3800024	PER				fide
+Julio Granda	Granda Zuniga, Julio E	GM	3800024	PER				fide
 Justin Sarkar	Sarkar, Justin	IM	2010011	USA				
 József Pintér	Pinter, Jozsef	GM	700045	HUN				fide
 Kacper Piorun	Piorun, Kacper	GM	1130420	POL				fide
@@ -222,6 +229,7 @@ Laurent Fressinet	Fressinet, Laurent	GM	608742	FRA				fide
 Le Quang Liem	Le, Quang Liem	GM	12401137	VIE				fide
 Lei Tingjie	Lei, Tingjie	GM	8605114	CHN				fide
 Leinier Domínguez	Dominguez Perez, Leinier	GM	3503240	USA	1998-07:CUB 2018-12:USA			fide
+Leon Luke Mendonca	Mendonca, Leon Luke	GM	35028561	IND				fide
 Leonid Stein	Stein, Leonid	GM		UKR		memorial:memorial-664b674b118b6598	memorial-664b674b118b6598	memorial
 Leonid Yudasin	Yudasin, Leonid	GM	2802341	ISR	1992-07:RUS 1993-07:ISR			fide
 Lev Alburt	Alburt, Lev	GM	2000156	USA				fide
@@ -255,6 +263,7 @@ Mark Tseitlin	Tseitlin, Mark D.	GM	2800128	ISR		2800128	2800128	fide
 Martin Petrov	Petrov, Martin	GM	2911086	BUL				fide
 Mary Bain				USA				
 Matthew Sadler	Sadler, Matthew D	GM	400173	ENG				fide
+Matthias Blübaum	Bluebaum, Matthias	GM	24651516	GER				fide
 Max Euwe	Euwe, Max	GM		NED		memorial:memorial-8a74cc0e99090b2a	memorial-8a74cc0e99090b2a	memorial
 Maxime Vachier-Lagrave	Vachier-Lagrave, Maxime	GM	623539	FRA				fide
 Merab Gagunashvili	Gagunashvili, Merab	GM	13601652	GEO				fide
@@ -267,6 +276,7 @@ Mikheil Mchedlishvili	Mchedlishvili, Mikheil	GM	13600966	GEO				fide
 Milan Vidmar				SLO				
 Mladen Palac	Palac, Mladen	GM	14500116	CRO				fide
 Mona May Karff				USA				
+Mukhammadzokhid Suyarov	Suyarov, Mukhammadzokhid	GM	14210495	UZB				
 Mukhiddin Madaminov	Madaminov, Mukhiddin	GM	14210703	UZB				fide
 Murray Chandler	Chandler, Murray G	GM	400050	NZL	1981-07:NZL 1982-07:ENG			fide
 Nadezhda Kosintseva	Kosintseva, Nadezhda	GM	4134974	RUS				fide
@@ -349,6 +359,7 @@ Sándor Takács				HUN
 Tan Zhongyi	Tan, Zhongyi	GM	8603642	CHN				fide
 Tatiana Kosintseva	Kosintseva, Tatiana	GM	4133471	RUS				fide
 Teimour Radjabov	Radjabov, Teimour	GM	13400924	AZE				fide
+Thai Dai Van Nguyen	Nguyen, Thai Dai Van	GM	358878	CZE				fide
 Theo van Scheltinga	Van Scheltinga, Theo D.	IM		NED		memorial:memorial-934e90a1b364dc6d	memorial-934e90a1b364dc6d	
 Thomas Luther	Luther, Thomas	GM	4611420	GER				fide
 Tiger Hillarp Persson	Hillarp Persson, Tiger	GM	1700812	SWE				fide
@@ -383,6 +394,7 @@ Vladimir Fedoseev	Fedoseev, Vladimir	GM	24130737	SLO	2010-09:RUS 2022-04:FID 202
 Vladimir Karasev	Karasev, Vladimir I	IM	4103971	RUS		4103971	4103971	memorial
 Vladimir Kramnik	Kramnik, Vladimir	GM	4101588	RUS				fide
 Vladislav Artemiev	Artemiev, Vladislav	GM	24101605	RUS				fide
+Vladislav Kovalev	Kovalev, Vladislav	GM	13504398	FID	2011-09:BLR 2021-09:FID			fide
 Vlastimil Hort	Hort, Vlastimil	GM	4600029	GER		4600029	4600029	memorial
 Volodar Murzin	Murzin, Volodar	GM	44155573	FID	2017-06:RUS 2022-11:FID 2022-12:RUS 2023-02:FID			fide
 Walter Browne	Browne, Walter	GM		USA		2000210	2000210	memorial
