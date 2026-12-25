@@ -1620,9 +1620,14 @@ class _EventPage extends HookConsumerWidget {
         return null;
       }
       final event = data.card;
+      final query = pastWinnersQuery(event);
+      final asked = ref.watch(pastWinnersProvider(query));
+      if (asked.isLoading && !asked.hasValue) {
+        return const EventPastWinnersPending();
+      }
       final winners = watchPastWinners(
         ref,
-        query: pastWinnersQuery(event),
+        query: query,
         sections: data.tours.map((tour) => tour['title']).whereType<String>(),
         section:
             data.tours

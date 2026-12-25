@@ -1,6 +1,6 @@
 # Past winners in an event's About
 
-About shows who won a recurring event before. When About opens, `lib/utils/past_winners.dart` asks the server (`lib/desktop/events/past_winners_source.dart`). Without an answer within 1.5 seconds it shows the last good one, then the files of the release: `assets/data/past_winners/index.json` and the one small file the index names for that event. Never edit these files by hand: they are built from the tables in `tool/past_winners/`.
+About shows who won a recurring event before. When About opens, `lib/utils/past_winners.dart` asks the server (`lib/desktop/events/past_winners_source.dart`). Without an answer within a second it shows the last good one, then the files of the release: `assets/data/past_winners/index.json` and the one small file the index names for that event. Never edit these files by hand: they are built from the tables in `tool/past_winners/`.
 
 | File | Holds |
 | --- | --- |
@@ -22,7 +22,7 @@ The winners also live in the database, so that a new one or a correction reaches
 **Reading**, the same for every client: `event_past_winners(p_event, p_titles)` through PostgREST, with the public key.
 
 - `p_event`: the `group_broadcasts` id, or the page's own key where there is none (`calendar~fide-21369`). `p_titles`: up to four names the page shows, the most visible first.
-- Ask when the winners are about to be shown, never at the start of the app.
+- Ask when the winners are about to be shown, never at the start of the app. Hold back what stands below them until the answer is known, a second at most, so that nothing moves.
 - `{"v": 1, "none": true}`: show nothing, whatever the client has built in.
 - Otherwise `v`, `event`, `group` ("Masters"), `linked`, `tab` (open this one first), `tabs` (`[series, speed, group]`), `series` (`name`, `own`, `partial`, `editions`) and `players`: the format of the files in `assets/data/past_winners/`. Ignore fields you do not know. Another `v`, null or an error is no answer: use the last good answer, then what the client has built in.
 - Without `linked`, show nothing when all sections on the page are youth sections (U16, U18). The server checks the sections it has, but a calendar page can know more.
@@ -76,6 +76,6 @@ A rule in `events.json` must match the whole name, without year and edition numb
 
 - Winners that sources disagree about are left out.
 - World Championship matches carry no title count: a defended title is not a new one, and from 1993 to 2006 there were two champions.
-- A flag is the player's federation at the time, from FIDE's rating lists.
+- A flag is the player's federation at the time, from FIDE's rating lists and its transfer lists. After adding people run `transfers.py`: the rating lists only hold top players, so a later change is missing in them.
 
 Series done, open and left out: `docs/agents/past-winners-rounds.md`. Read it before collecting a new one.

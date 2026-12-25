@@ -2,7 +2,7 @@
 "amcont":{"name":"American Continental Championship","editions":[
 {"year":2026,"city":"Oaxtepec","winners":[{"name":"Sam Shankland","fed":"USA"}],"end":"2026-06-10"},
 {"year":2025,"city":"Foz do Iguaçu","winners":[{"name":"Sam Shankland","fed":"USA"}],"note":"Six others had the same points, among them José Martínez Alcántara, Alexandr Fier and José Cardoso Cardoso, Samuel Shankland won on tie-break"},
-{"year":2024,"city":"Medellín","winners":[{"name":"Roberto García Pantoja","fed":"CUB"}]},
+{"year":2024,"city":"Medellín","winners":[{"name":"Roberto García Pantoja","fed":"COL"}]},
 {"year":2023,"city":"Juan Dolio","winners":[{"name":"Georg Meier"}]},
 {"year":2022,"city":"San Salvador","winners":[{"name":"Timur Gareyev","fed":"USA"}]},
 {"year":2019,"city":"São Paulo","winners":[{"name":"Eduardo Iturrizaga","fed":"VEN"}],"note":"Four players had the same points, Eduardo Iturrizaga won on tie-break"},
@@ -25,7 +25,7 @@
 {"year":2025,"city":"Oaxtepec","winners":[{"name":"Candela Francisco Guecamburu","fed":"ARG"}],"note":"Anahí Ortiz had the same points, Candela Francisco Guecamburu won on tie-break"},
 {"year":2024,"city":"Santo Domingo","winners":[{"name":"Atousa Pourkashiyan","fed":"USA"}],"note":"Zoey Tang had the same points, Atousa Pourkashiyan won on tie-break"},
 {"year":2023,"city":"Havana","winners":[{"name":"Candela Francisco Guecamburu","fed":"ARG"}]},
-{"year":2022,"city":"Cuenca","winners":[{"name":"Jennifer Pérez","fed":"CUB"}],"note":"Lisandra Ordaz had the same points, Jennifer Pérez won on tie-break; Ordaz won the play-off for the World Cup place"},
+{"year":2022,"city":"Cuenca","winners":[{"name":"Jennifer Pérez","fed":"PAR"}],"note":"Lisandra Ordaz had the same points, Jennifer Pérez won on tie-break; Ordaz won the play-off for the World Cup place"},
 {"year":2019,"city":"Aguascalientes","winners":[{"name":"Maili-Jade Ouellet","fed":"CAN"}]},
 {"year":2018,"city":"Envigado","winners":[{"name":"Deysi Cori","fed":"PER"}]},
 {"year":2017,"city":"Villa Martelli","winners":[{"name":"Deysi Cori","fed":"PER"}]},
@@ -33,7 +33,7 @@
 {"year":2014,"city":"Buenos Aires","winners":[{"name":"Carolina Luján","fed":"ARG"}]},
 {"year":2009,"city":"Cali","winners":[{"name":"Martha Fierro","fed":"ECU"}],"note":"Deysi Cori had the same points, Martha Fierro won on tie-break"},
 {"year":2007,"city":"Potrero de los Funes","winners":[{"name":"Sarai Sánchez Castillo","fed":"VEN"}],"note":"Marisa Zuriel had the same points, Sarai Sánchez Castillo won the title; Zuriel won the play-off for the World Championship place"},
-{"year":2003,"city":"San Cristóbal","winners":[{"name":"Rusudan Goletiani","fed":"GEO"}]},
+{"year":2003,"city":"San Cristóbal","winners":[{"name":"Rusudan Goletiani","fed":"USA"}]},
 {"year":2001,"city":"Mérida","winners":[{"name":"Sulennis Piña Vega","fed":"CUB"}],"note":"Maritza Arribas had the same points, Sulennis Piña Vega won on tie-break"}
 ]},
 "amcup":{"name":"American Cup","editions":[
@@ -53,7 +53,7 @@
 {"year":2026,"city":"Groningen","winners":[{"name":"Lucas van Foreest","fed":"NED"}],"runnerUp":"Vladimir Hamitevici","note":"Vladimir Hamitevici had the same points, Lucas van Foreest won on tie-break","end":"2026-12-24"},
 {"year":2025,"city":"Groningen","winners":[{"name":"Elias Ruzhansky","fed":"BEL"}],"runnerUp":"Valery Kazakouski"},
 {"year":2024,"city":"Groningen","winners":[{"name":"S. L. Narayanan","fed":"IND"}],"runnerUp":"Thomas Beerdsen"},
-{"year":2023,"city":"Groningen","winners":[{"name":"Evgeny Romanov","fed":"RUS"}],"runnerUp":"Valery Kazakouski"},
+{"year":2023,"city":"Groningen","winners":[{"name":"Evgeny Romanov","fed":"NOR"}],"runnerUp":"Valery Kazakouski"},
 {"year":2022,"city":"Groningen","winners":[{"name":"Pranav Anand","fed":"IND"}],"runnerUp":"Hagen Poetsch"},
 {"year":2019,"city":"Groningen","winners":[{"name":"Liam Vrolijk","fed":"NED"}],"runnerUp":"Shant Sargsyan","note":"Shant Sargsyan and Hagen Poetsch had the same points, Liam Vrolijk won on tie-break"},
 {"year":2018,"city":"Groningen","winners":[{"name":"Ottomar Ladva","fed":"EST"}],"runnerUp":"Liam Vrolijk","note":"Liam Vrolijk had the same points, Ottomar Ladva won on tie-break"},
@@ -71,7 +71,7 @@
 {"year":1999,"city":"Groningen","winners":[{"name":"Sergei Tiviakov","fed":"RUS"}],"runnerUp":"Rustam Kasimdzhanov"}
 ]},
 "staufer":{"name":"Staufer Open","partial":true,"editions":[
-{"year":2026,"city":"Schwabisch Gmund","winners":[{"name":"Vitaly Sivuk","fed":"UKR"}],"runnerUp":"Mohamed Anees M","end":"2026-01-06"},
+{"year":2026,"city":"Schwabisch Gmund","winners":[{"name":"Vitaly Sivuk","fed":"SWE"}],"runnerUp":"Mohamed Anees M","end":"2026-01-06"},
 {"year":2025,"city":"Schwabisch Gmund","winners":[{"name":"Christopher Noe","fed":"GER"}],"runnerUp":"N. R. Visakh","note":"N. R. Visakh, Bennet Hagner, Tobias Kolb, Spyridon Skembris, Teimur Toktomushev and Peng Li Min had the same points, Christopher Noe won on tie-break"},
 {"year":2024,"city":"Schwabisch Gmund","winners":[{"name":"Eltaj Safarli","fed":"AZE"}],"runnerUp":"Valentin Buckels"},
 {"year":2023,"city":"Schwabisch Gmund","winners":[{"name":"Eltaj Safarli","fed":"AZE"}],"runnerUp":"Vadim Petrovskiy","note":"Vadim Petrovskiy, Alexandre Dgebuadze, Peng Li Min and Jakob Pfreundt had the same points, Eltaj Safarli won on tie-break"},
