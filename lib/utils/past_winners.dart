@@ -1,21 +1,51 @@
 import 'dart:convert';
 
-/// Who won a recurring event before, year by year.
+/// Which recurring event an event's name belongs to: the small index of who
+/// won what before.
 ///
-/// The data and the rules that tie an event's name to its series are one file,
-/// `assets/data/past_winners.json`, built by `tool/past_winners/build.py`. A
-/// wrong history is worse than none: a rule must match the whole name, and an
-/// event no rule knows gets nothing.
+/// `tool/past_winners/build.py` builds the index and the files it names in
+/// `assets/data/past_winners/`. A wrong history is worse than none: a rule
+/// must match the whole name, and an event no rule knows gets nothing.
+class PastWinnersIndex {
+  PastWinnersIndex.parse(String source)
+    : _rules = [
+        for (final rule in (jsonDecode(source) as Map)['events'] as List)
+          _EventRule(rule as Map<String, dynamic>),
+      ];
+
+  final List<_EventRule> _rules;
+
+  /// The event that goes by one of [names].
+  PastWinnersEvent? eventFor(Iterable<String> names) {
+    for (final name in names) {
+      final plain = PastWinners.normalize(name);
+      for (final rule in _rules) {
+        if (rule.matches(plain)) return PastWinnersEvent._(rule);
+      }
+    }
+    return null;
+  }
+
+  Iterable<String> get ruleIds => _rules.map((rule) => rule.id);
+}
+
+class PastWinnersEvent {
+  const PastWinnersEvent._(this._rule);
+
+  final _EventRule _rule;
+  String get id => _rule.id;
+
+  /// The file in `assets/data/past_winners/` with this event's winners.
+  String get file => _rule.file;
+}
+
+/// The winners of the events in one file, year by year.
 class PastWinners {
-  PastWinners._(this._rules, this._series, this._players);
+  PastWinners._(this._series, this._players);
 
   factory PastWinners.parse(String source) {
     final data = jsonDecode(source) as Map<String, dynamic>;
     return PastWinners._(
-      [
-        for (final rule in data['events'] as List)
-          _EventRule(rule as Map<String, dynamic>),
-      ],
       (data['series'] as Map<String, dynamic>).map(
         (id, value) => MapEntry(id, value as Map<String, dynamic>),
       ),
@@ -25,7 +55,6 @@ class PastWinners {
     );
   }
 
-  final List<_EventRule> _rules;
   final Map<String, Map<String, dynamic>> _series;
   final Map<String, Map<String, dynamic>> _players;
 
@@ -81,41 +110,31 @@ class PastWinners {
     );
   }
 
-  /// The id of the rule that knows one of [names], for tests and checks.
-  String? ruleFor(Iterable<String> names) => _rule(names)?.id;
-
-  Iterable<String> get ruleIds => _rules.map((rule) => rule.id);
-
-  _EventRule? _rule(Iterable<String> names) {
-    for (final name in names) {
-      final plain = normalize(name);
-      for (final rule in _rules) {
-        if (rule.matches(plain)) return rule;
-      }
-    }
-    return null;
-  }
-
   /// The history to show on an event that starts in [year].
   ///
-  /// [names] are the names the event goes by. A later year's winner is never
+  /// A later year's winner is never
   /// part of it, and this year's only once that title is decided: the event
   /// has [finished], or the title's own last day has come. World Rapid ends
   /// two days before World Blitz, and a winner enters the file only after the
-  /// last game.
-  PastWinnersHistory? forEvent({
-    required Iterable<String> names,
+  /// last game. An event held several times a year ends its list with the
+  /// edition that was over by [until], the event's last day.
+  PastWinnersHistory? forEvent(
+    PastWinnersEvent event, {
     required int year,
     required bool finished,
+    DateTime? until,
     DateTime? now,
   }) {
-    final rule = _rule(names);
-    if (rule == null) return null;
+    final rule = event._rule;
     final today = (now ?? DateTime.now()).toUtc();
     bool decided(Map<String, dynamic> row) {
       if (row['year'] != year) return (row['year'] as int) < year;
       final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
-      return finished || end != null && !today.isBefore(end);
+      if (end == null) return finished;
+      if (until != null && end.isAfter(until.add(const Duration(days: 1)))) {
+        return false;
+      }
+      return finished || !today.isBefore(end);
     }
 
     final tabs = [
@@ -126,6 +145,7 @@ class PastWinners {
             tab,
             _series[tab.series]!['name'] as String,
             rule.group,
+            _series[tab.series]!['own'] == true,
             editions,
           ),
     ];
@@ -139,7 +159,9 @@ class PastWinners {
     bool Function(Map<String, dynamic> row) decided,
   ) {
     final counts = <String, int>{};
-    final counted = !_uncounted.contains(series);
+    // Our broadcasts do not know who won before them.
+    final counted =
+        !_uncounted.contains(series) && _series[series]!['own'] != true;
     final rows = (_series[series]!['editions'] as List)
         .cast<Map<String, dynamic>>()
         .where(decided);
@@ -153,13 +175,14 @@ class PastWinners {
           score: row['score'] as String?,
           note: row['note'] as String?,
           winners: [
-            if (row['team'] case {'name': final String name, 'fed': final fed})
-              PastWinner._(
-                name,
-                fed as String?,
-                counted ? counts[name] = (counts[name] ?? 0) + 1 : null,
-                null,
-              ),
+            for (final team in row['teams'] as List? ?? const [])
+              if (team case {'name': final String name})
+                PastWinner._(
+                  name,
+                  team['fed'] as String?,
+                  counted ? counts[name] = (counts[name] ?? 0) + 1 : null,
+                  null,
+                ),
             for (final winner in row['winners'] as List? ?? const [])
               if (winner case {'name': final String name})
                 PastWinner._(
@@ -206,8 +229,13 @@ class PastWinnersHistory {
 }
 
 class PastWinnersTab {
-  PastWinnersTab._(_RuleTab tab, this.name, this.section, this.editions)
-    : speed = tab.speed,
+  PastWinnersTab._(
+    _RuleTab tab,
+    this.name,
+    this.section,
+    this.fromBroadcasts,
+    this.editions,
+  ) : speed = tab.speed,
       group = tab.group;
 
   /// "Rapid" or "Blitz", where an event decides both.
@@ -221,6 +249,9 @@ class PastWinnersTab {
 
   /// The section these winners come from when the event has more: "Masters".
   final String? section;
+
+  /// Whether the winners come from our own final standings.
+  final bool fromBroadcasts;
 
   /// Newest first.
   final List<PastEdition> editions;
@@ -324,10 +355,13 @@ class PastWinner {
 class _EventRule {
   _EventRule(Map<String, dynamic> json)
     : id = json['id'] as String,
+      file = json['file'] as String,
+      _exact = {...?(json['names'] as List?)?.cast<String>()},
       group = json['group'] as String?,
       _need = json['need'] as String?,
       _names = [
-        for (final pattern in json['match'] as List) RegExp('^(?:$pattern)\$'),
+        for (final pattern in json['match'] as List? ?? const [])
+          RegExp('^(?:$pattern)\$'),
       ],
       tabs = [
         for (final tab in json['tabs'] as List)
@@ -339,14 +373,19 @@ class _EventRule {
       ];
 
   final String id;
+  final String file;
   final String? group;
   final String? _need;
+
+  /// Whole names, for the many events without a pattern of their own.
+  final Set<String> _exact;
   final List<RegExp> _names;
   final List<_RuleTab> tabs;
 
   bool matches(String name) =>
+      _exact.contains(name) ||
       (_need == null || name.contains(_need)) &&
-      _names.any((pattern) => pattern.hasMatch(name));
+          _names.any((pattern) => pattern.hasMatch(name));
 }
 
 typedef _RuleTab = ({String series, String? speed, String? group});

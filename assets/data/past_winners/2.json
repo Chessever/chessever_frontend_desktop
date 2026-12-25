@@ -1,0 +1,40 @@
+{"series":{
+"cairns":{"name":"Cairns Cup","editions":[
+{"year":2026,"city":"St. Louis","winners":[{"name":"Tan Zhongyi","fed":"CHN"}]},
+{"year":2025,"city":"St. Louis","winners":[{"name":"Carissa Yip","fed":"USA"}]},
+{"year":2024,"city":"St. Louis","winners":[{"name":"Tan Zhongyi","fed":"CHN"}]},
+{"year":2023,"city":"St. Louis","winners":[{"name":"Anna Zatonskih","fed":"USA"}]},
+{"year":2020,"city":"St. Louis","winners":[{"name":"Humpy Koneru","fed":"IND"}]},
+{"year":2019,"city":"St. Louis","winners":[{"name":"Valentina Gunina","fed":"RUS"}]}
+]},
+"ownaustralasian":{"name":"Australasian Masters","own":true,"editions":[
+{"year":2026,"end":"2026-12-20","winners":[{"name":"Jun Ying Tan","fed":"MAS"}]},
+{"year":2024,"end":"2024-12-22","winners":[{"name":"James Morris","fed":"AUS"}]}
+]},
+"prague":{"name":"Prague Masters","editions":[
+{"year":2026,"city":"Prague","winners":[{"name":"Nodirbek Abdusattorov","fed":"UZB"}]},
+{"year":2025,"city":"Prague","winners":[{"name":"Aravindh Chithambaram","fed":"IND"}]},
+{"year":2024,"city":"Prague","winners":[{"name":"Nodirbek Abdusattorov","fed":"UZB"}]},
+{"year":2023,"city":"Prague","winners":[{"name":"Ray Robson","fed":"USA"}]},
+{"year":2022,"city":"Prague","winners":[{"name":"Harikrishna Pentala","fed":"IND"}]},
+{"year":2021,"city":"Prague","winners":[{"name":"Sam Shankland","fed":"USA"}]},
+{"year":2020,"city":"Prague","winners":[{"name":"Alireza Firouzja","fed":"FID"}]},
+{"year":2019,"city":"Prague","winners":[{"name":"Nikita Vitiugov","fed":"RUS"}]}
+]}
+},
+"players":{
+"Alireza Firouzja":{"profile":"Firouzja, Alireza","title":"GM","fide":12573981,"photo":"fide"},
+"Anna Zatonskih":{"profile":"Zatonskih, Anna","title":"IM","fide":14101572,"photo":"fide"},
+"Aravindh Chithambaram":{"profile":"Aravindh, Chithambaram VR.","title":"GM","fide":5072786,"photo":"fide"},
+"Carissa Yip":{"profile":"Yip, Carissa","title":"IM","fide":2090732,"photo":"fide"},
+"Harikrishna Pentala":{"profile":"Harikrishna, Pentala","title":"GM","fide":5007003,"photo":"fide"},
+"Humpy Koneru":{"profile":"Koneru, Humpy","title":"GM","fide":5008123,"photo":"fide"},
+"James Morris":{"profile":"Morris, James","title":"IM","fide":3205800,"photo":"fide"},
+"Jun Ying Tan":{"profile":"Tan, Jun Ying","title":"IM","fide":5710413},
+"Nikita Vitiugov":{"profile":"Vitiugov, Nikita","title":"GM","fide":4152956,"photo":"fide"},
+"Nodirbek Abdusattorov":{"profile":"Abdusattorov, Nodirbek","title":"GM","fide":14204118,"photo":"fide"},
+"Ray Robson":{"profile":"Robson, Ray","title":"GM","fide":2023970,"photo":"fide"},
+"Sam Shankland":{"profile":"Shankland, Sam","title":"GM","fide":2004887,"photo":"fide"},
+"Tan Zhongyi":{"profile":"Tan, Zhongyi","title":"GM","fide":8603642,"photo":"fide"},
+"Valentina Gunina":{"profile":"Gunina, Valentina","title":"GM","fide":4167570,"photo":"fide"}
+}}

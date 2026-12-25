@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import 'package:chessever/desktop/events/event_reading.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -17,12 +18,18 @@ import 'package:chessever/utils/past_winners.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 
-/// Read once. An event page asks for it as it opens, so the winners are there
-/// when About is drawn.
-final pastWinnersProvider = FutureProvider<PastWinners>(
-  (ref) async => PastWinners.parse(
-    await rootBundle.loadString('assets/data/past_winners.json'),
+const _folder = 'assets/data/past_winners';
+
+/// Read once, when an About page opens.
+final pastWinnersProvider = FutureProvider<PastWinnersIndex>(
+  (ref) async => PastWinnersIndex.parse(
+    await rootBundle.loadString('$_folder/index.json'),
   ),
+);
+
+final _pastWinnersFileProvider = FutureProvider.family<PastWinners, String>(
+  (ref, file) async =>
+      PastWinners.parse(await rootBundle.loadString('$_folder/$file')),
 );
 
 /// The history to show on an event's About, or null when it has none.
@@ -39,12 +46,15 @@ PastWinnersHistory? watchPastWinners(
       end == null || end.hour + end.minute > 0
           ? end
           : end.add(const Duration(days: 1));
+  final event = ref.watch(pastWinnersProvider).valueOrNull?.eventFor(names);
+  if (event == null) return null;
   return ref
-      .watch(pastWinnersProvider)
+      .watch(_pastWinnersFileProvider(event.file))
       .valueOrNull
       ?.forEvent(
-        names: names,
+        event,
         year: start.year,
+        until: end,
         // An event that still has days to play never shows its own winner,
         // whatever its state says between two rounds.
         finished: finished && (over == null || over.isBefore(DateTime.now())),
@@ -134,7 +144,9 @@ class _EventPastWinnersState extends State<EventPastWinners> {
         ].whereType<Widget>().toList();
     final summary = [
       [tab.name, if (tab.section case final part?) part].join(', '),
-      'winners since ${tab.since}',
+      tab.fromBroadcasts
+          ? 'winners from our broadcasts since ${tab.since}'
+          : 'winners since ${tab.since}',
       if (tab.record case final record?)
         'most titles: ${record.names.join(' and ')}, ${record.titles}'
             '${record.names.length > 1 ? ' each' : ''}',
@@ -333,7 +345,8 @@ class _WinnerLineState extends ConsumerState<_WinnerLine>
         sourceIdentity: winner.memorialIdentity,
       );
     }
-    if (!winner.hasFidePhoto) return null;
+    // Without a connection to our storage the placeholder stays.
+    if (!winner.hasFidePhoto || !DesktopSupabaseInit.isInitialized) return null;
     final pixels = fidePhotoRenditionStep(
       (_photo * MediaQuery.devicePixelRatioOf(context)).round(),
     );
