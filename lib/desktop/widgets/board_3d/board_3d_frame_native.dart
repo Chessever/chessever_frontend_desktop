@@ -75,6 +75,7 @@ class _Board3DFrameState extends State<Board3DFrame> {
   StreamSubscription<String>? _subscription;
   bool _ready = false;
   bool _cameraRequested = false;
+  bool _closing = false;
 
   @override
   void initState() {
@@ -133,7 +134,8 @@ class _Board3DFrameState extends State<Board3DFrame> {
         NavigationDelegate(
           onNavigationRequest:
               (request) =>
-                  request.url == page.toString()
+                  request.url == page.toString() ||
+                          (_closing && request.url == 'about:blank')
                       ? NavigationDecision.navigate
                       : NavigationDecision.prevent,
           onWebResourceError: (error) {
@@ -251,9 +253,10 @@ class _Board3DFrameState extends State<Board3DFrame> {
   }
 
   Future<void> _closeFrame(WebViewController controller) async {
+    final page = widget.page;
     try {
       await controller.runJavaScript(
-        'window.receive${widget.page.channel}?.(\'{"type":"stopCamera"}\')',
+        'window.receive${page.channel}?.(\'{"type":"stopCamera"}\')',
       );
     } catch (_) {
       // Native view teardown also releases any remaining media tracks.
@@ -264,6 +267,15 @@ class _Board3DFrameState extends State<Board3DFrame> {
         await platform.dispose();
       } catch (_) {
         // The Windows controller may already have been torn down.
+      }
+    } else if (page == FramedPage.eventsGlobe) {
+      // The native view lives until Dart collects its controller. Emptying it
+      // gives the page's memory back now.
+      _closing = true;
+      try {
+        await controller.loadRequest(Uri.parse('about:blank'));
+      } catch (_) {
+        // The view may already be gone.
       }
     }
   }
