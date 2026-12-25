@@ -3193,7 +3193,7 @@ class _EventEntries extends ConsumerWidget {
         await openDesktopAttachment(uri, container)) {
       return;
     }
-    if (!kIsWeb && isMacAppStore && isWebsitePurchasePage(uri)) return;
+    if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) return;
     await launchUrl(uri);
   }
 

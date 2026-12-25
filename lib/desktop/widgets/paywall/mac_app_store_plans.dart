@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -10,6 +12,8 @@ import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/store_edition_legal.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
@@ -297,12 +301,14 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 DesktopDialogButton(
                   label: 'Privacy policy',
                   tone: DesktopDialogButtonTone.ghost,
-                  onPress: () => _open('https://chessever.com/privacy-policy'),
+                  onPress:
+                      () => unawaited(showLegalPage(context, SitePage.privacy)),
                 ),
                 DesktopDialogButton(
                   label: 'Terms of use',
                   tone: DesktopDialogButtonTone.ghost,
-                  onPress: () => _open('https://chessever.com/terms-of-use'),
+                  onPress:
+                      () => unawaited(showLegalPage(context, SitePage.terms)),
                 ),
               ],
             ),

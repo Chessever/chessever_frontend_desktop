@@ -33,7 +33,7 @@ Uri desktopBrowserSafeUri(Uri uri) {
 /// Opens a web URL in the user's browser without letting macOS universal-link
 /// resolution steal chessever.com account and billing pages back into the app.
 Future<bool> launchDesktopWebUrl(Uri uri) async {
-  if (!kIsWeb && isMacAppStore && isWebsitePurchasePage(uri)) return false;
+  if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) return false;
   BillingReturnWatch.instance.noteOpened(uri);
   final browserSafeUri = desktopBrowserSafeUri(uri);
   final opened = await launchUrl(
@@ -72,7 +72,7 @@ Uri desktopPricingWebUri({
 /// A mobile handoff needs the same browser tab on web, including cold arrivals
 /// where browsers prohibit opening a new window without a user gesture.
 Future<bool> launchDesktopAttachmentWebsite(Uri uri) async {
-  if (!kIsWeb && isMacAppStore && isWebsitePurchasePage(uri)) return false;
+  if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) return false;
   BillingReturnWatch.instance.noteOpened(uri);
   return kIsWeb
       ? launchUrl(uri, webOnlyWindowName: '_self')
