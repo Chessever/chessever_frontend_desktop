@@ -44,6 +44,7 @@
     {"id": "speed-chess", "match": ["(chess com )?speed chess championship( xi( 27)?)?"], "tabs": [["scc", null, "Open"], ["wscc", null, "Women"]]},
     {"id": "womens-speed-chess", "match": ["women s speed chess championship"], "tabs": [["scc", null, "Open"], ["wscc", null, "Women"]]},
     {"id": "clutch", "match": ["clutch chess champions showdown"], "tabs": [["clutch", null, null]]},
+    {"id": "grenke", "match": ["grenke chess (festival|classic|open)( a open)?", "grenke freestyle chess open"], "tabs": [["grenkefree", null, "Freestyle"], ["grenke", null, "Classic"], ["grenkeopen", null, "Open"]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }

@@ -21,6 +21,7 @@ void main() {
       'Tata Steel Chess 2027 – Masters & Challengers': 'tata-steel',
       'Tata Steel Chess 2026 – Challengers': 'tata-steel',
       'Speed Chess Championship 2026 (XI)': 'speed-chess',
+      'Grenke Freestyle Chess Open 2026': 'grenke',
       'Tata Steel India Rapid & Blitz 2026': 'tata-steel-india',
       'Tata Steel Chess India 2027': 'tata-steel-india',
       'Norway Chess 2026': 'norway-chess',
