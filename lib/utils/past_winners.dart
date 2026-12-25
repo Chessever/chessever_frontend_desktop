@@ -1,0 +1,327 @@
+import 'dart:convert';
+
+/// Who won a recurring event before, year by year.
+///
+/// The data and the rules that tie an event's name to its series are one file,
+/// `assets/data/past_winners.json`, built by `tool/past_winners/build.py`. A
+/// wrong history is worse than none: a rule must match the whole name, and an
+/// event no rule knows gets nothing.
+class PastWinners {
+  PastWinners._(this._rules, this._series, this._players);
+
+  factory PastWinners.parse(String source) {
+    final data = jsonDecode(source) as Map<String, dynamic>;
+    return PastWinners._(
+      [
+        for (final rule in data['events'] as List)
+          _EventRule(rule as Map<String, dynamic>),
+      ],
+      (data['series'] as Map<String, dynamic>).map(
+        (id, value) => MapEntry(id, value as Map<String, dynamic>),
+      ),
+      (data['players'] as Map<String, dynamic>).map(
+        (name, value) => MapEntry(name, value as Map<String, dynamic>),
+      ),
+    );
+  }
+
+  final List<_EventRule> _rules;
+  final Map<String, Map<String, dynamic>> _series;
+  final Map<String, Map<String, dynamic>> _players;
+
+  /// Title matches are not counted: a defended title is not a new one, and
+  /// from 1993 to 2006 there were two champions.
+  static const _uncounted = {'wch', 'wwch'};
+
+  static const _accents = {
+    'á': 'a',
+    'à': 'a',
+    'â': 'a',
+    'ä': 'a',
+    'ã': 'a',
+    'å': 'a',
+    'é': 'e',
+    'è': 'e',
+    'ê': 'e',
+    'ë': 'e',
+    'í': 'i',
+    'ï': 'i',
+    'ó': 'o',
+    'ô': 'o',
+    'ö': 'o',
+    'õ': 'o',
+    'ø': 'o',
+    'ú': 'u',
+    'ü': 'u',
+    'ç': 'c',
+    'č': 'c',
+    'ñ': 'n',
+    'ń': 'n',
+    'š': 's',
+    'ș': 's',
+    'ž': 'z',
+    'ł': 'l',
+  };
+
+  /// An event's name without what changes from year to year.
+  static String normalize(String name) {
+    final plain =
+        name
+            .toLowerCase()
+            .split('')
+            .map((letter) => _accents[letter] ?? letter)
+            .join()
+            .replaceAll(RegExp('[^a-z0-9]+'), ' ')
+            .replaceAll(RegExp(r'\b(19|20)\d\d\b'), ' ')
+            .replaceAll(RegExp(' +'), ' ')
+            .trim();
+    return plain.replaceFirst(
+      RegExp(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+'),
+      '',
+    );
+  }
+
+  /// The id of the rule that knows one of [names], for tests and checks.
+  String? ruleFor(Iterable<String> names) => _rule(names)?.id;
+
+  Iterable<String> get ruleIds => _rules.map((rule) => rule.id);
+
+  _EventRule? _rule(Iterable<String> names) {
+    for (final name in names) {
+      final plain = normalize(name);
+      for (final rule in _rules) {
+        if (rule.matches(plain)) return rule;
+      }
+    }
+    return null;
+  }
+
+  /// The history to show on an event that starts in [year].
+  ///
+  /// [names] are the names the event goes by: the site's title and the
+  /// broadcast's. This year's winner is part of it only once the event has
+  /// [finished], and a later year never is.
+  PastWinnersHistory? forEvent({
+    required Iterable<String> names,
+    required int year,
+    required bool finished,
+  }) {
+    final rule = _rule(names);
+    if (rule == null) return null;
+    final tabs = [
+      for (final tab in rule.tabs)
+        if (_editions(tab.series, finished ? year : year - 1)
+            case final editions when editions.isNotEmpty)
+          PastWinnersTab._(
+            tab,
+            _series[tab.series]!['name'] as String,
+            rule.group,
+            editions,
+          ),
+    ];
+    // One line is this event's own result, not a history.
+    if (tabs.every((tab) => tab.editions.length < 2)) return null;
+    return PastWinnersHistory._(tabs);
+  }
+
+  List<PastEdition> _editions(String series, int until) {
+    final counts = <String, int>{};
+    final counted = !_uncounted.contains(series);
+    final rows = (_series[series]!['editions'] as List)
+        .cast<Map<String, dynamic>>()
+        .where((row) => (row['year'] as int) <= until);
+    // The file is newest first; titles add up from the oldest.
+    final oldestFirst = [
+      for (final row in rows.toList().reversed)
+        PastEdition._(
+          year: row['year'] as int,
+          city: row['city'] as String?,
+          runnerUp: row['runnerUp'] as String?,
+          score: row['score'] as String?,
+          note: row['note'] as String?,
+          winners: [
+            if (row['team'] case {'name': final String name, 'fed': final fed})
+              PastWinner._(
+                name,
+                fed as String?,
+                counted ? counts[name] = (counts[name] ?? 0) + 1 : null,
+                null,
+              ),
+            for (final winner in row['winners'] as List? ?? const [])
+              if (winner case {'name': final String name})
+                PastWinner._(
+                  name,
+                  winner['fed'] as String?,
+                  counted ? counts[name] = (counts[name] ?? 0) + 1 : null,
+                  _players[name] ?? const {},
+                ),
+          ],
+        ),
+    ];
+    return oldestFirst.reversed.toList(growable: false);
+  }
+}
+
+class PastWinnersHistory {
+  const PastWinnersHistory._(this.tabs);
+
+  /// One per title the event decides: World Rapid & Blitz has four.
+  final List<PastWinnersTab> tabs;
+
+  /// The title that fits the event's selected section, such as
+  /// "World Rapid & Blitz 2026 | Blitz | Women", else the first.
+  PastWinnersTab tabFor(String? section) {
+    final name = section ?? '';
+    // What follows the event's own name, when the two are told apart.
+    final bar = name.indexOf('|');
+    final words =
+        PastWinners.normalize(
+          bar < 0 ? name : name.substring(bar + 1),
+        ).split(' ').toSet();
+    final speeds = {
+      for (final tab in tabs)
+        if (tab.speed case final speed?
+            when words.contains(speed.toLowerCase()))
+          speed,
+    };
+    int fit(PastWinnersTab tab) =>
+        ((tab.group == 'Women') == words.contains('women') ? 2 : 0) +
+        (speeds.length == 1 && speeds.contains(tab.speed) ? 1 : 0);
+    return tabs.reduce((best, tab) => fit(tab) > fit(best) ? tab : best);
+  }
+}
+
+class PastWinnersTab {
+  PastWinnersTab._(_RuleTab tab, this.name, this.section, this.editions)
+    : speed = tab.speed,
+      group = tab.group;
+
+  /// "Rapid" or "Blitz", where an event decides both.
+  final String? speed;
+
+  /// "Open" or "Women", where an event decides both.
+  final String? group;
+
+  /// The series: "World Rapid Championship".
+  final String name;
+
+  /// The section these winners come from when the event has more: "Masters".
+  final String? section;
+
+  /// Newest first.
+  final List<PastEdition> editions;
+
+  int get since => editions.last.year;
+
+  /// Whether each edition was a match between two players.
+  bool get isMatch => editions.first.score != null;
+
+  /// Every edition in one city says nothing.
+  late final bool hasCities =
+      editions.map((edition) => edition.city).toSet().length > 1;
+
+  late final bool hasRunnersUp = editions.any((e) => e.runnerUp != null);
+
+  /// Who won most often, when that is one or two names with several titles.
+  late final ({List<String> names, int titles})? record = () {
+    final counts = <String, int>{};
+    for (final edition in editions) {
+      for (final winner in edition.winners) {
+        if (winner.titles == null) return null;
+        counts[winner.name] = (counts[winner.name] ?? 0) + 1;
+      }
+    }
+    if (counts.isEmpty) return null;
+    final most = counts.values.reduce((a, b) => a > b ? a : b);
+    final names = [
+      for (final entry in counts.entries)
+        if (entry.value == most) entry.key,
+    ];
+    return most < 2 || names.length > 2 ? null : (names: names, titles: most);
+  }();
+}
+
+class PastEdition {
+  const PastEdition._({
+    required this.year,
+    required this.winners,
+    this.city,
+    this.runnerUp,
+    this.score,
+    this.note,
+  });
+
+  final int year;
+
+  /// Several for a shared first place, none when no title was given.
+  final List<PastWinner> winners;
+  final String? city;
+  final String? runnerUp;
+  final String? score;
+  final String? note;
+}
+
+class PastWinner {
+  PastWinner._(
+    this.name,
+    this.federation,
+    this.titles,
+    Map<String, dynamic>? player,
+  ) : isTeam = player == null,
+      profileName = player?['profile'] as String?,
+      title = player?['title'] as String?,
+      fideId = player?['fide'] as int?,
+      memorialIdentity = player?['memorial'] as String?,
+      memorialRoute = player?['route'] as String?,
+      _photo = player?['photo'] as String?;
+
+  final String name;
+
+  /// The federation at the time.
+  final String? federation;
+
+  /// Which title this was: 1 for the first, null where titles are not counted.
+  final int? titles;
+  final bool isTeam;
+
+  /// The name the player's own page goes by; null when there is no page.
+  final String? profileName;
+  final String? title;
+  final int? fideId;
+  final String? memorialIdentity;
+  final String? memorialRoute;
+  final String? _photo;
+
+  bool get hasFidePhoto => _photo == 'fide';
+  bool get hasMemorialPhoto => _photo == 'memorial';
+}
+
+class _EventRule {
+  _EventRule(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      group = json['group'] as String?,
+      _need = json['need'] as String?,
+      _names = [
+        for (final pattern in json['match'] as List) RegExp('^(?:$pattern)\$'),
+      ],
+      tabs = [
+        for (final tab in json['tabs'] as List)
+          (
+            series: (tab as List)[0] as String,
+            speed: tab[1] as String?,
+            group: tab[2] as String?,
+          ),
+      ];
+
+  final String id;
+  final String? group;
+  final String? _need;
+  final List<RegExp> _names;
+  final List<_RuleTab> tabs;
+
+  bool matches(String name) =>
+      (_need == null || name.contains(_need)) &&
+      _names.any((pattern) => pattern.hasMatch(name));
+}
+
+typedef _RuleTab = ({String series, String? speed, String? group});
