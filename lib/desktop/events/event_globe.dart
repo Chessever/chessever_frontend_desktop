@@ -87,7 +87,11 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
       _asleep = false;
     } else {
       _sleep = Timer(const Duration(minutes: 1), () {
-        if (mounted) setState(() => (_asleep, _place) = (true, null));
+        if (!mounted) return;
+        setState(() {
+          _asleep = true;
+          _place = null;
+        });
       });
     }
   }
