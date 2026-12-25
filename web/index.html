@@ -73,6 +73,8 @@
         : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
       var season = document.querySelector('meta[name="chessever-season"]');
       if (season && season.content === 'off') phase = null;
+      // No offer on the legal pages (isHolidayStripFree in holiday_strip.dart).
+      if (/^(?:\/(?:app|webapp))?\/(?:privacy-policy|terms-of-use)\/?$/.test(location.pathname)) phase = null;
       try {
         if (localStorage.getItem('chessever:holiday-strip:2026:dismissed') === '1') phase = null;
       } catch (e) {}

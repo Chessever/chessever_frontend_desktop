@@ -41,6 +41,21 @@ void main() {
     }
   });
 
+  test('only the legal pages are shown without the strip', () {
+    for (final location in [
+      '/privacy-policy',
+      '/terms-of-use/',
+      '/terms-of-use#billing',
+      '/privacy-policy?source=store',
+      '/app/terms-of-use',
+    ]) {
+      expect(isHolidayStripFree(location), isTrue, reason: location);
+    }
+    for (final location in ['/', '/about', '/premium', '/news/terms-of-use']) {
+      expect(isHolidayStripFree(location), isFalse, reason: location);
+    }
+  });
+
   test('the winter look turns to New Year by date and ends by itself', () {
     // Local times: the look follows the visitor's own calendar.
     expect(newYearLookOn(DateTime(2026, 12, 28, 23, 59)), isFalse);
