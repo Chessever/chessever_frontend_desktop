@@ -50,7 +50,9 @@
 {"year":2022,"city":"Ciutadella de Menorca","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}],"runnerUp":"Aryan Chopra"}
 ]},
 "ownkazchess":{"name":"KazChess Masters","own":true,"editions":[
-{"year":2026,"end":"2026-03-29","winners":[{"name":"Pranav V","fed":"IND"}]},
+{"year":2026,"end":"2026-11-03","winners":[{"name":"Denis Lazavik","fed":"BLR"}],"note":"October"},
+{"year":2026,"end":"2026-07-08","winners":[{"name":"Alexey Sarana","fed":"SRB"}],"note":"June. Alexander Donchenko had the same points, Sarana won on tie-break"},
+{"year":2026,"end":"2026-03-29","winners":[{"name":"Pranav V","fed":"IND"}],"note":"March"},
 {"year":2025,"end":"2025-11-29","winners":[{"name":"Alexey Sarana","fed":"SRB"}]}
 ]},
 "ownlanucia":{"name":"Magistral La Nucía","own":true,"editions":[
@@ -103,6 +105,7 @@
 "Alexey Sarana":{"profile":"Sarana, Alexey","title":"GM","fide":24133795,"photo":"fide"},
 "Arjun Erigaisi":{"profile":"Erigaisi Arjun","title":"GM","fide":35009192,"photo":"fide"},
 "Carlos Daniel Albornoz Cabrera":{"profile":"Albornoz Cabrera, Carlos Daniel","title":"GM","fide":3518736,"photo":"fide"},
+"Denis Lazavik":{"profile":"Lazavik, Denis","title":"GM","fide":13515110,"photo":"fide"},
 "Fabiano Caruana":{"profile":"Caruana, Fabiano","title":"GM","fide":2020009,"photo":"fide"},
 "Gukesh Dommaraju":{"profile":"Gukesh D","title":"GM","fide":46616543,"photo":"fide"},
 "Lelys Stanley Martinez Duany":{"profile":"Martinez Duany, Lelys Stanley","title":"GM","fide":3504727,"photo":"fide"},
