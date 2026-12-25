@@ -49,7 +49,7 @@
     {"id": "european-women", "match": ["european (women s|women) (individual )?chess championship"], "tabs": [["eic", null, "Open"], ["weic", null, "Women"]]},
     {"id": "european-club-cup", "match": ["european (women s )?(chess )?club cup( open (and )?women)?"], "tabs": [["ecc", null, "Open"], ["wecc", null, "Women"]]},
     {"id": "aeroflot", "match": ["aeroflot open"], "tabs": [["aero", null, null]], "group": "A tournament"},
-    {"id": "german-bundesliga", "match": ["(german )?bundesliga( \\d\\d)?( \\d\\d)?( schachbundesliga)?", "german schachbundesliga( \\d\\d)?"], "tabs": [["buli", null, null]]},
+    {"id": "german-bundesliga", "match": ["(german )?bundesliga( \\d\\d)?( \\d\\d)?( schachbundesliga)?", "german schachbundesliga( \\d\\d)?"], "tabs": [["buli", null, "Open"], ["frauenbl", null, "Women"]]},
     {"id": "titled-tuesday", "match": ["titled tuesday[a-z0-9 ]*"], "tabs": [["weektt", null, null]]},
     {"id": "freestyle-friday", "match": ["freestyle friday( [a-z]+ \\d+)?"], "tabs": [["weekff", null, null]]},
     {"id": "rilton", "match": ["rilton cup"], "tabs": [["rilton", null, null]]},
@@ -126,6 +126,15 @@
     {"id": "us-masters", "match": ["(charlotte )?us masters"], "tabs": [["usmasters", null, null]]},
     {"id": "doeberl", "match": ["(o2c )?doeberl cup( premier( divi(si)?son)?)?"], "tabs": [["doeberl", null, null]]},
     {"id": "sydney", "match": ["sydney international open( championships)?"], "tabs": [["sydney", null, null]]},
-    {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
+    {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]},
+    {"id": "german-womens-bundesliga", "match": ["(german )?women s bundesliga( (24|2[6-9]|3\\d))?( 1 frauenbundesliga)?"], "tabs": [["frauenbl", null, null]]},
+    {"id": "swedish-elitserien", "match": ["elitserien( superettan)?( malmo)?( \\d\\d)?( last three rounds)?", "allsvenskan( \\d\\d){0,2}( swedish team championship)?", "swedish team championships?"], "tabs": [["swetl", null, null]]},
+    {"id": "damallsvenskan", "match": ["damallsvenskan"], "tabs": [["damalls", null, null]]},
+    {"id": "slovak-extraliga", "match": ["slovak extraliga", "tipos sachova extraliga", "slovenska sachova extraliga( slovak league)?"], "tabs": [["svktl", null, null]]},
+    {"id": "norwegian-eliteserien", "match": ["norwegian team league( eliteserien)?( \\d\\d){0,2}", "eliteserien( \\d\\d)?"], "tabs": [["nortl", null, null]]},
+    {"id": "icelandic-team", "match": ["icelandic team (chess )?championships?( \\d\\d){0,2}( premier league| 2nd part)?"], "tabs": [["isltl", null, null]]},
+    {"id": "croatian-team", "match": ["croatian team championships?", "ekipno prvenstvo (republike )?hrvatske( croatian team championship)?"], "tabs": [["crotl", null, "Open"], ["crotlw", null, "Women"]]},
+    {"id": "swiss-team", "match": ["smm nationalliga nla", "switzerland team championships smm", "swiss national league a( smm nla)?"], "tabs": [["suitl", null, null]]},
+    {"id": "swiss-group", "match": ["sgm( bundesliga)?"], "tabs": [["suisgm", null, null]]}
   ]
 }

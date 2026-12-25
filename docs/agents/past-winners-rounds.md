@@ -13,6 +13,7 @@ A row needs two sources that do not copy each other. A row with one source stays
 - **Round 2:** Rilton Cup, Zurich Christmas Open, Staufer Open, Basel Christmas, Cracovia, Groningen, Sunway Sitges, Reykjavik, Czech Open, Teplice, Marienbad, Prague Open, Monselice, Andorra, Benidorm, Menorca, Baku Open, Serbia Open, Dortmund A-Open; Titled Tuesday and Freestyle Friday of 2026 from the official results; the leagues 4NCL, Dutch Meesterklasse, French Top 16, Czech Extraliga, Polish Ekstraliga and Austrian Bundesliga; the championships of Armenia, Azerbaijan, Britain, France, Germany (since 1991) and the Netherlands, open and women
 - **Round 3:** the championships of Austria, the Czech Republic, Denmark, Finland, India, Italy, Norway, Poland, Slovakia, Spain, Sweden and Switzerland, open and women where there is a list; Tournament of Peace since 2018
 - **Round 4:** World Junior, World Senior 50+ and 65+, World Team, European Team, Mitropa Cup, Women's Grand Prix, Global Chess League; the continental championships of the Americas, Asia and Africa; Qatar Masters, Dubai Open, Sharjah Masters, Abu Dhabi, Delhi, KIIT, Chennai Open, Bangkok, Agzamov Memorial, Oskemen; World Open, Chicago Open, Philadelphia International, Charlotte Open, SPICE Cup, U.S. Open, U.S. Masters; Doeberl Cup, Sydney International Open
+- **Round 8, leagues:** the German women's Bundesliga since 1991, the Swedish title since 1950 and the Damallsvenskan, the Slovak Extraliga, the Norwegian Eliteserien, the Icelandic and Croatian (men, women) team championships, both Swiss team championships (SMM since 1951, SGM since 1972)
 - **On the server since 2026-12-25:** version 1 is the tables of round 4, version 2 the SPICE Cup 2025 (the first correction without a release), version 3 the flags from FIDE's transfer lists and the Charlotte Open 2025
 
 ## Open
@@ -40,4 +41,6 @@ A row needs two sources that do not copy each other. A row with one source stays
 | Charlotte Spring | Only one year is beyond doubt |
 | Kolkata Open | The sources mix several tournaments of that name |
 | World Senior before 2014 | One group only, without the split into 50+ and 65+ |
+| 2. German Women's Bundesliga 2024/25 | The second league. A leading number is dropped from names, so its rule leaves that one season out |
+| Swiss SGM before 1972, German women's finals 1990 and 1991, Norwegian league finals before 2006 | Another format; the clubs' title counts we checked do not need them |
 | Total Chess, single events | One edition is a result, not a history |

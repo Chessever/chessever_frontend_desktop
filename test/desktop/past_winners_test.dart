@@ -52,6 +52,8 @@ void main() {
       'FIDE World Senior Chess Championships 2026': 'world-senior',
       'FIDE World Junior U20 Championships 2027': 'world-junior',
       'Global Chess League Season 4': 'global-chess-league',
+      'German Women\'s Bundesliga 2026/27 (1. Frauenbundesliga)':
+          'german-womens-bundesliga',
       'European Team Chess Championship 2025': 'european-team',
       'XVII Campeonato Continental Femenino de Ajedrez de Las Américas 2026':
           'american-continental-women',
@@ -83,7 +85,7 @@ void main() {
       "2026 President's Cup: National College Chess Championship",
       'Vugar Gashimov Open 2026',
       'American Cup 2026 | Blitz',
-      "German Women's Bundesliga 2026/27 (1. Frauenbundesliga)",
+      '2. German Women\'s Bundesliga 2024/25',
       '2. Bundesliga Nord',
       'Freestyle Friday Finals',
       '5th IPCA European Individual Chess Championship 2025',
@@ -164,6 +166,41 @@ void main() {
     expect(newest(27), [2025, 2025]);
     expect(newest(28), [2026, 2025]);
     expect(newest(30), [2026, 2026]);
+  });
+
+  test('a league page never shows the season after its own', () {
+    List<String?> seasons(String name, DateTime until, {bool over = true}) {
+      final event = index.eventFor([name])!;
+      final file = File('$folder/${event.file}').readAsStringSync();
+      return [
+        for (final row in PastWinners.parse(file)
+            .forEvent(event, year: until.year, finished: over, until: until)!
+            .tabs
+            .first
+            .editions
+            .take(1))
+          row.label,
+      ];
+    }
+
+    // One round in the spring of its season.
+    expect(seasons('SGM 2024-2025', DateTime(2025, 2, 22)), ['2024/25']);
+    // A new season under way, and one that still has its final weekend.
+    expect(
+      seasons('German Bundesliga 2026/27', DateTime(2027, 4, 4), over: false),
+      ['2025/26'],
+    );
+    expect(
+      seasons('German Bundesliga 2025/26', DateTime(2026, 4, 26), over: false),
+      ['2024/25'],
+    );
+    // A weekend in autumn: the last season ended in spring.
+    expect(
+      seasons('German Bundesliga 2025/26', DateTime(2025, 11, 9), over: false),
+      ['2024/25'],
+    );
+    // Over two years because of the pandemic.
+    expect(seasons('German Bundesliga', DateTime(2020, 10, 4)), ['2018/19']);
   });
 
   test('an event held several times a year never tells who won later', () {

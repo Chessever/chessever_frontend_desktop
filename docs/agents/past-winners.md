@@ -65,6 +65,7 @@ An editor in the admin portal calls the same functions from its server.
 - `python3 tool/past_winners/propose.py --days 30` lists finished events whose winner is missing, with the winner our own standings show. It only reads. A person checks every proposal against the official result; `--out FOLDER` prepares the patch for `build.py correct`.
 - Add the row only after the official result, with its source. Several winners are separated by `; `, a country is `team:India`, a club is `club:SC Viernheim (GER)`. A row with only one source gets `one-source` among its sources: it stays in the table and is not shown. A series with such rows counts no titles.
 - Give the full `end` date. A title shows on its own last day, before the rest of the event is over; without a full date it waits for the whole event.
+- A league's `key` is the year its season starts, and its id stands in `SEASONS` of `build.py`: the page then says "2025/26" and shows a season to events that end in its last year or later.
 - `key` starts with the year the edition is named after, which must be the year the event starts in.
 - A new winner also needs a row in `people.tsv`. Check the FIDE id against the player, not only the name.
 
