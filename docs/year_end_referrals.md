@@ -36,6 +36,7 @@ where position_no<=5 order by position_no;
 After explicit review, call `friend_rewards.publish_year_end` with the exact
 ordered array of approved usernames without @ and a reviewer identifier.
 Publication checks the current order, locks the results and records the time.
-Refresh the page to confirm the winners. Grant one annual subscription manually
-per winner, preserving paid time. Record the account, grant reference and date
+Refresh the page to confirm the winners. Grant each prize manually, preserving
+paid time: 1 year of Premium for 1st place, 9 months for 2nd, 6 months for 3rd,
+3 months for 4th and 1 month for 5th (`contestPrizes`). Record the account, grant reference and date
 in the private fulfillment record and check it before any retry.
