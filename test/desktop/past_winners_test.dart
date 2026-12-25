@@ -19,6 +19,9 @@ void main() {
       'World Rapid & World Blitz 2026': 'world-rapid-blitz',
       '46th FIDE Chess Olympiad 2026': 'olympiad',
       'Tata Steel Chess 2027 – Masters & Challengers': 'tata-steel',
+      'Tata Steel Chess 2026 – Challengers': 'tata-steel',
+      'Speed Chess Championship 2026 (XI)': 'speed-chess',
+      'Grenke Freestyle Chess Open 2026': 'grenke',
       'Tata Steel India Rapid & Blitz 2026': 'tata-steel-india',
       'Tata Steel Chess India 2027': 'tata-steel-india',
       'Norway Chess 2026': 'norway-chess',
@@ -47,7 +50,7 @@ void main() {
       '2026 Mind Sports Olympiad London Rapid',
       'Nigeria Chess Olympiad Qualifiers 2026',
       'FIDE World Youth U16 Chess Olympiad 2025',
-      'Tata Steel Chess 2026 – Challengers',
+      'Tata Steel Asian Junior Championship',
       'Norway Chess Open 2026',
       '2022 Norway Chess Blitz',
       'London Chess Classic 2026: Pro Biz Cup',
@@ -135,6 +138,14 @@ void main() {
     );
     expect(shown.tabFor(null).name, 'World Rapid Championship');
     expect(shown.tabFor(event).name, 'World Rapid Championship');
+  });
+
+  test('a side group shows its own winners', () {
+    final tata = history('Tata Steel Chess 2026', finished: true)!;
+    String first(String section) =>
+        tata.tabFor(section).editions.first.winners.single.name;
+    expect(first('Tata Steel Chess 2026 | Masters'), 'Nodirbek Abdusattorov');
+    expect(first('Tata Steel Chess 2026 | Challengers'), 'Andy Woodward');
   });
 
   test('titles are counted from the first, shared ones for each winner', () {
