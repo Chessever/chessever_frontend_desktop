@@ -17,7 +17,6 @@ import 'package:chessever/desktop/auth/visitor_gate.dart'
     show VisitorGateAction;
 import 'package:chessever/desktop/panes/contest_street.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
