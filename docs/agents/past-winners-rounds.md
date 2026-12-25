@@ -14,12 +14,15 @@ A row needs two sources that do not copy each other. A row with one source stays
 - **Round 3:** the championships of Austria, the Czech Republic, Denmark, Finland, India, Italy, Norway, Poland, Slovakia, Spain, Sweden and Switzerland, open and women where there is a list; Tournament of Peace since 2018
 - **Round 4:** World Junior, World Senior 50+ and 65+, World Team, European Team, Mitropa Cup, Women's Grand Prix, Global Chess League; the continental championships of the Americas, Asia and Africa; Qatar Masters, Dubai Open, Sharjah Masters, Abu Dhabi, Delhi, KIIT, Chennai Open, Bangkok, Agzamov Memorial, Oskemen; World Open, Chicago Open, Philadelphia International, Charlotte Open, SPICE Cup, U.S. Open, U.S. Masters; Doeberl Cup, Sydney International Open
 - **Round 8, leagues:** the German women's Bundesliga since 1991, the Swedish title since 1950 and the Damallsvenskan, the Slovak Extraliga, the Norwegian Eliteserien, the Icelandic and Croatian (men, women) team championships, both Swiss team championships (SMM since 1951, SGM since 1972)
+- **Round 8, rapid, blitz and opens:** the rapid and blitz championships of Russia, Poland and the Czech Republic, open and women; the Asian Nations Cup; the North American Open, the American Open and the Marshall Chess Club Championship
 - **On the server since 2026-12-25:** version 1 is the tables of round 4, version 2 the SPICE Cup 2025 (the first correction without a release), version 3 the flags from FIDE's transfer lists and the Charlotte Open 2025
 
 ## Open
 
-- Next to collect, all on the site's list in autumn 2026: the women's Bundesliga and the 2nd Bundesliga, Allsvenskan, the Slovak, Norwegian, Icelandic, Croatian and Swiss leagues; the rapid and blitz championships of Russia, Poland and the Czech Republic; the Asian Nations Cup; the American Open
+- Next to collect: the German 2nd Bundesliga, the Croatian and Romanian cups, the women's leagues of Austria and Poland, more American and Spanish opens
 - The site's own title can differ from the broadcast's name (Global Chess League Season 4): compare both when a rule is new
+- One source only, not shown: the Marshall champions 1968-2001 and 2016-2022 and the American Open 1975-1989 (Chess Life would settle them; the US Chess archive refuses scripts), Croatia 1992, 1996 and 1998 and its women before 2006, the Russian championships of 2022
+- A player keeps one name over all lists: Karolína Pilsová (Olšarová), Tereza Rodshtein (Olšarová), Kristýna Petrová (Havlíková), Marta Michna (Zielińska)
 - One source only, not shown: many early women's championships (Denmark, Slovakia), India before 1990, Armenia before 1995
 - Swedish women's champions: no usable list found
 - ChessFocus and The Week in Chess have final tables of many small round robins: use them to fill the gaps of the events that rest on our own standings

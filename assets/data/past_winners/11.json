@@ -1,4 +1,40 @@
 {"series":{
+"asiannc":{"name":"Asian Nations Cup (Asian Team Championship)","editions":[
+{"year":2026,"city":"Abu Dhabi","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"India","end":"2026-11-17"},
+{"year":2018,"city":"Hamadan","teams":[{"name":"Iran","fed":"IRI"}],"runnerUp":"India"},
+{"year":2016,"city":"Abu Dhabi","teams":[{"name":"India","fed":"IND"}],"runnerUp":"China"},
+{"year":2014,"city":"Tabriz","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":2012,"city":"Zaozhuang","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":2009,"city":"Kolkata","teams":[{"name":"India","fed":"IND"}],"runnerUp":"Vietnam"},
+{"year":2008,"city":"Visakhapatnam","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":2005,"city":"Isfahan","teams":[{"name":"India","fed":"IND"}],"runnerUp":"Vietnam"},
+{"year":2003,"city":"Jodhpur","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":1999,"city":"Shenyang","teams":[{"name":"Uzbekistan","fed":"UZB"}],"runnerUp":"Kazakhstan"},
+{"year":1995,"city":"Singapore","teams":[{"name":"Philippines","fed":"PHI"}],"runnerUp":"China"},
+{"year":1993,"city":"Kuala Lumpur","teams":[{"name":"Kazakhstan","fed":"KAZ"}],"runnerUp":"Uzbekistan"},
+{"year":1991,"city":"Penang","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Philippines"},
+{"year":1989,"city":"Genting Highlands","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Indonesia"},
+{"year":1987,"city":"Singapore","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Indonesia"},
+{"year":1986,"city":"Dubai","teams":[{"name":"Philippines","fed":"PHI"}],"runnerUp":"India"},
+{"year":1983,"city":"New Delhi","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Philippines"},
+{"year":1981,"city":"Hangzhou","teams":[{"name":"Philippines","fed":"PHI"}],"runnerUp":"China"},
+{"year":1979,"city":"Singapore","teams":[{"name":"Philippines","fed":"PHI"}],"runnerUp":"China"},
+{"year":1977,"city":"Auckland","teams":[{"name":"Philippines","fed":"PHI"}],"runnerUp":"China"},
+{"year":1974,"city":"Penang","teams":[{"name":"Philippines","fed":"PHI"}],"runnerUp":"Australia"}
+]},
+"asianncw":{"name":"Asian Nations Cup, women (Asian Women's Team Championship)","editions":[
+{"year":2026,"city":"Abu Dhabi","teams":[{"name":"Russia","fed":"RUS"}],"runnerUp":"China","end":"2026-11-17"},
+{"year":2018,"city":"Hamadan","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Vietnam"},
+{"year":2016,"city":"Abu Dhabi","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Uzbekistan"},
+{"year":2014,"city":"Tabriz","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":2012,"city":"Zaozhuang","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":2009,"city":"Kolkata","teams":[{"name":"Vietnam","fed":"VIE"}],"runnerUp":"India"},
+{"year":2008,"city":"Visakhapatnam","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"India"},
+{"year":2005,"city":"Isfahan","teams":[{"name":"Vietnam","fed":"VIE"}],"runnerUp":"India"},
+{"year":2003,"city":"Jodhpur","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Vietnam"},
+{"year":1999,"city":"Shenyang","teams":[{"name":"China","fed":"CHN"}],"note":"China's second team was second"},
+{"year":1995,"city":"Singapore","teams":[{"name":"China","fed":"CHN"}],"runnerUp":"Vietnam"}
+]},
 "aut":{"name":"Austrian Championship","editions":[
 {"year":2026,"city":"Linz","winners":[{"name":"Dominik Horvath","fed":"AUT"}],"runnerUp":"Laurenz Borrmann","note":"Laurenz Borrmann had the same points, Dominik Horvath won on tie-break","end":"2026-08-23"},
 {"year":2025,"city":"Linz","winners":[{"name":"Dominik Horvath","fed":"AUT"}]},
@@ -322,9 +358,11 @@
 {"year":1996,"teams":[{"name":"De Variant Breda","fed":"NED"}],"runnerUp":"Hilversums Schaak Genootschap","note":"Won the play-off final 5½-4½ against HSG","label":"1996/97"}
 ]},
 "monselice":{"name":"La Giostra della Rocca, Monselice","partial":true,"editions":[
+{"year":2026,"city":"Monselice","winners":[{"name":"Ilia Martinovici","fed":"ITA"}],"runnerUp":"Sabino Brunello","note":"Won the final against Sabino Brunello","end":"2026-09-14"},
 {"year":2025,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Ilia Martinovici","note":"Won the final against Ilia Martinovici, who had won the rapid round robin"},
 {"year":2024,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Luca Moroni","note":"Won the final against Luca Moroni, who had won the rapid round robin"},
-{"year":2023,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Lorenzo Lodici","note":"Won the final against Lorenzo Lodici, who had won the rapid round robin"}
+{"year":2023,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Lorenzo Lodici","note":"Won the final against Lorenzo Lodici, who had won the rapid round robin"},
+{"year":2022,"city":"Monselice","winners":[{"name":"Danyyil Dvirnyy","fed":"ITA"}],"runnerUp":"Luca Moroni","note":"Won the final against Luca Moroni"}
 ]},
 "ownlankaran":{"name":"Lankaran Open","own":true,"editions":[
 {"year":2026,"end":"2026-07-04","winners":[{"name":"Sanan Sjugirov","fed":"HUN"}],"note":"Mayank Chakraborty had the same points, Sjugirov won on tie-break"},
@@ -362,6 +400,7 @@
 "Carsten Høi":{},
 "Christian Poulsen":{},
 "Curt Hansen":{"profile":"Hansen, Curt","title":"GM","fide":1400010,"photo":"fide"},
+"Danyyil Dvirnyy":{"profile":"Dvirnyy, Danyyil","title":"GM","fide":817570,"photo":"fide"},
 "David Podhorzer":{},
 "David Shengelia":{"profile":"Shengelia, David","title":"GM","fide":13601270,"photo":"fide"},
 "Davor Palo":{"profile":"Palo, Davor","title":"GM","fide":1405853,"photo":"fide"},
@@ -395,6 +434,7 @@
 "Hermine Winninger":{},
 "Holger Norman-Hansen":{},
 "Ida Salzmann":{},
+"Ilia Martinovici":{"profile":"Martinovici, Ilia","title":"IM","fide":13907034},
 "Immo Fuss":{},
 "Inge Kattinger":{},
 "Jacob Erhard Wihjelm Gemzøe":{},

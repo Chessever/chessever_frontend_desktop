@@ -46,6 +46,7 @@ TEAMS = {
     'Netherlands': 'NED', 'Austria': 'AUT', 'England': 'ENG', 'Serbia': 'SRB',
     'Romania': 'ROU', 'Moldova': 'MDA', 'Kazakhstan': 'KAZ', 'Bulgaria': 'BUL',
     'Czechoslovakia': 'TCH', 'FIDE': 'FID',
+    'Iran': 'IRI', 'Philippines': 'PHI', 'Vietnam': 'VIE', 'Mongolia': 'MGL', 'Kyrgyzstan': 'KGZ',
 }
 # The month a series without exact dates is played in, for the winner's flag.
 MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'hastings': 12, 'tata': 1}
