@@ -334,7 +334,7 @@ usa	1985	1985	1985	Estes Park	Lev Alburt				wikipedia+olimpbase+cree
 wch	1985	1985-09	1985-11	Moscow	Garry Kasparov	Anatoly Karpov	13-11		wikipedia+mark-weeks+chessever-games
 cand	1985	1985-10	1985-11	Montpellier	Artur Yusupov; Rafael Vaganian; Andrei Sokolov			Candidates tournament; the first four went on to matches, final in Linares 1987	wikipedia+mark-weeks
 biel	1986	1986	1986	Biel	Lev Polugaevsky; Eric Lobron				wikipedia+organiser
-capablanca	1986	1986	1986	Havana	Carlos Garcia Palermo; Julio Granda Zúñiga				wikipedia
+capablanca	1986	1986	1986	Havana	Carlos Garcia Palermo; Julio Granda				wikipedia
 hastings	1986	1986	1986	Hastings	Murray Chandler; Bent Larsen; Smbat Lputian; Jonathan Speelman				wikipedia+chessfocus
 rubinstein	1986	1986	1986	Polanica-Zdrój	Péter Lukács				wikipedia
 tata	1986	1986	1986	Wijk aan Zee	Nigel Short				wikipedia+chessfocus
@@ -377,10 +377,10 @@ wusa	1989	1989	1989		Alexey Root				wikipedia
 biel	1990	1990	1990	Biel	Anatoly Karpov				wikipedia+organiser
 capablanca	1990	1990	1990	Havana	Adelkis Remón				wikipedia
 hastings	1990	1990	1990	Hastings	Evgeny Bareev				wikipedia+chessfocus
-leon	1990	1990	1990	León	Julio Granda Zúñiga				organiser
+leon	1990	1990	1990	León	Julio Granda				organiser
 tata	1990	1990	1990	Wijk aan Zee	John Nunn				wikipedia+chessfocus
 usa	1990	1990	1990	Jacksonville	Lev Alburt				wikipedia+olimpbase+cree
-wusa	1990	1990	1990		Elena Donaldson				wikipedia
+wusa	1990	1990	1990		Elena Akhmilovskaya				wikipedia
 cand	1990	1990-03	1990-03	Kuala Lumpur	Anatoly Karpov	Jan Timman	6½-2½	City of the final match	wikipedia+mark-weeks
 wcand	1990	1990-10	1990-10	Borjomi	Xie Jun			Won the play-off match against Alisa Marić	wikipedia+mark-weeks
 wch	1990	1990-10	1990-12	New York;Lyon	Garry Kasparov	Anatoly Karpov	12½-11½		wikipedia+mark-weeks+chessever-games
@@ -417,7 +417,7 @@ sigeman	1993	1993	1993	Malmö	Ferdinand Hellers				wikipedia
 tata	1993	1993	1993	Wijk aan Zee	Anatoly Karpov				wikipedia
 usa	1993	1993	1993	Long Beach	Alexander Shabalov; Alex Yermolinsky				wikipedia+olimpbase+cree
 wrus	1993	1993	1993	Lipetsk	Ludmila Zaitseva				wikipedia
-wusa	1993	1993	1993		Elena Donaldson; Irina Levitina				wikipedia
+wusa	1993	1993	1993		Elena Akhmilovskaya; Irina Levitina				wikipedia
 wwch	1993	1993	1993	Monaco	Xie Jun	Nana Ioseliani			wikipedia+mark-weeks+chessever-games
 cand	1993	1993-01	1993-01	San Lorenzo de El Escorial	Nigel Short	Jan Timman	7½-5½	City of the final match	wikipedia+press-or-official
 wch	1993	1993-09	1993-10	London	Garry Kasparov	Nigel Short	12½-7½	Classical (PCA) title	wikipedia+mark-weeks
@@ -432,7 +432,7 @@ sigeman	1994	1994	1994	Malmö	Ferdinand Hellers; Curt Hansen				wikipedia
 tata	1994	1994	1994	Wijk aan Zee	Predrag Nikolić				wikipedia+chessfocus
 usa	1994	1994	1994	Key West	Boris Gulko				wikipedia+olimpbase+cree
 wrus	1994	1994	1994	Elista	Ekaterina Kovalevskaya				wikipedia
-wusa	1994	1994	1994		Elena Donaldson				wikipedia
+wusa	1994	1994	1994		Elena Akhmilovskaya				wikipedia
 wcand	1994	1994-09	1994-09	Tilburg	Susan Polgar			Won the play-off match against Chiburdanidze in Saint Petersburg	wikipedia+mark-weeks
 oly	1994	1994-11-30	1994-12-15	Moscow	team:Russia			31st edition	wikipedia+olimpbase
 woly	1994	1994-11-30	1994-12-15	Moscow	team:Georgia			31st edition	wikipedia+olimpbase
@@ -447,7 +447,8 @@ tata	1995	1995	1995	Wijk aan Zee	Aleksey Dreev				wikipedia
 usa	1995	1995	1995	Modesto	Nick de Firmian; Patrick Wolff; Alexander Ivanov				wikipedia+chessfocus+olimpbase+cree
 wrus	1995	1995	1995	Elista	Julia Demina				wikipedia
 wusa	1995	1995	1995		Anjelina Belakovskaia; Sharon Burtman				wikipedia
-cand	1995f	1995-02	1995-02	Sanghi Nagar	Anatoly Karpov; Gata Kamsky			FIDE cycle: the semi-final winners went straight to the title match	wikipedia+mark-weeks
+cand	1995f	1995-02	1995-02	Sanghi Nagar	Anatoly Karpov	Boris Gelfand	6-3	FIDE cycle: two semi-final matches, both winners went straight to the title match	wikipedia+mark-weeks+olimpbase
+cand	1995f-2	1995-02	1995-02	Sanghi Nagar	Gata Kamsky	Valery Salov	5½-1½	FIDE cycle: two semi-final matches, both winners went straight to the title match	wikipedia+mark-weeks+olimpbase
 cand	1995	1995-03	1995-03	Las Palmas	Viswanathan Anand	Gata Kamsky	6½-4½	PCA cycle, city of the final match	wikipedia+mark-weeks
 wch	1995	1995-09	1995-10	New York	Garry Kasparov	Viswanathan Anand	10½-7½	Classical (PCA) title	wikipedia+mark-weeks+chessever-games
 biel	1996	1996	1996	Biel	Anatoly Karpov				wikipedia+organiser
@@ -547,7 +548,7 @@ wcup	2002	2002-10	2002-10	Hyderabad	Viswanathan Anand	Rustam Kasimdzhanov			wiki
 oly	2002	2002-10-25	2002-11-11	Bled	team:Russia			35th edition	wikipedia+olimpbase
 woly	2002	2002-10-25	2002-11-11	Bled	team:China			35th edition	wikipedia+olimpbase
 biel	2003	2003	2003	Biel	Alexander Morozevich				wikipedia+chessfocus+organiser
-capablanca	2003	2003	2003	Havana	Julio Granda Zúñiga				wikipedia+chessfocus
+capablanca	2003	2003	2003	Havana	Julio Granda				wikipedia+chessfocus
 hastings	2003	2003	2003	Hastings	Vasilios Kotronias; Jonathan Rowson				wikipedia+chessfocus
 leon	2003	2003	2003	León	Ruslan Ponomariov				organiser
 rapid	2003	2003	2003	Cap d'Agde	Viswanathan Anand	Vladimir Kramnik			wikipedia+chess.com
@@ -663,7 +664,7 @@ wch	2010	2010-04-24	2010-05-11	Sofia	Viswanathan Anand	Veselin Topalov	6½-5½		
 oly	2010	2010-09-20	2010-10-04	Khanty-Mansiysk	team:Ukraine			39th edition	wikipedia+olimpbase
 wwch	2010	2010-12	2010-12	Antakya	Hou Yifan	Ruan Lufei	5-3	Knockout	wikipedia+mark-weeks+chessever-games
 biel	2011	2011	2011	Biel	Magnus Carlsen				wikipedia+chessever-games+chessfocus+organiser
-capablanca	2011	2011	2011	Havana	Vasyl Ivanchuk; Le Quang Liem				wikipedia+chessever-games+chessfocus
+capablanca	2011	2011	2011	Havana	Vasyl Ivanchuk	Le Quang Liem		Le Quang Liem had the same points, Ivanchuk won on tie-break	wikipedia+chessever-games+chessfocus+chessbase+chess.com
 hastings	2011	2011	2011	Hastings	Wang Yue				wikipedia
 leon	2011	2011	2011	León	Viswanathan Anand				organiser+chessever-games
 london	2011	2011	2011	London	Vladimir Kramnik				wikipedia+chessever-games+chessfocus
@@ -847,15 +848,14 @@ rus	2019	2019	2019	Izhevsk	Evgeny Tomashevsky				wikipedia+chessever-games+chess
 sigeman	2019	2019	2019	Malmö	Gawain Jones				wikipedia+chessfocus+chessever-games
 sinq	2019	2019	2019	St. Louis	Ding Liren				wikipedia+organiser
 tata	2019	2019	2019	Wijk aan Zee	Magnus Carlsen				wikipedia+chessever-games+chessfocus
-tatain	2019	2019	2019	Kolkata	Magnus Carlsen				wikipedia+chessever-games
-tatainb	2019	2019	2019	Kolkata	Magnus Carlsen				wikipedia
+tatain	2019	2019-11-22	2019-11-26	Kolkata	Magnus Carlsen	Hikaru Nakamura	27-23	One event with one winner on the combined score of rapid and blitz	wikipedia+chessever-games
 usa	2019	2019	2019	St. Louis	Hikaru Nakamura				wikipedia+chessever-games+chessfocus
 wblitz	2019	2019	2019	Moscow	Kateryna Lagno	Anna Muzychuk			wikipedia+chess.com
 wrapid	2019	2019	2019	Moscow	Humpy Koneru	Lei Tingjie			wikipedia+chess.com
 wrus	2019	2019	2019	Izhevsk	Olga Girya				wikipedia
 wusa	2019	2019	2019	St. Louis	Jennifer Yu				wikipedia+chessfocus
 wcand	2019	2019-05	2019-06	Kazan	Aleksandra Goryachkina				wikipedia+mark-weeks+chessever-games
-biel	2019	2019-07-20	2019-07-31	Biel	Vidit Gujrathi	Sam Shankland			wikipedia+organiser
+biel	2019	2019-07-20	2019-07-31	Biel	Vidit Gujrathi	Sam Shankland			wikipedia+organiser+chessfocus
 wcup	2019	2019-09-09	2019-10-04	Khanty-Mansiysk	Teimour Radjabov	Ding Liren			wikipedia+chessever-games+chessfocus
 frc	2019	2019-10	2019-11	Bærum	Wesley So	Magnus Carlsen			wikipedia+press-or-official
 gswiss	2019	2019-10	2019-10	Isle of Man	Wang Hao				wikipedia+press-or-official
@@ -885,7 +885,7 @@ rapid	2021	2021	2021	Warsaw	Nodirbek Abdusattorov	Ian Nepomniachtchi			wikipedia
 rbcro	2021	2021	2021	Zagreb	Maxime Vachier-Lagrave				wikipedia+organiser
 rbstl	2021	2021	2021	St. Louis	Hikaru Nakamura				wikipedia+organiser+chessever-games
 romania	2021	2021	2021	Bucharest	Shakhriyar Mamedyarov				wikipedia
-rubinstein	2021	2021	2021	Polanica-Zdrój	Kirill Shevchenko; David Navara				wikipedia+chessfocus
+rubinstein	2021	2021	2021	Polanica-Zdrój	Kirill Shevchenko	David Navara		David Navara had the same points, Shevchenko won on tie-break	wikipedia+chessfocus+chessbase+twic
 rus	2021	2021	2021	Ufa	Nikita Vitiugov				wikipedia+chessever-games+chessfocus
 sigeman	2021	2021	2021	Malmö	Jorden van Foreest				wikipedia+chessfocus
 sinq	2021	2021	2021	St. Louis	Maxime Vachier-Lagrave				wikipedia+chessfocus+organiser
@@ -917,7 +917,7 @@ rbcro	2022	2022	2022	Zagreb	Magnus Carlsen				wikipedia+organiser
 rbpol	2022	2022	2022	Warsaw	Jan-Krzysztof Duda				wikipedia+organiser+press-or-official
 rbstl	2022	2022	2022	St. Louis	Alireza Firouzja				wikipedia+organiser+chessever-games
 romania	2022	2022	2022	Bucharest	Maxime Vachier-Lagrave				wikipedia+chessever-games
-rubinstein	2022	2022	2022	Polanica-Zdrój	Alexander Donchenko; Dimitrios Mastrovasilis				wikipedia+chessfocus
+rubinstein	2022	2022	2022	Polanica-Zdrój	Alexander Donchenko	Dimitrios Mastrovasilis		Dimitrios Mastrovasilis had the same points, Donchenko won on tie-break	wikipedia+chessfocus+twic+press-or-official
 rus	2022	2022	2022	Cheboksary	Daniil Dubov				wikipedia
 sigeman	2022	2022	2022	Malmö	Hans Niemann				wikipedia+chessfocus+chessever-games
 sinq	2022	2022	2022	St. Louis	Alireza Firouzja				wikipedia+chessever-games+organiser
@@ -1095,3 +1095,51 @@ jerusalem	2026	2026-11-23	2026-11-26	Jerusalem	Wesley So				wikipedia+chessever-
 wch	2026	2026-11-24	2026-12-10	Geneva	Javokhir Sindarov	Gukesh Dommaraju	7½-5½		wikipedia+chessever-broadcast+press-or-official
 president	2026	2026-11-28	2026-12-06	Tashkent	Frederik Svane				press-or-official+wikipedia
 norway	2026	2026-05-25	2026-06-05	Oslo	Praggnanandhaa Rameshbabu	Wesley So			wikipedia+press-or-official
+tatab	2014	2014	2014	Wijk aan Zee	Ivan Šarić				wikipedia+theweekinchess
+tatab	2015	2015	2015	Wijk aan Zee	Wei Yi				wikipedia+chess.com
+tatab	2016	2016	2016	Wijk aan Zee	Adhiban Baskaran				wikipedia+chess.com
+tatab	2017	2017	2017	Wijk aan Zee	Gawain Jones				wikipedia+chess.com
+tatab	2018	2018	2018	Wijk aan Zee	Vidit Gujrathi				wikipedia+chess.com
+tatab	2019	2019	2019	Wijk aan Zee	Vladislav Kovalev				wikipedia+chess.com
+tatab	2020	2020	2020	Wijk aan Zee	David Antón Guijarro				wikipedia+chess.com
+tatab	2022	2022	2022	Wijk aan Zee	Arjun Erigaisi				wikipedia+chessever-games
+tatab	2023	2023	2023	Wijk aan Zee	Alexander Donchenko				chess.com+chessever-games
+tatab	2024	2024	2024	Wijk aan Zee	Leon Luke Mendonca				wikipedia+chessever-games
+tatab	2025	2025	2025	Wijk aan Zee	Thai Dai Van Nguyen				wikipedia+chessever-games
+tatab	2026	2026	2026	Wijk aan Zee	Andy Woodward				wikipedia+chessever-broadcast
+scc	2016	2016	2016		Magnus Carlsen	Hikaru Nakamura	14½-10½		wikipedia+chess.com
+scc	2017	2017	2017		Magnus Carlsen	Hikaru Nakamura	18-9		wikipedia+chess.com
+scc	2018	2018	2018		Hikaru Nakamura	Wesley So	15½-12½		wikipedia+chess.com
+scc	2019	2019	2019		Hikaru Nakamura	Wesley So	19½-14½		wikipedia+chess.com
+scc	2020	2020	2020		Hikaru Nakamura	Maxime Vachier-Lagrave	18½-12½		wikipedia+chess.com
+scc	2021	2021	2021		Hikaru Nakamura	Wesley So	23-8		wikipedia+chess.com
+scc	2022	2022	2022		Hikaru Nakamura	Magnus Carlsen	14½-13½		wikipedia+chess.com
+scc	2023	2023	2023		Magnus Carlsen	Hikaru Nakamura	13½-12½		wikipedia+chess.com
+scc	2024	2024	2024		Magnus Carlsen	Alireza Firouzja	23½-7½		wikipedia+chess.com
+scc	2025	2025	2025		Magnus Carlsen	Alireza Firouzja	15-12	Semi-finals and final in February 2026	wikipedia+chess.com+chessbase
+wscc	2019	2019	2019		Elina Danielian	Valentina Gunina	15-13		wikipedia+chess.com
+wscc	2020	2020	2020		Anna Ushenina	Alexandra Kosteniuk	14½-13½		wikipedia+chess.com
+wscc	2021	2021	2021		Hou Yifan	Harika Dronavalli	15-13		wikipedia+chess.com
+wscc	2022	2022	2022		Kateryna Lagno	Hou Yifan	15-13		wikipedia+chess.com
+wscc	2023	2023	2023		Hou Yifan	Harika Dronavalli	15-11		wikipedia+chess.com
+wscc	2024	2024	2024		Ju Wenjun	Polina Shuvalova	12½-9½		wikipedia+chess.com
+wscc	2025	2025	2025		Ju Wenjun	Hou Yifan	11½-9½		wikipedia+chess.com
+wscc	2026	2026	2026		Alice Lee	Hou Yifan	11½-9½		wikipedia+chess.com
+clutch	2025	2025-10-27	2025-10-29	St. Louis	Magnus Carlsen	Fabiano Caruana			chessever-games
+clutch	2026	2026-10-27	2026-10-29	St. Louis	Javokhir Sindarov	Praggnanandhaa Rameshbabu			chessever-broadcast+world-table
+grenke	2013	2013	2013	Baden-Baden	Viswanathan Anand				wikipedia+chessever-games
+grenke	2014	2014	2014	Baden-Baden	Arkadij Naiditsch				wikipedia
+grenke	2015	2015	2015	Baden-Baden	Magnus Carlsen				wikipedia
+grenke	2017	2017	2017	Karlsruhe	Levon Aronian				wikipedia+chessever-games
+grenke	2018	2018	2018	Baden-Baden	Fabiano Caruana				wikipedia+chessever-games
+grenke	2019	2019	2019	Karlsruhe	Magnus Carlsen				wikipedia+chessever-games
+grenke	2024	2024	2024	Karlsruhe	Magnus Carlsen				wikipedia+chessever-games
+grenkeopen	2016	2016	2016	Karlsruhe	Matthias Blübaum				wikipedia+chessbase
+grenkeopen	2017	2017	2017	Karlsruhe	Nikita Vitiugov				wikipedia+organiser
+grenkeopen	2018	2018	2018	Karlsruhe	Vincent Keymer				wikipedia+organiser
+grenkeopen	2019	2019	2019	Karlsruhe	Daniel Fridman				wikipedia+chess-tigers
+grenkeopen	2024	2024	2024	Karlsruhe	Hans Niemann				wikipedia+chessever-games
+grenkeopen	2025	2025	2025	Karlsruhe	Aswath S	Brandon Jacobson		Brandon Jacobson had the same points, Aswath won on tie-break	wikipedia+chessbase-india+uschess
+grenkeopen	2026	2026	2026	Karlsruhe	Mukhammadzokhid Suyarov			Dominik Horvath and Zeng Chongsheng had the same points, Suyarov won on tie-break	wikipedia+organiser
+grenkefree	2025	2025	2025	Karlsruhe	Magnus Carlsen	Parham Maghsoodloo			wikipedia+uschess+chessever-games
+grenkefree	2026	2026	2026	Karlsruhe	Vincent Keymer	Maxime Vachier-Lagrave		Vachier-Lagrave had the same points, Keymer won on tie-break	wikipedia+chess.com
