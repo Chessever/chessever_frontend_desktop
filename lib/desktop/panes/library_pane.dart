@@ -13660,10 +13660,14 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
       searchQuery: searchQuery.value.trim(),
       filter: filter.value,
     );
-    final paginationState =
+    final loadedState =
         advancedKey != null
             ? ref.watch(databaseGameSearchResultsProvider(advancedKey))
             : ref.watch(_twicWorkspaceGamesProvider(gamesQuery));
+    final paginationState = useMemoized(
+      () => databaseSearchShownGames(advanced, loadedState),
+      [loadedState, advanced.variant, advanced.hasOpponent],
+    );
     final filterCount = filter.value.activeFilterCount;
     final rootTotalAsync = ref.watch(twicDatabaseTotalGamesProvider);
 
@@ -14060,6 +14064,10 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                           ? databaseSearchScore(advanced.player!.id, games)
                           : null,
                   scoreIsPartial: paginationState.hasMore,
+                  showVariants: databaseSearchHasVariants(
+                    advanced,
+                    loadedState,
+                  ),
                 )
               else if (searchQuery.value.isNotEmpty)
                 DatabasePlayerChips(
