@@ -13,7 +13,7 @@
     {"id": "grand-swiss", "match": ["(women s )?grand swiss", "grand swiss (open|women)"], "tabs": [["gswiss", null, "Open"], ["wgswiss", null, "Women"]]},
     {"id": "candidates", "match": ["(women s )?candidates( tournament)?"], "tabs": [["cand", null, "Open"], ["wcand", null, "Women"]]},
     {"id": "freestyle-world", "match": ["freestyle (chess )?world championship", "world fischer random chess championship", "freestyle worlds( february postponed new dates tbc)?"], "tabs": [["frc", null, null]]},
-    {"id": "tata-steel", "match": ["tata steel chess( tournament)?( masters)?", "tata steel chess masters challengers", "tata steel masters"], "tabs": [["tata", null, null]], "group": "Masters"},
+    {"id": "tata-steel", "match": ["tata steel chess( tournament)?( (masters|challengers|masters challengers))?", "tata steel (masters|challengers)"], "tabs": [["tata", null, "Masters"], ["tatab", null, "Challengers"]]},
     {"id": "tata-steel-india", "match": ["tata steel (chess )?india( rapid( and)? blitz)?"],
      "tabs": [["tatain", "Rapid", "Open"], ["tatainb", "Blitz", "Open"], ["wtatain", "Rapid", "Women"], ["wtatainb", "Blitz", "Women"]]},
     {"id": "norway-chess", "match": ["norway chess( women)?"], "tabs": [["norway", null, "Open"], ["wnorway", null, "Women"]]},
@@ -41,6 +41,9 @@
     {"id": "gashimov", "match": ["(vugar )?gashimov memorial"], "tabs": [["gashimov", null, null]]},
     {"id": "capablanca", "match": ["(internacional )?capablanca in memoriam", "capablanca memorial"], "tabs": [["capablanca", null, null]], "group": "Elite group"},
     {"id": "rubinstein", "match": ["(international )?(akiba )?rubinstein (chess )?festival( gm round robin tournament)?"], "tabs": [["rubinstein", null, null]], "group": "Grandmaster tournament"},
+    {"id": "speed-chess", "match": ["(chess com )?speed chess championship( xi( 27)?)?"], "tabs": [["scc", null, "Open"], ["wscc", null, "Women"]]},
+    {"id": "womens-speed-chess", "match": ["women s speed chess championship"], "tabs": [["scc", null, "Open"], ["wscc", null, "Women"]]},
+    {"id": "clutch", "match": ["clutch chess champions showdown"], "tabs": [["clutch", null, null]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }

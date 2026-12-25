@@ -199,6 +199,7 @@ class PastWinnersHistory {
     };
     int fit(PastWinnersTab tab) =>
         ((tab.group == 'Women') == words.contains('women') ? 2 : 0) +
+        (words.contains(tab.group?.toLowerCase()) ? 1 : 0) +
         (speeds.length == 1 && speeds.contains(tab.speed) ? 1 : 0);
     return tabs.reduce((best, tab) => fit(tab) > fit(best) ? tab : best);
   }
