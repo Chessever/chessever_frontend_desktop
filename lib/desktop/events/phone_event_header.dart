@@ -11,6 +11,7 @@ import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/utils/text_line_metrics.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_event_favorite_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -587,11 +588,9 @@ class EventTabNamePending extends StatelessWidget {
 
 void showPhoneEventSheet(BuildContext context, List<Widget> children) {
   unawaited(
-    showFSheet<void>(
+    showDesktopBottomSheet<void>(
       context: context,
-      side: FLayout.btt,
       mainAxisMaxRatio: .82,
-      useSafeArea: true,
       builder:
           (context) => ColoredBox(
             color: context.chessColors.panel,

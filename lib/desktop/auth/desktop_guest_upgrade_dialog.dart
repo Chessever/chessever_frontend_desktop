@@ -818,14 +818,11 @@ Future<bool> showVisitorGateSheet(
 
   final bool? signedIn;
   if (isCompactWebViewport(MediaQuery.sizeOf(context))) {
-    signedIn = await showFSheet<bool>(
+    signedIn = await showDesktopBottomSheet<bool>(
       context: context,
       useRootNavigator: true,
-      side: FLayout.btt,
       mainAxisMaxRatio: 0.92,
-      useSafeArea: true,
       barrierLabel: heading,
-      style: (_) => context.chessColors.forui.modalSheetStyle,
       builder:
           (sheetContext) => FTheme(
             data: sheetContext.chessColors.forui,

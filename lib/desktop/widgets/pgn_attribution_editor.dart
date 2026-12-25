@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/library/library_save_section.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -61,7 +62,7 @@ class PgnAttributionController {
 Future<ChessGame?> showPgnAttributionDialog(
   BuildContext context,
   ChessGame game,
-) => showFDialog<ChessGame>(
+) => showDesktopFDialog<ChessGame>(
   context: context,
   useRootNavigator: true,
   useSafeArea: true,
