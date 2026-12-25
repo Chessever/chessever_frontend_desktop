@@ -48,6 +48,9 @@ def build():
     people = {row['name']: row for row in table('people.tsv')}
     editions, used = {}, set()
     for row in table('editions.tsv'):
+        # Kept in the table until a second source confirms it.
+        if 'one-source' in row['sources'].split('+'):
+            continue
         year = int(re.match(r'\d{4}', row['key']).group())
         start = row['start'] if '-' in row['start'] else f"{year}-{MONTH.get(row['series'], 7):02}"
         item = {'year': year}
@@ -56,7 +59,12 @@ def build():
             item['city'] = cities[0] if len(cities) == 1 else ', '.join(cities) if len(cities) < 4 else f'{cities[0]} and {len(cities) - 1} more cities'
         if row['winners'].startswith('team:'):
             name = row['winners'][5:]
-            item['team'] = {'name': name, 'fed': TEAMS[name]}
+            item['teams'] = [{'name': name, 'fed': TEAMS[name]}]
+        elif row['winners'].startswith('club:'):
+            item['teams'] = [
+                dict(zip(('name', 'fed'), re.fullmatch(r'club:(.+) \(([A-Z]{3})\)', club).groups()))
+                for club in row['winners'].split('; ')
+            ]
         else:
             item['winners'] = []
             for name in filter(None, row['winners'].split('; ')):

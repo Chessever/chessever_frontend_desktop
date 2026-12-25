@@ -45,6 +45,11 @@
     {"id": "womens-speed-chess", "match": ["women s speed chess championship"], "tabs": [["scc", null, "Open"], ["wscc", null, "Women"]]},
     {"id": "clutch", "match": ["clutch chess champions showdown"], "tabs": [["clutch", null, null]]},
     {"id": "grenke", "match": ["grenke chess (festival|classic|open)( a open)?", "grenke freestyle chess open"], "tabs": [["grenkefree", null, "Freestyle"], ["grenke", null, "Classic"], ["grenkeopen", null, "Open"]]},
+    {"id": "european-individual", "match": ["european (individual )?(chess )?championship"], "tabs": [["eic", null, "Open"], ["weic", null, "Women"]]},
+    {"id": "european-women", "match": ["european (women s|women) (individual )?chess championship"], "tabs": [["eic", null, "Open"], ["weic", null, "Women"]]},
+    {"id": "european-club-cup", "match": ["european (chess )?club cup"], "tabs": [["ecc", null, null]], "group": "Open"},
+    {"id": "aeroflot", "match": ["aeroflot open"], "tabs": [["aero", null, null]], "group": "A tournament"},
+    {"id": "german-bundesliga", "match": ["(german )?bundesliga( \\d\\d)?( \\d\\d)?( schachbundesliga)?", "german schachbundesliga( \\d\\d)?"], "tabs": [["buli", null, null]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }

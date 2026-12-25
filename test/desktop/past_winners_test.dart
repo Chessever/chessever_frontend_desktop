@@ -35,6 +35,8 @@ void main() {
       'The Superfinals of the 79th Russian Championship':
           'russian-championship',
       'President Cup 2026 · Tashkent': 'president-cup',
+      'German Schachbundesliga 2026/27': 'german-bundesliga',
+      '25th European Women\'s Chess Championship 2026': 'european-women',
     };
     for (final MapEntry(key: name, value: rule) in events.entries) {
       expect(winners.ruleFor([name]), rule, reason: name);
@@ -63,6 +65,12 @@ void main() {
       "2026 President's Cup: National College Chess Championship",
       'Vugar Gashimov Open 2026',
       'American Cup 2026 | Blitz',
+      '1. Bundesliga Austria 2026/2027',
+      "German Women's Bundesliga 2026/27 (1. Frauenbundesliga)",
+      '2. Bundesliga Nord',
+      '5th IPCA European Individual Chess Championship 2025',
+      'European Team Chess Championship 2025',
+      'Aeroflot Open 2026 (Legends)',
       '2026 U.S. Junior Championships',
     ];
     for (final name in events) {

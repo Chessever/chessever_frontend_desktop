@@ -153,13 +153,14 @@ class PastWinners {
           score: row['score'] as String?,
           note: row['note'] as String?,
           winners: [
-            if (row['team'] case {'name': final String name, 'fed': final fed})
-              PastWinner._(
-                name,
-                fed as String?,
-                counted ? counts[name] = (counts[name] ?? 0) + 1 : null,
-                null,
-              ),
+            for (final team in row['teams'] as List? ?? const [])
+              if (team case {'name': final String name})
+                PastWinner._(
+                  name,
+                  team['fed'] as String?,
+                  counted ? counts[name] = (counts[name] ?? 0) + 1 : null,
+                  null,
+                ),
             for (final winner in row['winners'] as List? ?? const [])
               if (winner case {'name': final String name})
                 PastWinner._(
