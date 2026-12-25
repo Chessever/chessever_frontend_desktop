@@ -84,6 +84,34 @@ void main() {
     );
   });
 
+  test('a title shows its winner on its own last day', () {
+    // The rapid titles are decided two days before the blitz ones.
+    final file = PastWinners.parse('''
+{"events":[{"id":"x","match":["world rapid blitz"],"tabs":[
+["r","Rapid","Open"],["b","Blitz","Open"]]}],"players":{},"series":{
+"r":{"name":"R","editions":[
+{"year":2026,"end":"2026-12-28","winners":[{"name":"New"}]},
+{"year":2025,"winners":[{"name":"Old"}]},{"year":2024,"winners":[]}]},
+"b":{"name":"B","editions":[
+{"year":2026,"end":"2026-12-30","winners":[{"name":"New"}]},
+{"year":2025,"winners":[{"name":"Old"}]},{"year":2024,"winners":[]}]}}}''');
+    List<int> newest(int day) => [
+      for (final tab
+          in file
+              .forEvent(
+                names: ['World Rapid & Blitz 2026'],
+                year: 2026,
+                finished: false,
+                now: DateTime.utc(2026, 12, day, 18),
+              )!
+              .tabs)
+        tab.editions.first.year,
+    ];
+    expect(newest(27), [2025, 2025]);
+    expect(newest(28), [2026, 2025]);
+    expect(newest(30), [2026, 2026]);
+  });
+
   test('World Rapid & Blitz keeps its four titles apart', () {
     final shown = history('World Rapid & World Blitz 2026')!;
     expect(

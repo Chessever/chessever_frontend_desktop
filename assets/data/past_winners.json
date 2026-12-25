@@ -48,7 +48,7 @@
 {"year":2022,"city":"St. Louis","winners":[{"name":"Fabiano Caruana","fed":"USA"}]}
 ]},
 "avagyan":{"name":"Avagyan Memorial","editions":[
-{"year":2026,"city":"Jermuk","winners":[{"name":"Samuel Sevian","fed":"USA"}]},
+{"year":2026,"city":"Jermuk","winners":[{"name":"Samuel Sevian","fed":"USA"}],"end":"2026-06-06"},
 {"year":2025,"city":"Jermuk","winners":[{"name":"Aravindh Chithambaram","fed":"IND"}]},
 {"year":2024,"city":"Jermuk","winners":[{"name":"Arjun Erigaisi","fed":"IND"}]},
 {"year":2023,"city":"Jermuk","winners":[{"name":"Samuel Sevian","fed":"USA"}]},
@@ -101,7 +101,7 @@
 {"year":1985,"city":"Biel","winners":[{"name":"Rafael Vaganian","fed":"ARM"}]},
 {"year":1984,"city":"Biel","winners":[{"name":"Vlastimil Hort","fed":"GER"},{"name":"Robert Hübner","fed":"GER"}]},
 {"year":1983,"city":"Biel","winners":[{"name":"Tony Miles","fed":"ENG"},{"name":"John Nunn","fed":"ENG"}]},
-{"year":1982,"city":"Biel","winners":[{"name":"John Nunn","fed":"ENG"},{"name":"Florin Gheorghiu","fed":"ROM"}]},
+{"year":1982,"city":"Biel","winners":[{"name":"John Nunn","fed":"ENG"},{"name":"Florin Gheorghiu","fed":"ROU"}]},
 {"year":1981,"city":"Biel","winners":[{"name":"Eric Lobron","fed":"GER"},{"name":"Vlastimil Hort","fed":"GER"}]},
 {"year":1980,"city":"Biel","winners":[{"name":"Yehuda Gruenfeld","fed":"ISR"}]},
 {"year":1979,"city":"Biel","winners":[{"name":"Viktor Korchnoi","fed":"SUI"}]},
@@ -137,7 +137,7 @@
 {"year":2019,"city":"St. Louis","winners":[{"name":"Valentina Gunina","fed":"RUS"}]}
 ]},
 "cand":{"name":"Candidates","editions":[
-{"year":2026,"city":"Pegeia","winners":[{"name":"Javokhir Sindarov","fed":"UZB"}]},
+{"year":2026,"city":"Pegeia","winners":[{"name":"Javokhir Sindarov","fed":"UZB"}],"end":"2026-04-15"},
 {"year":2024,"city":"Toronto","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}]},
 {"year":2022,"city":"Madrid","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
 {"year":2020,"city":"Yekaterinburg","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}],"note":"Stopped halfway in March 2020, finished in April 2021"},
@@ -233,11 +233,11 @@
 {"year":2023,"city":"Chennai","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}]}
 ]},
 "esports":{"name":"Esports World Cup","editions":[
-{"year":2026,"city":"Paris","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
+{"year":2026,"city":"Paris","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"end":"2026-08-15"},
 {"year":2025,"city":"Riyadh","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]}
 ]},
 "frc":{"name":"Freestyle World Championship","editions":[
-{"year":2026,"city":"Weissenhaus","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
+{"year":2026,"city":"Weissenhaus","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"end":"2026-02-15"},
 {"year":2022,"city":"Reykjavík","winners":[{"name":"Hikaru Nakamura","fed":"USA"}],"runnerUp":"Ian Nepomniachtchi"},
 {"year":2019,"city":"Bærum","winners":[{"name":"Wesley So","fed":"USA"}],"runnerUp":"Magnus Carlsen"}
 ]},
@@ -323,7 +323,7 @@
 {"year":1970,"city":"Hastings","winners":[{"name":"Lajos Portisch","fed":"HUN"}]},
 {"year":1969,"city":"Hastings","winners":[{"name":"Lajos Portisch","fed":"HUN"}]},
 {"year":1968,"city":"Hastings","winners":[{"name":"Vasily Smyslov","fed":"RUS"}]},
-{"year":1967,"city":"Hastings","winners":[{"name":"Florin Gheorghiu","fed":"ROM"},{"name":"Vlastimil Hort","fed":"GER"},{"name":"Leonid Stein","fed":"UKR"},{"name":"Aleksey Suetin","fed":"RUS"}]},
+{"year":1967,"city":"Hastings","winners":[{"name":"Florin Gheorghiu","fed":"ROU"},{"name":"Vlastimil Hort","fed":"GER"},{"name":"Leonid Stein","fed":"UKR"},{"name":"Aleksey Suetin","fed":"RUS"}]},
 {"year":1966,"city":"Hastings","winners":[{"name":"Mikhail Botvinnik","fed":"RUS"}]},
 {"year":1965,"city":"Hastings","winners":[{"name":"Boris Spassky","fed":"FRA"},{"name":"Wolfgang Uhlmann","fed":"GER"}]},
 {"year":1964,"city":"Hastings","winners":[{"name":"Paul Keres","fed":"EST"}]},
@@ -368,7 +368,7 @@
 {"year":1920,"city":"Hastings","winners":[{"name":"Fred Yates","fed":"ENG"}]}
 ]},
 "jerusalem":{"name":"Jerusalem Masters","editions":[
-{"year":2026,"city":"Jerusalem","winners":[{"name":"Wesley So","fed":"USA"}]},
+{"year":2026,"city":"Jerusalem","winners":[{"name":"Wesley So","fed":"USA"}],"end":"2026-11-26"},
 {"year":2025,"city":"Jerusalem","winners":[{"name":"Arjun Erigaisi","fed":"IND"}]}
 ]},
 "leon":{"name":"Magistral de León","editions":[
@@ -427,7 +427,7 @@
 {"year":2009,"city":"London","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]}
 ]},
 "norway":{"name":"Norway Chess","editions":[
-{"year":2026,"city":"Oslo","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}],"runnerUp":"Wesley So"},
+{"year":2026,"city":"Oslo","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}],"runnerUp":"Wesley So","end":"2026-06-05"},
 {"year":2025,"city":"Stavanger","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Fabiano Caruana"},
 {"year":2024,"city":"Stavanger","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2023,"city":"Stavanger","winners":[{"name":"Hikaru Nakamura","fed":"USA"}]},
@@ -443,7 +443,7 @@
 {"year":2013,"city":"Stavanger","winners":[{"name":"Sergey Karjakin","fed":"RUS"}]}
 ]},
 "oly":{"name":"Chess Olympiad","editions":[
-{"year":2026,"city":"Samarkand","team":{"name":"Uzbekistan","fed":"UZB"}},
+{"year":2026,"city":"Samarkand","team":{"name":"Uzbekistan","fed":"UZB"},"end":"2026-09-27"},
 {"year":2024,"city":"Budapest","team":{"name":"India","fed":"IND"}},
 {"year":2022,"city":"Chennai","team":{"name":"Uzbekistan","fed":"UZB"}},
 {"year":2018,"city":"Batumi","team":{"name":"China","fed":"CHN"}},
@@ -501,7 +501,7 @@
 {"year":2019,"city":"Prague","winners":[{"name":"Nikita Vitiugov","fed":"RUS"}]}
 ]},
 "president":{"name":"President Cup","editions":[
-{"year":2026,"city":"Tashkent","winners":[{"name":"Frederik Svane","fed":"GER"}]},
+{"year":2026,"city":"Tashkent","winners":[{"name":"Frederik Svane","fed":"GER"}],"end":"2026-12-06"},
 {"year":2025,"city":"Tashkent","winners":[{"name":"Nihal Sarin","fed":"IND"}]}
 ]},
 "rapid":{"name":"World Rapid Championship","editions":[
@@ -523,7 +523,7 @@
 {"year":1988,"city":"Mazatlán","winners":[{"name":"Anatoly Karpov","fed":"RUS"}],"runnerUp":"Viktor Gavrikov"}
 ]},
 "rbcro":{"name":"Rapid & Blitz Croatia","editions":[
-{"year":2026,"city":"Zagreb","winners":[{"name":"Alireza Firouzja","fed":"FRA"}],"runnerUp":"Nodirbek Abdusattorov"},
+{"year":2026,"city":"Zagreb","winners":[{"name":"Alireza Firouzja","fed":"FRA"}],"runnerUp":"Nodirbek Abdusattorov","end":"2026-07-05"},
 {"year":2025,"city":"Zagreb","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Wesley So"},
 {"year":2024,"city":"Zagreb","winners":[{"name":"Fabiano Caruana","fed":"USA"}]},
 {"year":2023,"city":"Zagreb","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
@@ -532,14 +532,14 @@
 {"year":2019,"city":"Zagreb","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"note":"Played as a classical tournament that year"}
 ]},
 "rbpol":{"name":"Rapid & Blitz Poland","editions":[
-{"year":2026,"city":"Warsaw","winners":[{"name":"Hans Niemann","fed":"USA"}],"runnerUp":"Fabiano Caruana"},
+{"year":2026,"city":"Warsaw","winners":[{"name":"Hans Niemann","fed":"USA"}],"runnerUp":"Fabiano Caruana","end":"2026-05-09"},
 {"year":2025,"city":"Warsaw","winners":[{"name":"Vladimir Fedoseev","fed":"SLO"}],"runnerUp":"Maxime Vachier-Lagrave"},
 {"year":2024,"city":"Warsaw","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2023,"city":"Warsaw","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2022,"city":"Warsaw","winners":[{"name":"Jan-Krzysztof Duda","fed":"POL"}]}
 ]},
 "rbstl":{"name":"Saint Louis Rapid & Blitz","editions":[
-{"year":2026,"city":"St. Louis","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}],"runnerUp":"Javokhir Sindarov"},
+{"year":2026,"city":"St. Louis","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}],"runnerUp":"Javokhir Sindarov","end":"2026-08-06"},
 {"year":2025,"city":"St. Louis","winners":[{"name":"Levon Aronian","fed":"USA"}],"runnerUp":"Fabiano Caruana"},
 {"year":2024,"city":"St. Louis","winners":[{"name":"Alireza Firouzja","fed":"FRA"}]},
 {"year":2023,"city":"St. Louis","winners":[{"name":"Fabiano Caruana","fed":"USA"}]},
@@ -558,7 +558,7 @@
 {"year":2021,"city":"Bucharest","winners":[{"name":"Shakhriyar Mamedyarov","fed":"AZE"}]}
 ]},
 "rubinstein":{"name":"Rubinstein Memorial","editions":[
-{"year":2026,"city":"Polanica-Zdrój","winners":[{"name":"Awonder Liang","fed":"USA"}]},
+{"year":2026,"city":"Polanica-Zdrój","winners":[{"name":"Awonder Liang","fed":"USA"}],"end":"2026-08-23"},
 {"year":2025,"city":"Polanica-Zdrój","winners":[{"name":"Nodirbek Yakubboev","fed":"UZB"}]},
 {"year":2024,"city":"Polanica-Zdrój","winners":[{"name":"Vincent Keymer","fed":"GER"}]},
 {"year":2023,"city":"Polanica-Zdrój","winners":[{"name":"Grzegorz Nasuta","fed":"POL"}]},
@@ -796,7 +796,7 @@
 {"year":1938,"city":"Beverwijk","winners":[{"name":"Jilling Van Dijk","fed":"NED"},{"name":"Philip Bakker","fed":"NED"}]}
 ]},
 "tatain":{"name":"Tata Steel India Rapid","editions":[
-{"year":2026,"city":"Kolkata","winners":[{"name":"Nihal Sarin","fed":"IND"}]},
+{"year":2026,"city":"Kolkata","winners":[{"name":"Nihal Sarin","fed":"IND"}],"end":"2026-01-09"},
 {"year":2024,"city":"Kolkata","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2023,"city":"Kolkata","winners":[{"name":"Maxime Vachier-Lagrave","fed":"FRA"}]},
 {"year":2022,"city":"Kolkata","winners":[{"name":"Nihal Sarin","fed":"IND"}]},
@@ -805,7 +805,7 @@
 {"year":2018,"city":"Kolkata","winners":[{"name":"Hikaru Nakamura","fed":"USA"}]}
 ]},
 "tatainb":{"name":"Tata Steel India Blitz","editions":[
-{"year":2026,"city":"Kolkata","winners":[{"name":"Wesley So","fed":"USA"}]},
+{"year":2026,"city":"Kolkata","winners":[{"name":"Wesley So","fed":"USA"}],"end":"2026-01-11"},
 {"year":2024,"city":"Kolkata","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2023,"city":"Kolkata","winners":[{"name":"Alexander Grischuk","fed":"RUS"}]},
 {"year":2022,"city":"Kolkata","winners":[{"name":"Arjun Erigaisi","fed":"IND"}]},
@@ -913,7 +913,7 @@
 {"year":2012,"city":"Batumi","winners":[{"name":"Valentina Gunina","fed":"RUS"}],"runnerUp":"Natalia Zhukova"}
 ]},
 "wcand":{"name":"Women's Candidates","editions":[
-{"year":2026,"city":"Pegeia","winners":[{"name":"Vaishali Rameshbabu","fed":"IND"}]},
+{"year":2026,"city":"Pegeia","winners":[{"name":"Vaishali Rameshbabu","fed":"IND"}],"end":"2026-04-15"},
 {"year":2024,"city":"Toronto","winners":[{"name":"Tan Zhongyi","fed":"CHN"}]},
 {"year":2023,"city":"Monaco, Khiva, Chongqing","winners":[{"name":"Lei Tingjie","fed":"CHN"}],"runnerUp":"Tan Zhongyi"},
 {"year":2019,"city":"Kazan","winners":[{"name":"Aleksandra Goryachkina","fed":"RUS"}]},
@@ -936,7 +936,7 @@
 {"year":1952,"city":"Moscow","winners":[{"name":"Elisaveta Bykova","fed":"RUS"}]}
 ]},
 "wch":{"name":"World Championship","editions":[
-{"year":2026,"city":"Geneva","winners":[{"name":"Javokhir Sindarov","fed":"UZB"}],"runnerUp":"Gukesh Dommaraju","score":"7½-5½"},
+{"year":2026,"city":"Geneva","winners":[{"name":"Javokhir Sindarov","fed":"UZB"}],"runnerUp":"Gukesh Dommaraju","score":"7½-5½","end":"2026-12-10"},
 {"year":2024,"city":"Singapore","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}],"runnerUp":"Ding Liren","score":"7½-6½"},
 {"year":2023,"city":"Astana","winners":[{"name":"Ding Liren","fed":"CHN"}],"runnerUp":"Ian Nepomniachtchi","score":"7-7, 2½-1½","note":"Decided in rapid games"},
 {"year":2021,"city":"Dubai","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Ian Nepomniachtchi","score":"7½-3½"},
@@ -1018,7 +1018,7 @@
 {"year":2021,"city":"Riga","winners":[{"name":"Lei Tingjie","fed":"CHN"}]}
 ]},
 "wnorway":{"name":"Norway Chess Women","editions":[
-{"year":2026,"city":"Oslo","winners":[{"name":"Bibisara Assaubayeva","fed":"KAZ"}]},
+{"year":2026,"city":"Oslo","winners":[{"name":"Bibisara Assaubayeva","fed":"KAZ"}],"end":"2026-06-05"},
 {"year":2025,"city":"Stavanger","winners":[{"name":"Anna Muzychuk","fed":"UKR"}]},
 {"year":2024,"city":"Stavanger","winners":[{"name":"Ju Wenjun","fed":"CHN"}]}
 ]},
@@ -1106,13 +1106,13 @@
 {"year":1992,"winners":[{"name":"Svetlana Prudnikova","fed":"RUS"}]}
 ]},
 "wtatain":{"name":"Tata Steel India Rapid Women","editions":[
-{"year":2026,"city":"Kolkata","winners":[{"name":"Kateryna Lagno","fed":"RUS"}]},
+{"year":2026,"city":"Kolkata","winners":[{"name":"Kateryna Lagno","fed":"RUS"}],"end":"2026-01-09"},
 {"year":2024,"city":"Kolkata","winners":[{"name":"Aleksandra Goryachkina","fed":"FID"}]},
 {"year":2023,"city":"Kolkata","winners":[{"name":"Divya Deshmukh","fed":"IND"}]},
 {"year":2022,"city":"Kolkata","winners":[{"name":"Anna Ushenina","fed":"UKR"}]}
 ]},
 "wtatainb":{"name":"Tata Steel India Blitz Women","editions":[
-{"year":2026,"city":"Kolkata","winners":[{"name":"Carissa Yip","fed":"USA"}]},
+{"year":2026,"city":"Kolkata","winners":[{"name":"Carissa Yip","fed":"USA"}],"end":"2026-01-11"},
 {"year":2024,"city":"Kolkata","winners":[{"name":"Kateryna Lagno","fed":"RUS"}]},
 {"year":2023,"city":"Kolkata","winners":[{"name":"Ju Wenjun","fed":"CHN"}]},
 {"year":2022,"city":"Kolkata","winners":[{"name":"Vaishali Rameshbabu","fed":"IND"}]}

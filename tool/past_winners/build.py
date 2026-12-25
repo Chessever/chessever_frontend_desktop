@@ -17,6 +17,8 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 OUT = HERE.parents[1] / 'assets/data/past_winners.json'
+# The lists changed Romania's code; '---' is a player without a federation.
+CODES = {'ROM': 'ROU', '---': ''}
 TEAMS = {
     'United States': 'USA', 'Soviet Union': 'URS', 'Poland': 'POL',
     'Yugoslavia': 'YUG', 'Armenia': 'ARM', 'Hungary': 'HUN', 'Ukraine': 'UKR',
@@ -39,7 +41,7 @@ def flag(person, when):
     moves = [move.split(':') for move in person['federation_history'].split()]
     if not moves:
         return person['federation']
-    return ([fed for since, fed in moves if since <= when] or [moves[0][1]])[-1].replace('---', '')
+    return ([fed for since, fed in moves if since <= when] or [moves[0][1]])[-1]
 
 
 def build():
@@ -60,12 +62,16 @@ def build():
             for name in filter(None, row['winners'].split('; ')):
                 used.add(name)
                 fed = flag(people[name], start)
+                fed = CODES.get(fed, fed)
                 item['winners'].append({'name': name, 'fed': fed} if fed else {'name': name})
         for source, target in (('runner_up', 'runnerUp'), ('score', 'score')):
             if row[source] not in ('', 'N/A'):
                 item[target] = row[source]
         if row['note'] and not DULL.search(row['note']):
             item['note'] = row['note']
+        # Lets a title show before the rest of its event is over.
+        if year >= 2026 and len(row['end']) == 10:
+            item['end'] = row['end']
         editions.setdefault(row['series'], []).append((row['end'] or start, row['key'], item))
     names = {row['id']: row['name'] for row in table('series.tsv')}
     rules = json.loads((HERE / 'events.json').read_text(encoding='utf-8'))['events']

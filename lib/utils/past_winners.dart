@@ -98,20 +98,30 @@ class PastWinners {
 
   /// The history to show on an event that starts in [year].
   ///
-  /// [names] are the names the event goes by: the site's title and the
-  /// broadcast's. This year's winner is part of it only once the event has
-  /// [finished], and a later year never is.
+  /// [names] are the names the event goes by. A later year's winner is never
+  /// part of it, and this year's only once that title is decided: the event
+  /// has [finished], or the title's own last day has come. World Rapid ends
+  /// two days before World Blitz, and a winner enters the file only after the
+  /// last game.
   PastWinnersHistory? forEvent({
     required Iterable<String> names,
     required int year,
     required bool finished,
+    DateTime? now,
   }) {
     final rule = _rule(names);
     if (rule == null) return null;
+    final today = (now ?? DateTime.now()).toUtc();
+    bool decided(Map<String, dynamic> row) {
+      if (row['year'] != year) return (row['year'] as int) < year;
+      final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
+      return finished || end != null && !today.isBefore(end);
+    }
+
     final tabs = [
       for (final tab in rule.tabs)
-        if (_editions(tab.series, finished ? year : year - 1)
-            case final editions when editions.isNotEmpty)
+        if (_editions(tab.series, decided) case final editions
+            when editions.isNotEmpty)
           PastWinnersTab._(
             tab,
             _series[tab.series]!['name'] as String,
@@ -124,12 +134,15 @@ class PastWinners {
     return PastWinnersHistory._(tabs);
   }
 
-  List<PastEdition> _editions(String series, int until) {
+  List<PastEdition> _editions(
+    String series,
+    bool Function(Map<String, dynamic> row) decided,
+  ) {
     final counts = <String, int>{};
     final counted = !_uncounted.contains(series);
     final rows = (_series[series]!['editions'] as List)
         .cast<Map<String, dynamic>>()
-        .where((row) => (row['year'] as int) <= until);
+        .where(decided);
     // The file is newest first; titles add up from the oldest.
     final oldestFirst = [
       for (final row in rows.toList().reversed)

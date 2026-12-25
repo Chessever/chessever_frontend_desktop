@@ -1636,14 +1636,10 @@ class _EventPage extends HookConsumerWidget {
       );
     }
 
-    // The winners are part of About: have them ready before it is opened,
-    // but not while the games are loading.
-    useEffect(() {
-      final timer = Timer(const Duration(seconds: 2), () {
-        if (context.mounted) ref.read(pastWinnersProvider);
-      });
-      return timer.cancel;
-    }, const []);
+    // Read beside About's own answer, and only when About is open.
+    if (section == EventSection.about) {
+      ref.listen(pastWinnersProvider, (_, _) {});
+    }
     Widget directoryContent(EventDetails data, EventLocation target) =>
         target.coverage == 'board-prizes'
             ? _EventBoardPrizes(snapshot: data.boardPrizes)
