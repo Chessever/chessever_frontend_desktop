@@ -235,7 +235,10 @@ class _EditionRow extends StatelessWidget {
     final shared = winners.length > 1;
     final opponent = switch ((edition.runnerUp, edition.score)) {
       (final name?, final score?) => 'beat $name $score',
-      (final name?, null) => 'Runner-up $name',
+      // Under a winner, a note such as "X had the same points" says it already.
+      (final name?, null)
+          when !narrow || !(edition.note ?? '').contains(name) =>
+        'Runner-up $name',
       _ => null,
     };
     // A drawn or unplayed match is told by its note, not as a win.

@@ -1,4 +1,12 @@
 {"series":{
+"benidorm":{"name":"Benidorm Chess Open","editions":[
+{"year":2026,"city":"Benidorm","winners":[{"name":"M. R. Lalith Babu"}],"runnerUp":"Miroslav Baturin-Vinogradov","end":"2026-11-01"},
+{"year":2025,"city":"Benidorm","winners":[{"name":"Gabriele Lumachi","fed":"ITA"}],"runnerUp":"Ezra Paul Chambers","note":"Ezra Paul Chambers had the same points, Gabriele Lumachi won on tie-break"},
+{"year":2024,"city":"Benidorm","winners":[{"name":"Felix Jose Ynojosa Aponte","fed":"VEN"}],"runnerUp":"Polina Shuvalova","note":"Polina Shuvalova had the same points, Felix Jose Ynojosa Aponte won on tie-break"},
+{"year":2023,"city":"Benidorm","winners":[{"name":"Francesco Sonis","fed":"ITA"}],"runnerUp":"Nikola Kanov"},
+{"year":2022,"city":"Benidorm","winners":[{"name":"Saidakbar Saydaliev","fed":"UZB"}],"runnerUp":"Bobir Sattarov","note":"Bobir Sattarov had the same points, Saidakbar Saydaliev won on tie-break"},
+{"year":2021,"city":"Benidorm","winners":[{"name":"Srijit Paul"}],"runnerUp":"Iyan Gonzalez Guedes","note":"Open A was limited to players rated below 2400"}
+]},
 "blitz":{"name":"World Blitz Championship","editions":[
 {"year":2025,"city":"Doha","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Nodirbek Abdusattorov"},
 {"year":2024,"city":"New York","winners":[{"name":"Magnus Carlsen","fed":"NOR"},{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
@@ -79,6 +87,9 @@
 "Bibisara Assaubayeva":{"profile":"Assaubayeva, Bibisara","title":"GM","fide":13708694,"photo":"fide"},
 "Carlos Daniel Albornoz Cabrera":{"profile":"Albornoz Cabrera, Carlos Daniel","title":"GM","fide":3518736,"photo":"fide"},
 "Daniil Dubov":{"profile":"Dubov, Daniil","title":"GM","fide":24126055,"photo":"fide"},
+"Felix Jose Ynojosa Aponte":{"profile":"Ynojosa Aponte, Felix Jose","title":"IM","fide":3900258,"photo":"fide"},
+"Francesco Sonis":{"profile":"Sonis, Francesco","title":"GM","fide":895733},
+"Gabriele Lumachi":{"profile":"Lumachi, Gabriele","title":"IM","fide":2817247},
 "Garry Kasparov":{"profile":"Kasparov, Garry","title":"GM","fide":4100018,"photo":"fide"},
 "Humpy Koneru":{"profile":"Koneru, Humpy","title":"GM","fide":5008123,"photo":"fide"},
 "Ian Nepomniachtchi":{"profile":"Nepomniachtchi, Ian","title":"GM","fide":4168119,"photo":"fide"},
@@ -88,12 +99,15 @@
 "Leinier Domínguez":{"profile":"Dominguez Perez, Leinier","title":"GM","fide":3503240,"photo":"fide"},
 "Lelys Stanley Martinez Duany":{"profile":"Martinez Duany, Lelys Stanley","title":"GM","fide":3504727,"photo":"fide"},
 "Levon Aronian":{"profile":"Aronian, Levon","title":"GM","fide":13300474,"photo":"fide"},
+"M. R. Lalith Babu":{},
 "Magnus Carlsen":{"profile":"Carlsen, Magnus","title":"GM","fide":1503014,"photo":"fide"},
 "Maxime Vachier-Lagrave":{"profile":"Vachier-Lagrave, Maxime","title":"GM","fide":623539,"photo":"fide"},
 "Nana Dzagnidze":{"profile":"Dzagnidze, Nana","title":"GM","fide":13601903,"photo":"fide"},
 "Nodirbek Abdusattorov":{"profile":"Abdusattorov, Nodirbek","title":"GM","fide":14204118,"photo":"fide"},
+"Saidakbar Saydaliev":{"profile":"Saydaliev, Saidakbar","title":"IM","fide":14203693,"photo":"fide"},
 "Sergey Karjakin":{"profile":"Karjakin, Sergey","title":"GM","fide":14109603,"photo":"fide"},
 "Shakhriyar Mamedyarov":{"profile":"Mamedyarov, Shakhriyar","title":"GM","fide":13401319,"photo":"fide"},
+"Srijit Paul":{},
 "Tan Zhongyi":{"profile":"Tan, Zhongyi","title":"GM","fide":8603642,"photo":"fide"},
 "Valentina Gunina":{"profile":"Gunina, Valentina","title":"GM","fide":4167570,"photo":"fide"},
 "Vasyl Ivanchuk":{"profile":"Ivanchuk, Vasyl","title":"GM","fide":14100010,"photo":"fide"},

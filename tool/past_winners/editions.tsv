@@ -270,7 +270,7 @@ rubinstein	1978	1978	1978	Polanica-Zdrój	Mark Tseitlin				wikipedia
 tata	1978	1978	1978	Wijk aan Zee	Lajos Portisch				wikipedia
 usa	1978	1978	1978	Pasadena	Lubomir Kavalek				wikipedia+olimpbase+cree
 wusa	1978	1978	1978		Diane Savereide; Rachel Crotto				wikipedia
-wwch	1978	1978	1978	Tbilisi	Maia Chiburdanidze	Nona Gaprindashvili		Sources differ on the place: Tbilisi (Wikipedia) or Pitsunda (game records)	wikipedia+mark-weeks
+wwch	1978	1978-08	1978-10	Pitsunda	Maia Chiburdanidze	Nona Gaprindashvili	8½-6½	Some sources name Tbilisi, for a part or for all of the match	wikipedia+mark-weeks+olimpbase
 wcand	1978	1978-01	1978-01	Bad Kissingen	Maia Chiburdanidze	Alla Kushnir		City of the final match	wikipedia+mark-weeks
 wch	1978	1978-07	1978-10	Baguio	Anatoly Karpov	Viktor Korchnoi	16½-15½	Won six games to five	wikipedia+mark-weeks+chessever-games
 oly	1978	1978-10-25	1978-11-12	Buenos Aires	team:Hungary			23rd edition	wikipedia+olimpbase
@@ -714,7 +714,7 @@ usa	2013	2013	2013	St. Louis	Gata Kamsky				wikipedia
 wrus	2013	2013	2013	Nizhny Novgorod	Valentina Gunina				wikipedia+chessfocus
 wusa	2013	2013	2013	St. Louis	Irina Krush				wikipedia+chessfocus
 cand	2013	2013-03-15	2013-04-01	London	Magnus Carlsen			Level with Kramnik, ahead on wins	wikipedia+mark-weeks+chessever-games
-wcup	2013	2013-08-10	2013-09-04	Tromsø	Vladimir Kramnik	Dmitry Andreikin			wikipedia+chessfocus
+wcup	2013	2013-08-11	2013-09-02	Tromsø	Vladimir Kramnik	Dmitry Andreikin	2½-1½		wikipedia+chessfocus
 wwch	2013	2013-09	2013-09	Taizhou	Hou Yifan	Anna Ushenina	5½-1½		wikipedia+mark-weeks+chessever-games
 wch	2013	2013-11-09	2013-11-22	Chennai	Magnus Carlsen	Viswanathan Anand	6½-3½		wikipedia+mark-weeks+chessever-games
 biel	2014	2014	2014	Biel	Maxime Vachier-Lagrave				wikipedia+chessfocus+organiser
@@ -1333,3 +1333,408 @@ wecc	2023	2023-10-01	2023-10-07	Durres	club:SuperChess (ROU)				wikipedia+olimpb
 wecc	2024	2024-10-20	2024-10-26	Vrnjačka Banja	club:Tajfun Ljubljana (SLO)				wikipedia+olimpbase
 wecc	2025	2025-10-19	2025-10-25	Rhodes	club:CE Monte Carlo (MNC)				wikipedia+olimpbase
 wecc	2026	2026-10-17	2026-10-23	Budva	club:CE Monte Carlo (MNC)			Gambit Bonnevoie had the same points, Monte Carlo won on tie-break	wikipedia+olimpbase
+rilton	1971	1971	1972	Stockholm	Jan Timman	Walter Browne			rilton.se+olimpbase
+rilton	1972	1972	1973	Stockholm	Jan Timman	Predrag Ostojic		Predrag Ostojic had the same points, Jan Timman won on tie-break	rilton.se+olimpbase
+rilton	1973	1973	1974	Stockholm	Istvan Bilek	Borje Jansson		Borje Jansson, Ole Jakobsen, Heikki Westerinen and Sejer Holm had the same points, Istvan Bilek won on tie-break	rilton.se+olimpbase
+rilton	1974	1974	1975	Stockholm	Heikki Westerinen	Axel Ornstein		Axel Ornstein had the same points, Heikki Westerinen won on tie-break	rilton.se+olimpbase
+rilton	1975	1975	1976	Stockholm	Borje Jansson	Konstanty Kaiszauri		Konstanty Kaiszauri had the same points, Borje Jansson won on tie-break	rilton.se+olimpbase
+rilton	1976	1976	1977	Stockholm	Sergio Mariotti	Ivan Radulov			rilton.se+olimpbase
+rilton	1977	1977	1978	Stockholm	Borje Jansson	Lars Karlsson		Lars Karlsson and Lars-Ake Schneider had the same points, Borje Jansson won on tie-break	rilton.se+olimpbase
+rilton	1978	1978	1979	Stockholm	Harry Schussler	Jacek Bednarski			rilton.se+olimpbase
+rilton	1979	1979	1980	Stockholm	Konstanty Kaiszauri	Haukur Angantysson			rilton.se+olimpbase
+rilton	1980	1980	1981	Stockholm	Axel Ornstein	Lars-Ake Schneider		Lars-Ake Schneider had the same points, Axel Ornstein won on tie-break	rilton.se+olimpbase
+rilton	1981	1981	1982	Stockholm	Lars-Ake Schneider	Roland Ekstrom			rilton.se+olimpbase
+rilton	1982	1982	1983	Stockholm	Ralf Akesson	Christer Bergstrom			rilton.se+olimpbase
+rilton	1983	1983	1984	Stockholm	Axel Ornstein	Kiril Georgiev		The organiser's list gives Kiril Georgiev the same points in second place	rilton.se+olimpbase
+rilton	1984	1984	1985	Stockholm	Caspar Carleson	Thomas Welin		The organiser's list gives Thomas Welin and Lars-Ake Schneider the same points in second and third place	rilton.se+olimpbase
+rilton	1985	1985	1986	Stockholm	Michael Wiedenkeller	Ralf Akesson			rilton.se+olimpbase
+rilton	1986	1986	1987	Stockholm	Juan Manuel Bellon Lopez	Lars-Ake Schneider		Lars-Ake Schneider, Ivan Radulov and Michael Wiedenkeller had the same points, Juan Manuel Bellon Lopez won on tie-break	rilton.se+olimpbase
+rilton	1987	1987	1988	Stockholm	Mikhail Gurevich	Ivan Sokolov		The organiser's list gives Ivan Sokolov the same points in second place	rilton.se+olimpbase
+rilton	1988	1988	1989	Stockholm	Ilya Smirin	Lothar Vogt			rilton.se+olimpbase
+rilton	1989	1989	1990	Stockholm	Tom Wedberg	Alexei Shirov			rilton.se+olimpbase
+rilton	1990	1990	1991	Stockholm	Alexey Vyzmanavin				rilton.se+olimpbase
+rilton	1991	1991	1992	Stockholm	Margeir Petursson	Dan Cramling		Dan Cramling and Igor Khenkin had the same points, Margeir Petursson won on tie-break	rilton.se+olimpbase
+rilton	1992	1992	1993	Stockholm	Andrei Kharlov	Jonny Hector		Jonny Hector had the same points, Andrei Kharlov won on tie-break	rilton.se+olimpbase
+rilton	1993	1993	1994	Stockholm	Lars Bo Hansen	Jonny Hector		Jonny Hector and Tiger Hillarp Persson had the same points, Lars Bo Hansen won on tie-break	rilton.se+olimpbase
+rilton	1994	1994	1995	Stockholm	Michal Krasenkow	Evgeny Gleizerov			rilton.se+olimpbase+twic
+rilton	1995	1995	1996	Stockholm	Michal Krasenkow				rilton.se+olimpbase
+rilton	1996	1996-12-27	1997-01-05	Stockholm	Joel Benjamin	Yuri Yakovich		Yuri Yakovich and Johann Hjartarson had the same points, Joel Benjamin won on tie-break	rilton.se+olimpbase+twic
+rilton	1997	1997-12-27	1998-01-05	Stockholm	Igor Khenkin	Michael Bezold			rilton.se+olimpbase+twic
+rilton	1998	1998	1999	Stockholm	Mikhail Ulibin			The organiser lists Igor-Alexandre Nataf second and TWIC lists Evgeny Agrest second, both half a point behind	rilton.se+olimpbase+twic
+rilton	1999	1999	2000	Stockholm	Sergey Ivanov	Alexander Galkin			rilton.se+olimpbase+twic
+rilton	2000	2000	2001	Stockholm	Yuri Yakovich	Thomas Ernst		Thomas Ernst had the same points, Yuri Yakovich won on tie-break	rilton.se+olimpbase
+rilton	2001	2001-12-27	2002-01-05	Stockholm	Evgeny Agrest	Bogdan Lalic		Bogdan Lalic, Tom Wedberg and Valerij Popov had the same points, Evgeny Agrest won on tie-break	rilton.se+olimpbase+twic
+rilton	2002	2002	2003	Stockholm	Jonas Barkhagen				rilton.se+olimpbase
+rilton	2003	2003-12-27	2004-01-05	Stockholm	Ralf Akesson	Nick de Firmian		Nick de Firmian and Tomi Nyback had the same points, Ralf Akesson won on tie-break	rilton.se+olimpbase+twic
+rilton	2004	2004-12-27	2005-01-05	Stockholm	Sergey Volkov	Evgeny Gleizerov		Evgeny Gleizerov and Emanuel Berg had the same points, Sergey Volkov won on tie-break	rilton.se+olimpbase+twic
+rilton	2005	2005-12-27	2006-01-05	Stockholm	Eduardas Rozentalis	Sergey Ivanov		Sergey Ivanov, Tomi Nyback, Evgeny Postny and Normunds Miezis had the same points, Eduardas Rozentalis won on tie-break	rilton.se+olimpbase+twic
+rilton	2006	2006-12-27	2007-01-05	Stockholm	Robert Fontaine				rilton.se+olimpbase+twic
+rilton	2007	2007	2008	Stockholm	Radosław Wojtaszek	Pia Cramling		Pia Cramling, Evgeny Agrest, David Berczes, Vasilios Kotronias, Tomi Nyback, Sergey Ivanov, Bengt Lindberg and Kaido Kulaots had the same points, Radoslaw Wojtaszek won on tie-break	rilton.se+olimpbase
+rilton	2008	2008-12-27	2009-01-05	Stockholm	Radosław Wojtaszek	Sebastian Bogner		Sebastian Bogner had the same points, Radoslaw Wojtaszek won on tie-break	rilton.se+olimpbase+twic
+rilton	2009	2009-12-27	2010-01-05	Stockholm	Eduardas Rozentalis	Radoslaw Wojtaszek		Radoslaw Wojtaszek, Pavel Ponkratov, Luke McShane and Igor Lysyj had the same points, Eduardas Rozentalis won on tie-break	rilton.se+olimpbase+twic
+rilton	2010	2010-12-27	2011-01-05	Stockholm	Sergey Volkov				rilton.se+olimpbase+twic
+rilton	2011	2011-12-27	2012-01-05	Stockholm	Aleksandr Shimanov				rilton.se+olimpbase+twic
+rilton	2012	2012-12-27	2013-01-05	Stockholm	Michal Krasenkow	Aleksandr Shimanov			rilton.se+olimpbase+twic
+rilton	2013	2013-12-27	2014-01-05	Stockholm	Jon Ludvig Hammer	Sergey Volkov			rilton.se+olimpbase+twic
+rilton	2014	2014-12-27	2015-01-05	Stockholm	Jon Ludvig Hammer	Tiger Hillarp Persson		Tiger Hillarp Persson had the same points, Jon Ludvig Hammer won on tie-break	rilton.se+olimpbase+twic
+rilton	2015	2015-12-27	2016-01-05	Stockholm	Maxim Rodshtein	Jon Ludvig Hammer			rilton.se+olimpbase+twic
+rilton	2016	2016-12-27	2017-01-05	Stockholm	Krishnan Sasikiran	Sergey Volkov			rilton.se+olimpbase+twic
+rilton	2017	2017-12-27	2018-01-05	Stockholm	Kirill Alekseenko	Maksim Chigaev			rilton.se+olimpbase+twic
+rilton	2018	2018-12-27	2019-01-05	Stockholm	Tamir Nabaty	Tiger Hillarp Persson			rilton.se+olimpbase+twic
+rilton	2019	2019-12-27	2020-01-05	Stockholm	Elshan Moradiabadi	Arseniy Nesterov		Arseniy Nesterov had the same points, Elshan Moradiabadi won on tie-break	rilton.se+olimpbase+twic
+rilton	2022	2022-12-27	2023-01-05	Stockholm	Pranesh M	Kaan Kucuksari			rilton.se+olimpbase+twic
+rilton	2023	2023-12-27	2024-01-05	Stockholm	Vitaly Sivuk	Yahli Sokolovsky			rilton.se+olimpbase+twic
+rilton	2024	2024-12-27	2025-01-05	Stockholm	Bassem Amin	Bartlomiej Heberla			rilton.se+olimpbase+twic
+rilton	2025	2025-12-27	2026-01-05	Stockholm	Xu Xiangyu	Anton Demchenko			rilton.se+olimpbase+twic+chessbase
+zurichxmas	1977	1977	1977	Zurich	Radovan Govedarica				wikipedia+one-source
+zurichxmas	1978	1978	1978	Zurich	Werner Hug				wikipedia+one-source
+zurichxmas	1979	1979	1979	Zurich	Petar Popovic				wikipedia+one-source
+zurichxmas	1980	1980	1980	Zurich	Radoslav Simic				wikipedia+one-source
+zurichxmas	1981	1981	1981	Zurich	Dragutin Sahovic				wikipedia+one-source
+zurichxmas	1982	1982	1982	Zurich	Gyula Sax				wikipedia+one-source
+zurichxmas	1983	1983	1983	Zurich	Jaime Sunye Neto				wikipedia+one-source
+zurichxmas	1984	1984	1984	Zurich	Stefan Kindermann				wikipedia+one-source
+zurichxmas	1985	1985	1985	Zurich	Josef Klinger				wikipedia+one-source
+zurichxmas	1986	1986	1986	Zurich	Josef Klinger				wikipedia+one-source
+zurichxmas	1987	1987	1987	Zurich	Lubomir Neckar				wikipedia+one-source
+zurichxmas	1988	1988	1988	Zurich	Josef Klinger				wikipedia+one-source
+zurichxmas	1989	1989	1989	Zurich	Heinz Wirthensohn				wikipedia+one-source
+zurichxmas	1990	1990	1990	Zurich	Josef Klinger				wikipedia+one-source
+zurichxmas	1991	1991	1991	Zurich	Yakov Murey				wikipedia+one-source
+zurichxmas	1992	1992	1992	Zurich	Reinhard Lendwai				wikipedia+one-source
+zurichxmas	1993	1993	1993	Zurich	Vadim Milov				wikipedia+one-source
+zurichxmas	1994	1994	1994	Zurich	Vladimir Tukmakov	Nedeljko Kelecevic		Nedeljko Kelecevic had the same points, Vladimir Tukmakov is listed first	wikipedia+twic
+zurichxmas	1995	1995	1995-12-30	Zurich	Vladimir Tukmakov	Ognjen Cvitan			wikipedia+twic
+zurichxmas	1996	1996-12-26	1996-12-29	Zurich	Georg Siegel	Stefan Djuric		Stefan Djuric had the same points, Georg Siegel is listed first	wikipedia+twic
+zurichxmas	1997	1997	1997	Zurich	Nedeljko Kelecevic				wikipedia+one-source
+zurichxmas	1998	1998	1998	Zurich	Vladimir Tukmakov				wikipedia+twic
+zurichxmas	1999	1999-12-26	1999-12-30	Zurich	Vladimir Tukmakov	Normunds Miezis		Five other players had the same points, Vladimir Tukmakov won on tie-break	wikipedia+twic
+zurichxmas	2000	2000-12-26	2000-12-30	Zurich	Vladimir Epishin	Vladimir Burmakin		Five other players had the same points, Vladimir Epishin won on tie-break	wikipedia+twic
+zurichxmas	2001	2001-12-26	2001-12-30	Zurich	Yannick Pelletier	Igor Glek			wikipedia+twic
+zurichxmas	2002	2002-12-26	2002-12-30	Zurich	Yannick Pelletier	Daniel Fridman		Five other players had the same points, Yannick Pelletier won on tie-break	wikipedia+twic
+zurichxmas	2003	2003-12-26	2003	Zurich	Stanislav Savchenko	Aleksandr Shneider		Eleven other players had the same points, Stanislav Savchenko won on tie-break	wikipedia+twic
+zurichxmas	2004	2004-12-26	2004-12-30	Zurich	Aloyzas Kveinys	Yannick Pelletier		Five other players had the same points, Aloyzas Kveinys won on tie-break	wikipedia+twic
+zurichxmas	2005	2005-12-26	2005-12-30	Zurich	Zoltan Varga	Vitali Golod			wikipedia+twic
+zurichxmas	2006	2006-12-26	2006-12-30	Zurich	Yannick Pelletier				wikipedia+twic
+zurichxmas	2007	2007-12-26	2007-12-30	Zurich	Florian Jenni	Yannick Pelletier		Yannick Pelletier had the same points, Florian Jenni won on tie-break	wikipedia+twic
+zurichxmas	2008	2008-12-26	2008-12-30	Zurich	Imre Hera	Vladimir Georgiev		Several players had the same points, Imre Hera won on tie-break	wikipedia+twic
+zurichxmas	2009	2009-12-26	2009-12-30	Zurich	Leonid Milov	Yannick Pelletier		Yannick Pelletier, David Baramidze, Pawel Jaracz and Matthew Turner had the same points, Leonid Milov won on tie-break	wikipedia+twic
+zurichxmas	2010	2010-12-26	2010-12-30	Zurich	Georg Meier	Hicham Hamdouchi		Hicham Hamdouchi had the same points, Georg Meier won on tie-break	wikipedia+twic
+zurichxmas	2011	2011-12-26	2011-12-30	Zurich	Igor Kurnosov	Boris Grachev		Boris Grachev had the same points, Igor Kurnosov won on tie-break	wikipedia+twic
+zurichxmas	2012	2012-12-26	2012-12-30	Zurich	Levente Vajda	Mateusz Bartel			wikipedia+twic
+zurichxmas	2013	2013-12-26	2013-12-30	Zurich	Radosław Wojtaszek	Igor Kovalenko			wikipedia+twic
+zurichxmas	2014	2014-12-26	2014-12-30	Zurich	Arkadij Naiditsch	Laszlo Gonda			wikipedia+twic
+zurichxmas	2015	2015-12-26	2015-12-30	Zurich	Arkadij Naiditsch	Vitaly Kunin			wikipedia+twic
+zurichxmas	2016	2016-12-26	2016-12-30	Zurich	Nijat Abasov	Viktor Laznicka		Viktor Laznicka, Dennis Wagner, Christian Bauer, Mateusz Bartel and Peter Michalik had the same points, Nijat Abasov won on tie-break	wikipedia+twic
+zurichxmas	2017	2017-12-26	2017-12-30	Zurich	Christian Bauer	Liviu-Dieter Nisipeanu		Liviu-Dieter Nisipeanu, Vitaly Kunin and Luca Moroni had the same points, Christian Bauer won on tie-break	chess-results+twic+wikipedia
+zurichxmas	2018	2018-12-26	2018-12-30	Zurich	Haik M. Martirosyan	Rasmus Svane		Rasmus Svane, S. L. Narayanan, Dennis Wagner and Andrei Istratescu had the same points, Haik M. Martirosyan won on tie-break	wikipedia+twic
+zurichxmas	2019	2019-12-26	2019-12-30	Zurich	Vitaly Kunin	Maxime Lagarde		Maxime Lagarde had the same points, Vitaly Kunin won on tie-break	chess-results+twic+wikipedia
+zurichxmas	2020	2020-12-26	2020-12-30	Zurich	Mikhail Demidov	Yasin Chennaoui		Played online. Yasin Chennaoui had the same points, Mikhail Demidov won on tie-break	wikipedia+twic
+zurichxmas	2021	2021-12-26	2021-12-30	Zurich	Vitaly Kunin	Pierre Laurent-Paoli		Pierre Laurent-Paoli, Dejan Pikula and Adrian Gschnitzer had the same points, Vitaly Kunin won on tie-break	chess-results+twic+wikipedia
+zurichxmas	2022	2022-12-26	2022-12-30	Zurich	Milos Perunovic	Ivan Ivanisevic			chess-results+twic+wikipedia
+zurichxmas	2023	2023-12-26	2023-12-30	Zurich	Krishnan Sasikiran	Eltaj Safarli		Eltaj Safarli and P. Iniyan had the same points, Krishnan Sasikiran won on tie-break	wikipedia+twic
+zurichxmas	2024	2024	2024	Zurich	Sergey Fedorchuk	Vitaly Kunin		Vitaly Kunin had the same points, Sergey Fedorchuk won on tie-break	chess-results+wikipedia
+zurichxmas	2025	2025	2025	Zurich	Sergey Fedorchuk	Vitaly Kunin		Vitaly Kunin and Peng Li Min had the same points, Sergey Fedorchuk won on tie-break	chess-results+wikipedia
+staufer	2001	2001	2001	Schwabisch Gmund	Baadur Jobava				wikipedia+one-source
+staufer	2003	2003	2003	Schwabisch Gmund	Vladimir Burmakin				wikipedia+one-source
+staufer	2007	2007	2007	Schwabisch Gmund	Vladimir Burmakin			Sergey Kalinitschew, Viesturs Meijers and Jop Delemarre had the same points, Vladimir Burmakin won on tie-break	chessbase+wikipedia
+staufer	2009	2009	2009	Schwabisch Gmund	Normunds Miezis			Normunds Miezis won on tie-break	chessbase+one-source
+staufer	2010	2010-01-02	2010-01-06	Schwabisch Gmund	Rainer Buhmann	Vladimir Burmakin		Vladimir Burmakin, Illya Nyzhnyk, Vladimir Epishin and Julian Jorczik had the same points, Rainer Buhmann won on tie-break	twic+one-source
+staufer	2011	2011-01-02	2011-01-06	Schwabisch Gmund	Rainer Buhmann	Normunds Miezis		Normunds Miezis, Vladimir Burmakin and Alexander Graf had the same points, Rainer Buhmann won on tie-break	twic+fide
+staufer	2012	2012-01-02	2012-01-06	Schwabisch Gmund	Ilmars Starostits	Alexander Zubarev		Alexander Zubarev, Normunds Miezis, Vladimir Burmakin and Viesturs Meijers had the same points, Ilmars Starostits is placed first. Both tie-break values shown are equal to those of Zubarev	twic+donau-schach
+staufer	2013	2013-01-02	2013-01-06	Schwabisch Gmund	Rainer Buhmann	Vladimir Burmakin		Vladimir Burmakin, Vladimir Epishin and Frank Zeller had the same points, Rainer Buhmann won on tie-break	twic+sc-gelnhausen
+staufer	2014	2014-01-02	2014-01-06	Schwabisch Gmund	Tamir Nabaty	Vladimir Burmakin			twic+sc-gelnhausen
+staufer	2015	2015-01-02	2015-01-06	Schwabisch Gmund	Normunds Miezis	Rainer Buhmann			twic+one-source
+staufer	2016	2016-01-02	2016-01-06	Schwabisch Gmund	Alexei Gavrilov	Olexandr Bortnyk			twic+sc-gelnhausen
+staufer	2017	2017-01-02	2017-01-06	Schwabisch Gmund	Vladimir Burmakin	Normunds Miezis		Five other players had the same points, Vladimir Burmakin won on tie-break	twic+chessbase
+staufer	2018	2018-01-02	2018-01-06	Schwabisch Gmund	Jonas Lampert	Vitaly Kunin		Several players had the same points, Jonas Lampert won on tie-break	twic+chessbase
+staufer	2019	2019-01-02	2019-01-06	Schwabisch Gmund	Jan-Christian Schroeder	Dmitrij Kollars			twic+sk-bad-homburg+chessbase
+staufer	2020	2020-01-02	2020-01-06	Schwabisch Gmund	Jan-Christian Schroeder	P. Iniyan			twic+schach-hellern
+staufer	2023	2023-01-02	2023-01-06	Schwabisch Gmund	Eltaj Safarli	Vadim Petrovskiy		Vadim Petrovskiy, Alexandre Dgebuadze, Peng Li Min and Jakob Pfreundt had the same points, Eltaj Safarli won on tie-break	twic+schwaebische-post
+staufer	2024	2024-01-02	2024-01-06	Schwabisch Gmund	Eltaj Safarli	Valentin Buckels			twic+chessbase+schwaebische-post
+staufer	2025	2025-01-02	2025-01-06	Schwabisch Gmund	Christopher Noe	N. R. Visakh		N. R. Visakh, Bennet Hagner, Tobias Kolb, Spyridon Skembris, Teimur Toktomushev and Peng Li Min had the same points, Christopher Noe won on tie-break	twic+schwaebische-post
+staufer	2026	2026-01-02	2026-01-06	Schwabisch Gmund	Vitaly Sivuk	Mohamed Anees M			chess-results+twic+sc-eppingen
+baselxmas	2022	2022-12-26	2022-12-30	Basel	Read Samadov	Moritz Weishaeutel		Moritz Weishaeutel and Peng Li Min had the same points, Read Samadov won on tie-break	swisschesstour+twic
+baselxmas	2023	2023-12-26	2023-12-30	Basel	N. R. Vignesh	Gabriele Lumachi			swisschesstour+chess-results+twic
+baselxmas	2024	2024-12-26	2024-12-30	Basel	Marco Materia	Teimur Toktomushev			chess-results+twic
+baselxmas	2025	2025-12-26	2025-12-30	Basel	Matthieu Cornette	Maxime Lagarde			chess-results+twic
+cracovia	1990	1990-12-08	1990-12-18	Krakow	Dmitry Chuprikov			Gocha Tkebuchava, Yury Zezulkin and Boris Alterman had the same points, Dmitry Chuprikov is placed first in the final table	szachypolskie+wikipedia
+cracovia	1991	1991	1991	Krakow	Aleksej Aleksandrov				szachypolskie+wikipedia
+cracovia	1992	1992-12-05	1992-12-13	Krakow	Gennady Kiselev	Dominik Pedzich		Dominik Pedzich had the same points, Gennady Kiselev is placed first in the final table	szachypolskie+wikipedia
+cracovia	1993	1993-12-04	1993-12-12	Krakow	Jacek Gdanski	Bartlomiej Macieja		Bartlomiej Macieja had the same points, Jacek Gdanski is placed first in the final table	szachypolskie+wikipedia
+cracovia	1994	1994-12-03	1994-12-11	Krakow	Bartosz Soćko	Zbigniew Jasnikowski		Zbigniew Jasnikowski had the same points, Bartosz Socko is placed first in the final table	szachypolskie+wikipedia
+cracovia	1995	1995	1995	Krakow	Natalia Kiseleva	Yury Tikhonov			szachypolskie+wikipedia
+cracovia	1996	1996	1996	Krakow	Miroslaw Grabarczyk				szachypolskie+wikipedia
+cracovia	1997	1997	1998	Krakow	Artur Jakubiec	Krzysztof Gratka			szachypolskie+wikipedia
+cracovia	1998	1998-12-27	1999-01-04	Krakow	Vadim Malakhatko	Miroslaw Grabarczyk		Miroslaw Grabarczyk, Pawel Jaracz, Spartak Vysochin, Vitalis Sapis and Artur Jakubiec had the same points, Vadim Malakhatko is placed first in the final table	szachypolskie+wikipedia
+cracovia	1999	1999-12-27	2000-01-04	Krakow	Yury Zezulkin				szachypolskie+wikipedia
+cracovia	2000	2000-12-27	2001-01-04	Krakow	Evgeny Miroshnichenko	Orest Gritsak		Orest Gritsak, Sergey Kasparov and Andrey Zontakh had the same points, Evgeny Miroshnichenko is placed first in the final table	szachypolskie+wikipedia
+cracovia	2001	2001-12-27	2002-01-04	Krakow	Andrey Zhigalko				szachypolskie+wikipedia
+cracovia	2002	2002-12-27	2003-01-04	Krakow	Andrey Zontakh	Alexander Zubarev		Alexander Zubarev, Krzysztof Jakubowski, Sergey Fedorchuk and Alexander Filipenko had the same points, Andrey Zontakh is placed first in the final table	szachypolskie+wikipedia
+cracovia	2003	2003-12-27	2004-01-04	Krakow	Konstantin Chernyshov	Vladimir Malaniuk		Vladimir Malaniuk and Lukasz Cyborowski had the same points, Konstantin Chernyshov is placed first in the final table	szachypolskie+wikipedia
+cracovia	2004	2004-12-27	2005-01-04	Krakow	Radosław Wojtaszek				szachypolskie+wikipedia
+cracovia	2005	2005-12-27	2006-01-04	Krakow	Marcin Dziuba				szachypolskie+wikipedia
+cracovia	2006	2006-12-27	2007-01-04	Krakow	Artur Jakubiec	Nazar Firman			szachypolskie+twic+wikipedia
+cracovia	2007	2007-12-27	2008-01-04	Krakow	Dariusz Szoen	Artur Jakubiec			szachypolskie+twic+wikipedia
+cracovia	2008	2008-12-27	2009-01-04	Krakow	Grzegorz Gajewski				szachypolskie+wikipedia
+cracovia	2009	2009-12-27	2010-01-04	Krakow	Oleksandr Zubov	Pawel Czarnota		Pawel Czarnota and Tomasz Warakomski had the same points, Oleksandr Zubov is placed first in the final table	szachypolskie+wikipedia
+cracovia	2010	2010-12-27	2011-01-04	Krakow	Oleksandr Zubov	Marcin Sieciechowicz		Marcin Sieciechowicz, Evgeny Sharapov and Kamil Dragun had the same points, Oleksandr Zubov won on tie-break	szachypolskie+twic+wikipedia
+cracovia	2011	2011-12-27	2012-01-04	Krakow	Jacek Tomczak	Alexei Gavrilov		Alexei Gavrilov had the same points, Jacek Tomczak won on tie-break. Marcel Kanarek won the separate grandmaster round robin	szachypolskie+wikipedia+twic
+cracovia	2012	2012-12-27	2013-01-04	Krakow	Kamil Dragun	Dimitrios Mastrovasilis			szachypolskie+twic+wikipedia
+cracovia	2013	2013-12-27	2014-01-04	Krakow	Vladimir Malaniuk	Arkadiusz Leniart		Arkadiusz Leniart had the same points, Vladimir Malaniuk won on tie-break	szachypolskie+twic+wikipedia
+cracovia	2014	2014-12-27	2015-01-04	Krakow	Oleksandr Zubov	Vitaly Sivuk		Vitaly Sivuk, Olexandr Bortnyk and Marcel Kanarek had the same points, Oleksandr Zubov won on tie-break	szachypolskie+twic+wikipedia
+cracovia	2015	2015-12-27	2016-01-04	Krakow	Kamil Dragun	Daniel Sadzikowski			szachypolskie+twic+wikipedia
+cracovia	2016	2016-12-27	2017-01-04	Krakow	Aleksander Mista	Vladimir Baklan			szachypolskie+twic+wikipedia
+cracovia	2017	2017-12-27	2018-01-04	Krakow	Christopher Repka	Evgeny Romanov		Evgeny Romanov and Szymon Gumularz had the same points, Christopher Repka won on tie-break	szachypolskie+twic+wikipedia
+cracovia	2018	2018-12-27	2019-01-04	Krakow	Marco Dietmayer-Kraeutler	Nikolai Biriukov			szachypolskie+twic+wikipedia
+cracovia	2019	2019-12-27	2020-01-04	Krakow	Petro Golubka	Szymon Gumularz		Szymon Gumularz had the same points, Petro Golubka won on tie-break	szachypolskie+twic+wikipedia
+cracovia	2020	2020-12-27	2021-01-04	Krakow	Alexander Donchenko	Igor Janik			szachypolskie+twic+wikipedia
+cracovia	2021	2021-12-27	2022-01-04	Krakow	Lukasz Licznerski	Lukasz Jarmula			szachypolskie+twic+wikipedia
+cracovia	2022	2022-12-27	2023-01-04	Krakow	Lukas Dotzer	Evgeny Zanan			szachypolskie+twic+wikipedia
+cracovia	2023	2023-12-27	2024-01-04	Krakow	Toivo Keinanen	Egor Bogdanov		Egor Bogdanov and Kosma Pacan-Milej had the same points, Toivo Keinanen won on tie-break	szachypolskie+twic+wikipedia
+cracovia	2024	2024-12-27	2025-01-04	Krakow	Igor Janik	Szymon Gumularz		Szymon Gumularz had the same points, Igor Janik won on tie-break	szachypolskie+twic+infoszach
+cracovia	2025	2025-12-27	2026-01-04	Krakow	Casper Schoppen	Szymon Gumularz			szachypolskie+twic
+groningen	1996	1996	1996	Groningen	Alex Yermolinsky				twic+one-source
+groningen	1997	1997	1997	Groningen	Alexander Nenashev	Jaan Ehlvest			twic+one-source
+groningen	1998	1998-12-19	1998-12-30	Groningen	Sergei Movsesian			Vladimir Baklan and Vladimir Epishin had the same points, Sergei Movsesian won on tie-break	twic+one-source
+groningen	1999	1999-12-19	1999-12-30	Groningen	Sergei Tiviakov	Rustam Kasimdzhanov			chessfestival.nl+twic
+groningen	2007	2007-12-21	2007-12-30	Groningen	Dimitrios Mastrovasilis			Sipke Ernst, Stelios Halkias, Ahmed Adly and Davit Lobzhanidze had the same points, Dimitrios Mastrovasilis won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2008	2008-12-21	2008-12-30	Groningen	Merab Gagunashvili			Robin Swinkels and Arkadij Rotstein had the same points, Merab Gagunashvili won on tie-break	chessfestival.nl+twic
+groningen	2009	2009-12-21	2009-12-30	Groningen	Illya Nyzhnyk				chessfestival.nl+twic
+groningen	2010	2010-12-21	2010-12-30	Groningen	Dejan Bojkov	Illya Nyzhnyk		Five other players had the same points, Dejan Bojkov won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2011	2011-12-21	2011-12-30	Groningen	Alexander Kovchan	Robert Hess		Robert Hess had the same points, Alexander Kovchan won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2012	2012-12-21	2012-12-30	Groningen	Zaven Andriasian	Alexander Kovchan		Alexander Kovchan and Sipke Ernst had the same points, Zaven Andriasian won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2013	2013-12-21	2013-12-30	Groningen	Zaven Andriasian	Erwin l'Ami		Erwin l'Ami, Benjamin Bok and Sipke Ernst had the same points, Zaven Andriasian won on tie-break	chessfestival.nl+twic
+groningen	2014	2014-12-21	2014-12-30	Groningen	Alexander Donchenko	Benjamin Bok			chessfestival.nl+twic
+groningen	2015	2015-12-21	2015-12-30	Groningen	Jorden van Foreest	Shyam Sundar		Shyam Sundar had the same points, Jorden van Foreest won on tie-break	chessfestival.nl+twic
+groningen	2016	2016-12-21	2016-12-30	Groningen	Bai Jinshi	Sergei Tiviakov		Sergei Tiviakov had the same points, Bai Jinshi won on tie-break	chessfestival.nl+twic
+groningen	2017	2017-12-22	2017-12-30	Groningen	Benjamin Bok	Evgeny Postny		Evgeny Postny had the same points, Benjamin Bok won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2018	2018-12-22	2018-12-30	Groningen	Ottomar Ladva	Liam Vrolijk		Liam Vrolijk had the same points, Ottomar Ladva won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2019	2019-12-21	2019-12-30	Groningen	Liam Vrolijk	Shant Sargsyan		Shant Sargsyan and Hagen Poetsch had the same points, Liam Vrolijk won on tie-break	chessfestival.nl+twic+wikipedia
+groningen	2022	2022-12-21	2022-12-30	Groningen	Pranav Anand	Hagen Poetsch			chessfestival.nl+twic
+groningen	2023	2023-12-21	2023-12-30	Groningen	Evgeny Romanov	Valery Kazakouski			chessfestival.nl+chess-results+twic
+groningen	2024	2024-12-21	2024-12-30	Groningen	S. L. Narayanan	Thomas Beerdsen			chessfestival.nl+chess-results+twic
+groningen	2025	2025-12-21	2025-12-30	Groningen	Elias Ruzhansky	Valery Kazakouski			chessfestival.nl+chess-results+twic+chessbase
+groningen	2026	2026-12-19	2026-12-24	Groningen	Lucas van Foreest	Vladimir Hamitevici		Vladimir Hamitevici had the same points, Lucas van Foreest won on tie-break	chessfestival.nl+chess-results
+sunwaysitges	2014	2014	2014-12-21	Sitges	Vladimir Baklan	Sebastien Maze			wikipedia+twic
+sunwaysitges	2015	2015-12-13	2015-12-20	Sitges	Marc Narciso Dublan	Julio Granda Zuniga			chess-results+twic+wikipedia
+sunwaysitges	2016	2016-12-16	2016-12-23	Sitges	Evgeny Romanov	Romain Edouard		Romain Edouard, Josep Manuel Lopez Martinez and Gata Kamsky had the same points, Evgeny Romanov won on tie-break	chess-results+twic
+sunwaysitges	2017	2017-12-15	2017-12-23	Sitges	Aravindh Chithambaram	Samuel Shankland			organiser+twic
+sunwaysitges	2018	2018-12-14	2018-12-23	Sitges	Alvar Alonso Rosell	Ernesto Inarkiev			twic+wikipedia
+sunwaysitges	2019	2019-12-13	2019-12-22	Sitges	Anton Korobov	Vasif Durarbayli			twic+chessbase
+sunwaysitges	2020	2020-12-13	2020-12-23	Sitges	Ivan Cheparinov	Jules Moussard			twic+chessbase
+sunwaysitges	2021	2021-12-13	2021-12-23	Sitges	Nodirbek Abdusattorov	Dmitrij Kollars		Dmitrij Kollars had the same points, Nodirbek Abdusattorov won the play-off	twic+chessbase
+sunwaysitges	2022	2022-12-12	2022-12-23	Sitges	Kirill Alekseenko	Hans Niemann			twic+chessbase
+sunwaysitges	2023	2023-12-12	2023-12-23	Sitges	Abhimanyu Puranik	Brandon Jacobson			twic+chessbase
+sunwaysitges	2024	2024-12-12	2024-12-22	Sitges	Savva Vetokhin	Ido Gorshtein		Ido Gorshtein had the same points, Savva Vetokhin won the play-off	twic+chessbase
+sunwaysitges	2025	2025-12-12	2025-12-22	Sitges	Mahdi Gholami Orimi	Josep Manuel Lopez Martinez		Josep Manuel Lopez Martinez had the same points, Mahdi Gholami Orimi won the play-off	chess-results+chessbase+twic
+sunwaysitges	2026	2026-12-12	2026-12-22	Sitges	Brandon Jacobson	Volodymyr Vetoshko			chessbase+visitsitges+twic
+reykjavik	1964	1964	1964	Reykjavik	Mikhail Tal				organiser+olimpbase+wikipedia
+reykjavik	1966	1966	1966	Reykjavik	Fridrik Olafsson				organiser+olimpbase+wikipedia
+reykjavik	1968	1968	1968	Reykjavik	Evgeni Vasiukov; Mark Taimanov				organiser+olimpbase+wikipedia
+reykjavik	1970	1970	1970	Reykjavik	Gudmundur Sigurjonsson				organiser+olimpbase+wikipedia
+reykjavik	1972	1972	1972	Reykjavik	Fridrik Olafsson; Florin Gheorghiu; Vlastimil Hort				organiser+olimpbase+wikipedia
+reykjavik	1974	1974	1974	Reykjavik	Vasily Smyslov				organiser+olimpbase+wikipedia
+reykjavik	1976	1976	1976	Reykjavik	Fridrik Olafsson; Jan Timman				organiser+olimpbase+wikipedia
+reykjavik	1978	1978	1978	Reykjavik	Walter Browne				organiser+olimpbase+wikipedia
+reykjavik	1980	1980	1980	Reykjavik	Viktor Kupreichik				organiser+olimpbase+wikipedia
+reykjavik	1982	1982	1982	Reykjavik	Lev Alburt				organiser+olimpbase+wikipedia
+reykjavik	1984	1984	1984	Reykjavik	Johann Hjartarson; Helgi Olafsson; Samuel Reshevsky			All three scored 8 out of 11, no tie-break was used	organiser+olimpbase+wikipedia
+reykjavik	1986	1986	1986	Reykjavik	Predrag Nikolić				organiser+olimpbase+wikipedia
+reykjavik	1988	1988	1988	Reykjavik	Jon L. Arnason				organiser+olimpbase+wikipedia
+reykjavik	1990	1990	1990	Reykjavik	Helgi Olafsson			Several other players had the same 7.5 points out of 11, among them Jon L. Arnason, Sergey Dolmatov, Lev Polugaevsky, Rafael Vaganian, Yasser Seirawan, Nick de Firmian, Yuri Razuvaev and Erling Mortensen. Helgi Olafsson had the best tie-break and was declared the winner	organiser+olimpbase+wikipedia
+reykjavik	1992	1992	1992	Reykjavik	Johann Hjartarson; Alexei Shirov				organiser+olimpbase+wikipedia
+reykjavik	1994	1994	1994	Reykjavik	Hannes Stefansson; Vadim Zvjaginsev; Evgeny Pigusov				organiser+olimpbase+wikipedia
+reykjavik	1996	1996	1996	Reykjavik	Simen Agdestein; Predrag Nikolić; Jonathan Tisdall			All three scored 7 out of 9	organiser+olimpbase+twic+wikipedia
+reykjavik	1998	1998-03-10	1998-03-18	Reykjavik	Larry Christiansen	Nick de Firmian			organiser+olimpbase+twic+wikipedia
+reykjavik	2000	2000-04-05	2000-04-13	Reykjavik	Hannes Stefansson				organiser+olimpbase+twic+wikipedia
+reykjavik	2002	2002-03-07	2002-03-15	Reykjavik	Jaan Ehlvest; Oleg Korneev			Both scored 7 out of 9, no tie-break was used	organiser+olimpbase+twic+wikipedia
+reykjavik	2004	2004-03-07	2004-03-16	Reykjavik	Aleksey Dreev	Vladimir Epishin		Vladimir Epishin, Emil Sutovsky, Jan Timman, Levon Aronian, Igor-Alexandre Nataf, Jaan Ehlvest and Robert Markus had the same points, Alexey Dreev won on tie-break	organiser+twic+wikipedia+olimpbase
+reykjavik	2006	2006-03-06	2006-03-14	Reykjavik	Gabriel Sargissian			Ahmed Adly, Shakhriyar Mamedyarov, Igor-Alexandre Nataf and Pentala Harikrishna had the same points, Gabriel Sargissian won on tie-break	organiser+olimpbase+twic+wikipedia
+reykjavik	2008	2008-03-03	2008-03-11	Reykjavik	Wang Hao	Hannes Stefansson		Hannes Stefansson and Wang Yue had the same points, Wang Hao won on tie-break	organiser+olimpbase+twic+wikipedia+chess.com
+reykjavik	2009	2009-03-24	2009-04-01	Reykjavik	Hedinn Steingrimsson	Yuriy Kryvoruchko		Yuriy Kryvoruchko, Hannes Stefansson and Mihail Marin had the same points, Hedinn Steingrimsson won on tie-break	organiser+olimpbase+twic+wikipedia
+reykjavik	2010	2010-02-24	2010-03-03	Reykjavik	Ivan Sokolov	Yuriy Kuzubov		Yuriy Kuzubov, Abhijeet Gupta and Hannes Stefansson had the same points, Ivan Sokolov won on tie-break	organiser+olimpbase+twic+wikipedia
+reykjavik	2011	2011-03-09	2011-03-16	Reykjavik	Yuriy Kuzubov	Ivan Sokolov		Ivan Sokolov, Vladimir Baklan, Kamil Miton, Jon Ludvig Hammer and Illya Nyzhnyk had the same points, Yuriy Kuzubov won on tie-break	organiser+olimpbase+twic+wikipedia
+reykjavik	2012	2012	2012	Reykjavik	Fabiano Caruana	Ivan Sokolov			organiser+olimpbase+twic+wikipedia
+reykjavik	2013	2013-02-19	2013-02-27	Reykjavik	Pavel Eljanov	Wesley So		Wesley So and Bassem Amin had the same points, Pavel Eljanov won on tie-break	olimpbase+twic+wikipedia+chessbase
+reykjavik	2014	2014-03-04	2014-03-12	Reykjavik	Li Chao	Robin van Kampen			olimpbase+twic+wikipedia
+reykjavik	2015	2015-03-10	2015-03-18	Reykjavik	Erwin l'Ami	Pavel Eljanov			olimpbase+twic+wikipedia
+reykjavik	2016	2016-03-08	2016-03-16	Reykjavik	Abhijeet Gupta	Dmitry Andreikin			olimpbase+twic+wikipedia
+reykjavik	2017	2017-04-19	2017-04-27	Reykjavik	Anish Giri	Jorden van Foreest			olimpbase+twic+wikipedia
+reykjavik	2018	2018-03-06	2018-03-14	Reykjavik	Adhiban Baskaran	Maxime Lagarde			olimpbase+twic+wikipedia
+reykjavik	2019	2019-04-08	2019-04-16	Reykjavik	Constantin Lupulescu	Alireza Firouzja		Seven other players had the same points, Constantin Lupulescu won on tie-break	olimpbase+twic+wikipedia+chessbase
+reykjavik	2022	2022-04-06	2022-04-12	Reykjavik	Praggnanandhaa Rameshbabu	Max Warmerdam			olimpbase+twic+wikipedia
+reykjavik	2023	2023-03-29	2023-04-04	Reykjavik	Nils Grandelius	Mustafa Yilmaz			olimpbase+twic+wikipedia
+reykjavik	2024	2024-03-15	2024-03-21	Reykjavik	Bogdan-Daniel Deac	Sebastien Maze			olimpbase+twic+wikipedia
+reykjavik	2025	2025-04-09	2025-04-15	Reykjavik	Parham Maghsoodloo	Vasyl Ivanchuk			olimpbase+twic+wikipedia
+reykjavik	2026	2026-03-25	2026-03-31	Reykjavik	Amin Tabatabaei	Jianchao Zhou			olimpbase+twic+wikipedia
+czechopen	1990	1990	1990	Pardubice	Jan Votava				wikipedia+one-source
+czechopen	1991	1991	1991	Pardubice	Virginijus Dambrauskas				wikipedia+one-source
+czechopen	1992	1992	1992	Pardubice	Evgeny Gleizerov				wikipedia+one-source
+czechopen	1993	1993	1993	Pardubice	Zbynek Hracek				wikipedia+one-source
+czechopen	1994	1994	1994	Pardubice	Michal Krasenkow				wikipedia+one-source
+czechopen	1995	1995-07-14	1995-07-23	Pardubice	Sergei Movsesian				wikipedia+twic
+czechopen	1996	1996	1996	Pardubice	Evgeniy Najer	Leonid Milov			wikipedia+twic
+czechopen	1997	1997-07-18	1997-07-26	Pardubice	Konstantin Sakaev	Andrei Istratescu			wikipedia+twic
+czechopen	1998	1998	1998	Pardubice	Milan Zurek	Zoltan Gyimesi		Zoltan Gyimesi, Zbynek Hracek, Dusko Pavasovic, Jiri Stocek and Mikulas Manik had the same points, Milan Zurek won on tie-break	wikipedia+twic
+czechopen	1999	1999-07-16	1999	Pardubice	Valeriy Neverov	Konstantin Chernyshov		Six other players had the same points, Valeriy Neverov won on tie-break	wikipedia+twic
+czechopen	2000	2000-07-21	2000-07-29	Pardubice	Mikhail Gurevich	Jan Plachetka			wikipedia+twic
+czechopen	2001	2001	2001	Pardubice	Matthias Womacka	Vladimir Burmakin			wikipedia+twic
+czechopen	2002	2002-07-19	2002-07-27	Pardubice	Vladislav Borovikov	Peter Acs		Six other players had the same points, Vladislav Borovikov won on tie-break	wikipedia+twic
+czechopen	2003	2003	2003	Pardubice	Vlastimil Babula	Ernesto Inarkiev			wikipedia+twic
+czechopen	2004	2004	2004	Pardubice	Sergey Grigoriants	Ernesto Inarkiev			wikipedia+twic
+czechopen	2005	2005	2005	Pardubice	Andrei Kovalev	Vladimir Potkin			wikipedia+twic
+czechopen	2006	2006-07-21	2006-07-29	Pardubice	Stanislav Novikov	Mikhailo Oleksienko			wikipedia+twic
+czechopen	2007	2007	2007	Pardubice	Vlastimil Babula	Viktor Laznicka		Viktor Laznicka had the same points, Vlastimil Babula won on tie-break	wikipedia+twic
+czechopen	2008	2008	2008	Pardubice	Eldar Gasanov	Jiri Stocek			wikipedia+twic
+czechopen	2009	2009-07-24	2009-08-01	Pardubice	Anton Korobov	Martyn Kravtsiv			wikipedia+twic
+czechopen	2010	2010	2010	Pardubice	Anton Korobov	Hans Tikkanen			wikipedia+twic
+czechopen	2011	2011	2011	Pardubice	Dmitry Kononenko	Konstantine Shanava			wikipedia+twic
+czechopen	2012	2012	2012	Pardubice	Tamir Nabaty	Vitezslav Rasik			wikipedia+twic
+czechopen	2013	2013-07-19	2013-07-28	Pardubice	Liviu-Dieter Nisipeanu	Mikhailo Oleksienko		Mikhailo Oleksienko had the same points, Liviu-Dieter Nisipeanu won on tie-break	wikipedia+twic
+czechopen	2014	2014	2014	Pardubice	Liviu-Dieter Nisipeanu	S. Arun Prasad			wikipedia+twic
+czechopen	2015	2015	2015	Pardubice	Viktor Laznicka	Sergei Movsesian			wikipedia+twic
+czechopen	2016	2016-07-22	2016	Pardubice	Sergei Movsesian	Viktor Laznicka			chess-results+twic+wikipedia
+czechopen	2017	2017	2017	Pardubice	Jan Krejci	Abhijeet Gupta			chess-results+twic+wikipedia
+czechopen	2018	2018	2018	Pardubice	Sergei Movsesian	Lukasz Jarmula			chess-results+twic+wikipedia
+czechopen	2019	2019	2019	Pardubice	Jiri Stocek	Viktor Laznicka			chess-results+twic+wikipedia
+czechopen	2020	2020	2020	Pardubice	Lucas van Foreest			Played in September	wikipedia+twic
+czechopen	2021	2021	2021	Pardubice	Vojtech Zwardon	Vlastimil Babula		Vlastimil Babula, Richard Mladek and Dawid Czerw had the same points, Vojtech Zwardon won on tie-break	wikipedia+twic
+czechopen	2022	2022	2022	Pardubice	Alexander Donchenko	Moksh Amit Doshi			wikipedia+twic
+czechopen	2023	2023	2023	Pardubice	Zhandos Agmanov	M. R. Lalith Babu			wikipedia+twic
+czechopen	2024	2024-07-19	2024-07-27	Pardubice	Vaclav Finek	Ameya Audi		Ameya Audi had the same points, Vaclav Finek won on tie-break	twic+fide
+czechopen	2025	2025	2025	Pardubice	Alexander Donchenko	Evgeny Zanan			chess-results+twic
+czechopen	2026	2026	2026	Pardubice	Roven Vogel	Jachym Smolik		Jachym Smolik had the same points, Roven Vogel won on tie-break	chess-results+twic
+teplice	2006	2006-06-17	2006-06-24	Teplice	Marek Vokac	Tomas Vanek		Tomas Vanek had the same points, Marek Vokac won on tie-break	twic+nss.cz
+teplice	2007	2007-06-16	2007-06-23	Teplice	Marcin Dziuba	Radoslaw Jedynak			twic+one-source
+teplice	2009	2009-06-13	2009-06-21	Teplice	Radoslav Dolezal	Ilmars Starostits		Ilmars Starostits and Dirk van Dooren had the same points, Radoslav Dolezal won on tie-break	twic+chess.cz
+teplice	2010	2010-06-12	2010-06-20	Teplice	Jan Bernasek	Alexandre Dgebuadze		Alexandre Dgebuadze had the same points, Jan Bernasek won on tie-break	twic+sachy-slovan-havirov
+teplice	2011	2011-06-11	2011-06-19	Teplice	Vladimir Sergeev	Roman Khaetsky			twic+one-source
+teplice	2012	2012-06-16	2012-06-24	Teplice	Alexandr Fier	Vadim Shishkin			twic+chess-results
+teplice	2013	2013-06-15	2013-06-23	Teplice	Nidjat Mamedov	Vlastimil Babula		Seven other players had the same points, Nidjat Mamedov won on tie-break	twic+chessdom
+teplice	2014	2014-06-14	2014-06-22	Teplice	Hrant Melkumyan	Daniel Naroditsky			twic+chessdom
+teplice	2015	2015-06-13	2015-06-21	Teplice	Hannes Stefansson	Evgeny Postny		Evgeny Postny had the same points, Hannes Stefansson won on tie-break	twic+chessbase
+teplice	2016	2016-06-11	2016-06-19	Teplice	Sergei Movsesian	Evgeny Vorobiov		Several players had the same points, Sergei Movsesian won on tie-break	twic+nss.cz
+teplice	2017	2017-06-10	2017-06-18	Teplice	Maxim Turov	Kamil Dragun			twic+nss.cz
+teplice	2018	2018-06-16	2018-06-24	Teplice	Evgeny Romanov	Evgeny Vorobiov		Evgeny Vorobiov, Muhammed Batuhan Dastan, Viktor Erdos and Christopher Repka had the same points, Evgeny Romanov won on tie-break	twic+chess-results
+teplice	2019	2019-06-15	2019-06-23	Teplice	Evgeny Vorobiov	Liviu-Dieter Nisipeanu			twic+chess-results
+teplice	2022	2022-06-18	2022-06-26	Teplice	Cemil Can Ali Marandi	S. L. Narayanan			chess-results+twic
+teplice	2023	2023-06-10	2023-06-18	Teplice	Frederik Svane	Shant Sargsyan			twic+fide+chess-results
+teplice	2024	2024-06-15	2024-06-23	Teplice	Max Warmerdam	Tin Jingyao		Tin Jingyao and Alexander Donchenko had the same points, Max Warmerdam won on tie-break	twic+fide+chessbase+chess-results
+teplice	2025	2025-06-14	2025-06-22	Teplice	Vaclav Finek	Sathvik Adiga		Sathvik Adiga had the same points, Vaclav Finek won on tie-break	twic+chessbase+chess-results
+teplice	2026	2026-06-13	2026-06-21	Teplice	Jan Vykouk	Paulius Pultinevicius			chess-results+twic
+marienbad	2013	2013-01-18	2013-01-26	Marianske Lazne	Arseny Kargin	Sergei Matsenko		Sergei Matsenko had the same points, Arseny Kargin won on tie-break	twic+fide
+marienbad	2014	2014-01-18	2014-01-25	Marianske Lazne	Stanislav Novikov	Zaur Mammadov		Zaur Mammadov and Alexander Donchenko had the same points, Stanislav Novikov won on tie-break	twic+one-source
+marienbad	2015	2015-01-17	2015-01-24	Marianske Lazne	Mikhail Simantsev	Jolanta Zawadzka		Jolanta Zawadzka, Eduard Andreev and Noel Studer had the same points, Mikhail Simantsev won on tie-break	twic+one-source
+marienbad	2016	2016-01-16	2016-01-23	Marianske Lazne	Dmitry Kononenko	Ori Kobo			twic+chessdom
+marienbad	2017	2017-01-21	2017-01-28	Marianske Lazne	Dmitry Kononenko	Konstantin Chernyshov			twic+one-source
+marienbad	2018	2018-01-20	2018-01-27	Marianske Lazne	Ilya Chekletsov	Konstantin Chernyshov		Group A1. Konstantin Chernyshov had the same points, Ilya Chekletsov won on tie-break. Jiri Stocek won the second grandmaster group	twic+chessbase-india
+marienbad	2019	2019-01-19	2019-01-26	Marianske Lazne	Rudik Makarian; Vojtech Plat			Group A1. Both had the same points and the same tie-breaks. Szymon Gumularz had the same points and was third on tie-break	twic+one-source
+marienbad	2020	2020-01-18	2020-01-25	Marianske Lazne	Luis Ernesto Quesada Perez	Andrei Kovalev			twic+chess-results
+marienbad	2022	2022-01-15	2022-01-22	Marianske Lazne	Azer Mirzoev	Vojtech Plat		Vojtech Plat had the same points, Azer Mirzoev won on tie-break. M. R. Lalith Babu won the second grandmaster group	twic+chessbase
+marienbad	2023	2023-01-14	2023-01-21	Marianske Lazne	Chen Qi	Martin Petr			twic+chess-results
+marienbad	2024	2024-01-13	2024-01-20	Marianske Lazne	Filip Haring	Pang Tao			twic+chess-results
+marienbad	2025	2025-01-18	2025-01-25	Marianske Lazne	Anton Korobov	G. B. Harshavardhan			twic+chess-results
+marienbad	2026	2026-01-17	2026-01-24	Marianske Lazne	Anton Korobov	Amina Kairbekova			chess-results+twic
+pragueopen	2013	2013-01-09	2013-01-16	Prague	Peter Michalik; Richard Biolek Jr			Both had the same points and the same tie-breaks. Milan Pacher had the same points and was third on tie-break	twic+one-source
+pragueopen	2014	2014-01-10	2014-01-17	Prague	Sergey Sergienko	Ekaterina Atalik		Ekaterina Atalik and Sergei Matsenko had the same points, Sergey Sergienko won on tie-break	twic+fide
+pragueopen	2015	2015-01-09	2015-01-16	Prague	Aleksandr Nosenko	Alexandre Danin			twic+chessdom
+pragueopen	2016	2016-01-08	2016-01-15	Prague	Ekaterina Atalik	Henrik Teske			twic+wikipedia
+pragueopen	2017	2017-01-13	2017-01-20	Prague	Mate Bagi	Dennis Brokken		Seven other players had the same points, Mate Bagi won on tie-break	twic+chess-results
+pragueopen	2018	2018-01-12	2018-01-18	Prague	Milan Pacher	Ilya Chekletsov		Ilya Chekletsov had the same points, Milan Pacher won on tie-break	twic+chessbase-india
+pragueopen	2019	2019-01-11	2019-01-18	Prague	Evgeny Postny	Nikolozi Kacharava			twic+chess-results
+pragueopen	2020	2020-01-10	2020-01-17	Prague	Luis Ernesto Quesada Perez	Cyrus Low			twic+chess-results
+pragueopen	2022	2022-01-07	2022-01-14	Prague	Azer Mirzoev	Antoni Kozak		Antoni Kozak had the same points, Azer Mirzoev won on tie-break	twic+chess-results
+pragueopen	2023	2023-01-06	2023-01-13	Prague	Chen Qi	Mikhail Tobak		Six other players had the same points, Chen Qi won on tie-break	twic+chess-results
+pragueopen	2024	2024-01-05	2024-01-12	Prague	Mieszko Mis	Pawel Sowinski			chess-results+twic
+pragueopen	2025	2025-01-10	2025-01-17	Prague	Kashish Manoj Jain	Damian Lewtak			chess-results+twic+chessbase
+pragueopen	2026	2026-01-09	2026-01-16	Prague	Luca Moroni	Neelash Saha			chess-results+twic
+monselice	2018	2018	2018	Monselice	Luca Moroni	Alessio Valsecchi			scacchierando+one-source
+monselice	2019	2019	2019	Monselice	Alessio Valsecchi				scacchierando+one-source
+monselice	2021	2021	2021	Monselice	Danyyil Dvirnyy	Pierluigi Basso		Won the final against Pierluigi Basso	scacchierando+one-source
+monselice	2022	2022-09-11	2022	Monselice	Danyyil Dvirnyy	Luca Moroni		Won the final against Luca Moroni	scacchierando+one-source
+monselice	2023	2023-09-10	2023-09-11	Monselice	Sabino Brunello	Lorenzo Lodici		Won the final against Lorenzo Lodici, who had won the rapid round robin	scacchierando+messaggeroscacchi
+monselice	2024	2024-09-08	2024	Monselice	Sabino Brunello	Luca Moroni		Won the final against Luca Moroni, who had won the rapid round robin	messaggeroscacchi+scacchierando
+monselice	2025	2025-09-14	2025	Monselice	Sabino Brunello	Ilia Martinovici		Won the final against Ilia Martinovici, who had won the rapid round robin	messaggeroscacchi+scacchierando
+monselice	2026	2026-09-13	2026-09-14	Monselice	Ilia Martinovici	Sabino Brunello		Won the final against Sabino Brunello	scacchierando+one-source
+andorra	1983	1983	1983	Andorra	Javier Campos Moreno				wikipedia+one-source
+andorra	1984	1984	1984	Andorra	Carlos Garcia Palermo				wikipedia+one-source
+andorra	1985	1985	1985	Andorra	Anthony Kosten				wikipedia+one-source
+andorra	1986	1986	1986	Andorra	Javier Ochoa de Echaguen				wikipedia+one-source
+andorra	1987	1987	1987	Andorra	John Fedorowicz				wikipedia+one-source
+andorra	1988	1988	1988	Andorra	Davor Komljenovic				wikipedia+one-source
+andorra	1989	1989	1989	Andorra	Jozsef Horvath				wikipedia+one-source
+andorra	1990	1990	1990	Andorra	Elmar Magerramov				wikipedia+one-source
+andorra	1991	1991	1991	Andorra	Michal Krasenkow	Mihail Marin			wikipedia+one-source
+andorra	1992	1992	1992	Andorra	Thomas Luther				wikipedia+one-source
+andorra	1993	1993	1993	Andorra	Kevin Spraggett	Mihai Suba			wikipedia+one-source
+andorra	1994	1994	1994	Andorra	Tony Miles	Lev Psakhis			wikipedia+one-source
+andorra	1995	1995	1995	Andorra	Mihail Marin				wikipedia+one-source
+andorra	1996	1996	1996	Andorra	Lev Psakhis	Mihail Marin			wikipedia+one-source
+andorra	1997	1997	1997	Andorra	Mihail Marin	Elizbar Ubilava			wikipedia+one-source
+andorra	1998	1998	1998	Andorra	Tony Miles	Jordi Magem Badals			wikipedia+one-source
+andorra	1999	1999-06-26	1999-07-04	Andorra	Mohamad Al-Modiahki	Mihail Marin			wikipedia+twic
+andorra	2000	2000-06-24	2000-07-02	Andorra	Lev Psakhis	Mihail Marin			wikipedia+twic
+andorra	2002	2002-07-06	2002-07-14	Andorra	Lev Psakhis				wikipedia+twic
+andorra	2003	2003-07-05	2003-07-13	Andorra	Liviu-Dieter Nisipeanu				wikipedia+twic+ajedrezenmadrid
+andorra	2004	2004-07-03	2004-07-11	Andorra	Igor Khenkin	Laurent Fressinet		Laurent Fressinet and Branko Damljanovic were among those with the same points, Igor Khenkin won on tie-break	wikipedia+twic+ajedrezenmadrid
+andorra	2005	2005-07-09	2005-07-17	Andorra	Fernando Peralta	Branko Damljanovic		Branko Damljanovic had the same points and is listed second	wikipedia+twic+ajedrezenmadrid
+andorra	2006	2006-07-08	2006-07-16	Andorra	Igor Khenkin	Branko Damljanovic			wikipedia+twic+ajedrezenmadrid
+andorra	2007	2007-06-30	2007-07-08	Andorra	Maxim Rodshtein	Branko Damljanovic		Branko Damljanovic and Salvador Del Rio Angelis had the same points, Maxim Rodshtein is first in the official final table	organiser+twic+ajedrezenmadrid
+andorra	2008	2008-07-19	2008-07-27	Andorra	David Howell	Romain Edouard			wikipedia+twic+ajedrezenmadrid
+andorra	2009	2009-07-18	2009-07-26	Andorra	Romain Edouard	Mihail Marin			wikipedia+twic+ajedrezenmadrid
+andorra	2010	2010-07-17	2010-07-25	Andorra	Dan Zoler	Lazaro Bruzon			wikipedia+twic+ajedrezenmadrid
+andorra	2011	2011-07-16	2011-07-24	Andorra	Kiril Georgiev	Julen Arizmendi			wikipedia+twic+ajedrezenmadrid
+andorra	2012	2012-07-21	2012-07-29	Andorra	Jon Ludvig Hammer	Kiril Georgiev		Kiril Georgiev, Miguel Illescas and Julen Arizmendi had the same points, Jon Ludvig Hammer won on tie-break	wikipedia+twic+ajedrezenmadrid
+andorra	2013	2013-07-20	2013-07-28	Andorra	Andrey Vovk	Maxim Rodshtein			wikipedia+twic+ajedrezenmadrid
+andorra	2014	2014-07-19	2014-07-27	Andorra	Julio Granda	Adrien Demuth			wikipedia+twic+ajedrezenmadrid
+andorra	2015	2015-07-18	2015-07-26	Andorra	Julio Granda	Andrey Vovk			wikipedia+twic+ajedrezenmadrid
+andorra	2016	2016-08-03	2016-08-11	Andorra	Jorge Cori	Julio Granda Zuniga			wikipedia+twic+ajedrezenmadrid
+andorra	2017	2017-07-22	2017-07-30	Andorra	Manuel Pena Gomez	Daniel Forcen Esteban		Daniel Forcen Esteban and Alexander Kaspi had the same points, Manuel Pena Gomez won on tie-break	wikipedia+twic+ajedrezenmadrid
+andorra	2018	2018-07-21	2018-07-29	Andorra	Miguoel Admiraal	Maxime Lagarde			wikipedia+twic+ajedrezenmadrid
+andorra	2019	2019-07-27	2019-08-04	Andorra	Maxime Lagarde	Julen Arizmendi			organiser+twic+wikipedia
+andorra	2022	2022-07-24	2022-07-31	Andorra	P. Iniyan			Josep Manuel Lopez Martinez had the same points, P. Iniyan won on tie-break	organiser+twic+wikipedia
+andorra	2023	2023-07-22	2023-07-30	Andorra	Andrey Sumets	Johan-Sebastian Christiansen		Johan-Sebastian Christiansen, Platon Galperin, Yevgeniy Roshka and Julen Arizmendi had the same points, Andrey Sumets won on tie-break	organiser+twic+wikipedia
+andorra	2024	2024-07-20	2024-07-28	Andorra	Cristobal Henriquez Villagra	Aleksandr Shimanov			organiser+chess-results+twic
+andorra	2025	2025-07-19	2025-07-27	Andorra	Aryan Tari	Josep Manuel Lopez Martinez			organiser+twic+wikipedia
+andorra	2026	2026-07-18	2026-07-26	Andorra	Francisco Fiorito	Miguel Santos Ruiz			organiser+chess-results+twic
+benidorm	2021	2021-12-04	2021-12-12	Benidorm	Srijit Paul	Iyan Gonzalez Guedes		Open A was limited to players rated below 2400	info64+twic
+benidorm	2022	2022-12-03	2022-12-11	Benidorm	Saidakbar Saydaliev	Bobir Sattarov		Bobir Sattarov had the same points, Saidakbar Saydaliev won on tie-break	plazadeportiva+twic
+benidorm	2023	2023-10-29	2023-11-05	Benidorm	Francesco Sonis	Nikola Kanov			benidorm.org+twic
+benidorm	2024	2024-10-27	2024-11-03	Benidorm	Felix Jose Ynojosa Aponte	Polina Shuvalova		Polina Shuvalova had the same points, Felix Jose Ynojosa Aponte won on tie-break	ajedrezvalenciano+twic
+benidorm	2025	2025-10-26	2025-11-02	Benidorm	Gabriele Lumachi	Ezra Paul Chambers		Ezra Paul Chambers had the same points, Gabriele Lumachi won on tie-break	clubescacsxativa+twic
+benidorm	2026	2026-10-25	2026-11-01	Benidorm	M. R. Lalith Babu	Miroslav Baturin-Vinogradov			eldebate+twic
+menorca	2022	2022-04-20	2022-04-24	Ciutadella de Menorca	Gukesh Dommaraju	Aryan Chopra			organiser+twic
+menorca	2023	2023-04-11	2023-04-16	Ciutadella de Menorca	Gukesh Dommaraju			Ten players had the same points, Gukesh D won the play-off against Pranav V	organiser+twic
+menorca	2024	2024-04-02	2024-04-07	Ciutadella de Menorca	Arjun Erigaisi	Kirill Alekseenko		Kirill Alekseenko and Maksim Chigaev had the same points, Arjun Erigaisi won on tie-break	organiser+twic+fide
+menorca	2025	2025-04-22	2025-04-27	Ciutadella de Menorca	Vasyl Ivanchuk	Lu Shanglei			organiser+twic
+menorca	2026	2026-04-07	2026-04-12	Ciutadella de Menorca	Abhimanyu Mishra	Leon Luke Mendonca		Leon Luke Mendonca, Li Di and Tomas Sosa had the same points, Abhimanyu Mishra won on tie-break	organiser+twic+chessbase
+bakuopen	2009	2009-09-20	2009-09-30	Baku	Boris Savchenko	Gata Kamsky		Gata Kamsky had the same points, Boris Savchenko won on tie-break	twic+chess-results
+bakuopen	2011	2011-08-06	2011-08-15	Baku	Sergei Zhigalko	Dmitry Andreikin			twic+chessdom+wikipedia
+bakuopen	2012	2012-09-22	2012-09-30	Baku	Sergei Zhigalko	Rauf Mamedov			twic+wikipedia
+bakuopen	2013	2013-09-18	2013-09-27	Baku	Pavel Smirnov	Sergei Zhigalko			twic+chess-results+chessdom
+bakuopen	2014	2014-09-22	2014-09-30	Baku	Ernesto Inarkiev	Constantin Lupulescu		Constantin Lupulescu had the same points, Ernesto Inarkiev won on tie-break	twic+chessdom
+bakuopen	2015	2015	2015	Baku	Ehsan Ghaem Maghami	Nijat Abasov		Nijat Abasov and Baskaran Adhiban had the same points, Ehsan Ghaem Maghami won on tie-break	twic+chessdom
+bakuopen	2016	2016-09-18	2016-09-26	Baku	Stanislav Bogdanovich	Sanan Sjugirov			twic+one-source
+bakuopen	2023	2023	2023	Baku	Leon Luke Mendonca	Aleksandar Indjic		Aleksandar Indjic and Vladislav Kovalev had the same points, Leon Luke Mendonca won on tie-break	twic+chessbase
+bakuopen	2024	2024-06-29	2024-07-07	Baku	Sina Movahed	Abhimanyu Puranik		Abhimanyu Puranik, Aditya Mittal and S. L. Narayanan had the same points, Sina Movahed won on tie-break	chess-results+twic+chessbase
+bakuopen	2025	2025-04-28	2025-05-06	Baku	Aleksandar Inđić	Baadur Jobava			fide+twic
+bakuopen	2026	2026-04-28	2026-05-06	Baku	Sina Movahed	Santhosh Parvathareddy Ajay			fide+twic+chessbase
+serbiaopen	2021	2021-07-02	2021-07-08	Belgrade	Nihal Sarin	Manuel Petrosyan			chessbase-india+chessbase+twic
+serbiaopen	2022	2022	2022	Belgrade	Evgenios Ioannidis	Aryan Chopra			chessdom+chessbase-india
+serbiaopen	2023	2023-07-16	2023-07-24	Belgrade	Raunak Sadhwani	Cristobal Henriquez Villagra			chessbase-india+twic
+serbiaopen	2024	2024-07-12	2024-07-21	Belgrade	Eltaj Safarli	Ariel Erenberg			chess-results+twic+scacchierando
+serbiaopen	2025	2025-07-14	2025-07-23	Belgrade	Alexandr Predke	Can Durak		Six other players had the same points, Alexandr Predke won on tie-break	fide+twic
+serbiaopen	2026	2026-07-13	2026-07-22	Belgrade	Aswath S	Matfey Yurasov		Matfey Yurasov had the same points, S. Aswath won on tie-break	chessbase-india+twic
+dortmundopen	1992	1992	1992	Dortmund	Smbat Lputian	Vladimir Kramnik		Vladimir Kramnik had the same points, Smbat Lputian won on tie-break	organiser+one-source
+dortmundopen	1997	1997	1997	Dortmund	Romuald Mainka	Arshak Petrosian			wikipedia+teleschach
+dortmundopen	1999	1999	1999	Dortmund	Olaf Wegener				wikipedia+teleschach
+dortmundopen	2001	2001	2001	Dortmund	Zoltan Varga	Davit Lobzhanidze			twic+teleschach
+dortmundopen	2003	2003	2003	Dortmund	Yuri Boidman	Sergey Kalinitschew			wikipedia+teleschach
+dortmundopen	2005	2005	2005	Dortmund	Thomas Henrichs	Karsten Rasmussen		Four other players had the same points, Thomas Henrichs is named as the winner	twic+one-source
+dortmundopen	2019	2019	2019	Dortmund	Thomas Michalczak				wikipedia+sg-solingen
+dortmundopen	2022	2022	2022	Dortmund	Max Warmerdam	Tornike Sanikidze			organiser+sg-solingen
+dortmundopen	2023	2023-06-24	2023-07-02	Dortmund	Alexander Donchenko	Frederik Svane		Frederik Svane had the same points, Alexander Donchenko won on tie-break	organiser+twic
+dortmundopen	2024	2024-08-10	2024-08-18	Dortmund	Nico Zwirs	Anton Korobov			chess-results+twic+chessbase
+dortmundopen	2025	2025-08-02	2025-08-10	Dortmund	Matthias Blübaum	Surya Shekhar Ganguly		Five other players had the same points, Matthias Bluebaum won on tie-break	organiser+twic
+dortmundopen	2026	2026-08-01	2026-08-09	Dortmund	Elham Amar	Amilal Munkhdalai			chess-results+twic+organiser
