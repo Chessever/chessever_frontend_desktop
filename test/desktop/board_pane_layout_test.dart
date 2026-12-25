@@ -103,17 +103,38 @@ void main() {
     expect(resolved.glyph, isNull);
   });
 
-  test('report reveal resets whenever another game is activated', () {
-    var state = const GameReportRevealState();
+  test('pressing Report asks for it; moving on only shows existing ones', () {
+    // Passing by without a report open: nothing is looked up or shown.
+    var state = const GameReportRevealState().activate('game-a');
+    expect(state.isLookingFor('game-a'), isFalse);
 
-    state = state.activate('game-a').toggle();
+    // Pressed: asked for at once.
+    state = state.toggle();
     expect(state.isVisibleFor('game-a'), isTrue);
 
+    // Moved on with it open: only a lookup, which keeps the space calm.
     state = state.activate('game-b');
     expect(state.isVisibleFor('game-b'), isFalse);
+    expect(state.isLookingFor('game-b'), isTrue);
+    expect(state.keepsSpaceFor('game-b'), isTrue);
 
-    state = state.activate('game-a');
-    expect(state.isVisibleFor('game-a'), isFalse);
+    // None exists: nothing is shown, and a late answer changes nothing.
+    state = state.settle('game-b', exists: false);
+    expect(state.isVisibleFor('game-b'), isFalse);
+    expect(state.keepsSpaceFor('game-b'), isFalse);
+    expect(state.settle('game-b', exists: true), same(state));
+
+    // The next game has one: shown without another press.
+    state = state.activate('game-c');
+    expect(state.keepsSpaceFor('game-c'), isFalse);
+    state = state.settle('game-c', exists: true);
+    expect(state.isVisibleFor('game-c'), isTrue);
+
+    // Opening the same game again keeps it; closing it ends the lookups.
+    state = state.reopened().activate('game-c again');
+    expect(state.isVisibleFor('game-c again'), isTrue);
+    state = state.toggle().activate('game-d');
+    expect(state.isLookingFor('game-d'), isFalse);
   });
 
   test('clearing user quality reveals the cached report assessment', () {
