@@ -1,0 +1,29 @@
+# Past winners in an event's About
+
+About shows who won a recurring event before. The data is one file, `assets/data/past_winners.json`, read by `lib/utils/past_winners.dart` when About opens. Never edit it by hand: it is built from the tables in `tool/past_winners/`.
+
+| File | Holds |
+| --- | --- |
+| `editions.tsv` | one row per edition: winners, runner-up, score, city, note, sources |
+| `people.tsv` | which player a winner is: FIDE id, flag, flag history, own page, photo |
+| `series.tsv` | the name of each series |
+| `events.json` | which event names show which series |
+
+After a change run `python3 tool/past_winners/build.py`, then `flutter test test/desktop/past_winners_test.dart`. The website has it after its next deploy; desktop with its next release.
+
+## Adding a winner
+
+- Add the row only after the official result, with its source. Several winners are separated by `; `, a country is `team:India`.
+- Give the full `end` date. A title shows on its own last day, before the rest of the event is over; without a full date it waits for the whole event.
+- `key` starts with the year the edition is named after, which must be the year the event starts in.
+- A new winner also needs a row in `people.tsv`. Check the FIDE id against the player, not only the name.
+
+## Matching
+
+A rule in `events.json` must match the whole name, without year and edition number, as `PastWinners.normalize` returns it. A wrong history is worse than none, so there is no partial match. Test a new rule against real names, including the ones that must not match: junior, team, qualifier and side events. The website's title and the broadcast's name often differ, so cover both.
+
+## What it does not say
+
+- Winners that sources disagree about are left out.
+- World Championship matches carry no title count: a defended title is not a new one, and from 1993 to 2006 there were two champions.
+- A flag is the player's federation at the time, from FIDE's rating lists.

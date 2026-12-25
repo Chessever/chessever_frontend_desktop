@@ -10,6 +10,7 @@ import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart'
     show kRawPgnModeDescription, rawPgnModeSettingsTooltip;
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/toby_enabled.dart';
@@ -667,9 +668,12 @@ class _EngineRow extends ConsumerWidget {
       SettingsEngineStatus.notStarted =>
         '${info.path ?? 'Found'}. It starts with the first analysis, or now.',
       SettingsEngineStatus.notFound =>
-        'No Stockfish was found on this computer. Install it (on macOS: '
-            'brew install stockfish) or put it on your PATH, then reopen '
-            'Settings.',
+        !kIsWeb && isMacAppStore
+            ? 'The built-in Stockfish could not be found. Install ChessEver '
+                'again from the App Store.'
+            : 'No Stockfish was found on this computer. Install it (on macOS: '
+                'brew install stockfish) or put it on your PATH, then reopen '
+                'Settings.',
     };
     return SettingsRow(
       label: 'Engine',

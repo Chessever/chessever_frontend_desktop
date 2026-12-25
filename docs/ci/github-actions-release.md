@@ -222,7 +222,8 @@ Final operator checklist and proof required before submitting the draft:
   and all actual upload diagnostics; this is not a blanket SDK exemption.
 - [ ] Re-read the review notes against the tested candidate. Explain both
   network-server entitlement uses: Google callback on ephemeral IPv4 loopback
-  and release-mode document handoff on loopback port 47683. Do not describe it
+  and the 3D board page on ephemeral IPv4 loopback ports, and release-mode
+  document handoff on loopback port 47684. Do not describe it
   as an externally reachable server or as required by native Apple sign-in.
 - [ ] Confirm the selected candidate is the source build, not rejected 481, and
   that the draft retains the app plus all required group/monthly/annual review

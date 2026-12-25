@@ -3,6 +3,7 @@ import 'package:chessever/desktop/services/friend_attribution.dart';
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 
@@ -23,8 +24,10 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsArrivalLinkProvider,
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsQueryProvider;
 import 'package:chessever/desktop/reports/reports_query.dart';
@@ -191,6 +194,11 @@ Future<bool> _openLocation(
   }
   final context = desktopRootNavigatorKey.currentContext;
   if (context != null && context.mounted) {
+    // The store edition has no website to hand this page to.
+    if (!kIsWeb && isMacAppStore && link.website) {
+      showStoreEditionNoPage(context);
+      return false;
+    }
     showDesktopToast(
       context,
       "Couldn't open the link. Please try again.",
@@ -384,7 +392,8 @@ Future<bool> _openWorkspaceLocation(
         key == null || DesktopNewsFeed.shownOfKey(key) == null ? null : key;
     return true;
   }
-  if (SitePage.ofPath(path) case final page?) {
+  if (SitePage.ofPath(path) case final linked?) {
+    final page = !kIsWeb && isMacAppStore ? storeEditionPage(linked) : linked;
     final tabId = openSitePage(
       container.read(desktopSitePageByTabIdProvider.notifier),
       container.read(desktopTabsProvider.notifier),
@@ -392,7 +401,12 @@ Future<bool> _openWorkspaceLocation(
       page,
     );
     final pageUri = Uri(
-      path: path.endsWith('/') ? path.substring(0, path.length - 1) : path,
+      path:
+          page != linked
+              ? page.path
+              : path.endsWith('/')
+              ? path.substring(0, path.length - 1)
+              : path,
       query: current.hasQuery ? current.query : null,
       fragment: current.hasFragment ? current.fragment : null,
     );
