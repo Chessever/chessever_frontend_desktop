@@ -65,6 +65,12 @@ class TournamentAboutView extends ConsumerWidget {
     final winners = watchPastWinners(
       ref,
       names: [tournament.title],
+      sections: [
+        for (final model
+            in ref.watch(tourDetailScreenProvider).valueOrNull?.tours ??
+                const [])
+          model.tour.name,
+      ],
       start: tournament.startDate,
       end: tournament.endDate,
       finished: tournament.tourEventCategory == TourEventCategory.completed,

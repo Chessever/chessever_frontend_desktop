@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 OUT = HERE.parents[1] / 'assets/data/past_winners'
 # Few files, because the site lists every asset it has when it starts.
-FILES = 12
+FILES = 20
 # The lists changed Romania's code; '---' is a player without a federation.
 CODES = {'ROM': 'ROU', '---': ''}
 TEAMS = {

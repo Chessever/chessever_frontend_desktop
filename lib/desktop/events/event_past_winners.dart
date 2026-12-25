@@ -49,11 +49,12 @@ int _editionYear(String name, DateTime start) =>
 PastWinnersHistory? watchPastWinners(
   WidgetRef ref, {
   required Iterable<String> names,
+  required Iterable<String> sections,
   required DateTime? start,
   required DateTime? end,
   required bool finished,
 }) {
-  if (start == null) return null;
+  if (start == null || PastWinnersIndex.isYouthOnly(sections)) return null;
   // A date without a time lasts until the end of that day.
   final over =
       end == null || end.hour + end.minute > 0

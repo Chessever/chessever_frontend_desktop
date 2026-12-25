@@ -26,6 +26,16 @@ class PastWinnersIndex {
     return null;
   }
 
+  static final _youth = RegExp(
+    r'\b(u|under|sub)[- ]?\d{1,2}\b',
+    caseSensitive: false,
+  );
+
+  /// Whether an event has youth groups only. Such an event can carry the plain
+  /// name of the national championship.
+  static bool isYouthOnly(Iterable<String> sections) =>
+      sections.isNotEmpty && sections.every(_youth.hasMatch);
+
   Iterable<String> get ruleIds => _rules.map((rule) => rule.id);
 }
 

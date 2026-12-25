@@ -1621,6 +1621,7 @@ class _EventPage extends HookConsumerWidget {
       final history = watchPastWinners(
         ref,
         names: [event.title],
+        sections: data.tours.map((tour) => tour['title']).whereType<String>(),
         start: DateTime.tryParse(event.start ?? event.startsAt ?? ''),
         end: DateTime.tryParse(event.end ?? ''),
         finished: event.state == 'past',
