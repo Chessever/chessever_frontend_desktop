@@ -4,14 +4,20 @@ import 'package:chessever/utils/past_winners.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final winners = PastWinners.parse(
-    File('assets/data/past_winners.json').readAsStringSync(),
+  const folder = 'assets/data/past_winners';
+  final index = PastWinnersIndex.parse(
+    File('$folder/index.json').readAsStringSync(),
   );
   PastWinnersHistory? history(
     String name, {
     int year = 2026,
     bool finished = false,
-  }) => winners.forEvent(names: [name], year: year, finished: finished);
+  }) {
+    final event = index.eventFor([name])!;
+    return PastWinners.parse(
+      File('$folder/${event.file}').readAsStringSync(),
+    ).forEvent(event, year: year, finished: finished);
+  }
 
   test('an event gets the history of its own series', () {
     const events = {
@@ -35,9 +41,11 @@ void main() {
       'The Superfinals of the 79th Russian Championship':
           'russian-championship',
       'President Cup 2026 · Tashkent': 'president-cup',
+      'German Schachbundesliga 2026/27': 'german-bundesliga',
+      '25th European Women\'s Chess Championship 2026': 'european-women',
     };
     for (final MapEntry(key: name, value: rule) in events.entries) {
-      expect(winners.ruleFor([name]), rule, reason: name);
+      expect(index.eventFor([name])?.id, rule, reason: name);
     }
   });
 
@@ -63,10 +71,16 @@ void main() {
       "2026 President's Cup: National College Chess Championship",
       'Vugar Gashimov Open 2026',
       'American Cup 2026 | Blitz',
+      '1. Bundesliga Austria 2026/2027',
+      "German Women's Bundesliga 2026/27 (1. Frauenbundesliga)",
+      '2. Bundesliga Nord',
+      '5th IPCA European Individual Chess Championship 2025',
+      'European Team Chess Championship 2025',
+      'Aeroflot Open 2026 (Legends)',
       '2026 U.S. Junior Championships',
     ];
     for (final name in events) {
-      expect(winners.ruleFor([name]), isNull, reason: name);
+      expect(index.eventFor([name])?.id, isNull, reason: name);
     }
   });
 
@@ -89,9 +103,14 @@ void main() {
 
   test('a title shows its winner on its own last day', () {
     // The rapid titles are decided two days before the blitz ones.
+    final event =
+        PastWinnersIndex.parse(
+          '''
+{"events":[{"id":"x","file":"x.json","match":["world rapid blitz"],"tabs":[
+["r","Rapid","Open"],["b","Blitz","Open"]]}]}''',
+        ).eventFor(['World Rapid & Blitz 2026'])!;
     final file = PastWinners.parse('''
-{"events":[{"id":"x","match":["world rapid blitz"],"tabs":[
-["r","Rapid","Open"],["b","Blitz","Open"]]}],"players":{},"series":{
+{"players":{},"series":{
 "r":{"name":"R","editions":[
 {"year":2026,"end":"2026-12-28","winners":[{"name":"New"}]},
 {"year":2025,"winners":[{"name":"Old"}]},{"year":2024,"winners":[]}]},
@@ -102,7 +121,7 @@ void main() {
       for (final tab
           in file
               .forEvent(
-                names: ['World Rapid & Blitz 2026'],
+                event,
                 year: 2026,
                 finished: false,
                 now: DateTime.utc(2026, 12, day, 18),
@@ -113,6 +132,34 @@ void main() {
     expect(newest(27), [2025, 2025]);
     expect(newest(28), [2026, 2025]);
     expect(newest(30), [2026, 2026]);
+  });
+
+  test('an event held several times a year never tells who won later', () {
+    final event =
+        PastWinnersIndex.parse('''
+{"events":[{"id":"x","file":"x.json","names":["club open may"],
+"tabs":[["x",null,null]]}]}''').eventFor(['Club Open May 2026'])!;
+    final shown =
+        PastWinners.parse('''
+{"players":{},"series":{"x":{"name":"Club Open","own":true,"editions":[
+{"year":2026,"end":"2026-07-04","winners":[{"name":"July"}]},
+{"year":2026,"end":"2026-05-04","winners":[{"name":"May"}]},
+{"year":2026,"end":"2026-03-04","winners":[{"name":"May"}]}]}}}''')
+            .forEvent(
+              event,
+              year: 2026,
+              finished: true,
+              until: DateTime.utc(2026, 5, 4, 9),
+            )!
+            .tabs
+            .single;
+    expect(
+      [for (final e in shown.editions) e.winners.single.name],
+      ['May', 'May'],
+    );
+    // Who won before our broadcasts is unknown, so no title is counted.
+    expect(shown.editions.first.winners.single.titles, isNull);
+    expect(shown.record, isNull);
   });
 
   test('World Rapid & Blitz keeps its four titles apart', () {
