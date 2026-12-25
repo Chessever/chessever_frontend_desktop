@@ -1,0 +1,57 @@
+{"series":{
+"aero":{"name":"Aeroflot Open","editions":[
+{"year":2026,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
+{"year":2025,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
+{"year":2024,"city":"Moscow","winners":[{"name":"Amin Tabatabaei","fed":"IRI"}]},
+{"year":2020,"city":"Moscow","winners":[{"name":"Aydin Suleymanli","fed":"AZE"}],"note":"Rinat Jumabayev, Rauf Mamedov and Aravindh Chithambaram had the same points, Suleymanli won on tie-break"},
+{"year":2019,"city":"Moscow","winners":[{"name":"Kaido Külaots","fed":"EST"}],"note":"Haik Martirosyan had the same points, Külaots won on tie-break"},
+{"year":2018,"city":"Moscow","winners":[{"name":"Vladislav Kovalev","fed":"BLR"}]},
+{"year":2017,"city":"Moscow","winners":[{"name":"Vladimir Fedoseev","fed":"RUS"}]},
+{"year":2016,"city":"Moscow","winners":[{"name":"Evgeniy Najer","fed":"RUS"}],"note":"Boris Gelfand had the same points, Najer won on tie-break"},
+{"year":2015,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}],"note":"Daniil Dubov had the same points, Nepomniachtchi won on tie-break"},
+{"year":2013,"city":"Moscow","winners":[{"name":"Sergey Karjakin","fed":"RUS"}],"note":"Rapid tournament; no classical open that year"},
+{"year":2013,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}],"note":"Blitz tournament"},
+{"year":2012,"city":"Moscow","winners":[{"name":"Mateusz Bartel","fed":"POL"}],"note":"Anton Korobov and Pavel Eljanov had the same points, Bartel won on tie-break"},
+{"year":2011,"city":"Moscow","winners":[{"name":"Le Quang Liem","fed":"VIE"}],"note":"Nikita Vitiugov and Evgeny Tomashevsky had the same points, Liêm won on tie-break"},
+{"year":2010,"city":"Moscow","winners":[{"name":"Le Quang Liem","fed":"VIE"}]},
+{"year":2009,"city":"Moscow","winners":[{"name":"Étienne Bacrot","fed":"FRA"}],"note":"Alexander Moiseenko had the same points, Bacrot won on tie-break"},
+{"year":2008,"city":"Moscow","winners":[{"name":"Ian Nepomniachtchi","fed":"RUS"}]},
+{"year":2007,"city":"Moscow","winners":[{"name":"Evgeny Alekseev","fed":"RUS"}]},
+{"year":2006,"city":"Moscow","winners":[{"name":"Baadur Jobava","fed":"GEO"}],"note":"Victor Bologan, Krishnan Sasikiran and Shakhriyar Mamedyarov had the same points, Jobava won on tie-break"},
+{"year":2005,"city":"Moscow","winners":[{"name":"Emil Sutovsky","fed":"ISR"}],"note":"Andrei Kharlov, Vasyl Ivanchuk, Alexander Motylev and Vladimir Akopian had the same points, Sutovsky won on tie-break"},
+{"year":2004,"city":"Moscow","winners":[{"name":"Sergei Rublevsky","fed":"RUS"}],"note":"Rafael Vaganian and Valerij Filippov had the same points, Rublevsky won on tie-break"},
+{"year":2003,"city":"Moscow","winners":[{"name":"Victor Bologan","fed":"MDA"}],"note":"Aleksej Aleksandrov, Alexei Fedorov and Peter Svidler had the same points, Bologan won on tie-break"},
+{"year":2002,"city":"Moscow","winners":[{"name":"Gregory Kaidanov","fed":"USA"}],"note":"Alexander Grischuk, Aleksej Aleksandrov, Alexander Shabalov and Vadim Milov had the same points, Kaidanov won on tie-break"}
+]},
+"gctf":{"name":"Grand Chess Tour Finals","editions":[
+{"year":2026,"city":"St. Louis","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}]},
+{"year":2025,"city":"São Paulo","winners":[{"name":"Fabiano Caruana","fed":"USA"}]}
+]},
+"president":{"name":"President Cup","editions":[
+{"year":2026,"city":"Tashkent","winners":[{"name":"Frederik Svane","fed":"GER"}],"end":"2026-12-06"},
+{"year":2025,"city":"Tashkent","winners":[{"name":"Nihal Sarin","fed":"IND"}]}
+]}
+},
+"players":{
+"Amin Tabatabaei":{"profile":"Tabatabaei, M. Amin","title":"GM","fide":12521213,"photo":"fide"},
+"Aydin Suleymanli":{"profile":"Suleymanli, Aydin","title":"GM","fide":13413937,"photo":"fide"},
+"Baadur Jobava":{"profile":"Jobava, Baadur","title":"GM","fide":13601520,"photo":"fide"},
+"Emil Sutovsky":{"profile":"Sutovsky, Emil","title":"GM","fide":2802007,"photo":"fide"},
+"Evgeniy Najer":{"profile":"Najer, Evgeniy","title":"GM","fide":4118987,"photo":"fide"},
+"Evgeny Alekseev":{"profile":"Alekseev, Evgeny","title":"GM","fide":4138147,"photo":"fide"},
+"Fabiano Caruana":{"profile":"Caruana, Fabiano","title":"GM","fide":2020009,"photo":"fide"},
+"Frederik Svane":{"profile":"Svane, Frederik","title":"GM","fide":12923044,"photo":"fide"},
+"Gregory Kaidanov":{"profile":"Kaidanov, Gregory","title":"GM","fide":2008564,"photo":"fide"},
+"Ian Nepomniachtchi":{"profile":"Nepomniachtchi, Ian","title":"GM","fide":4168119,"photo":"fide"},
+"Kaido Külaots":{"profile":"Kulaots, Kaido","title":"GM","fide":4500261,"photo":"fide"},
+"Le Quang Liem":{"profile":"Le, Quang Liem","title":"GM","fide":12401137,"photo":"fide"},
+"Mateusz Bartel":{"profile":"Bartel, Mateusz","title":"GM","fide":1112635,"photo":"fide"},
+"Nihal Sarin":{"profile":"Nihal Sarin","title":"GM","fide":25092340,"photo":"fide"},
+"Praggnanandhaa Rameshbabu":{"profile":"Praggnanandhaa R","title":"GM","fide":25059530,"photo":"fide"},
+"Sergei Rublevsky":{"profile":"Rublevsky, Sergei","title":"GM","fide":4115309,"photo":"fide"},
+"Sergey Karjakin":{"profile":"Karjakin, Sergey","title":"GM","fide":14109603,"photo":"fide"},
+"Victor Bologan":{"profile":"Bologan, Victor","title":"GM","fide":13900048,"photo":"fide"},
+"Vladimir Fedoseev":{"profile":"Fedoseev, Vladimir","title":"GM","fide":24130737,"photo":"fide"},
+"Vladislav Kovalev":{"profile":"Kovalev, Vladislav","title":"GM","fide":13504398,"photo":"fide"},
+"Étienne Bacrot":{"profile":"Bacrot, Etienne","title":"GM","fide":605506,"photo":"fide"}
+}}

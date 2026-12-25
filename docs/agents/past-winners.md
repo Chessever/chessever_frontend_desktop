@@ -1,6 +1,6 @@
 # Past winners in an event's About
 
-About shows who won a recurring event before. The data is one file, `assets/data/past_winners.json`, read by `lib/utils/past_winners.dart` when About opens. Never edit it by hand: it is built from the tables in `tool/past_winners/`.
+About shows who won a recurring event before. When About opens, `lib/utils/past_winners.dart` reads `assets/data/past_winners/index.json` and the one small file the index names for that event. Never edit these files by hand: they are built from the tables in `tool/past_winners/`.
 
 | File | Holds |
 | --- | --- |
