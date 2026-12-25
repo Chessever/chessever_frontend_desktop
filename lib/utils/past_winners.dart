@@ -239,7 +239,7 @@ class PastWinnersTab {
       }
     }
     for (final MapEntry(key: city, value: count) in counts.entries) {
-      if (count * 10 >= editions.length * 7) return city;
+      if (count * 10 >= editions.length * 6) return city;
     }
     return null;
   }();
