@@ -737,10 +737,11 @@ class GameReportRevealState {
   );
 
   /// The Report button: closes an open report, else asks for this game's.
-  GameReportRevealState toggle() =>
-      _keepsSpace
-          ? GameReportRevealState(gameFingerprint: gameFingerprint)
-          : show();
+  GameReportRevealState toggle() => _keepsSpace ? close() : show();
+
+  /// Nothing came of asking: only the Report button is left.
+  GameReportRevealState close() =>
+      GameReportRevealState(gameFingerprint: gameFingerprint);
 
   bool isVisibleFor(Object fingerprint) =>
       _reveal == _ReportReveal.shown && gameFingerprint == fingerprint;
@@ -8251,6 +8252,17 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     if (!context.mounted) return;
                                     reportRevealState.value =
                                         reportRevealState.value.lookAgain();
+                                    reportRevealRevision.value++;
+                                  },
+                                  onReportUnanswered: () {
+                                    if (!context.mounted ||
+                                        !reportRevealState.value.isVisibleFor(
+                                          currentReportRevealKey,
+                                        )) {
+                                      return;
+                                    }
+                                    reportRevealState.value =
+                                        reportRevealState.value.close();
                                     reportRevealRevision.value++;
                                   },
                                   reportStateSink: notationReportState,

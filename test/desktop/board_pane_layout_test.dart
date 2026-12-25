@@ -135,6 +135,24 @@ void main() {
     expect(state.isVisibleFor('game-c again'), isTrue);
     state = state.toggle().activate('game-d');
     expect(state.isLookingFor('game-d'), isFalse);
+
+    // Asked, but refused or left before anything came of it: closed again.
+    bool unanswered({
+      bool loading = false,
+      bool explained = false,
+      GameReportStatus status = GameReportStatus.idle,
+    }) => reportWentUnanswered(
+      asked: true,
+      loading: loading,
+      explained: explained,
+      status: status,
+    );
+    expect(unanswered(), isTrue);
+    expect(unanswered(loading: true), isFalse);
+    expect(unanswered(explained: true), isFalse);
+    expect(unanswered(status: GameReportStatus.running), isFalse);
+    expect(unanswered(status: GameReportStatus.completed), isFalse);
+    expect(state.toggle().close().keepsSpaceFor('game-d'), isFalse);
   });
 
   test('clearing user quality reveals the cached report assessment', () {

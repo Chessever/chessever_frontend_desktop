@@ -81,6 +81,16 @@ GameReportRequestCoordinator gameReportRequestCoordinatorFor(WidgetRef ref) =>
       },
     );
 
+/// Whether a report the reader asked for ended with nothing to show: neither
+/// loading, nor explained by a message, nor a run with a state of its own.
+@visibleForTesting
+bool reportWentUnanswered({
+  required bool asked,
+  required bool loading,
+  required bool explained,
+  required GameReportStatus status,
+}) => asked && !loading && !explained && status == GameReportStatus.idle;
+
 /// Live engine evaluation panel for the active board position.
 ///
 /// Reads from `boardEvalProvider` — the same shared Stockfish source the
@@ -111,6 +121,7 @@ class EnginePanel extends ConsumerStatefulWidget {
     this.reportVisible = false,
     this.reportLooking = false,
     this.onReportAccountChanged,
+    this.onReportUnanswered,
     this.isForegroundTab = true,
     this.autoAnalysisAllowed = true,
     this.reportSourceAccessible = true,
@@ -180,6 +191,11 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// Another account took over while the report was open. The owner looks up
   /// again what may be shown; nothing is requested here.
   final VoidCallback? onReportAccountChanged;
+
+  /// The reader asked, and the request ended with neither a report nor a
+  /// message to show (sign-in refused, tab left). The owner closes the
+  /// report's space, so only the Report button is left.
+  final VoidCallback? onReportUnanswered;
 
   /// Only the foreground board tab may own the live Stockfish search. Board
   /// tabs stay mounted in the desktop tab stack, so this prevents hidden tabs
@@ -431,6 +447,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   GameReportRequestResult? _requestNotice;
   bool _requesting = false;
   bool _pendingAnalyze = false;
+  bool _retryScheduled = false;
   bool Function()? _reportOwnerIsCurrent;
 
   /// The Toby rating query of the report on screen, rebuilt only when the
@@ -494,11 +511,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     if (!identical(oldWidget.reportStateSink, widget.reportStateSink)) {
       _publishReportState();
     }
-    // Asked for now, or asked for while this board could not start it yet.
+    // Asked for now, or asked for before access to reports was known.
     if (_reportAsked(widget) &&
         (oldWidget.reportRevealRevision != widget.reportRevealRevision ||
-            ((!_reportAsked(oldWidget) || !oldWidget.isForegroundTab) &&
-                widget.isForegroundTab &&
+            (!_reportAsked(oldWidget) &&
                 _requestNotice == null &&
                 _reportController.state.status == GameReportStatus.idle))) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -585,12 +601,15 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   /// Analyze, Retry and every other report entry point. Only the foreground
   /// tab may ask, so a paywall or sign-in sheet opens in the initiating window.
   Future<void> _analyze() async {
-    if (!widget.isForegroundTab || !_reportAsked(widget)) return;
     if (_requesting) {
       // A newer game activation asked for its report while the previous
       // game's coordinator request was still unwinding; run it once the
       // in-flight request finishes instead of dropping the reveal.
       _pendingAnalyze = true;
+      return;
+    }
+    if (!widget.isForegroundTab || !_reportAsked(widget)) {
+      _closeUnansweredReport();
       return;
     }
     _pendingAnalyze = false;
@@ -600,14 +619,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     // about whether the report on screen still fits.
     final fingerprint = _gameFingerprint;
     final reset = widget.reportResetRevision;
-    if (needsWebAccount &&
-        (!await requestVisitorGate(context, VisitorGateAction.analyzeGame) ||
-            !mounted ||
-            !widget.isForegroundTab ||
-            _gameFingerprint != fingerprint)) {
-      return;
-    }
-    final account = ref.read(desktopAccountIdentityProvider);
+    var account = ref.read(desktopAccountIdentityProvider);
     bool ownsReport() =>
         mounted &&
         _gameFingerprint == fingerprint &&
@@ -615,13 +627,22 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         ref.read(desktopAccountIdentityProvider) == account;
     bool ownsRequest() => ownsReport() && widget.isForegroundTab;
     var signedIn = false;
-    _reportOwnerIsCurrent = ownsReport;
     setState(() {
       _requesting = true;
       _requestNotice = null;
     });
     GameReportRequestResult? result;
     try {
+      if (needsWebAccount) {
+        signedIn = await requestVisitorGate(
+          context,
+          VisitorGateAction.analyzeGame,
+        );
+        if (!mounted) return;
+        if (signedIn) account = ref.read(desktopAccountIdentityProvider);
+        if (!signedIn || !ownsRequest() || !_reportAsked(widget)) return;
+      }
+      _reportOwnerIsCurrent = ownsReport;
       result = await _reportCoordinator.request(
         controller: _reportController,
         isCurrent: ownsRequest,
@@ -661,32 +682,63 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       );
     } finally {
       _requesting = false;
-    }
-    if (!mounted) return;
-    if (!ownsRequest()) {
-      final accountChanged =
-          ref.read(desktopAccountIdentityProvider) != account;
-      // Signing in for this report is part of asking for it.
-      final retryPending =
-          (_pendingAnalyze || (accountChanged && signedIn)) &&
-          _reportAsked(widget) &&
-          widget.isForegroundTab;
-      _pendingAnalyze = false;
-      setState(() {});
-      if (retryPending) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_analyze());
-        });
-      } else if (accountChanged && widget.reportVisible) {
-        widget.onReportAccountChanged?.call();
+      if (mounted) {
+        _finishRequest(
+          result: ownsRequest() ? result : null,
+          accountChanged: ref.read(desktopAccountIdentityProvider) != account,
+          signedIn: signedIn,
+        );
       }
-      return;
     }
-    _pendingAnalyze = false;
-    _onReport();
-    final notice = result;
-    setState(() => _requestNotice = notice.isBlocked ? notice : null);
   }
+
+  /// Every end of a request, refused sign-in and errors included. [result] is
+  /// null when the request no longer belongs to what is on screen.
+  void _finishRequest({
+    required GameReportRequestResult? result,
+    required bool accountChanged,
+    required bool signedIn,
+  }) {
+    // Signing in for this report is part of asking for it.
+    final retry =
+        result == null &&
+        (_pendingAnalyze || (accountChanged && signedIn)) &&
+        _reportAsked(widget) &&
+        widget.isForegroundTab;
+    _pendingAnalyze = false;
+    if (result != null) _onReport();
+    setState(() {
+      _requestNotice = result?.isBlocked ?? false ? result : null;
+    });
+    if (retry) {
+      _retryScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _retryScheduled = false;
+        if (mounted) unawaited(_analyze());
+      });
+    } else if (accountChanged && !signedIn) {
+      widget.onReportAccountChanged?.call();
+    }
+    _closeUnansweredReport();
+  }
+
+  /// The report's outline may stand only while something is loading.
+  void _closeUnansweredReport() {
+    if (reportWentUnanswered(
+      asked: _reportAsked(widget),
+      loading: _requesting || _retryScheduled,
+      explained: _requestNotice != null,
+      status: _shownReportState.status,
+    )) {
+      widget.onReportUnanswered?.call();
+    }
+  }
+
+  /// The report run as this game may show it.
+  GameReportState get _shownReportState =>
+      _reportOwnerIsCurrent?.call() ?? true
+          ? _reportController.state
+          : const GameReportState();
 
   /// Toby's estimate for the completed report on screen, or null when there
   /// is none to show (no report, or a variant Toby does not read). Watching
@@ -778,9 +830,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       if (before == null || before == after) return;
       _reportController.invalidate();
       _requestNotice = null;
-      if (!_requesting && widget.reportVisible) {
-        widget.onReportAccountChanged?.call();
-      }
+      if (!_requesting) widget.onReportAccountChanged?.call();
     });
     final reportAccess =
         !kIsWeb || ref.watch(webToolAccessProvider) == DesktopAccess.allowed;
@@ -815,9 +865,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         prefs.arrows(engineSettings) == BoardAnalysisArrows.toby;
     final reportOn = widget.reportVisible;
     final reportState =
-        reportAccess && (_reportOwnerIsCurrent?.call() ?? true)
-            ? _reportController.state
-            : const GameReportState();
+        reportAccess ? _shownReportState : const GameReportState();
     final liveAnalysisPausedForReport = reportOn && reportState.isRunning;
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(
       isForeground: widget.isForegroundTab,
