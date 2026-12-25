@@ -1,6 +1,7 @@
 import 'package:chessever/desktop/panes/settings_pane.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
@@ -12,12 +13,14 @@ import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart' show FTheme, FThemes, FToaster;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -340,4 +343,38 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets(
+    'a link to a website-only page says so instead of doing nothing',
+    (tester) async {
+      late BuildContext context;
+      late WidgetRef ref;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: FToaster(
+                child: Consumer(
+                  builder: (c, r, _) {
+                    context = c;
+                    ref = r;
+                    return const Scaffold();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await ref.read(desktopEditorialNavigationProvider)(
+        context,
+        Uri.parse('https://chessever.com/no-such-page'),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(kStoreEditionNoPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
 }
