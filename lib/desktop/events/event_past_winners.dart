@@ -217,43 +217,45 @@ class _EditionRow extends StatelessWidget {
                 : 'against ${edition.runnerUp}'
                     '${edition.score == 'not played' ? '' : ' ${edition.score}'}'
             : opponent;
-    final city = tab.hasCities ? edition.city : null;
-    String? under(PastWinner winner) {
-      final parts = [
-        if (shared) 'Shared first',
-        if (winner.titles case final titles? when titles > 1)
-          '${_ordinal(titles)} title',
-        if (narrow && !shared && city != null) city,
-      ];
-      return parts.isEmpty ? null : parts.join(' · ');
-    }
+    final moves = tab.homeCity == null;
+    final city = edition.city == tab.homeCity ? null : edition.city;
+    final note = edition.note;
+    List<String> under(PastWinner winner) =>
+        [
+          [
+            if (shared) 'Shared first',
+            if (winner.titles case final titles? when titles > 1)
+              '${_ordinal(titles)} title',
+            if (!shared && city != null && (narrow || !moves)) city,
+          ].join(' · '),
+          if (!shared) ...[
+            if (narrow && result != null) result,
+            if (note != null) note,
+          ],
+        ].where((line) => line.isNotEmpty).toList();
 
     final names = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (winners.isEmpty)
-          SizedBox(
-            height: 40,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'No winner',
-                style: TextStyle(color: colors.foreground, fontSize: 15),
-              ),
-            ),
-          ),
         for (final winner in winners)
           _WinnerLine(winner: winner, under: under(winner)),
-        if (narrow && result != null)
+        if (winners.isEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: 48, bottom: 4),
-            child: Text(result, style: quiet),
+            padding: const EdgeInsets.only(top: 13),
+            child: Text(
+              'No winner',
+              style: TextStyle(color: colors.foreground, fontSize: 15),
+            ),
           ),
-        if (edition.note case final note?)
-          Padding(
-            padding: EdgeInsets.only(left: winners.isEmpty ? 0 : 48, bottom: 4),
-            child: Text(note, style: quiet),
-          ),
+        if (winners.length != 1)
+          for (final line in [
+            if (narrow && result != null) result,
+            if (note != null) note,
+          ])
+            Padding(
+              padding: EdgeInsets.only(left: shared ? 48 : 0, bottom: 4),
+              child: Text(line, style: quiet),
+            ),
       ],
     );
     Widget level(Widget child) => ConstrainedBox(
@@ -286,7 +288,7 @@ class _EditionRow extends StatelessWidget {
             const SizedBox(width: 16),
             Expanded(flex: 4, child: level(Text(result ?? '', style: quiet))),
           ],
-          if (!narrow && tab.hasCities) ...[
+          if (!narrow && moves) ...[
             const SizedBox(width: 16),
             Expanded(flex: 2, child: level(Text(city ?? '', style: quiet))),
           ],
@@ -312,7 +314,7 @@ class _WinnerLine extends ConsumerStatefulWidget {
   const _WinnerLine({required this.winner, required this.under});
 
   final PastWinner winner;
-  final String? under;
+  final List<String> under;
 
   @override
   ConsumerState<_WinnerLine> createState() => _WinnerLineState();
@@ -391,6 +393,10 @@ class _WinnerLineState extends ConsumerState<_WinnerLine>
       constraints: const BoxConstraints(minHeight: 48),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
+        crossAxisAlignment:
+            widget.under.length > 1
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
         children: [
           _picture(context),
           const SizedBox(width: 12),
@@ -413,7 +419,7 @@ class _WinnerLineState extends ConsumerState<_WinnerLine>
                     Flexible(
                       child: Text(
                         winner.name,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.foreground,
@@ -428,9 +434,9 @@ class _WinnerLineState extends ConsumerState<_WinnerLine>
                     ),
                   ],
                 ),
-                if (widget.under case final under?)
+                for (final line in widget.under)
                   Text(
-                    under,
+                    line,
                     style: TextStyle(
                       color: colors.secondary,
                       fontSize: 13,

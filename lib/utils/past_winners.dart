@@ -229,9 +229,20 @@ class PastWinnersTab {
   /// Whether each edition was a match between two players.
   bool get isMatch => editions.first.score != null;
 
-  /// Every edition in one city says nothing.
-  late final bool hasCities =
-      editions.map((edition) => edition.city).toSet().length > 1;
+  /// The city nearly every edition is played in; only the others are worth
+  /// naming. Null for an event that moves.
+  late final String? homeCity = () {
+    final counts = <String, int>{};
+    for (final edition in editions) {
+      if (edition.city case final city?) {
+        counts[city] = (counts[city] ?? 0) + 1;
+      }
+    }
+    for (final MapEntry(key: city, value: count) in counts.entries) {
+      if (count * 10 >= editions.length * 7) return city;
+    }
+    return null;
+  }();
 
   late final bool hasRunnersUp = editions.any((e) => e.runnerUp != null);
 

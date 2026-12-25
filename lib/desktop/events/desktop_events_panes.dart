@@ -3345,14 +3345,14 @@ class _EventEntries extends ConsumerWidget {
         tableHeaders: tableHeaders,
       );
     }
-    // The overview and the facts come first, then the winners.
+    // The overview comes first, then the winners.
     final ordered = groups.entries.toList();
-    final afterFacts =
+    final afterOverview =
         pastWinners == null
             ? null
             : ordered
                 .map((group) => group.key)
-                .where((key) => key != 'overview' && key != 'facts')
+                .where((key) => key != 'overview')
                 .firstOrNull;
     return SingleChildScrollView(
       padding: PageGrid.sides(context, top: 18, bottom: 40),
@@ -3405,7 +3405,7 @@ class _EventEntries extends ConsumerWidget {
               const SizedBox(height: 20),
             ],
             for (final group in ordered) ...[
-              if (group.key == afterFacts) ...[
+              if (group.key == afterOverview) ...[
                 pastWinners!,
                 const SizedBox(height: 24),
               ],
@@ -3457,7 +3457,7 @@ class _EventEntries extends ConsumerWidget {
                   ),
               const SizedBox(height: 18),
             ],
-            if (pastWinners case final winners? when afterFacts == null)
+            if (pastWinners case final winners? when afterOverview == null)
               winners,
             if (selectedEditionLabel case final label?
                 when section == EventSection.about)
@@ -3542,6 +3542,10 @@ class _EventEntries extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
         ],
+      if (pastWinners case final winners?) ...[
+        winners,
+        const SizedBox(height: 24),
+      ],
       if (links.isNotEmpty) ...[
         EventReadingHeading(headings['links']!),
         const SizedBox(height: 6),
@@ -3551,7 +3555,6 @@ class _EventEntries extends ConsumerWidget {
       ...related,
     ];
     final more = [
-      if (pastWinners case final winners?) ...[winners, sectionGap],
       for (final passage in passages) ...[
         EventReadingHeading(passage['title'] as String? ?? ''),
         const SizedBox(height: 10),
