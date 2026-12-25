@@ -195,7 +195,7 @@ def writing(db, load):
     assert report['applied'] and report['removes'] == ['links none', 'links odd', 'links youth'], report['removes']
     assert db.read('none')['event'] == 'tata-steel'
     assert db.report('restore', 4, 5, dry_run=False, allow_remove=True)['newest'] == 6 and db.tables() == before
-    db.both('restore', 99, 6, 'the payload is not an object')
+    db.both('restore', 99, 6, 'there is no such version')
     # The files have no links, so a publish of them would take the links away.
     db.both('publish', load, 6, 'allow_remove')
     full = db.report('publish', load, 6, dry_run=False, allow_remove=True)
@@ -236,12 +236,46 @@ def writing(db, load):
     twice, year = next(
         (slug, year) for slug, row in load['series'].items() for year in {e['year'] for e in row['editions']}
         if sum(e['year'] == year and 'label' not in e for e in row['editions']) == 2)
+    # The end tells editions of one year apart, so a new end needs a word.
+    early = {**new, 'end': '2026-12-27', 'winners': [{'name': 'Magnus Carlsen', 'fed': 'NOR'}]}
+    late = {**early, 'end': '2026-12-28'}
+    ends = lambda: [(e['year'], e.get('end')) for e in db.read('wrb')['series']['rapid']['editions'][:3]]
+    put = lambda edition: {'series': {'rapid': {'put': [edition]}}}
+    db.sql(db.call('patch', put(early), 10, dry_run=False))
+    db.refused(db.call('patch', put(late), 11, dry_run=False), 'already has 1 of 2026 with another end')
+    db.refused(db.call('patch', put({**late, 'instead': '2026-12-26'}), 11), '0 editions of rapid fit')
+    report = db.report('patch', put({**late, 'instead': '2026-12-27'}), 11, dry_run=False)
+    assert report['changes'][0]['before'] == ['2026: end 2026-12-27'] and report['changes'][0]['after'] == ['2026: end 2026-12-28'], report
+    assert ends()[:2] == [(2026, '2026-12-28'), (2025, None)] and '"instead"' not in json.dumps(db.read('wrb'))
+    db.refused(db.call('patch', put({**late, 'beside': True}), 12), 'cannot stand beside')
+    db.sql(db.call('patch', put({**early, 'end': '2026-06-01', 'beside': True}), 12, dry_run=False))
+    assert ends() == [(2026, '2026-12-28'), (2026, '2026-06-01'), (2025, None)]
+    # By year first: a winter event ends in the year after its own.
+    winter = {'year': 2025, 'end': '2026-01-05', 'winners': [{'name': 'Magnus Carlsen'}], 'instead': None}
+    db.sql(db.call('patch', put(winter), 13, dry_run=False))
+    assert ends() == [(2026, '2026-12-28'), (2026, '2026-06-01'), (2025, '2026-01-05')]
+    # What a change leaves out is shown, and a player keeps what is known.
+    report = db.report('patch', {'series': {'rapid': {'put': [{'year': 2026, 'end': '2026-12-28', 'winners': [{'name': 'Magnus Carlsen'}]}],
+                                                      'players': {'Magnus Carlsen': {'title': 'WGM', 'photo': None}}}}}, 14)
+    assert set(report['changes'][0]['before']) == {
+        '2026: Magnus Carlsen for NOR', '2026: city Istanbul', 'player Magnus Carlsen: photo fide',
+        'player Magnus Carlsen: title GM'}, report['changes'][0]['before']
+    assert report['changes'][0]['after'] == ['player Magnus Carlsen: title WGM']
+    db.both('patch', {'series': {'rapid': {'players': {'Magnus Carlson': {'fide': 5}}}}}, 14, 'Magnus Carlson: no winner has this name')
+    db.both('patch', {'series': {'rapid': {'name': 'X'}}}, 3, 'made from version 3, but the newest is 14')
+    db.both('patch', {'series': {'rapid': {'name': 'X'}}}, 15, 'there is no such version')
+    db.sql(db.call('restore', 10, 14, dry_run=False, allow_remove=True))
+    assert db.report('restore', 10, 15)['changes'] == []
+    # Tables somebody emptied by hand are put right by the same content.
+    whole = db.tables()
+    db.sql('truncate past_winners.series')
+    assert not db.report('restore', 15, 15, dry_run=False)['applied'] and db.tables() == whole
     for patch, words in (
         (drop, '0 editions of rapid fit'), ({'series': {'nope': None}}, 'no series nope to take away'),
         ({'serie': {}}, 'unknown or broken part'), ([], 'the patch is not an object'),
         ({'series': {twice: {'put': [{'year': year, 'winners': []}]}}}, f'2 editions of {twice} fit'),
     ):
-        db.refused(db.call('patch', patch, 10), words)
+        db.refused(db.call('patch', patch, 15), words)
 
     # Losses of every kind are named and need the flag.
     lost = copy.deepcopy(load)
@@ -249,20 +283,20 @@ def writing(db, load):
     lost['events']['world-rapid-blitz']['tabs'].pop()
     lost['events']['ownsixdays']['names'].pop()
     del lost['series']['hastings'], lost['events']['hastings']
-    report = db.report('publish', lost, 10)
+    report = db.report('publish', lost, 15)
     text = ' | '.join(report['removes'])
     for words in ('series hastings', 'events hastings', 'tab wblitz', 'events ownsixdays: name ', 'series oly: 20'):
         assert words in text, (words, text)
-    db.both('publish', lost, 10, 'allow_remove')
+    db.both('publish', lost, 15, 'allow_remove')
     # A new event at the top moves the others: said once, not for each.
     first = copy.deepcopy(load)
     for event in first['events'].values():
         event['position'] += 1
     first['events'] = {'new-one': {'position': 0, 'tabs': [['biel', None, None]], 'match': ['brand new open']}, **first['events']}
-    report = db.report('publish', first, 10)
+    report = db.report('publish', first, 15)
     assert [(c['key'], c['op']) for c in report['changes']] == [('new-one', 'add')], report['changes']
     assert report['moved'] == len(load['events'])
-    db.sql(db.call('publish', load, 10, dry_run=False, allow_remove=True))
+    db.sql(db.call('publish', load, 15, dry_run=False, allow_remove=True))
 
 
 def shapes(db, load):
@@ -286,6 +320,11 @@ def shapes(db, load):
     bad('edition 1: year is a string', lambda p: p['series'][series]['editions'][0].update(year='2026'))
     bad('edition 1: year 20260', lambda p: p['series'][series]['editions'][0].update(year=20260))
     bad('edition 1: needs winners or teams', lambda p: p['series'][series]['editions'][0].pop('winners'))
+    bad('is not newest first', lambda p: p['series'][series]['editions'].reverse())
+    bad('the same edition twice', lambda p: p['series'][series]['editions'].insert(0, p['series'][series]['editions'][0]))
+    bad('does not fit the year', lambda p: p['series'][series]['editions'][0].update(end='2062-02-11'))
+    bad('does not fit the year', lambda p: p['series'][series]['editions'][0].update(end=f"{p['series'][series]['editions'][0]['year']}-02-31"))
+    bad('no winner has this name', lambda p: p['series'][series]['players'].update({'Nobody': {}}))
     bad('end 28.12.2026', lambda p: p['series'][series]['editions'][0].update(end='28.12.2026'))
     bad('winner: name is missing', lambda p: p['series'][series]['editions'][0].update(winners=[{}]))
     bad('fide is a string', lambda p: next(iter(p['series'][series]['players'].values())).update(fide='12'))

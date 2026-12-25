@@ -289,7 +289,7 @@ def server(function, arguments):
 def show(report):
     for change in report['changes']:
         print(f"{change['op']:7} {change['part']:7} {change['key']}  {', '.join(change.get('fields', []))}".rstrip())
-        for sign, key in (('-', 'loses'), ('+', 'gains')):
+        for sign, key in (('-', 'loses'), ('+', 'gains'), ('was', 'before'), ('now', 'after')):
             for fact in change.get(key, []):
                 print(f'          {sign} {fact}')
     if report['moved']:
@@ -326,6 +326,7 @@ def write(options):
         return
 
     if base is None:  # a correction is made to whatever is newest
+        # Version 0 is never there, and the refusal names the newest.
         base = server(function, {**arguments, 'base_version': 0, 'dry_run': True})['newest']
     report = server(function, {**arguments, 'base_version': base, 'dry_run': True})
     show(report)

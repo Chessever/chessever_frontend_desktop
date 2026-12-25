@@ -38,12 +38,12 @@ The order on the server: the link of this event, then "youth sections only" (non
 | `past_winners_patch(patch, ...)` | `build.py correct FILE --note "..."` | one winner, one link, hiding a list |
 | `past_winners_restore(version, ...)` | `build.py restore N` | an earlier version once more, any number of steps back |
 
-- Each command shows the difference; `--apply` writes it. Losing a list, an edition, a winner, a tab or a name needs `--allow-remove`.
+- Each command shows the difference; `--apply` writes it. Losing a list, an edition, a winner, a tab or a name needs `--allow-remove`. Everything else a change leaves out (score, runner-up, city, flag, a player's photo) stands in the report as `before` and `after`: read it.
 - `base_version` is the version a change was made from. If another one came in between, the change is refused and the report names what came in between.
 - The key comes from `SUPABASE_SERVICE_ROLE_KEY` in the environment; never write it into a file. `--sql FILE` writes the call into a file for another connection instead.
 - The tables here stay the source, with their sources and second reading. After a correction on the server, enter it here too, then run `build.py publish`: when both agree it notes the version in `server_version.txt`. Until then a publish is refused.
 
-A patch names only what changes. `null` takes a row away, a field replaces that field, `players` are added:
+A patch names only what changes. `null` takes a row away, a field replaces that field, `players` adds to what is known of each player:
 
 ```json
 {"series": {"rapid": {
@@ -52,8 +52,10 @@ A patch names only what changes. `null` takes a row away, a field replaces that 
  "links": {"some_event_id": {"event": null, "reason": "Not the old series"}}}
 ```
 
-- `put` adds an edition, or replaces the one of that year and label; `drop` takes one away (`[{"year": 2026}]`).
-- **One wrongly named event** needs one link: `event` (a rule id of `events.json`, or null for "shows none"), `tab` if another title should open first, and a `reason`. In the tables that is a row of `links.tsv`. The app's own lists do not know links.
+- `put` adds an edition, or replaces the one of the same year, label and `end`. It replaces the whole edition, so repeat its city and runner-up. With another `end` it is refused until it says which is meant: `"instead": "2026-12-27"` (the end of the one it replaces, null if it has none) or `"beside": true` (one more in that year).
+- `drop` takes one edition away: `[{"year": 2026}]`, with `label` or `end` when the year has several.
+- `year` is the year an edition is named after: Hastings 2026/27 is 2026 and ends in January 2027.
+- **One wrongly named event** needs one link: `event` (a rule id of `events.json`, or null for "shows none"), `tab` if another title should open first, and a `reason`. A calendar event gets another key once it has a broadcast: then add its link again under the `group_broadcasts` id. In the tables a link is a row of `links.tsv`. The app's own lists do not know links.
 - **Hiding a list:** `{"series": {"rapid": {"hidden": true}}}`; in the tables its id in `"hidden": [...]` at the top of `events.json`.
 
 An editor in the admin portal calls the same functions from its server.

@@ -45,7 +45,8 @@ create table past_winners.events (
   need text
 );
 
--- The explicit word on one event; it wins over the names.
+-- The explicit word on one event; it wins over the names. A calendar event
+-- gets another key once it has a broadcast: then it needs its link again.
 create table past_winners.links (
   -- group_broadcasts.id, or the calendar's own key ("calendar~fide-21369")
   event_key text primary key,
@@ -184,7 +185,11 @@ declare
   needed constant jsonb := '{"series": ["name", "editions", "players"], "events": ["position", "tabs"],
     "links": ["event", "reason"], "edition": ["year"], "winner": ["name"], "player": []}';
 begin
-  if jsonb_typeof(payload) is distinct from 'object' then
+  if payload is null then
+    return next 'there is no such version, or no content at all';
+    return;
+  end if;
+  if jsonb_typeof(payload) <> 'object' then
     return next 'the payload is not an object';
     return;
   end if;
@@ -252,6 +257,12 @@ begin
       cross join lateral (values
         (case when (e.value ->> 'year') !~ '^(1[89]|20)\d\d$' then 'year ' || (e.value ->> 'year') end),
         (case when e.value ->> 'end' !~ '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$' then 'end ' || (e.value ->> 'end') end),
+        -- A winter event ends in the year after the one it is named after.
+        (case when e.value ->> 'end' ~ '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$' and e.value ->> 'year' ~ '^\d{4}$'
+          and (left(e.value ->> 'end', 4)::integer - (e.value ->> 'year')::integer not in (0, 1)
+            or right(e.value ->> 'end', 2)::integer
+              > extract(day from (left(e.value ->> 'end', 7) || '-01')::date + interval '1 month - 1 day'))
+          then format('end %s does not fit the year %s', e.value ->> 'end', e.value ->> 'year') end),
         (case when e.value -> 'day' = 'true' and not e.value ? 'end' then 'a day needs its end' end),
         (case when (e.value ? 'winners') = (e.value ? 'teams') then 'needs winners or teams' end),
         (case when exists (
@@ -260,7 +271,23 @@ begin
       ) f (wrong) where f.wrong is not null;
     return query
       select format('series %s, player %s: fide %s', row_key, p.key, p.value ->> 'fide')
-      from jsonb_each(item -> 'players') p where p.value ->> 'fide' !~ '^\d{1,10}$';
+      from jsonb_each(item -> 'players') p where p.value ->> 'fide' !~ '^\d{1,10}$'
+      union all
+      select format('series %s, player %s: no winner has this name', row_key, p.key)
+      from jsonb_each(item -> 'players') p
+      where to_jsonb(p.key) not in (select jsonb_path_query(item -> 'editions', '$[*].winners[*].name'))
+      union all
+      select format('series %s has the same edition twice: %s', row_key, min(e ->> 'year'))
+      from jsonb_array_elements(item -> 'editions') e group by e having count(*) > 1
+      union all
+      select format('series %s is not newest first: %s before %s', row_key, o.this, o.next)
+      from (
+        select concat_ws(' ', e.value ->> 'year', e.value ->> 'end') as this,
+          lead(concat_ws(' ', e.value ->> 'year', e.value ->> 'end')) over w as next,
+          (e.value ->> 'year')::numeric as year, lead((e.value ->> 'year')::numeric) over w as next_year,
+          e.value ->> 'end' as last, lead(e.value ->> 'end') over w as next_last
+        from jsonb_array_elements(item -> 'editions') with ordinality e window w as (order by e.ordinality)
+      ) o where o.year < o.next_year or o.year = o.next_year and o.last collate "C" < o.next_last collate "C";
   end loop;
 
   for row_key, item in select * from jsonb_each(payload -> 'events') loop
@@ -329,6 +356,49 @@ language sql immutable set search_path = pg_catalog as $$
   select 'pattern ' || n from jsonb_array_elements_text(case when part = 'events' then coalesce(item -> 'match', '[]') end) n
 $$;
 
+-- Everything else a row says. A change shows it before and after, so that
+-- nobody has to guess what a new edition or a player's new entry leaves out.
+create function past_winners.details(part text, item jsonb) returns setof text
+language sql immutable set search_path = pg_catalog as $$
+  select format('%s: %s', f.key, f.value #>> '{}') from jsonb_each(item) f
+  where f.key not in ('editions', 'players', 'sources', 'tabs', 'names', 'match', 'position')
+  union all
+  select format('%s: %s', concat_ws(' ', e ->> 'year', e ->> 'label'), d.said)
+  from jsonb_array_elements(case when part = 'series' then item -> 'editions' end) e
+  cross join lateral (
+    select format('%s %s', f.key, f.value #>> '{}') from jsonb_each(e) f
+    where f.key not in ('year', 'label', 'winners', 'teams')
+    union all
+    select format('%s for %s', x ->> 'name', x ->> 'fed')
+    from jsonb_array_elements(coalesce(e -> 'winners', e -> 'teams')) x where x ? 'fed'
+  ) d (said)
+  union all
+  select format('player %s: %s %s', p.key, f.key, f.value #>> '{}')
+  from jsonb_each(case when part = 'series' then item -> 'players' end) p cross join lateral jsonb_each(p.value) f
+  union all
+  select 'source ' || x::text from jsonb_array_elements(case when part = 'series' then item -> 'sources' end) x
+$$;
+
+-- What reading sees of a version.
+create function past_winners.unpack(payload jsonb) returns void
+language plpgsql set search_path = pg_catalog, past_winners, pg_temp as $$
+begin
+  delete from links l where l.event_key is not null;
+  delete from events e where e.slug is not null;
+  delete from series s where s.slug is not null;
+  insert into series (slug, shown, players)
+    select x.key, jsonb_strip_nulls(jsonb_build_object('name', x.value -> 'name', 'own', x.value -> 'own',
+      'partial', x.value -> 'partial', 'editions', x.value -> 'editions')), x.value -> 'players'
+    from jsonb_each(unpack.payload -> 'series') x where x.value -> 'hidden' is distinct from 'true';
+  insert into events (slug, position, section, tabs, patterns, names, need)
+    select x.key, (x.value ->> 'position')::integer, x.value ->> 'group', x.value -> 'tabs',
+      array(select jsonb_array_elements_text(coalesce(x.value -> 'match', '[]'))),
+      array(select jsonb_array_elements_text(coalesce(x.value -> 'names', '[]'))), x.value ->> 'need'
+    from jsonb_each(unpack.payload -> 'events') x where x.value -> 'hidden' is distinct from 'true';
+  insert into links (event_key, event_slug, tab)
+    select x.key, x.value ->> 'event', x.value ->> 'tab' from jsonb_each(unpack.payload -> 'links') x;
+end $$;
+
 -- The one place that decides. A dry run answers with the report; a real run
 -- refuses with the same problems, or stores the next version and unpacks it.
 create function past_winners.accept(
@@ -353,7 +423,7 @@ begin
   select coalesce(jsonb_agg(f), '[]') into problems from past_winners.faults(accept.payload) f;
   if problems = '[]' then
     select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('part', d.part, 'key', d.key, 'op', d.op,
-        'fields', d.fields, 'loses', d.loses, 'gains', d.gains)) order by d.part, d.op, d.key)
+        'fields', d.fields, 'loses', d.loses, 'gains', d.gains, 'before', d.before, 'after', d.after)) order by d.part, d.op, d.key)
         filter (where d.fields is distinct from '["position"]'), '[]'),
       coalesce(jsonb_agg(case when d.op = 'remove' then d.part || ' ' || d.key
         else format('%s %s: %s', d.part, d.key, (select string_agg(l, ', ') from jsonb_array_elements_text(d.loses) l)) end
@@ -362,7 +432,7 @@ begin
     into changes, removes, moved
     from (
       select r.part, r.key, case when r.o is null then 'add' when r.n is null then 'remove' else 'change' end as op,
-        c.fields, c.loses, c.gains
+        c.fields, c.loses, c.gains, c.before, c.after
       from (
         select p.part, x.key, jsonb_strip_nulls(x.o) as o, jsonb_strip_nulls(x.n) as n
         from unnest(array['series', 'events', 'links']) p (part)
@@ -378,7 +448,11 @@ begin
           (select jsonb_agg(f order by f) from (
             select past_winners.facts(r.part, r.o) except all select past_winners.facts(r.part, r.n)) f (f)) as loses,
           (select jsonb_agg(f order by f) from (
-            select past_winners.facts(r.part, r.n) except all select past_winners.facts(r.part, r.o)) f (f)) as gains
+            select past_winners.facts(r.part, r.n) except all select past_winners.facts(r.part, r.o)) f (f)) as gains,
+          (select jsonb_agg(f order by f) from (
+            select past_winners.details(r.part, r.o) except all select past_winners.details(r.part, r.n)) f (f)) as before,
+          (select jsonb_agg(f order by f) from (
+            select past_winners.details(r.part, r.n) except all select past_winners.details(r.part, r.o)) f (f)) as after
       ) c on r.o is not null and r.n is not null
       where r.o is distinct from r.n
     ) d;
@@ -403,33 +477,28 @@ begin
     raise exception 'refused: %', left((select string_agg(p, '; ') from jsonb_array_elements_text(problems) p), 4000)
       using detail = left(removes::text, 4000);
   end if;
-  if changes = '[]' and moved = 0 then return report; end if;
+  if changes = '[]' and moved = 0 then
+    -- Nothing new to store, but tables somebody touched are put right.
+    perform past_winners.unpack(accept.payload);
+    return report;
+  end if;
 
   insert into publishes (version, note, report, payload)
     values (newest + 1, btrim(accept.note), report - array['applied', 'problems'], accept.payload);
-  delete from links l where l.event_key is not null;
-  delete from events e where e.slug is not null;
-  delete from series s where s.slug is not null;
-  insert into series (slug, shown, players)
-    select x.key, jsonb_strip_nulls(jsonb_build_object('name', x.value -> 'name', 'own', x.value -> 'own',
-      'partial', x.value -> 'partial', 'editions', x.value -> 'editions')), x.value -> 'players'
-    from jsonb_each(accept.payload -> 'series') x where x.value -> 'hidden' is distinct from 'true';
-  insert into events (slug, position, section, tabs, patterns, names, need)
-    select x.key, (x.value ->> 'position')::integer, x.value ->> 'group', x.value -> 'tabs',
-      array(select jsonb_array_elements_text(coalesce(x.value -> 'match', '[]'))),
-      array(select jsonb_array_elements_text(coalesce(x.value -> 'names', '[]'))), x.value ->> 'need'
-    from jsonb_each(accept.payload -> 'events') x where x.value -> 'hidden' is distinct from 'true';
-  insert into links (event_key, event_slug, tab)
-    select x.key, x.value ->> 'event', x.value ->> 'tab' from jsonb_each(accept.payload -> 'links') x;
+  perform past_winners.unpack(accept.payload);
   return report || jsonb_build_object('applied', true, 'newest', newest + 1);
 end $$;
 
--- The newest version with a small correction in it:
+-- A version with a small correction in it:
 -- {"links": {key: {...} or null}, "events": {...}, "series": {slug: {...}}}
--- null takes a row away; a field replaces the field of that row, and players
--- are added to the ones there. A series also takes "put": [edition, ...], new
--- or in place of the edition of that year and label, and "drop": [{year, label}].
-create function past_winners.patched(patch jsonb) returns jsonb
+-- null takes a row away, a field replaces the field of that row. In a series,
+-- "players" adds to what is known of each player, and two lists of editions:
+-- "drop": [{year, label, end}] takes the one edition away that fits, and
+-- "put": [edition, ...] adds it, or replaces the one of the same year, label
+-- and end. With another end it is refused, unless it says which is meant:
+-- "instead": the end of the one it replaces (null: it has none), or
+-- "beside": true for one more edition in that year.
+create function past_winners.patched(patch jsonb, base_version bigint) returns jsonb
 language plpgsql set search_path = pg_catalog, past_winners, pg_temp as $$
 declare
   result jsonb;
@@ -439,11 +508,16 @@ declare
   old jsonb;
   op text;
   edition jsonb;
-  hits bigint;
+  instead jsonb;
+  beside boolean;
+  hits bigint; -- editions of the same year, label and end
+  others bigint; -- of the same year and label, with another end
   place bigint;
 begin
-  select p.payload into result from publishes p order by p.version desc limit 1;
-  if not found then raise exception 'refused: there is no version to correct yet'; end if;
+  -- Exactly the version it names: accept() then refuses it when that is not
+  -- the newest. No such version gives null, which accept() refuses too.
+  select p.payload into result from publishes p where p.version = patched.base_version;
+  if not found then return null; end if;
   if jsonb_typeof(patch) is distinct from 'object' then raise exception 'refused: the patch is not an object'; end if;
   for part, item in select * from jsonb_each(patch) loop
     if part not in ('series', 'events', 'links') or jsonb_typeof(item) <> 'object' then
@@ -461,50 +535,68 @@ begin
       continue;
     end if;
     if jsonb_typeof(item) <> 'object' then raise exception 'refused: % % in the patch is not an object', part, k; end if;
+    old := coalesce(old, '{}') || (item - case when part = 'series' then array['put', 'drop', 'players'] else '{}' end);
     if part = 'series' then
-      if jsonb_typeof(item -> 'players') = 'object' then
-        item := jsonb_set(item, '{players}', coalesce(old -> 'players', '{}') || (item -> 'players'));
-      end if;
-      old := coalesce(old, '{}') || (item - array['put', 'drop']);
       foreach op in array array['drop', 'put'] loop
         if not item ? op then continue; end if;
         if jsonb_typeof(item -> op) <> 'array' or jsonb_typeof(coalesce(old -> 'editions', '[]')) <> 'array' then
           raise exception 'refused: % of % is not a list', op, k;
         end if;
         for edition in select * from jsonb_array_elements(item -> op) loop
-          if jsonb_typeof(edition) <> 'object' then raise exception 'refused: % of % holds no edition', op, k; end if;
-          -- Two editions of one year are told apart by their last day.
-          select count(*), min(e.ordinality) - 1 into hits, place
-          from jsonb_array_elements(coalesce(old -> 'editions', '[]')) with ordinality e
-          where e.value -> 'year' = edition -> 'year'
-            and e.value -> 'label' is not distinct from edition -> 'label'
-            and (not e.value ? 'end' or not edition ? 'end' or e.value -> 'end' = edition -> 'end');
-          if hits > 1 or (op = 'drop' and hits = 0) then
-            raise exception 'refused: % editions of % fit %', hits, k, edition;
+          if jsonb_typeof(edition) <> 'object' or jsonb_typeof(edition -> 'year') is distinct from 'number' then
+            raise exception 'refused: % of % holds something without a year', op, k;
           end if;
-          if op = 'drop' then
-            old := old #- array['editions', place::text];
-          elsif hits = 1 then
-            old := jsonb_set(old, array['editions', place::text], edition);
-          else -- the newest edition comes first
-            select min(e.ordinality) - 1 into place
+          instead := edition -> 'instead';
+          beside := edition -> 'beside' = 'true';
+          edition := edition - array['instead', 'beside'];
+          select count(*) filter (where t.same), min(t.at) filter (where t.same), count(*) filter (where not t.same)
+          into hits, place, others from (
+            select e.ordinality - 1 as at, case
+              when op = 'drop' then not edition ? 'end' or e.value -> 'end' is not distinct from edition -> 'end'
+              when instead is not null then coalesce(e.value -> 'end', 'null') = instead
+              else e.value -> 'end' is not distinct from edition -> 'end' end as same
             from jsonb_array_elements(coalesce(old -> 'editions', '[]')) with ordinality e
-            where coalesce(e.value ->> 'end', e.value ->> 'year') collate "C"
-              <= coalesce(edition ->> 'end', edition ->> 'year') collate "C";
-            old := case when place is null
-              then jsonb_set(old, '{editions}', coalesce(old -> 'editions', '[]') || jsonb_build_array(edition))
-              else jsonb_insert(old, array['editions', place::text], edition) end;
+            where e.value -> 'year' = edition -> 'year' and e.value -> 'label' is not distinct from edition -> 'label'
+          ) t;
+          if hits > 1 or hits = 0 and (op = 'drop' or instead is not null) then
+            raise exception 'refused: % editions of % fit %', hits, k, item -> op;
+          elsif op = 'put' and beside and hits = 1 then
+            raise exception 'refused: % already has this edition, so it cannot stand beside it: %', k, edition;
+          elsif op = 'put' and hits = 0 and others > 0 and beside is not true then
+            raise exception 'refused: % already has % of % with another end', k, others, edition -> 'year'
+              using hint = 'say "instead": the end of the one it replaces, or "beside": true for one more';
           end if;
+          if hits = 1 and op = 'put' and instead is null then
+            old := jsonb_set(old, array['editions', place::text], edition);
+            continue;
+          end if;
+          if hits = 1 then old := old #- array['editions', place::text]; end if;
+          if op = 'drop' then continue; end if;
+          -- Newest first: by year, and within a year by the last day.
+          select min(e.ordinality) - 1 into place
+          from jsonb_array_elements(coalesce(old -> 'editions', '[]')) with ordinality e
+          where e.value -> 'year' < edition -> 'year'
+            or e.value -> 'year' = edition -> 'year'
+              and coalesce(e.value ->> 'end', '') collate "C" <= coalesce(edition ->> 'end', '') collate "C";
+          old := case when place is null
+            then jsonb_set(old, '{editions}', coalesce(old -> 'editions', '[]') || jsonb_build_array(edition))
+            else jsonb_insert(old, array['editions', place::text], edition) end;
         end loop;
       end loop;
-      -- Nobody keeps the details of a winner who is gone.
-      if item ?| array['put', 'drop'] and jsonb_typeof(old -> 'players') = 'object' then
+      -- Who won nothing any more goes; a misspelled name in the patch stays,
+      -- so that faults() names it.
+      if jsonb_typeof(coalesce(old -> 'players', '{}')) = 'object' and jsonb_typeof(coalesce(item -> 'players', '{}')) = 'object' then
         old := jsonb_set(old, '{players}', (
-          select coalesce(jsonb_object_agg(p.key, p.value), '{}') from jsonb_each(old -> 'players') p
-          where to_jsonb(p.key) in (select jsonb_path_query(old -> 'editions', '$[*].winners[*].name'))));
+          select coalesce(jsonb_object_agg(key, case
+            when jsonb_typeof(n.value) = 'object' then jsonb_strip_nulls(coalesce(o.value, '{}') || n.value)
+            else coalesce(n.value, o.value) end), '{}')
+          from jsonb_each(coalesce(old -> 'players', '{}')) o
+          full join jsonb_each(coalesce(item -> 'players', '{}')) n using (key)
+          where n.value is not null
+            or to_jsonb(key) in (select jsonb_path_query(old -> 'editions', '$[*].winners[*].name'))));
+      elsif item ? 'players' then
+        old := jsonb_set(old, '{players}', item -> 'players');
       end if;
-    else
-      old := coalesce(old, '{}') || item;
     end if;
     result := jsonb_set(result, array[part, k], old);
   end loop;
@@ -523,12 +615,12 @@ language sql security definer set search_path = pg_catalog, pg_temp as $$
   select past_winners.accept(payload, base_version, note, dry_run, allow_remove)
 $$;
 
--- A small correction of the newest version.
+-- A small correction of the version it names, which must be the newest.
 create function public.past_winners_patch(
   patch jsonb, base_version bigint, note text, dry_run boolean default true, allow_remove boolean default false
 ) returns jsonb
 language sql security definer set search_path = pg_catalog, pg_temp as $$
-  select past_winners.accept(past_winners.patched(patch), base_version, note, dry_run, allow_remove)
+  select past_winners.accept(past_winners.patched(patch, base_version), base_version, note, dry_run, allow_remove)
 $$;
 
 -- An earlier version once more, as the next one.
