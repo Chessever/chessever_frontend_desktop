@@ -1,5 +1,5 @@
 {"series":{
-"dortmundopen":{"name":"Sparkassen Chess Trophy Dortmund, A-Open","editions":[
+"dortmundopen":{"name":"Sparkassen Chess Trophy Dortmund, A-Open","partial":true,"editions":[
 {"year":2026,"city":"Dortmund","winners":[{"name":"Elham Amar","fed":"NOR"}],"runnerUp":"Amilal Munkhdalai","end":"2026-08-09"},
 {"year":2025,"city":"Dortmund","winners":[{"name":"Matthias Blübaum","fed":"GER"}],"runnerUp":"Surya Shekhar Ganguly","note":"Five other players had the same points, Matthias Bluebaum won on tie-break"},
 {"year":2024,"city":"Dortmund","winners":[{"name":"Nico Zwirs","fed":"NED"}],"runnerUp":"Anton Korobov"},
@@ -163,7 +163,7 @@
 {"year":2023,"city":"Ciutadella de Menorca","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}],"note":"Ten players had the same points, Gukesh D won the play-off against Pranav V"},
 {"year":2022,"city":"Ciutadella de Menorca","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}],"runnerUp":"Aryan Chopra"}
 ]},
-"monselice":{"name":"La Giostra della Rocca, Monselice","editions":[
+"monselice":{"name":"La Giostra della Rocca, Monselice","partial":true,"editions":[
 {"year":2025,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Ilia Martinovici","note":"Won the final against Ilia Martinovici, who had won the rapid round robin"},
 {"year":2024,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Luca Moroni","note":"Won the final against Luca Moroni, who had won the rapid round robin"},
 {"year":2023,"city":"Monselice","winners":[{"name":"Sabino Brunello","fed":"ITA"}],"runnerUp":"Lorenzo Lodici","note":"Won the final against Lorenzo Lodici, who had won the rapid round robin"}
@@ -177,7 +177,7 @@
 {"year":2025,"end":"2025-01-16","winners":[{"name":"Vladislav Nozdrachev","fed":"RUS"}]},
 {"year":2022,"end":"2022-01-17","winners":[{"name":"Sergei Lobanov","fed":"FID"}]}
 ]},
-"teplice":{"name":"Teplice Open","editions":[
+"teplice":{"name":"Teplice Open","partial":true,"editions":[
 {"year":2026,"city":"Teplice","winners":[{"name":"Jan Vykouk","fed":"CZE"}],"runnerUp":"Paulius Pultinevicius","end":"2026-06-21"},
 {"year":2025,"city":"Teplice","winners":[{"name":"Vaclav Finek","fed":"CZE"}],"runnerUp":"Sathvik Adiga","note":"Sathvik Adiga had the same points, Vaclav Finek won on tie-break"},
 {"year":2024,"city":"Teplice","winners":[{"name":"Max Warmerdam","fed":"NED"}],"runnerUp":"Tin Jingyao","note":"Tin Jingyao and Alexander Donchenko had the same points, Max Warmerdam won on tie-break"},

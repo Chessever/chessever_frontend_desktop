@@ -56,7 +56,7 @@
 {"year":2025,"end":"2025-04-26","winners":[{"name":"Anatole Vlachos","fed":"GRE"}]},
 {"year":2023,"end":"2023-04-15","winners":[{"name":"Pierre Laurent-Paoli","fed":"FRA"}]}
 ]},
-"pragueopen":{"name":"Prague Open","editions":[
+"pragueopen":{"name":"Prague Open","partial":true,"editions":[
 {"year":2026,"city":"Prague","winners":[{"name":"Luca Moroni","fed":"ITA"}],"runnerUp":"Neelash Saha","end":"2026-01-16"},
 {"year":2025,"city":"Prague","winners":[{"name":"Kashish Manoj Jain","fed":"IND"}],"runnerUp":"Damian Lewtak"},
 {"year":2024,"city":"Prague","winners":[{"name":"Mieszko Mis","fed":"POL"}],"runnerUp":"Pawel Sowinski"},

@@ -159,9 +159,12 @@ class PastWinners {
     bool Function(Map<String, dynamic> row) decided,
   ) {
     final counts = <String, int>{};
-    // Our broadcasts do not know who won before them.
+    // Titles count only when every edition is known: not from our broadcasts,
+    // and not while some winners still wait for a second source.
     final counted =
-        !_uncounted.contains(series) && _series[series]!['own'] != true;
+        !_uncounted.contains(series) &&
+        _series[series]!['own'] != true &&
+        _series[series]!['partial'] != true;
     final rows = (_series[series]!['editions'] as List)
         .cast<Map<String, dynamic>>()
         .where(decided);

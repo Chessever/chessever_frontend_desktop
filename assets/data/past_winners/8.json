@@ -43,7 +43,7 @@
 {"year":2022,"city":"Belgrade","winners":[{"name":"Evgenios Ioannidis","fed":"GRE"}],"runnerUp":"Aryan Chopra"},
 {"year":2021,"city":"Belgrade","winners":[{"name":"Nihal Sarin","fed":"IND"}],"runnerUp":"Manuel Petrosyan"}
 ]},
-"staufer":{"name":"Staufer Open","editions":[
+"staufer":{"name":"Staufer Open","partial":true,"editions":[
 {"year":2026,"city":"Schwabisch Gmund","winners":[{"name":"Vitaly Sivuk","fed":"UKR"}],"runnerUp":"Mohamed Anees M","end":"2026-01-06"},
 {"year":2025,"city":"Schwabisch Gmund","winners":[{"name":"Christopher Noe","fed":"GER"}],"runnerUp":"N. R. Visakh","note":"N. R. Visakh, Bennet Hagner, Tobias Kolb, Spyridon Skembris, Teimur Toktomushev and Peng Li Min had the same points, Christopher Noe won on tie-break"},
 {"year":2024,"city":"Schwabisch Gmund","winners":[{"name":"Eltaj Safarli","fed":"AZE"}],"runnerUp":"Valentin Buckels"},

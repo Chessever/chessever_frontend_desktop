@@ -21,7 +21,7 @@
 {"year":2020,"city":"Prague","winners":[{"name":"Alireza Firouzja","fed":"FID"}]},
 {"year":2019,"city":"Prague","winners":[{"name":"Nikita Vitiugov","fed":"RUS"}]}
 ]},
-"zurichxmas":{"name":"Zurich Christmas Open","editions":[
+"zurichxmas":{"name":"Zurich Christmas Open","partial":true,"editions":[
 {"year":2025,"city":"Zurich","winners":[{"name":"Sergey Fedorchuk","fed":"UKR"}],"runnerUp":"Vitaly Kunin","note":"Vitaly Kunin and Peng Li Min had the same points, Sergey Fedorchuk won on tie-break"},
 {"year":2024,"city":"Zurich","winners":[{"name":"Sergey Fedorchuk","fed":"UKR"}],"runnerUp":"Vitaly Kunin","note":"Vitaly Kunin had the same points, Sergey Fedorchuk won on tie-break"},
 {"year":2023,"city":"Zurich","winners":[{"name":"Krishnan Sasikiran","fed":"IND"}],"runnerUp":"Eltaj Safarli","note":"Eltaj Safarli and P. Iniyan had the same points, Krishnan Sasikiran won on tie-break"},

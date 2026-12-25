@@ -6,7 +6,7 @@
 {"year":2023,"city":"St. Louis","winners":[{"name":"Hikaru Nakamura","fed":"USA"}]},
 {"year":2022,"city":"St. Louis","winners":[{"name":"Fabiano Caruana","fed":"USA"}]}
 ]},
-"bakuopen":{"name":"Baku Open","editions":[
+"bakuopen":{"name":"Baku Open","partial":true,"editions":[
 {"year":2026,"city":"Baku","winners":[{"name":"Sina Movahed","fed":"IRI"}],"runnerUp":"Santhosh Parvathareddy Ajay","end":"2026-05-06"},
 {"year":2025,"city":"Baku","winners":[{"name":"Aleksandar Inđić","fed":"SRB"}],"runnerUp":"Baadur Jobava"},
 {"year":2024,"city":"Baku","winners":[{"name":"Sina Movahed","fed":"IRI"}],"runnerUp":"Abhimanyu Puranik","note":"Abhimanyu Puranik, Aditya Mittal and S. L. Narayanan had the same points, Sina Movahed won on tie-break"},
@@ -131,7 +131,7 @@
 {"year":2024,"city":"Chennai","winners":[{"name":"Aravindh Chithambaram","fed":"IND"}]},
 {"year":2023,"city":"Chennai","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}]}
 ]},
-"groningen":{"name":"Chess Festival Groningen, Open A","editions":[
+"groningen":{"name":"Chess Festival Groningen, Open A","partial":true,"editions":[
 {"year":2026,"city":"Groningen","winners":[{"name":"Lucas van Foreest","fed":"NED"}],"runnerUp":"Vladimir Hamitevici","note":"Vladimir Hamitevici had the same points, Lucas van Foreest won on tie-break","end":"2026-12-24"},
 {"year":2025,"city":"Groningen","winners":[{"name":"Elias Ruzhansky","fed":"BEL"}],"runnerUp":"Valery Kazakouski"},
 {"year":2024,"city":"Groningen","winners":[{"name":"S. L. Narayanan","fed":"IND"}],"runnerUp":"Thomas Beerdsen"},
@@ -152,7 +152,7 @@
 {"year":2007,"city":"Groningen","winners":[{"name":"Dimitrios Mastrovasilis","fed":"GRE"}],"note":"Sipke Ernst, Stelios Halkias, Ahmed Adly and Davit Lobzhanidze had the same points, Dimitrios Mastrovasilis won on tie-break"},
 {"year":1999,"city":"Groningen","winners":[{"name":"Sergei Tiviakov","fed":"RUS"}],"runnerUp":"Rustam Kasimdzhanov"}
 ]},
-"marienbad":{"name":"Marienbad Open","editions":[
+"marienbad":{"name":"Marienbad Open","partial":true,"editions":[
 {"year":2026,"city":"Marianske Lazne","winners":[{"name":"Anton Korobov","fed":"UKR"}],"runnerUp":"Amina Kairbekova","end":"2026-01-24"},
 {"year":2025,"city":"Marianske Lazne","winners":[{"name":"Anton Korobov","fed":"UKR"}],"runnerUp":"G. B. Harshavardhan"},
 {"year":2024,"city":"Marianske Lazne","winners":[{"name":"Filip Haring","fed":"SVK"}],"runnerUp":"Pang Tao"},

@@ -70,10 +70,11 @@ def flag(person, when):
 
 def build():
     people = {row['name']: row for row in table('people.tsv')}
-    editions, used = {}, set()
+    editions, used, partial = {}, set(), set()
     for row in table('editions.tsv'):
         # Kept in the table until a second source confirms it.
         if 'one-source' in row['sources'].split('+'):
+            partial.add(row['series'])
             continue
         year = int(re.match(r'\d{4}', row['key']).group())
         start = row['start'] if '-' in row['start'] else f"{year}-{MONTH.get(row['series'], 7):02}"
@@ -167,6 +168,8 @@ def build():
         id: {
             'name': names[id],
             **({'own': True} if id in own else {}),
+            # Rows are missing, so titles cannot be counted.
+            **({'partial': True} if id in partial else {}),
             'editions': [item for _, _, item in sorted(rows, key=lambda row: (row[2]['year'], row[0], row[1]), reverse=True)],
         }
         for id, rows in sorted(editions.items())

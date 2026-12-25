@@ -16,7 +16,7 @@ After a change run `python3 tool/past_winners/build.py`, then `flutter test test
 
 ## Adding a winner
 
-- Add the row only after the official result, with its source. Several winners are separated by `; `, a country is `team:India`, a club is `club:SC Viernheim (GER)`. A row with only one source gets `one-source` among its sources: it stays in the table and is not shown.
+- Add the row only after the official result, with its source. Several winners are separated by `; `, a country is `team:India`, a club is `club:SC Viernheim (GER)`. A row with only one source gets `one-source` among its sources: it stays in the table and is not shown. A series with such rows counts no titles.
 - Give the full `end` date. A title shows on its own last day, before the rest of the event is over; without a full date it waits for the whole event.
 - `key` starts with the year the edition is named after, which must be the year the event starts in.
 - A new winner also needs a row in `people.tsv`. Check the FIDE id against the player, not only the name.

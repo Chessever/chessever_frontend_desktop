@@ -1,5 +1,5 @@
 {"series":{
-"andorra":{"name":"Andorra Open","editions":[
+"andorra":{"name":"Andorra Open","partial":true,"editions":[
 {"year":2026,"city":"Andorra","winners":[{"name":"Francisco Fiorito","fed":"ARG"}],"runnerUp":"Miguel Santos Ruiz","end":"2026-07-26"},
 {"year":2025,"city":"Andorra","winners":[{"name":"Aryan Tari","fed":"NOR"}],"runnerUp":"Josep Manuel Lopez Martinez"},
 {"year":2024,"city":"Andorra","winners":[{"name":"Cristobal Henriquez Villagra","fed":"CHI"}],"runnerUp":"Aleksandr Shimanov"},
@@ -26,7 +26,7 @@
 {"year":2000,"city":"Andorra","winners":[{"name":"Lev Psakhis","fed":"ISR"}],"runnerUp":"Mihail Marin"},
 {"year":1999,"city":"Andorra","winners":[{"name":"Mohamad Al-Modiahki"}],"runnerUp":"Mihail Marin"}
 ]},
-"czechopen":{"name":"Czech Open Pardubice","editions":[
+"czechopen":{"name":"Czech Open Pardubice","partial":true,"editions":[
 {"year":2026,"city":"Pardubice","winners":[{"name":"Roven Vogel","fed":"GER"}],"runnerUp":"Jachym Smolik","note":"Jachym Smolik had the same points, Roven Vogel won on tie-break"},
 {"year":2025,"city":"Pardubice","winners":[{"name":"Alexander Donchenko","fed":"GER"}],"runnerUp":"Evgeny Zanan"},
 {"year":2024,"city":"Pardubice","winners":[{"name":"Vaclav Finek","fed":"CZE"}],"runnerUp":"Ameya Audi","note":"Ameya Audi had the same points, Vaclav Finek won on tie-break"},
