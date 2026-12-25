@@ -74,8 +74,27 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
     _patience;
   }
 
+  // Behind another tab it stays for a quick way back, then gives its memory
+  // up and loads anew on return.
+  Timer? _sleep;
+  bool _asleep = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sleep?.cancel();
+    if (TickerMode.valuesOf(context).enabled) {
+      _asleep = false;
+    } else {
+      _sleep = Timer(const Duration(minutes: 1), () {
+        if (mounted) setState(() => (_asleep, _place) = (true, null));
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _sleep?.cancel();
     _patience.cancel();
     unawaited(_commands.close());
     super.dispose();
@@ -174,6 +193,7 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
 
   @override
   Widget build(BuildContext context) {
+    if (_asleep) return const SizedBox.expand();
     if (_failed) {
       return Center(
         child: Text(
