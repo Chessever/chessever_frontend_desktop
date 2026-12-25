@@ -451,6 +451,20 @@ void main() {
       expect(device.readPositions(_account), isEmpty);
     });
 
+    test('takes it back once when the clock was set back meanwhile', () async {
+      server.onLanded = () {
+        clock = clock.subtract(const Duration(minutes: 4));
+        undo();
+      };
+      final before = server.pulls;
+      add();
+      await sync.sync();
+      // One read before the push, one after, one for the removal.
+      expect(server.pulls - before, lessThanOrEqualTo(4));
+      expect(server.liveKeys(RepertoireEntryKind.position), isEmpty);
+      expect(device.readPositions(_account), isEmpty);
+    });
+
     test('keeps an entry saved here before the first sync', () async {
       savedOnPhone();
       await prefs.clear();

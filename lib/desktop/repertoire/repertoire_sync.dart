@@ -306,11 +306,18 @@ class RepertoireSyncController implements RepertoireLocalChanges {
         _ledger = _ledger.putBack(id, add?.before);
         _undone[id] = at;
       } else {
-        _ledger = _ledger.remove(id.kind, id.key, now: _now);
+        _ledger = _ledger.remove(id.kind, id.key, now: _after(at));
       }
       _save();
     }
     schedule(immediate: true);
+  }
+
+  /// Now, or just past [at] when the device's clock was set back since: the
+  /// server skips a write that is not newer than the row it changes.
+  DateTime _after(DateTime at) {
+    final now = _now;
+    return now.isAfter(at) ? now : at.add(const Duration(milliseconds: 1));
   }
 
   @override
@@ -561,10 +568,11 @@ class RepertoireSyncController implements RepertoireLocalChanges {
   /// to the server is removed there now.
   void _merge(RepertoireRemoteSnapshot remote) {
     _ledger = _ledger.mergePull(remote.entries, remote.settings);
-    for (final MapEntry(key: id, value: at) in _undone.entries) {
+    for (final MapEntry(key: id, value: at) in _undone.entries.toList()) {
       final row = _ledger.entries[id];
       if (row != null && row.isLive && row.updatedAt.isAtSameMomentAs(at)) {
-        _ledger = _ledger.remove(id.kind, id.key, now: _now);
+        _ledger = _ledger.remove(id.kind, id.key, now: _after(at));
+        _undone.remove(id);
         _again = true;
       }
     }
