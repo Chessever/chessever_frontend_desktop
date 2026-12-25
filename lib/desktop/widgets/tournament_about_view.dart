@@ -64,7 +64,8 @@ class TournamentAboutView extends ConsumerWidget {
     final urlLauncher = ref.read(urlLauncherProvider);
     final winners = watchPastWinners(
       ref,
-      names: [tournament.title],
+      query: (event: tournament.id, title: tournament.title),
+      section: detail.valueOrNull?.name ?? tournament.title,
       sections: [
         for (final model
             in ref.watch(tourDetailScreenProvider).valueOrNull?.tours ??
@@ -269,7 +270,7 @@ class _AboutContent extends ConsumerStatefulWidget {
   /// The event's group broadcast id: what collections are bound to.
   final String eventId;
   final _EventAboutData about;
-  final PastWinnersHistory? winners;
+  final ({PastWinnersHistory history, String? section})? winners;
   final UrlLauncherService urlLauncher;
   final bool loading;
 
@@ -365,8 +366,8 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
                     padding: const EdgeInsets.only(top: 28),
                     child: EventPastWinners(
                       key: ValueKey(('past-winners', widget.eventId)),
-                      history: winners,
-                      section: about.title,
+                      history: winners.history,
+                      section: winners.section,
                     ),
                   ),
                 // The published collections about this event, when there are

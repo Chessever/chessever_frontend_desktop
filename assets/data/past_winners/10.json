@@ -466,6 +466,7 @@
 {"year":2013,"city":"St. Louis","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]}
 ]},
 "spice":{"name":"SPICE Cup Open","partial":true,"editions":[
+{"year":2026,"city":"Bellevue","winners":[{"name":"Liam Putnam","fed":"USA"}],"end":"2026-11-09"},
 {"year":2024,"city":"Chesterfield","winners":[{"name":"Illya Nyzhnyk","fed":"UKR"}],"note":"Viktor Gazik had the same points, Illia Nyzhnyk won the play-off"},
 {"year":2023,"city":"Chesterfield","winners":[{"name":"Andy Woodward","fed":"USA"}]},
 {"year":2019,"city":"St. Louis","winners":[{"name":"Akshat Chandra","fed":"USA"}]},
@@ -766,6 +767,7 @@
 "Levan Pantsulaia":{"profile":"Pantsulaia, Levan","title":"GM","fide":13602071,"photo":"fide"},
 "Levente Vajda":{"profile":"Vajda, Levente","title":"GM","fide":1203975,"photo":"fide"},
 "Levon Aronian":{"profile":"Aronian, Levon","title":"GM","fide":13300474,"photo":"fide"},
+"Liam Putnam":{"profile":"Putnam, Liam","title":"GM","fide":30938279},
 "Lina Nassr":{"profile":"Nassr, Lina","title":"WIM","fide":7908075,"photo":"fide"},
 "Loek van Wely":{"profile":"Van Wely, Loek","title":"GM","fide":1000268,"photo":"fide"},
 "Lázaro Bruzón":{"profile":"Bruzon Batista, Lazaro","title":"GM","fide":3503739,"photo":"fide"},
