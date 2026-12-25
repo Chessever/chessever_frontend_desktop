@@ -248,6 +248,17 @@ class DesktopEventsPane extends HookConsumerWidget {
       );
     }
 
+    final globe =
+        eventGlobeSupported &&
+        !selection.leaderboard &&
+        ref.watch(
+          eventGlobeByTabProvider.select((tabs) => tabs.contains(tabId)),
+        );
+    void toggleGlobe() => ref
+        .read(eventGlobeByTabProvider.notifier)
+        .update(
+          (tabs) => globe ? ({...tabs}..remove(tabId)) : {...tabs, tabId},
+        );
     final categories = _DirectoryCategories(
       selection: selection,
       compact: compact,
@@ -255,11 +266,22 @@ class DesktopEventsPane extends HookConsumerWidget {
       onFilter: (filter) => apply(change(filter: filter)),
       onMonth: selectMonth,
       onSeries: selectSeries,
+      globe: globe,
+      onGlobe:
+          eventGlobeSupported && !selection.leaderboard ? toggleGlobe : null,
     );
-    final list =
-        compact
-            ? PhoneEventBody(child: results(selection))
+    final body =
+        globe
+            ? EventGlobe(
+              key: ValueKey((tabId, 'globe')),
+              selection: selection,
+              compact: compact,
+              now: now.value,
+              onOpen: (card) => open(card, card),
+              onClose: toggleGlobe,
+            )
             : results(selection);
+    final list = compact ? PhoneEventBody(child: body) : body;
     // The pinned strip of the phone's three lists. The full header and the
     // bar it folds into each build their own.
     Widget phoneTitles() => Builder(
@@ -329,6 +351,16 @@ class DesktopEventsPane extends HookConsumerWidget {
       ),
       liveFirst(),
       periodTabs(),
+      if (eventGlobeSupported)
+        DesktopSegmentIconButton(
+          key: const ValueKey('event-globe'),
+          icon: FIcons.globe,
+          label: globe ? 'Back to the list' : 'See them on the globe',
+          selected: globe,
+          toggle: true,
+          height: PageGrid.controlHeight,
+          onPress: selection.leaderboard ? null : toggleGlobe,
+        ),
       if (chesscom)
         _SeriesFilter(
           series: selection.series,
@@ -461,6 +493,8 @@ class _DirectoryCategories extends StatelessWidget {
     required this.onFilter,
     required this.onMonth,
     required this.onSeries,
+    required this.globe,
+    required this.onGlobe,
   });
   final EventDirectorySelection selection;
   final bool compact;
@@ -468,6 +502,10 @@ class _DirectoryCategories extends StatelessWidget {
   final ValueChanged<EventDirectoryFilter> onFilter;
   final ValueChanged<String?> onMonth;
   final ValueChanged<String?> onSeries;
+  final bool globe;
+
+  /// Null where there is no globe.
+  final VoidCallback? onGlobe;
 
   Future<void> _choose(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
@@ -557,6 +595,15 @@ class _DirectoryCategories extends StatelessWidget {
           ),
         ],
         if (month != null) ...[const SizedBox(width: 6), month],
+        if (onGlobe case final onGlobe?)
+          PhoneEventButton(
+            label: globe ? 'Back to the list' : 'See them on the globe',
+            icon: Icon(
+              FIcons.globe,
+              color: globe ? context.chessColors.accent : null,
+            ),
+            onPress: onGlobe,
+          ),
       ],
     );
   }

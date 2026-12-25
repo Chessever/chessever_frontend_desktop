@@ -277,6 +277,10 @@ flutter:
     - assets/board_3d/board-assets/christmas/
     - assets/board_3d/board-mediapipe/
     - assets/board_3d/board-mediapipe/wasm/
+    # The website takes this folder from the repo in scripts/build_web.sh, so
+    # its asset list, which every visitor loads, does not grow by a byte.
+    - path: assets/events_globe/
+      platforms: [macos, windows, linux]
     - assets/data/memorial-player-catalog.json
     - assets/data/memorial-player-about.json
     - assets/data/player-photo-credits.json
