@@ -36,7 +36,12 @@ TEAMS = {
     'United States': 'USA', 'Soviet Union': 'URS', 'Poland': 'POL',
     'Yugoslavia': 'YUG', 'Armenia': 'ARM', 'Hungary': 'HUN', 'Ukraine': 'UKR',
     'Germany': 'GER', 'Uzbekistan': 'UZB', 'India': 'IND', 'Israel': 'ISR',
-    'Georgia': 'GEO', 'China': 'CHN', 'Russia': 'RUS',
+    'Georgia': 'GEO', 'China': 'CHN', 'Russia': 'RUS', 'France': 'FRA',
+    'Italy': 'ITA', 'Slovenia': 'SLO', 'Croatia': 'CRO', 'Switzerland': 'SUI',
+    'Czech Republic': 'CZE', 'Slovakia': 'SVK', 'Azerbaijan': 'AZE',
+    'Netherlands': 'NED', 'Austria': 'AUT', 'England': 'ENG', 'Serbia': 'SRB',
+    'Romania': 'ROU', 'Moldova': 'MDA', 'Kazakhstan': 'KAZ', 'Bulgaria': 'BUL',
+    'Czechoslovakia': 'TCH', 'FIDE': 'FID',
 }
 # The month a series without exact dates is played in, for the winner's flag.
 MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'hastings': 12, 'tata': 1}
@@ -95,7 +100,8 @@ def build():
             item['teams'] = [{'name': name, 'fed': TEAMS[name]}]
         elif row['winners'].startswith('club:'):
             item['teams'] = [
-                dict(zip(('name', 'fed'), re.fullmatch(r'club:(.+) \(([A-Z]{3})\)', club).groups()))
+                # A league's own teams, like Alpine SG Pipers, have no country.
+                {k: v for k, v in re.fullmatch(r'club:(?P<name>.+?)(?: \((?P<fed>[A-Z]{3})\))?', club).groupdict().items() if v}
                 for club in row['winners'].split('; ')
             ]
         else:
