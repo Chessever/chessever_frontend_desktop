@@ -4,6 +4,7 @@ import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/services/board_editor_pgn_import.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -11,7 +12,7 @@ Future<BoardEditorPgnImportEntry?> showBoardEditorImportChooserDialog({
   required BuildContext context,
   required BoardEditorPgnImportResult result,
 }) {
-  return showFDialog<BoardEditorPgnImportEntry>(
+  return showDesktopFDialog<BoardEditorPgnImportEntry>(
     context: context,
     builder:
         (context, _, animation) => _BoardEditorImportChooserDialog(
