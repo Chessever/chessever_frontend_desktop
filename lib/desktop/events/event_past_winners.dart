@@ -180,7 +180,12 @@ class _EventPastWinnersState extends State<EventPastWinners> {
             const SizedBox(height: 8),
             for (final edition in editions)
               _EditionRow(
-                key: ValueKey((tab.name, edition.year, edition.note)),
+                key: ValueKey((
+                  tab.name,
+                  edition.year,
+                  edition.label,
+                  edition.note,
+                )),
                 tab: tab,
                 edition: edition,
                 narrow: narrow,
@@ -280,12 +285,12 @@ class _EditionRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: narrow ? 48 : 64,
+            width: narrow && edition.label == null ? 48 : 64,
             height: 48,
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '${edition.year}',
+                edition.label ?? '${edition.year}',
                 style: TextStyle(
                   color: colors.secondary,
                   fontSize: 15,

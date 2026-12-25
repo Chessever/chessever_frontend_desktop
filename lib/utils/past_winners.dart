@@ -170,6 +170,7 @@ class PastWinners {
       for (final row in rows.toList().reversed)
         PastEdition._(
           year: row['year'] as int,
+          label: row['label'] as String?,
           city: row['city'] as String?,
           runnerUp: row['runnerUp'] as String?,
           score: row['score'] as String?,
@@ -301,6 +302,7 @@ class PastEdition {
   const PastEdition._({
     required this.year,
     required this.winners,
+    this.label,
     this.city,
     this.runnerUp,
     this.score,
@@ -308,6 +310,9 @@ class PastEdition {
   });
 
   final int year;
+
+  /// The day, for an event held every week.
+  final String? label;
 
   /// Several for a shared first place, none when no title was given.
   final List<PastWinner> winners;

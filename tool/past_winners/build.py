@@ -8,6 +8,7 @@ editions.tsv  one row per edition: who won, runner-up, score, sources
 people.tsv    which player a winner is: FIDE id, flag, page, photo
 series.tsv    the title of each series
 events.json   which event names show which series
+weekly.tsv    weekly online events, from our archive of official results (weekly.py)
 own.tsv       winners from our own final standings (own.py), own_names.tsv their events
 """
 import csv
@@ -128,6 +129,19 @@ def build():
         editions.setdefault(row['series'], []).append((row['end'], row['start'], item))
         names[row['series']] = row['name']
     rules = json.loads((HERE / 'events.json').read_text(encoding='utf-8'))['events']
+    for row in table('weekly.tsv'):
+        name = known.get(row['fide_id']) or row['name']
+        if name not in people:
+            people[name] = {'profile_name': row['profile_name'], 'title': row['title'], 'fide_id': row['fide_id'],
+                            'memorial_id': '', 'memorial_route': '', 'photo': 'fide' if row['photo'] == 'fide' else ''}
+        used.add(name)
+        day = date.fromisoformat(row['date'])
+        item = {'year': day.year, 'label': f'{day:%b} {day.day}', 'end': row['date'],
+                'winners': [{'name': name, **({'fed': row['federation']} if row['federation'] else {})}]}
+        if row['runner_up']:
+            item['runnerUp'] = row['runner_up']
+        editions.setdefault(row['series'], []).append((row['date'], row['date'], item))
+        own.add(row['series'])
     spoken = {}
     for row in table('own_names.tsv'):
         spoken.setdefault(row['series'], set()).add(normalize(row['name']))

@@ -9,6 +9,7 @@ About shows who won a recurring event before. When About opens, `lib/utils/past_
 | `series.tsv` | the name of each series |
 | `events.json` | which event names show which series |
 | `own.tsv` | winners from our own final standings, made by `own.py`; a name or FIDE id corrected by hand is kept |
+| `weekly.tsv` | Titled Tuesday and Freestyle Friday, from our archive of the official results, made by `weekly.py` |
 | `own_names.tsv` | the event names of those series |
 
 After a change run `python3 tool/past_winners/build.py`, then `flutter test test/desktop/past_winners_test.dart`. The website has it after its next deploy; desktop with its next release.

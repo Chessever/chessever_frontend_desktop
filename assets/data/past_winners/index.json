@@ -46,6 +46,8 @@
 {"id":"european-club-cup","file":"3.json","match":["european (women s )?(chess )?club cup"],"tabs":[["ecc",null,"Open"],["wecc",null,"Women"]]},
 {"id":"aeroflot","file":"8.json","match":["aeroflot open"],"tabs":[["aero",null,null]],"group":"A tournament"},
 {"id":"german-bundesliga","file":"0.json","match":["(german )?bundesliga( \\d\\d)?( \\d\\d)?( schachbundesliga)?","german schachbundesliga( \\d\\d)?"],"tabs":[["buli",null,null]]},
+{"id":"titled-tuesday","file":"4.json","match":["titled tuesday[a-z0-9 ]*"],"tabs":[["weektt",null,null]]},
+{"id":"freestyle-friday","file":"3.json","match":["freestyle friday( [a-z]+ \\d+)?"],"tabs":[["weekff",null,null]]},
 {"id":"leon","file":"7.json","match":["leon masters","magistral de leon"],"tabs":[["leon",null,null]]},
 {"id":"ownaustralasian","file":"2.json","names":["australasian masters"],"tabs":[["ownaustralasian",null,null]]},
 {"id":"ownbotswana","file":"10.json","names":["botswana metropolitan championship finals"],"tabs":[["ownbotswana",null,null]]},
