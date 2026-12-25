@@ -9,8 +9,11 @@ import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/gamebase/memorial_player_about.dart';
 import 'package:chessever/repository/gamebase/memorial_player_local_search.dart';
 import 'package:chessever/repository/gamebase/memorial_tree_scope.dart';
+import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
+import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// A games service that lists no Memorial player, only regular ones.
 class _UnlistedMemorialAdapter implements HttpClientAdapter {
@@ -43,6 +46,11 @@ class _UnlistedMemorialAdapter implements HttpClientAdapter {
         'data': [
           {'id': 'game-1'},
         ],
+      },
+      '/api/player/regular-novikov/stats' => {
+        'data': {
+          'totals': {'games': 1226},
+        },
       },
       _ => null,
     };
@@ -249,6 +257,23 @@ void main() {
         '/api/player/regular-novikov/games',
         '/api/player/regular-novikov/games',
       ]);
+
+      // That list carries no total, so the count must come from the stats.
+      final container = ProviderContainer(
+        overrides: [gamebaseRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      final summary = await container.read(
+        twicProfileSummaryProvider(
+          const PlayerProfileKey(
+            fideId: 14100037,
+            playerName: 'Novikov, Igor',
+            source: PlayerProfileDataSource.twic,
+            memorialSourceIdentity: '14100037',
+          ),
+        ).future,
+      );
+      expect(summary?.totalGames, 1226);
 
       // Lisa Lane never had a FIDE ID: an empty list, not an error page.
       final none = await repository.getMemorialPlayerGames(
