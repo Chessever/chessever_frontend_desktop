@@ -252,6 +252,12 @@ void main() {
         tata.tabFor(section).editions.first.winners.single.name;
     expect(first('Tata Steel Chess 2026 | Masters'), 'Nodirbek Abdusattorov');
     expect(first('Tata Steel Chess 2026 | Challengers'), 'Andy Woodward');
+    String? group(String section) =>
+        history('Polish Championship 2025')!.tabFor(section).group;
+    expect(group('Turniej Indywidualny Kobiet'), 'Women');
+    expect(group('Turniej Indywidualny OPEN'), 'Open');
+    expect(group('Campeonato Absoluto y Femenino'), 'Open');
+    expect(group('Championships Open and Women'), 'Open');
   });
 
   group('the server comes first', () {

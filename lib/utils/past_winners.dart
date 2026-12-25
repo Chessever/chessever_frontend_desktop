@@ -316,6 +316,17 @@ class PastWinners {
 class PastWinnersHistory {
   const PastWinnersHistory._(this.tabs);
 
+  /// What our sections call a women's group, without accents.
+  static const _women = {
+    'women',
+    'womens',
+    'femenino',
+    'femminile',
+    'frauen',
+    'kobiet',
+    'zen',
+  };
+
   /// One per title the event decides: World Rapid & Blitz has four.
   final List<PastWinnersTab> tabs;
 
@@ -335,8 +346,13 @@ class PastWinnersHistory {
             when words.contains(PastWinners._words(speed)))
           speed,
     };
+    // "Open and Women" is the whole event, not the women's half of it.
+    final women =
+        words.any(_women.contains) &&
+        !words.contains('open') &&
+        !words.contains('absoluto');
     int fit(PastWinnersTab tab) =>
-        ((tab.group == 'Women') == words.contains('women') ? 2 : 0) +
+        ((tab.group == 'Women') == women ? 2 : 0) +
         (words.contains(tab.group?.toLowerCase()) ? 1 : 0) +
         (speeds.length == 1 && speeds.contains(tab.speed) ? 1 : 0);
     return tabs.reduce((best, tab) => fit(tab) > fit(best) ? tab : best);
