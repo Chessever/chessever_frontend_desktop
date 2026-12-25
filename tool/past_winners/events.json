@@ -71,6 +71,12 @@
     {"id": "baku-open", "match": ["baku open"], "tabs": [["bakuopen", null, null]]},
     {"id": "serbia-open", "match": ["serbian? open( masters)?"], "tabs": [["serbiaopen", null, null]]},
     {"id": "dortmund-open", "match": ["sparkassen chess trophy", "international dortmund chess days( sparkassen chess trophy)?", "dortmund chess days"], "tabs": [["dortmundopen", null, null]], "group": "A-Open"},
+    {"id": "4ncl", "match": ["4ncl( division 1)?( and 2)?"], "tabs": [["fncl", null, null]], "group": "Division 1"},
+    {"id": "dutch-meesterklasse", "match": ["dutch meesterklasse( \\d\\d)?"], "tabs": [["meester", null, null]]},
+    {"id": "french-top-16", "match": ["french top 16 club championship", "french team championship top 16", "french club championship", "championnat de france des clubs"], "tabs": [["topfr", null, null]]},
+    {"id": "czech-extraliga", "match": ["czech extraliga( \\d\\d)?", "sachy cz extraliga( \\d\\d)?"], "tabs": [["extracz", null, null]]},
+    {"id": "polish-ekstraliga", "match": ["(enea )?polish ekstraliga", "druzynowe mistrzostwa polski ekstraliga"], "tabs": [["ekstra", null, null]]},
+    {"id": "austrian-bundesliga", "match": ["austrian bundesliga( \\d\\d)?", "osterreichische bundesliga", "bundesliga austria"], "tabs": [["buliat", null, null]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }

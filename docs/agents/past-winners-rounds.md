@@ -10,11 +10,11 @@ A row needs two sources that do not copy each other. A row with one source stays
 - **24.0.93:** Tata Steel Challengers, Speed Chess Championship open and women, Clutch Champions Showdown, GRENKE Classic, Open and Freestyle
 - **24.0.94:** European Individual open and women, European Club Cup open and women, Aeroflot, Bundesliga; and from our own final standings: Andranik Margaryan Memorial, Australasian Masters, Botswana Metropolitan, Budapest One Week, Charlotte Fall, El Campello, Gambit Closed, KazChess Masters, La Nucía, Lankaran, Maplewood, Mediterranean Flower, Menchik Memorial, NATO, Puebla, Saint Charbel, Salamanca, SixDays Budapest, Swiss Young Masters, Toronto Open, Tournament of Peace, Trusts Open, Wiener Advent Open, Wood Green
 
-- **Round 2:** Rilton Cup, Zurich Christmas Open, Staufer Open, Basel Christmas, Cracovia, Groningen, Sunway Sitges, Reykjavik, Czech Open, Teplice, Marienbad, Prague Open, Monselice, Andorra, Benidorm, Menorca, Baku Open, Serbia Open, Dortmund A-Open; Titled Tuesday and Freestyle Friday of 2026 from the official results
+- **Round 2:** Rilton Cup, Zurich Christmas Open, Staufer Open, Basel Christmas, Cracovia, Groningen, Sunway Sitges, Reykjavik, Czech Open, Teplice, Marienbad, Prague Open, Monselice, Andorra, Benidorm, Menorca, Baku Open, Serbia Open, Dortmund A-Open; Titled Tuesday and Freestyle Friday of 2026 from the official results; the leagues 4NCL, Dutch Meesterklasse, French Top 16, Czech Extraliga, Polish Ekstraliga and Austrian Bundesliga
 
 ## Being checked
 
-- National championships of 18 countries, open and women, and six team leagues
+- National championships of 18 countries, open and women
 - World Junior, World Senior, team and continental championships, opens in Asia, the Americas and Australia
 
 ## Open

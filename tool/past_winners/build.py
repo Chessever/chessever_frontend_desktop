@@ -34,6 +34,8 @@ TEAMS = {
 }
 # The month a series without exact dates is played in, for the winner's flag.
 MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'hastings': 12, 'tata': 1}
+# Leagues that start in one year and end in the next.
+SEASONS = {'fncl', 'meester', 'extracz', 'buliat'}
 # Notes that explain the data, not the result.
 DULL = re.compile(r"edition$|^City of|Sources differ|organiser's list")
 
@@ -102,6 +104,9 @@ def build():
                 item[target] = row[source]
         if row['note'] and not DULL.search(row['note']):
             item['note'] = row['note']
+        if row['series'] in SEASONS:
+            season = f'Season {year}/{(year + 1) % 100:02}'
+            item['note'] = f"{season}. {item['note']}" if 'note' in item else season
         # Lets a title show before the rest of its event is over.
         if year >= 2026 and len(row['end']) == 10:
             item['end'] = row['end']
