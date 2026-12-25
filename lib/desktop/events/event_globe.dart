@@ -16,21 +16,42 @@ import 'package:chessever/theme/app_theme.dart';
 bool get eventGlobeSupported =>
     board3DFrameSupported && (kIsWeb || !isMacAppStore);
 
-/// The place texts of events by their group id. Most cards carry none, and
-/// their tours do, so opening the globe reads that one column for them.
-final _groupPlacesProvider = FutureProvider.autoDispose
-    .family<Map<String, List<String>>, String>((ref, ids) async {
-      final rows = await Supabase.instance.client
-          .from('tours')
-          .select('group_broadcast_id, place:info->>location')
-          .inFilter('group_broadcast_id', ids.split('\n'))
-          .not('info->>location', 'is', null);
+/// The place texts of [cards], by the card's own key (its broadcast group, or
+/// the tour its address names). Calendar entries carry their place; broadcasts
+/// carry none, and their tours do.
+typedef _PlaceKeys = ({String groups, String slugs, String ids});
+
+final _tourId = RegExp(r'~([A-Za-z0-9]{8})$');
+
+final _placesProvider = FutureProvider.autoDispose
+    .family<Map<String, List<String>>, _PlaceKeys>((ref, keys) async {
       final places = <String, List<String>>{};
-      for (final row in rows) {
-        final list = places[row['group_broadcast_id'] as String] ??= [];
-        final place = row['place'] as String;
-        if (!list.contains(place)) list.add(place);
+      Future<void> read(String column, List<String> keys) async {
+        final rows = await Supabase.instance.client
+            .from('tours')
+            .select('$column, place:info->>location')
+            .inFilter(column, keys)
+            .not('info->>location', 'is', null);
+        for (final row in rows) {
+          final list = places['$column ${row[column]}'] ??= [];
+          final place = row['place'] as String;
+          if (!list.contains(place)) list.add(place);
+        }
       }
+
+      // The keys travel in the address, so a long list goes in parts.
+      Iterable<Future<void>> all(String column, String joined) sync* {
+        final keys = joined.isEmpty ? const <String>[] : joined.split('\n');
+        for (var i = 0; i < keys.length; i += 60) {
+          yield read(column, keys.skip(i).take(60).toList());
+        }
+      }
+
+      await Future.wait([
+        ...all('group_broadcast_id', keys.groups),
+        ...all('slug', keys.slugs),
+        ...all('id', keys.ids),
+      ]);
       return places;
     });
 
@@ -60,6 +81,7 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
   final _commands = StreamController<String>.broadcast();
   List<EventCardData> _cards = const [];
   bool _loaded = false;
+  Map<String, List<String>> _places = const {};
   ({String name, Set<String> ids})? _place;
   bool _failed = false;
 
@@ -134,39 +156,177 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
     setState(() => _place = null);
   }
 
-  /// Current also shows what is announced next, so tomorrow's great event is
-  /// on the globe today.
-  List<EventCardData> _read() {
-    final s = widget.selection;
-    final periods = [
-      s,
-      if (s.period == EventPeriod.current)
-        (
-          filter: s.filter,
-          period: EventPeriod.upcoming,
-          query: s.query,
-          date: null,
-          month: null,
-          page: 0,
-          series: s.series,
-          leaderboard: false,
-          year: null,
-        ),
-    ];
-    final pages = [
-      for (final period in periods)
-        ref.watch(eventDirectoryPageProvider(period)).valueOrNull,
-    ];
-    _loaded = pages.first != null;
-    if (!_loaded) return _cards;
-    final cards = <String, EventCardData>{};
-    for (final page in pages) {
-      if (page == null) continue;
-      for (final card in page.groups.values.expand((cards) => cards)) {
-        cards[_id(card)] ??= card;
+  /// The list shows its pages as the reader scrolls; a map with only the
+  /// first one would hide most events. So the rest is read while the globe is
+  /// open, a few pages at a time.
+  static const _together = 4;
+
+  /// Past goes back for years: enough pages for the latest few hundred.
+  static const _pastPages = 12;
+  static const _mostPages = 60;
+
+  final List<EventCardData> _rest = [];
+  Object? _restOf;
+  EventDirectorySelection? _restFor;
+  bool _loading = false;
+  bool _incomplete = false;
+
+  EventDirectorySelection _page(
+    EventDirectorySelection s, {
+    EventPeriod? period,
+    int page = 0,
+  }) => (
+    filter: s.filter,
+    period: period ?? s.period,
+    query: s.query,
+    date: period == null ? s.date : null,
+    month: period == null ? s.month : null,
+    page: page,
+    series: s.series,
+    leaderboard: false,
+    year: period == null ? s.year : null,
+  );
+
+  static Iterable<EventCardData> _cardsOf(EventDirectoryPage page) =>
+      page.groups.values.expand((cards) => cards);
+
+  Future<void> _loadRest(EventDirectorySelection s, int? next) async {
+    final of = _restOf = Object();
+    bool stale() => !mounted || !identical(_restOf, of);
+    setState(() {
+      _rest.clear();
+      _loading = true;
+      _incomplete = false;
+    });
+    final reader = ref.read(desktopEventsReaderProvider);
+    Future<EventDirectoryPage?> read(EventDirectorySelection page) async {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await reader.directory(page);
+        } catch (_) {
+          if (stale()) return null;
+        }
+      }
+      return null;
+    }
+
+    // [until] ends the reading once a page starts later than that.
+    Future<void> all(
+      EventPeriod? period,
+      int? from,
+      int last, {
+      DateTime? until,
+    }) async {
+      var page = from;
+      while (page != null && !stale()) {
+        if (page >= last) {
+          _incomplete = true;
+          return;
+        }
+        final first = page;
+        final pages = await Future.wait([
+          for (var i = first; i < first + _together && i < last; i++)
+            read(_page(s, period: period, page: i)),
+        ]);
+        if (stale()) return;
+        page = null;
+        for (final (index, found) in pages.indexed) {
+          if (found == null) {
+            _incomplete = true;
+            break;
+          }
+          final cards = _cardsOf(found);
+          _rest.addAll(
+            until == null
+                ? cards
+                : cards.where(
+                  (card) => !(_start(card)?.isAfter(until) ?? true),
+                ),
+          );
+          page = found.nextPage == null ? null : first + index + 1;
+          if (found.nextPage == null) break;
+          if (until != null &&
+              // Pinned events lead the first page whenever they start.
+              cards.any(
+                (card) =>
+                    card.pinnedAt == null &&
+                    (_start(card)?.isAfter(until) ?? false),
+              )) {
+            page = null;
+            break;
+          }
+        }
+        setState(() {});
       }
     }
+
+    final past = s.period == EventPeriod.past;
+    await Future.wait([
+      all(null, next, past ? _pastPages : _mostPages),
+      // Current also shows what starts within a week, so tomorrow's great
+      // event is on the globe today.
+      if (s.period == EventPeriod.current)
+        all(
+          EventPeriod.upcoming,
+          0,
+          _mostPages,
+          until: widget.now.add(const Duration(days: 7)),
+        ),
+    ]);
+    if (!stale()) setState(() => _loading = false);
+  }
+
+  static DateTime? _start(EventCardData card) =>
+      DateTime.tryParse(card.startsAt ?? card.start ?? '');
+
+  List<EventCardData> _read() {
+    final page = ref.watch(eventDirectoryPageProvider(widget.selection));
+    final first = page.valueOrNull;
+    _loaded = first != null;
+    if (first == null) return _cards;
+    if (_restFor != widget.selection) {
+      _restFor = widget.selection;
+      _rest.clear();
+      _loading = true;
+      final selection = widget.selection;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.selection == selection) {
+          unawaited(_loadRest(selection, first.nextPage));
+        }
+      });
+    }
+    final cards = <String, EventCardData>{};
+    for (final card in _cardsOf(first).followedBy(_rest)) {
+      cards[_id(card)] ??= card;
+    }
     return cards.values.toList(growable: false);
+  }
+
+  /// Where the places of [card]'s own tours are kept: a tour named in its
+  /// address says more than its group, which can cover several cities.
+  static List<String> _keys(EventCardData card) {
+    if (_tourId.firstMatch(card.slug)?[1] case final id?) return ['id $id'];
+    if (card.groupIds.isNotEmpty) {
+      return [for (final id in card.groupIds) 'group_broadcast_id $id'];
+    }
+    return card.slug.contains('~') ? const [] : ['slug ${card.slug}'];
+  }
+
+  static _PlaceKeys _placeKeys(List<EventCardData> cards) {
+    final keys = <String, Set<String>>{};
+    for (final card in cards) {
+      for (final key in _keys(card)) {
+        final split = key.indexOf(' ');
+        (keys[key.substring(0, split)] ??= {}).add(key.substring(split + 1));
+      }
+    }
+    String joined(String column) =>
+        ((keys[column] ?? const {}).toList()..sort()).join('\n');
+    return (
+      groups: joined('group_broadcast_id'),
+      slugs: joined('slug'),
+      ids: joined('id'),
+    );
   }
 
   /// The globe page works out the rest: the place, the star, the wording.
@@ -176,6 +336,14 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
       'type': 'events',
       'theme': context.chessColors.isLight ? 'light' : 'dark',
       'still': MediaQuery.disableAnimationsOf(context),
+      'note':
+          _loading
+              ? 'Loading more…'
+              : !_incomplete
+              ? ''
+              : widget.selection.period == EventPeriod.past
+              ? 'The latest ${cards.length}'
+              : 'Not all could be loaded',
       'events': [
         for (final card in cards)
           {
@@ -185,11 +353,11 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
             'from': card.nextRoundAt ?? card.startsAt ?? card.start,
             'pinned': card.pinnedAt != null,
             'elo': card.maxAvgElo,
-            'places': [
+            'places': {
               if (card.location case final place?) place,
               if (card.venue case final place?) place,
-              for (final id in card.groupIds) ...?places[id],
-            ],
+              for (final key in _keys(card)) ...?places[key],
+            }.toList(growable: false),
           },
       ],
     });
@@ -207,22 +375,16 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
       );
     }
     final cards = _cards = _read();
-    final ids =
-        {
-            for (final card in cards)
-              if (card.location == null) ...card.groupIds,
-          }.toList()
-          ..sort();
-    final places =
-        ids.isEmpty
-            ? const AsyncData(<String, List<String>>{})
-            : ref.watch(_groupPlacesProvider(ids.join('\n')));
+    final keys = _placeKeys(cards);
+    final places = ref.watch(_placesProvider(keys));
+    // While more pages arrive, the places already read stay on the map.
+    if (places.valueOrNull case final read?) _places = {..._places, ...read};
     // Send the events once their places are known, or without them if that
-    // read failed: those events then stand under "no city yet".
+    // read failed: those events then stand under "Place not announced".
     final message =
-        !_loaded || (places.isLoading && !places.hasValue)
+        !_loaded || (_places.isEmpty && places.isLoading)
             ? ''
-            : _message(cards, places.valueOrNull ?? const {});
+            : _message(cards, _places);
     final chosen = [
       if (_place case final place?)
         // In the globe's order: the star first, then what is live.
