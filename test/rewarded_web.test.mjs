@@ -220,3 +220,52 @@ test('failed tag load distinguishes filtering, network errors and offline withou
   assert.equal(await run(), 'offline');
   assert.deepEqual([scripts, probes, grants, attempts], [0, 0, 0, 0]);
 });
+
+test('delayed cosmetic blocking stops the request before loading GPT and is rechecked on retry', async () => {
+  const {watchRewarded: watch} = await import('../web/rewarded_web.js?delayed-block');
+  let filter = true, scripts = 0, probes = 0, attempts = 0, grants = 0;
+  globalThis.window = {getComputedStyle: () => ({display: 'block'})};
+  globalThis.document = {
+    createElement: () => ({style: {}, offsetWidth: 1, offsetHeight: 1}),
+    body: {append(node) {
+      probes++;
+      node.isConnected = true;
+      node.remove = () => probes--;
+      if (filter) setTimeout(() => { node.offsetHeight = 0; }, 0);
+    }},
+    head: {append(script) {
+      scripts++;
+      script.remove = () => {};
+      queueMicrotask(() => script.onerror());
+    }},
+  };
+  const run = () => watch(() => true, () => grants++, async () => attempts++);
+  assert.equal(await run(), 'blocked');
+  assert.equal(scripts, 0);
+  filter = false;
+  assert.equal(await run(), 'load_failed');
+  assert.deepEqual([scripts, probes, attempts, grants], [1, 0, 0, 0]);
+});
+
+test('rechecks filtering when a replacement ad script returns no slot', async () => {
+  const {watchRewarded: watch} = await import('../web/rewarded_web.js?stub-tag');
+  let hidden = false, attempts = 0, grants = 0;
+  globalThis.window = {
+    getComputedStyle: () => ({visibility: hidden ? 'hidden' : 'visible'}),
+  };
+  globalThis.document = {
+    createElement: () => ({style: {}, remove() {}}),
+    body: {append(node) { node.isConnected = true; }},
+    head: {append() {
+      const tag = window.googletag;
+      tag.enums = {OutOfPageFormat: {REWARDED: 'rewarded'}};
+      tag.defineOutOfPageSlot = () => {
+        hidden = true;
+        return null;
+      };
+      tag.cmd.forEach(fn => fn());
+    }},
+  };
+  assert.equal(await watch(() => true, () => grants++, async () => attempts++), 'blocked');
+  assert.deepEqual([attempts, grants], [0, 0]);
+});
