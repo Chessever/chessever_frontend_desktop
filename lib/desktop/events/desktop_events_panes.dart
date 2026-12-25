@@ -16,6 +16,7 @@ import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_past_winners.dart';
+import 'package:chessever/desktop/events/past_winners_source.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_detail_request.dart';
@@ -28,6 +29,7 @@ import 'package:chessever/desktop/events/event_news.dart';
 import 'package:chessever/desktop/events/event_player_navigation.dart';
 import 'package:chessever/desktop/events/event_reading.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
+import 'package:chessever/desktop/events/event_globe.dart';
 import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -1618,28 +1620,35 @@ class _EventPage extends HookConsumerWidget {
         return null;
       }
       final event = data.card;
-      final history = watchPastWinners(
+      final query = pastWinnersQuery(event);
+      final asked = ref.watch(pastWinnersProvider(query));
+      if (asked.isLoading && !asked.hasValue) {
+        return const EventPastWinnersPending();
+      }
+      final winners = watchPastWinners(
         ref,
-        names: [event.title],
-        start: DateTime.tryParse(event.start ?? event.startsAt ?? ''),
-        end: DateTime.tryParse(event.end ?? ''),
-        finished: event.state == 'past',
-      );
-      if (history == null) return null;
-      return EventPastWinners(
-        key: ValueKey(('past-winners', event.slug, data.edition)),
-        history: history,
+        query: query,
+        sections: data.tours.map((tour) => tour['title']).whereType<String>(),
         section:
             data.tours
                     .where((item) => item['id'] == data.tour)
                     .firstOrNull?['title']
                 as String?,
+        start: DateTime.tryParse(event.start ?? event.startsAt ?? ''),
+        end: DateTime.tryParse(event.end ?? ''),
+        finished: event.state == 'past',
+      );
+      if (winners == null) return null;
+      return EventPastWinners(
+        key: ValueKey(('past-winners', event.slug, data.edition)),
+        history: winners.history,
+        section: winners.section,
       );
     }
 
-    // Read beside About's own answer, and only when About is open.
-    if (section == EventSection.about) {
-      ref.listen(pastWinnersProvider, (_, _) {});
+    // Asked beside About's own content, and only when About is open.
+    if (section == EventSection.about && !provisional) {
+      ref.listen(pastWinnersProvider(pastWinnersQuery(card)), (_, _) {});
     }
     Widget directoryContent(EventDetails data, EventLocation target) =>
         target.coverage == 'board-prizes'

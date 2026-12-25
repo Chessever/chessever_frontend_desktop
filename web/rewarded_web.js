@@ -7,18 +7,20 @@ const videoUnit = mixedUnit + '/chessever_rewarded_video_10min';
 let loading;
 let active = false;
 
-// Only check after an unsuccessful request. A script error alone cannot
-// distinguish an extension from DNS or connection trouble.
-function adFailure(fallback = 'load_failed') {
+// A script error alone cannot distinguish filtering from connection trouble.
+// Give extension content scripts time to apply cosmetic rules after insertion.
+async function adFailure(fallback = 'load_failed') {
   if (window.navigator?.onLine === false) return 'offline';
   if (!document.body) return fallback;
   const probe = document.createElement('div');
-  probe.className = 'adsbox ad-banner adsbygoogle';
+  probe.className = 'adsbox ad-banner adsbygoogle ad-placement pub_300x250';
   probe.style.cssText = 'position:absolute;left:-10000px;width:1px;height:1px;pointer-events:none';
   try {
     document.body.append(probe);
+    await new Promise(resolve => setTimeout(resolve, 100));
     const style = window.getComputedStyle(probe);
-    if (!probe.isConnected || style.display === 'none' || style.visibility === 'hidden') {
+    if (!probe.isConnected || style.display === 'none' || style.visibility === 'hidden' ||
+        probe.offsetWidth === 0 || probe.offsetHeight === 0) {
       return 'blocked';
     }
   } catch {
@@ -54,13 +56,16 @@ export async function watchRewarded(stillEligible, grant, prepare) {
   active = true;
   const deadline = Date.now() + 15000;
   try {
+    const failure = await adFailure(null);
+    if (failure) return failure;
+    if (!stillEligible() || document.hidden) return 'closed';
     const video = await requestSlot(videoUnit, stillEligible, grant, deadline, prepare);
     // Never show another ad after a dismissal, presentation error or timeout.
     if (video !== 'empty') return video;
     if (!stillEligible() || document.hidden) return 'closed';
     if (Date.now() >= deadline) return 'unavailable';
     const result = await requestSlot(mixedUnit, stillEligible, grant, deadline, prepare);
-    return result === 'empty' ? adFailure('unavailable') : result;
+    return result === 'empty' ? await adFailure('unavailable') : result;
   } finally {
     active = false;
   }
@@ -96,7 +101,7 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
       if (done || !stillEligible()) return finish('closed');
       tag = api;
       slot = tag.defineOutOfPageSlot(unit, tag.enums.OutOfPageFormat.REWARDED);
-      if (!slot) return finish('unavailable');
+      if (!slot) return finish(adFailure('unavailable'));
       ads = tag.pubads();
       ads.setPrivacySettings({limitedAds: true});
       slot.addService(ads);
@@ -146,6 +151,6 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
       });
       if (!tag.pubadsReady) tag.enableServices();
       tag.display(slot);
-    }).catch(() => finish(done || tag ? 'unavailable' : adFailure()));
+    }).catch(() => finish(done ? 'unavailable' : adFailure()));
   });
 }

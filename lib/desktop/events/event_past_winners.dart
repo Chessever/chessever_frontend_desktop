@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show TransformOptions;
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import 'package:chessever/desktop/events/event_reading.dart';
+import 'package:chessever/desktop/events/past_winners_source.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -18,47 +18,62 @@ import 'package:chessever/utils/past_winners.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 
-const _folder = 'assets/data/past_winners';
+/// A championship named after last year can be played in January.
+int _editionYear(String name, DateTime start) =>
+    start.month < 3 &&
+            !name.contains('/') &&
+            RegExp(r'\b20\d\d\b')
+                .allMatches(name)
+                .map((year) => year[0])
+                .toSet()
+                .every((year) => year == '${start.year - 1}') &&
+            name.contains('${start.year - 1}')
+        ? start.year - 1
+        : start.year;
 
-/// Read once, when an About page opens.
-final pastWinnersProvider = FutureProvider<PastWinnersIndex>(
-  (ref) async => PastWinnersIndex.parse(
-    await rootBundle.loadString('$_folder/index.json'),
-  ),
-);
-
-final _pastWinnersFileProvider = FutureProvider.family<PastWinners, String>(
-  (ref, file) async =>
-      PastWinners.parse(await rootBundle.loadString('$_folder/$file')),
-);
-
-/// The history to show on an event's About, or null when it has none.
-PastWinnersHistory? watchPastWinners(
+/// The winners to show on an event's About, and the section to open first.
+/// Null when it has none.
+({PastWinnersHistory history, String? section})? watchPastWinners(
   WidgetRef ref, {
-  required Iterable<String> names,
+  required PastWinnersQuery query,
+  required Iterable<String> sections,
+  required String? section,
   required DateTime? start,
   required DateTime? end,
   required bool finished,
 }) {
   if (start == null) return null;
+  final answer = ref.watch(pastWinnersProvider(query)).valueOrNull;
+  // The page can know sections the server does not. A link overrules them.
+  if (answer == null ||
+      !answer.linked && PastWinnersIndex.isYouthOnly(sections)) {
+    return null;
+  }
   // A date without a time lasts until the end of that day.
   final over =
       end == null || end.hour + end.minute > 0
           ? end
           : end.add(const Duration(days: 1));
-  final event = ref.watch(pastWinnersProvider).valueOrNull?.eventFor(names);
-  if (event == null) return null;
-  return ref
-      .watch(_pastWinnersFileProvider(event.file))
-      .valueOrNull
-      ?.forEvent(
-        event,
-        year: start.year,
-        until: end,
-        // An event that still has days to play never shows its own winner,
-        // whatever its state says between two rounds.
-        finished: finished && (over == null || over.isBefore(DateTime.now())),
-      );
+  final history = answer.history(
+    year: _editionYear(query.title, start),
+    until: end,
+    // An event that still has days to play never shows its own winner,
+    // whatever its state says between two rounds.
+    finished: finished && (over == null || over.isBefore(DateTime.now())),
+  );
+  return history == null
+      ? null
+      : (history: history, section: answer.tab ?? section);
+}
+
+/// Holds the winners' place until their answer is known, so that what stands
+/// below them appears once, where it stays.
+class EventPastWinnersPending extends StatelessWidget {
+  const EventPastWinnersPending({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(height: MediaQuery.sizeOf(context).height);
 }
 
 /// Who won this event before, newest first.
@@ -144,9 +159,9 @@ class _EventPastWinnersState extends State<EventPastWinners> {
         ].whereType<Widget>().toList();
     final summary = [
       [tab.name, if (tab.section case final part?) part].join(', '),
-      tab.fromBroadcasts
-          ? 'winners from our broadcasts since ${tab.since}'
-          : 'winners since ${tab.since}',
+      // Do not promise every year where some are unknown to us.
+      '${tab.hasGaps ? 'winners we know' : 'winners'} since ${tab.since}'
+          '${tab.fromBroadcasts ? ', from our broadcasts' : ''}',
       if (tab.record case final record?)
         'most titles: ${record.names.join(' and ')}, ${record.titles}'
             '${record.names.length > 1 ? ' each' : ''}',
@@ -180,7 +195,12 @@ class _EventPastWinnersState extends State<EventPastWinners> {
             const SizedBox(height: 8),
             for (final edition in editions)
               _EditionRow(
-                key: ValueKey((tab.name, edition.year, edition.note)),
+                key: ValueKey((
+                  tab.name,
+                  edition.year,
+                  edition.label,
+                  edition.note,
+                )),
                 tab: tab,
                 edition: edition,
                 narrow: narrow,
@@ -217,7 +237,10 @@ class _EditionRow extends StatelessWidget {
     final shared = winners.length > 1;
     final opponent = switch ((edition.runnerUp, edition.score)) {
       (final name?, final score?) => 'beat $name $score',
-      (final name?, null) => 'Runner-up $name',
+      // Under a winner, a note such as "X had the same points" says it already.
+      (final name?, null)
+          when !narrow || !(edition.note ?? '').contains(name) =>
+        'Runner-up $name',
       _ => null,
     };
     // A drawn or unplayed match is told by its note, not as a win.
@@ -280,12 +303,12 @@ class _EditionRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: narrow ? 48 : 64,
+            width: edition.label != null ? 72 : (narrow ? 48 : 64),
             height: 48,
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '${edition.year}',
+                edition.label ?? '${edition.year}',
                 style: TextStyle(
                   color: colors.secondary,
                   fontSize: 15,

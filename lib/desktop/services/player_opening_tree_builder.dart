@@ -609,8 +609,25 @@ class PlayerOpeningTreeMove {
       draws: resolved.draws,
       total: resolved.total,
       gameId: sampleGameId,
-      lastPlayed: lastPlayed,
+      lastPlayed: stats == null ? lastPlayed : _filteredLastPlayed(filters),
     );
+  }
+
+  /// Newest game among the buckets [f] keeps, so the date agrees with the
+  /// filtered counts. Snapshots cached before buckets carried a date fall back
+  /// to the date of the whole move.
+  DateTime? _filteredLastPlayed(PlayerOpeningTreeFilterCriteria f) {
+    DateTime? latest;
+    var hasGames = false;
+    for (final bucket in filterBuckets) {
+      if (bucket.stats.total <= 0 || !_bucketMatches(bucket, f)) continue;
+      hasGames = true;
+      final date = bucket.lastPlayed;
+      if (date != null && (latest == null || date.isAfter(latest))) {
+        latest = date;
+      }
+    }
+    return hasGames ? latest ?? lastPlayed : null;
   }
 
   PlayerOpeningTreeStats _filteredStats(PlayerOpeningTreeFilterCriteria f) {
@@ -641,12 +658,16 @@ class PlayerOpeningTreeFilterBucket {
     required this.timeControl,
     required this.isOnline,
     required this.stats,
+    this.lastPlayed,
   });
 
   final String? color;
   final String? timeControl;
   final bool? isOnline;
   final PlayerOpeningTreeStats stats;
+
+  /// Date of the newest game in this bucket; null in older snapshots.
+  final DateTime? lastPlayed;
 
   factory PlayerOpeningTreeFilterBucket.fromLegacyJson(
     String key,
@@ -658,6 +679,9 @@ class PlayerOpeningTreeFilterBucket {
       timeControl: _normalizeBucketTimeControl(bucket['timeControl']),
       isOnline: _parseBucketBool(bucket['isOnline']),
       stats: PlayerOpeningTreeStats.fromJson(json),
+      lastPlayed: DateTime.tryParse(
+        (json['lp'] ?? json['lastPlayed'])?.toString() ?? '',
+      ),
     );
   }
 
@@ -673,6 +697,10 @@ class PlayerOpeningTreeFilterBucket {
         black: _readInt(tuple[5]),
         draws: _readInt(tuple[6]),
       ),
+      lastPlayed:
+          tuple.length >= 8
+              ? DateTime.tryParse(tuple[7]?.toString() ?? '')
+              : null,
     );
   }
 }

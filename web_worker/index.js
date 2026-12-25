@@ -163,7 +163,15 @@ async function serveApex(request, url, env, ctx) {
       console.error('event api read failed', path, error?.message ?? error);
       return eventsUnavailable();
     }
-    const response = new Response(upstream.body, upstream);
+    // Off switch for the globe on the Events page (docs/agents/web.md): said in
+    // the list the apps read anyway, so nobody pays a request for it.
+    let body = upstream.body;
+    if (env.EVENTS_GLOBE === 'off' && path === '/api/events/directory' && upstream.ok) {
+      const text = await upstream.text();
+      body = text.startsWith('{"') ? '{"globe":false,' + text.slice(1) : text;
+    }
+    const response = new Response(body, upstream);
+    if (body !== upstream.body) response.headers.delete('Content-Length');
     // Keep the site's cache hit/miss and measure time to upstream headers.
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
     return response;

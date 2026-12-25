@@ -215,8 +215,11 @@ class _PowerTipsList extends StatelessWidget {
     final tips = [
       for (final tip in _tips)
         if ((!kIsWeb || tip.shortcut != 'Drag tab') &&
-            // The store edition explains only itself, not the phone browser.
-            (kIsWeb || !isMacAppStore || !tip.shortcut.startsWith('Phone ')))
+            // The store edition explains only itself, not the browser.
+            (kIsWeb ||
+                !isMacAppStore ||
+                !(tip.shortcut.startsWith('Phone ') ||
+                    tip.shortcut == 'Open tabs')))
           tip,
     ];
     return Column(

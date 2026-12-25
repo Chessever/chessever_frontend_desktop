@@ -324,6 +324,14 @@ Future<bool> _openWorkspaceLocation(
     container
         .read(eventDirectoryByTabProvider.notifier)
         .update((values) => {...values, id: selection});
+    container
+        .read(eventGlobeByTabProvider.notifier)
+        .update(
+          (values) => {
+            ...values,
+            id: current.queryParameters['view'] == 'globe',
+          },
+        );
     return true;
   }
   if (segments.firstOrNull == 'calendar' && segments.length == 3) {
