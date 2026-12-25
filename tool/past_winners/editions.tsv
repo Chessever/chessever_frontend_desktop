@@ -1652,11 +1652,11 @@ pragueopen	2026	2026-01-09	2026-01-16	Prague	Luca Moroni	Neelash Saha			chess-re
 monselice	2018	2018	2018	Monselice	Luca Moroni	Alessio Valsecchi			scacchierando+one-source
 monselice	2019	2019	2019	Monselice	Alessio Valsecchi				scacchierando+one-source
 monselice	2021	2021	2021	Monselice	Danyyil Dvirnyy	Pierluigi Basso		Won the final against Pierluigi Basso	scacchierando+one-source
-monselice	2022	2022-09-11	2022	Monselice	Danyyil Dvirnyy	Luca Moroni		Won the final against Luca Moroni	scacchierando+one-source
+monselice	2022	2022-09-11	2022	Monselice	Danyyil Dvirnyy	Luca Moroni		Won the final against Luca Moroni	scacchierando+own
 monselice	2023	2023-09-10	2023-09-11	Monselice	Sabino Brunello	Lorenzo Lodici		Won the final against Lorenzo Lodici, who had won the rapid round robin	scacchierando+messaggeroscacchi
 monselice	2024	2024-09-08	2024	Monselice	Sabino Brunello	Luca Moroni		Won the final against Luca Moroni, who had won the rapid round robin	messaggeroscacchi+scacchierando
 monselice	2025	2025-09-14	2025	Monselice	Sabino Brunello	Ilia Martinovici		Won the final against Ilia Martinovici, who had won the rapid round robin	messaggeroscacchi+scacchierando
-monselice	2026	2026-09-13	2026-09-14	Monselice	Ilia Martinovici	Sabino Brunello		Won the final against Sabino Brunello	scacchierando+one-source
+monselice	2026	2026-09-13	2026-09-14	Monselice	Ilia Martinovici	Sabino Brunello		Won the final against Sabino Brunello	scacchierando+own
 andorra	1983	1983	1983	Andorra	Javier Campos Moreno				wikipedia+one-source
 andorra	1984	1984	1984	Andorra	Carlos Garcia Palermo				wikipedia+one-source
 andorra	1985	1985	1985	Andorra	Anthony Kosten				wikipedia+one-source
@@ -3069,7 +3069,7 @@ polw	1999	1999	1999	Wrocław	Iweta Radziewicz				wikipedia+szachypolskie
 polw	2000	2000	2000	Brzeg Dolny	Iweta Radziewicz				wikipedia+szachypolskie+twic
 polw	2001	2001	2001	Brzeg Dolny	Joanna Dworakowska				wikipedia+szachypolskie+twic
 polw	2002	2002	2002	Ostrów Wielkopolski	Iweta Radziewicz				wikipedia+szachypolskie+twic
-polw	2003	2003	2003	Środa Wielkopolska	Marta Zielińska				wikipedia+szachypolskie+twic
+polw	2003	2003	2003	Środa Wielkopolska	Marta Michna				wikipedia+szachypolskie+twic
 polw	2004	2004	2004	Warsaw	Monika Soćko	Iweta Radziewicz		Won a play-off against Iweta Radziewicz	wikipedia+szachypolskie+twic
 polw	2005	2005	2005	Suwałki	Iweta Radziewicz				wikipedia+szachypolskie
 polw	2006	2006	2006	Trzebinia	Jolanta Zawadzka				wikipedia+szachypolskie
@@ -4290,16 +4290,16 @@ czew	2006	2006	2006	Havlíčkův Brod	Eva Kulovaná				wikipedia+federation
 czew	2008	2008	2008	Havlíčkův Brod	Kateřina Němcová				wikipedia+federation
 czew	2009	2009	2009	Děčín	Kateřina Čedíková				wikipedia+federation
 czew	2010	2010	2010	Ostrava	Kateřina Němcová				wikipedia+federation
-czew	2011	2011	2011	Pardubice	Karolína Olšarová				wikipedia+federation
-czew	2012	2012	2012	Kouty nad Desnou	Tereza Olšarová				wikipedia+federation
+czew	2011	2011	2011	Pardubice	Karolína Pilsová				wikipedia+federation
+czew	2012	2012	2012	Kouty nad Desnou	Tereza Rodshtein				wikipedia+federation
 czew	2013	2013	2013	Ledeč nad Sázavou	Martina Marečková				wikipedia+federation+twic
 czew	2014	2014	2014	Ostrava	Olga Sikorová				wikipedia+federation
-czew	2015	2015	2015	Havlíčkův Brod	Tereza Olšarová				wikipedia+federation+twic
+czew	2015	2015	2015	Havlíčkův Brod	Tereza Rodshtein				wikipedia+federation+twic
 czew	2016	2016	2016	Ostrava	Joanna Worek				wikipedia+federation
-czew	2017	2017	2017	Ostrava	Kristýna Havlíková				wikipedia+federation
+czew	2017	2017	2017	Ostrava	Kristýna Petrová				wikipedia+federation
 czew	2018	2018	2018	České Budějovice	Olga Sikorová				wikipedia+federation
-czew	2019	2019-06-15	2019-06-23	Prague	Karolína Olšarová				wikipedia+twic+federation
-czew	2020	2020	2020	Frýdek-Místek	Kristýna Havlíková				wikipedia+twic+federation
+czew	2019	2019-06-15	2019-06-23	Prague	Karolína Pilsová				wikipedia+twic+federation
+czew	2020	2020	2020	Frýdek-Místek	Kristýna Petrová				wikipedia+twic+federation
 czew	2021	2021-09-11	2021-09-19	Frýdek-Místek	Karolína Pilsová				wikipedia+twic+federation
 czew	2022	2022-05-21	2022-05-29	Jaroměřice nad Rokytnou	Nataša Richterová				wikipedia+twic+polabiny-club
 czew	2023	2023	2023	Bystřice nad Pernštejnem	Julia Movsesian	Karolína Pilsová		Won the final against Karolína Pilsová 2-0	wikipedia+twic+federation
@@ -4375,7 +4375,7 @@ svk	2018	2018	2018		Christopher Repka				wikipedia+federation
 svk	2019	2019	2019		Štefan Mazúr	Tamás Petényi		Tamás Petényi and Jerguš Pecháč had the same points	wikipedia+federation
 svk	2020	2020	2020		Viktor Gažík				federation+one-source
 svk	2021	2021	2021		Martin Neugebauer	Jerguš Pecháč		Jerguš Pecháč had the same points, Martin Neugebauer won on tie-break	wikipedia+twic
-svk	2022	2022	2022		Jerguš Pecháč				wikipedia+one-source
+svk	2022	2022	2022		Jerguš Pecháč				wikipedia+own
 svk	2023	2023-07-01	2023-07-09		Viktor Gažík				wikipedia+twic+nss
 svk	2024	2024-06-14	2024-06-22		Martin Neugebauer				wikipedia+twic+dennik-sport
 svk	2025	2025	2025		Viktor Gažík				wikipedia+dennik-sport
@@ -5318,3 +5318,931 @@ kiit	2023	2023-06-11	2023-06-18	Bhubaneswar	Luka Paichadze			Alexei Fedorov, Chi
 kiit	2024	2024-12-02	2024-12-09	Bhubaneswar	Boris Savchenko				twic+aicf
 kiit	2025	2025-05-09	2025-05-15	Bhubaneswar	Boris Savchenko				twic+chess-results
 kiit	2026	2026-05-23	2026-05-30	Bhubaneswar	Boris Savchenko				twic+chess-results+chessbase-india
+frauenbl	2025	2025	2026		club:SK Schwäbisch Hall (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2024	2024	2025		club:SC Bad Königshofen (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2023	2023	2024		club:SK Schwäbisch Hall (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2022	2022	2023		club:SK Schwäbisch Hall (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2021	2021	2022		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2019	2019	2021		club:SC Bad Königshofen (GER)			Season 2019/21, stopped in 2020 because of COVID-19 and finished in 2021.	schachbund+olimpbase+wikipedia
+frauenbl	2018	2018	2019		club:SC Bad Königshofen (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2017	2017	2018		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2016	2016	2017		club:SK Schwäbisch Hall (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2015	2015	2016		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2014	2014	2015		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2013	2013	2014		club:SC Bad Königshofen (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2012	2012	2013		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2011	2011	2012		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2010	2010	2011		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2009	2009	2010		club:USV Halle (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2008	2008	2009		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2007	2007	2008		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2006	2006	2007		club:USV Halle (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2005	2005	2006		club:Dresdner SC (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2004	2004	2005		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2003	2003	2004		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2002	2002	2003		club:OSG Baden-Baden (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2001	2001	2002		club:Dresdner SC (GER)				schachbund+olimpbase+wikipedia
+frauenbl	2000	2000	2001		club:SK Turm Emsdetten (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1999	1999	2000		club:Dresdner SC (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1998	1998	1999		club:Elberfelder SG (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1997	1997	1998		club:Elberfelder SG (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1996	1996	1997		club:Elberfelder SG (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1995	1995	1996		club:Elberfelder SG (GER)			The champion list of the German federation has 1995 and 1996 the wrong way round; this follows the final table.	olimpbase+wikipedia
+frauenbl	1994	1994	1995		club:Dresdner SC (GER)			The champion list of the German federation has 1995 and 1996 the wrong way round; this follows the final table.	olimpbase+wikipedia+dsc1898
+frauenbl	1993	1993	1994		club:Elberfelder SG (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1992	1992	1993		club:Elberfelder SG (GER)				schachbund+olimpbase+wikipedia
+frauenbl	1991	1991	1992		club:SVg Lasker-Steglitz (GER)				schachbund+olimpbase+wikipedia
+swetl	2025	2025	2026		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2024	2024	2025		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2023	2023	2024		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2022	2022	2023		club:SK Rockaden Stockholm (SWE)				schack.se+stockholmsschack+olimpbase+wikipedia
+swetl	2021b	2021	2022		club:Stockholms Schacksällskap (SWE)			Season 2021/22, the regular league.	schack.se+olimpbase+wikipedia
+swetl	2021	2021-10-01	2021-10-24		club:SK Rockaden Stockholm (SWE)			Season 2020/21, decided in one event in October 2021, because the league was not played.	schack.se+stockholmsschack+wikipedia
+swetl	2019	2019	2020		club:Stockholms Schacksällskap (SWE)				schack.se+olimpbase+wikipedia
+swetl	2018	2018	2019		club:Lunds ASK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2017	2017	2018		club:Malmö AS (SWE)				schack.se+olimpbase+wikipedia
+swetl	2016	2016	2017		club:SK Team Viking (SWE)				schack.se+stockholmsschack+olimpbase+wikipedia
+swetl	2015	2015	2016		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2014	2014	2015		club:SK Team Viking (SWE)			Won as Team Viking, a joint team of Sollentuna SK and SK Team Viking.	schack.se+olimpbase+wikipedia
+swetl	2013	2013	2014		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2012	2012	2013		club:Limhamns SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2011	2011	2012		club:SK Team Viking (SWE)			Won as Team Viking, a joint team of Sollentuna SK and SK Team Viking.	schack.se+olimpbase+wikipedia
+swetl	2010	2010	2011		club:Lunds ASK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2009	2009	2010		club:SK Team Viking (SWE)			Won as Team Viking, a joint team of Sollentuna SK and Täby SK.	schack.se+olimpbase+wikipedia
+swetl	2008	2008	2009		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2007	2007	2008		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2006	2006	2007		club:Sollentuna SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2005	2005	2006		club:Sollentuna SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2004	2004	2005		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2003	2003	2004		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	2002	2002	2003		club:Sollentuna SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2001	2001	2002		club:Sollentuna SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	2000	2000	2001		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1999	1999	2000		club:Sollentuna SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	1998	1998	1999		club:Sollentuna SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	1997	1997	1998		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1996	1996	1997		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1995	1995	1996		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1994	1994	1995		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1993	1993	1994		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1992	1992	1993		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1991	1991	1992		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase+wikipedia
+swetl	1990	1990	1991		club:Wasa SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	1989	1989	1990		club:Wasa SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	1988	1988	1989		club:Wasa SK (SWE)				schack.se+olimpbase+wikipedia
+swetl	1987	1987	1988		club:Wasa SK (SWE)				schack.se+olimpbase+wikipedia
+damalls	2026	2026-05-30	2026-05-31		club:Wasa SK (SWE)	club:Lunds ASK (SWE)			schack.se+stockholmsschack
+damalls	2025	2025	2025		club:Wasa SK (SWE)	club:Team Pelaro Alingsås SS (SWE)			schack.se+vastgotaschack
+damalls	2024	2024-06-08	2024-06-09		club:Wasa SK (SWE)				schack.se+stockholmsschack
+damalls	2023	2023	2023		club:Wasa SK (SWE)	club:Team Pelaro Alingsås SS (SWE)			schack.se+stockholmsschack
+damalls	2022	2022-09-24	2022-09-25		club:Team Pelaro Alingsås SS (SWE)	club:Wasa SK (SWE)			schack.se+stockholmsschack
+svktl	2025	2025	2026-04-26		club:CAISSA Čadca (SVK)	club:K CERO INVEST Nitra (SVK)			olimpbase+chess-results+tasr
+svktl	2024	2024	2025		club:ŠK Modra (SVK)	club:ŠK Dunajská Streda (SVK)			olimpbase+wikipedia+chess-results
+svktl	2023	2023	2024		club:ŠK Modra (SVK)	club:ŠK Dunajská Streda (SVK)		ŠK Dunajská Streda had the same points, Modra had more board points (54.5 to 53).	olimpbase+wikipedia+chess-results
+svktl	2022	2022	2023		club:ŠK Dunajská Streda (SVK)	club:ŠK Modra (SVK)		ŠK Modra had the same points, Dunajská Streda had more board points (56 to 55.5).	olimpbase+wikipedia+chess-results
+svktl	2021	2021	2022		club:ŠK Modra (SVK)	club:ŠK Dunajská Streda (SVK)			olimpbase+wikipedia+chess-results
+svktl	2019	2019	2020		club:CVČ Mladosť Žilina (SVK)	club:ŠK Slovan Bratislava (SVK)			olimpbase+wikipedia+chess-results
+svktl	2018	2018	2019		club:TJ Inbest Dunajov (SVK)	club:ŠK Dunajská Streda (SVK)			olimpbase+wikipedia+chess-results
+svktl	2017	2017	2018		club:ŠK Dunajská Streda (SVK)	club:ŠK Prakovce (SVK)		ŠK Prakovce had the same points, Dunajská Streda had more board points (56 to 51.5).	olimpbase+wikipedia+chess-results
+svktl	2016	2016	2017		club:ŠK Dunajská Streda (SVK)				olimpbase+wikipedia+chess-results
+svktl	2015	2015	2016		club:ŠK Stará Ľubovňa (SVK)	club:ŠK Dunajská Streda (SVK)		Played as ŠKM Ferimex Stará Ľubovňa. ŠK Dunajská Streda had the same points, Stará Ľubovňa had more board points (55 to 53.5).	olimpbase+wikipedia+chess-results
+svktl	2014	2014	2015		club:ŠK Stará Ľubovňa (SVK)	club:ŠK Dunajská Streda (SVK)		Played as ŠKM Angelus Stará Ľubovňa. ŠK Dunajská Streda had the same points and board points, Stará Ľubovňa is first in the final table on a later tie-break.	olimpbase+wikipedia+chess-results
+svktl	2013	2013	2014		club:ŠK Dunajská Streda (SVK)				olimpbase+wikipedia+chess-results
+svktl	2012	2012	2013		club:ŠK Slovan Bratislava (SVK)				olimpbase+wikipedia+chess-results
+svktl	2011	2011	2012		club:7 statočných Košice (SVK)				olimpbase+wikipedia+chess-results
+svktl	2010	2010	2011		club:CAISSA Čadca (SVK)				olimpbase+wikipedia+chess-results
+svktl	2009	2009	2010		club:ŠK Prievidza (SVK)				olimpbase+wikipedia+chess-results
+svktl	2008	2008	2009		club:ŠK Slovan Bratislava (SVK)				olimpbase+wikipedia+chess-results
+svktl	2007	2007	2008		club:Slávia UPJŠ Košice (SVK)			Košice university club (UPJŠ).	olimpbase+wikipedia+chess-results
+svktl	2006	2006	2007		club:ŠK Komárno (SVK)			Played as Hoffer Komárno.	olimpbase+wikipedia
+svktl	2005	2005	2006		club:ŠK Komárno (SVK)			Played as Hoffer Komárno.	olimpbase+wikipedia
+svktl	2004	2004	2005		club:ŠK Liptov (SVK)				olimpbase+wikipedia
+svktl	2003	2003	2004		club:ŠK Hlohovec (SVK)			The club was called Slovakofarma Hlohovec and later Zentiva Hlohovec.	olimpbase+wikipedia
+svktl	2002	2002	2003		club:ŠK Komárno (SVK)			Played as Hoffer Komárno.	olimpbase+wikipedia
+svktl	2001	2001	2002		club:ŠK Slovan Bratislava (SVK)				olimpbase+wikipedia
+svktl	2000	2000	2001		club:ŠK Slovan Bratislava (SVK)				olimpbase+wikipedia
+svktl	1999	1999	2000		club:Tatran Prešov (SVK)				olimpbase+wikipedia
+svktl	1998	1998	1999		club:ŠK Slovan Bratislava (SVK)				olimpbase+wikipedia
+svktl	1997	1997	1998		club:ŠK Nové Zámky (SVK)			Played as Bestex Nové Zámky.	olimpbase+wikipedia
+svktl	1996	1996	1997		club:ŠK Dunaj Bratislava (SVK)				olimpbase+wikipedia
+svktl	1995	1995	1996		club:ŠK Slovan Bratislava (SVK)				olimpbase+wikipedia
+svktl	1994	1994	1995		club:Slovan Rimavská Sobota (SVK)				olimpbase+wikipedia
+svktl	1993	1993	1994		club:Lokomotíva Trnava (SVK)				olimpbase+wikipedia
+svktl	1992	1992	1993		club:ELAI Bratislava (SVK)				olimpbase+wikipedia
+nortl	2025	2025	2026-03-08		club:Oslo Schakselskap (NOR)	club:Porsgrunn (NOR)			olimpbase+bergensjakk
+nortl	2024	2024	2025		club:Vålerenga Sjakklubb (NOR)				olimpbase+bergensjakk
+nortl	2023	2023	2024		club:Offerspill Sjakklubb (NOR)				olimpbase+tromsosjakk
+nortl	2022	2022	2023		club:Offerspill Sjakklubb (NOR)				olimpbase+bergensjakk
+nortl	2021	2021	2022		club:Vålerenga Sjakklubb (NOR)				olimpbase+wikipedia+tromsosjakk
+nortl	2019	2019	2020		club:SK 1911 (NOR)				olimpbase+wikipedia+sjakk.no
+nortl	2018	2018	2019		club:Vålerenga Sjakklubb (NOR)				olimpbase+wikipedia+sjakk.no
+nortl	2017	2017	2018		club:Vålerenga Sjakklubb (NOR)				olimpbase+wikipedia+sjakk.no
+nortl	2016	2016	2017		club:Vålerenga Sjakklubb (NOR)				olimpbase+wikipedia+sjakk.no
+nortl	2015	2015	2016		club:Vålerenga Sjakklubb (NOR)				olimpbase+wikipedia+mattogpatt+sjakk.no
+nortl	2014	2014	2015		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2013	2013	2014		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2012	2012	2013		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2011	2011	2012		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2010	2010	2011		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2009	2009	2010		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2008	2008	2009		club:Moss Schakklub (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2007	2007	2008		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+nortl	2006	2006	2007		club:Oslo Schakselskap (NOR)				olimpbase+wikipedia+sjakkselskapet
+isltl	2025	2025	2026		club:Taflfélag Vestmannaeyja (ISL)				skak.is+olimpbase+bbl.is
+isltl	2024	2024	2025		club:Skákdeild Fjölnis (ISL)				skak.is+olimpbase
+isltl	2023	2023	2024		club:Skákdeild Fjölnis (ISL)				skak.is+olimpbase
+isltl	2022	2022	2023		club:Taflfélag Garðabæjar (ISL)				skak.is+olimpbase
+isltl	2021	2021	2022		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	2019	2019	2021		club:Víkingaklúbburinn (ISL)			Season 2019/21, stopped in 2020 because of COVID-19 and finished in May 2021.	skak.is+olimpbase
+isltl	2018	2018	2019		club:Víkingaklúbburinn (ISL)				skak.is+olimpbase
+isltl	2017	2017	2018		club:Víkingaklúbburinn (ISL)				skak.is+olimpbase
+isltl	2016	2016	2017		club:Skákfélagið Huginn (ISL)				skak.is+olimpbase
+isltl	2015	2015	2016		club:Skákfélagið Huginn (ISL)				skak.is+olimpbase
+isltl	2014	2014	2015		club:Skákfélagið Huginn (ISL)				skak.is+olimpbase
+isltl	2013	2013	2014		club:Víkingaklúbburinn (ISL)				skak.is+olimpbase
+isltl	2012	2012	2013		club:Víkingaklúbburinn (ISL)				skak.is+olimpbase
+isltl	2011	2011	2012		club:Taflfélag Bolungarvíkur (ISL)				skak.is+olimpbase
+isltl	2010	2010	2011		club:Taflfélag Bolungarvíkur (ISL)				skak.is+olimpbase
+isltl	2009	2009	2010		club:Taflfélag Bolungarvíkur (ISL)				skak.is+olimpbase
+isltl	2008	2008	2009		club:Taflfélag Bolungarvíkur (ISL)				skak.is+olimpbase
+isltl	2007	2007	2008		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	2006	2006	2007		club:Taflfélagið Hellir (ISL)				skak.is+olimpbase
+isltl	2005	2005	2006		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	2004	2004	2005		club:Taflfélagið Hellir (ISL)				skak.is+olimpbase
+isltl	2003	2003	2004		club:Skákfélagið Hrókurinn (ISL)				skak.is+olimpbase
+isltl	2002	2002	2003		club:Skákfélagið Hrókurinn (ISL)				skak.is+olimpbase
+isltl	2001	2001	2002		club:Skákfélagið Hrókurinn (ISL)				skak.is+olimpbase
+isltl	2000	2000	2001		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1999	1999	2000		club:Taflfélagið Hellir (ISL)				skak.is+olimpbase
+isltl	1998	1998	1999		club:Taflfélagið Hellir (ISL)				skak.is+olimpbase
+isltl	1997	1997	1998		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1996	1996	1997		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1995	1995	1996		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1994	1994	1995		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1993	1993	1994		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1992	1992	1993		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1991	1991	1992		club:Taflfélag Garðabæjar (ISL)				skak.is+olimpbase
+isltl	1990	1990	1991		club:Taflfélag Reykjavíkur (ISL)			Won by the club's SA team.	skak.is+olimpbase
+isltl	1989	1989	1990		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1988	1988	1989		club:Taflfélag Reykjavíkur (ISL)			Won by the club's SA team.	skak.is+olimpbase
+isltl	1987	1987	1988		club:Taflfélag Reykjavíkur (ISL)			Won by the club's SA team.	skak.is+olimpbase
+isltl	1986	1986	1987		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1985	1985	1986		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1984	1984	1985		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1983	1983	1984		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1982	1982	1983		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1981	1981	1982		club:Taflfélag Reykjavíkur (ISL)			Won by the club's NV team.	skak.is+olimpbase
+isltl	1980	1980	1981		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1979	1979	1980		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1978	1978	1979		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1977	1977	1978		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1976	1976	1977		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+isltl	1975	1975	1976		club:Skákfélagið Mjölnir (ISL)				skak.is+olimpbase
+isltl	1974	1974	1975		club:Taflfélag Reykjavíkur (ISL)				skak.is+olimpbase
+crotl	2026	2026-11-21	2026-11-29		club:GŠK Solin-Cemex (CRO)	club:ŠK Mornar Split (CRO)			sahmatlista+skpetarsedlarpepe
+crotl	2025	2025-11-14	2025-11-23		club:ŠK Mornar Split (CRO)	club:ŠK Petar Sedlar Pepe (CRO)			olimpbase+chess-results+sahmatlista
+crotl	2024	2024	2024		club:ŠK Mornar Split (CRO)	club:ŠK Petar Sedlar Pepe (CRO)			olimpbase+chess-results
+crotl	2023	2023-10-10	2023-10-17		club:GŠK Solin-Cemex (CRO)	club:ŠK Mornar Split (CRO)			olimpbase+chess-results+solin.hr
+crotl	2022	2022-09-23	2022-10-03		club:GŠK Solin-Cemex (CRO)	club:ŠK Liburnija Rijeka (CRO)			olimpbase+chess-results+solin.hr
+crotl	2021	2021	2021		club:ŠK Zagreb (CRO)	club:ŠK Liburnija Rijeka (CRO)		ŠK Liburnija had the same match points, Zagreb had more board points (39.5 to 38.5).	olimpbase+chess-results
+crotl	2019	2019	2019		club:ŠK Zagreb (CRO)	club:GŠK Solin-Cemex (CRO)			olimpbase+chess-results
+crotl	2018	2018	2018		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Zagreb (CRO)		ŠK Zagreb had the same match points, Liburnija had more board points (38 to 37).	olimpbase+chess-results
+crotl	2017	2017	2017		club:ŠK Zagreb (CRO)	club:ŠK Liburnija Rijeka (CRO)			olimpbase+chess-results
+crotl	2016	2016	2016		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Zagreb (CRO)		ŠK Zagreb had the same match points and board points, Liburnija won on the next tie-break.	olimpbase+chess-results
+crotl	2015	2015	2015		club:GŠK Solin-Cemex (CRO)	club:ŠK Liburnija Rijeka (CRO)			olimpbase+chess-results
+crotl	2014	2014	2014		club:ŠK Zagreb (CRO)	club:ŠK Liburnija Rijeka (CRO)			olimpbase+chess-results
+crotl	2013	2013	2013		club:ŠK Liburnija Rijeka (CRO)	club:ŠK ETF-Osijek (CRO)			olimpbase+chess-results
+crotl	2012	2012-09-22	2012-10-02		club:ŠK Liburnija Rijeka (CRO)	club:HAŠK Mladost Zagreb (CRO)			olimpbase+crochess
+crotl	2011	2011-10-03	2011-10-13		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Zagreb (CRO)			olimpbase+crochess
+crotl	2010	2010-09-03	2010-09-13		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Rijeka (CRO)			olimpbase+crochess
+crotl	2009	2009-09-20	2009-09-30		club:ŠK ETF-Osijek (CRO)	club:HAŠK Mladost Zagreb (CRO)			olimpbase+crochess
+crotl	2008	2008-09-26	2008-10-06		club:ŠK Zagreb (CRO)	club:GŠK Solin-Cemex (CRO)		GŠK Mravince (now Solin-Cemex) had the same match points, Zagreb had more board points (34 to 31.5).	olimpbase+chess-results
+crotl	2007	2007-10-12	2007-10-22		club:ŠK Zagreb (CRO)	club:GŠK Solin-Cemex (CRO)			olimpbase+crochess
+crotl	2006	2006-09-21	2006-10-03		club:ŠK Zagreb (CRO)	club:GŠK Solin-Cemex (CRO)			olimpbase+crochess
+crotl	2005	2005	2005		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	2004	2004	2004		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	2003	2003	2003		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	2002	2002	2002		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	2001	2001	2001		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	2000	2000	2000		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	1999	1999	1999		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+szs.hr+crochess
+crotl	1998	1998	1998		club:ŠK Požega (CRO)				olimpbase+crochess+one-source
+crotl	1997	1997	1997		club:ŠK Mursa Osijek (CRO)				olimpbase+crochess+osijek.hr
+crotl	1996	1996	1996		club:ŠK Borovo-Vukovar '91 (CRO)				olimpbase+crochess+one-source
+crotl	1995	1995	1995		club:ŠK Mursa Osijek (CRO)				olimpbase+crochess+osijek.hr
+crotl	1994	1994	1994		club:HAŠK Mladost Zagreb (CRO)				olimpbase+wikipedia+crochess
+crotl	1993	1993	1993		club:HAŠK Mladost Zagreb (CRO)				olimpbase+wikipedia+crochess
+crotlw	2026	2026-11-21	2026-11-29		club:ŠK Draga Rijeka (CRO)	club:ŠK Bošnjaci (CRO)			chess-results+novilist
+crotlw	2025	2025-11-14	2025-11-23		club:ŠK Polet Buševec (CRO)	club:ŠK Draga Rijeka (CRO)			olimpbase+chess-results+zsugvg.hr
+crotlw	2024	2024	2024		club:ŠK Draga Rijeka (CRO)	club:ŠK Amater Strizivojna (CRO)			chess-results+mojarijeka
+crotlw	2023	2023	2023		club:ŠK Amater Strizivojna (CRO)	club:HAŠK Mladost Zagreb (CRO)			chess-results+radio-djakovo
+crotlw	2022	2022	2022		club:HAŠK Mladost Zagreb (CRO)	club:ŠK Liburnija Rijeka (CRO)			chess-results+one-source
+crotlw	2021	2021	2021		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Polet Buševec (CRO)			chess-results+hrt
+crotlw	2019	2019	2019		club:ŠK Draga Rijeka (CRO)	club:ŠK Liburnija Rijeka (CRO)			chess-results+sah-draga
+crotlw	2018	2018	2018		club:ŠK Polet Buševec (CRO)	club:ŠK Liburnija Rijeka (CRO)			chess-results+sah-draga
+crotlw	2017	2017	2017		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Polet Buševec (CRO)			chess-results+sah-draga
+crotlw	2016	2016	2016		club:HAŠK Mladost Zagreb (CRO)	club:ŠK Polet Buševec (CRO)			chess-results+sah-draga
+crotlw	2015	2015	2015		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Mornar Split (CRO)			olimpbase+chess-results
+crotlw	2014	2014	2014		club:HAŠK Mladost Zagreb (CRO)	club:ŠK Liburnija Rijeka (CRO)			olimpbase+chess-results
+crotlw	2013	2013	2013		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Goran Vrbovsko (CRO)		ŠK Goran Vrbovsko had the same match points and board points, Liburnija won on the next tie-break.	olimpbase+chess-results
+crotlw	2012	2012	2012		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Polet Buševec (CRO)			olimpbase+crochess
+crotlw	2011	2011	2011		club:ŠK Liburnija Rijeka (CRO)	club:ŠK Lucija Rijeka (CRO)			olimpbase+crochess
+crotlw	2010	2010	2010		club:ŠK Lucija Rijeka (CRO)	club:HAŠK Mladost Zagreb (CRO)			olimpbase+crochess
+crotlw	2009	2009	2009		club:ŠK Lucija Rijeka (CRO)	club:HAŠK Mladost Zagreb (CRO)			olimpbase+crochess
+crotlw	2008	2008	2008		club:ŠK Lucija Rijeka (CRO)	club:ŠK Polet Buševec (CRO)			olimpbase+crochess
+crotlw	2007	2007	2007		club:ŠK Draga Rijeka (CRO)	club:ŠK Lucija Rijeka (CRO)			olimpbase+chess-results+sah-pgz
+crotlw	2006	2006	2006		club:ŠK Lucija Rijeka (CRO)	club:ŠK Draga Rijeka (CRO)			olimpbase+crochess
+crotlw	2005	2005	2005		club:ŠK Lucija Rijeka (CRO)				olimpbase+crochess+one-source
+crotlw	2004	2004	2004		club:ŠK Belišće (CRO)				olimpbase+crochess+one-source
+crotlw	2003	2003	2003		club:ŠK Belišće (CRO)				olimpbase+crochess+one-source
+crotlw	2002	2002	2002		club:ŠK Belišće (CRO)				olimpbase+crochess+one-source
+crotlw	2001	2001	2001		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+crochess+szs.hr
+crotlw	2000	2000	2000		club:GŠK Solin-Cemex (CRO)			The club was called Mravince-Dalmacijacement until 2013.	olimpbase+crochess+szs.hr
+crotlw	1999	1999	1999		club:ŠK Belišće (CRO)				olimpbase+crochess+one-source
+crotlw	1998	1998	1998		club:ŠK Belišće (CRO)				olimpbase+crochess+one-source
+crotlw	1997	1997	1997		club:ŠK Đakovo (CRO)				olimpbase+crochess+one-source
+crotlw	1996	1996	1996		club:ŠK Mursa Osijek (CRO)				olimpbase+crochess+osijek.hr
+crotlw	1995	1995	1995		club:ŠK Mursa Osijek (CRO)				olimpbase+crochess+osijek.hr
+crotlw	1994	1994	1994		club:HAŠK Mladost Zagreb (CRO)				olimpbase+crochess+one-source
+crotlw	1993	1993	1993		club:ŠK Mursa Osijek (CRO)				olimpbase+crochess+osijek.hr
+crotlw	1992	1992	1992		club:ŠK Mursa Osijek (CRO)				olimpbase+crochess+osijek.hr
+suitl	2026	2026	2026		club:SG Zürich (SUI)	club:SG Riehen (SUI)			swisschess+olimpbase
+suitl	2025	2025	2025		club:SG Riehen (SUI)				swisschess+olimpbase
+suitl	2024	2024	2024		club:SG Riehen (SUI)				swisschess+olimpbase
+suitl	2023	2023	2023		club:SG Riehen (SUI)				swisschess+olimpbase
+suitl	2022	2022	2022		club:SK Luzern (SUI)				swisschess+olimpbase
+suitl	2021	2021	2021		club:SK Luzern (SUI)				swisschess+olimpbase
+suitl	2019	2019	2019		club:CE Genève (SUI)				swisschess+olimpbase
+suitl	2018	2018	2018		club:SK Luzern (SUI)				swisschess+olimpbase
+suitl	2017	2017	2017		club:SG Winterthur (SUI)				swisschess+olimpbase
+suitl	2016	2016	2016		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2015	2015	2015		club:CE Genève (SUI)				swisschess+olimpbase
+suitl	2014	2014	2014		club:ASK Réti Zürich (SUI)				swisschess+olimpbase
+suitl	2013	2013	2013		club:ASK Réti Zürich (SUI)				swisschess+olimpbase
+suitl	2012	2012	2012		club:CE Genève (SUI)				swisschess+olimpbase
+suitl	2011	2011	2011		club:ASK Réti Zürich (SUI)				swisschess+olimpbase
+suitl	2010	2010	2010		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2009	2009	2009		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2008	2008	2008		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2007	2007	2007		club:CS Mendrisio (SUI)				swisschess+olimpbase
+suitl	2006	2006	2006		club:SF Reichenstein (SUI)				swisschess+olimpbase
+suitl	2005	2005	2005		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2004	2004	2004		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	2003	2003	2003		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2002	2002	2002		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	2001	2001	2001		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	2000	2000	2000		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	1999	1999	1999		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1998	1998	1998		club:SK Zytglogge Bern (SUI)				swisschess+olimpbase
+suitl	1997	1997	1997		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	1996	1996	1996		club:CE Genève (SUI)				swisschess+olimpbase
+suitl	1995	1995	1995		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1994	1994	1994		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1993	1993	1993		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1992	1992	1992		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1991	1991	1991		club:SK Luzern (SUI)				swisschess+olimpbase
+suitl	1990	1990	1990		club:CE Genève (SUI)				swisschess+olimpbase
+suitl	1989	1989	1989		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	1988	1988	1988		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1987	1987	1987		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1986	1986	1986		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	1985	1985	1985		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1984	1984	1984		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1983	1983	1983		club:SK Zytglogge Bern (SUI)				swisschess+olimpbase
+suitl	1982	1982	1982		club:SG Allschwil (SUI)				swisschess+olimpbase
+suitl	1981	1981	1981		club:SG Winterthur (SUI)				swisschess+olimpbase
+suitl	1980	1980	1980		club:SK Birseck (SUI)				swisschess+olimpbase
+suitl	1979	1979	1979		club:SK Zytglogge Bern (SUI)				swisschess+olimpbase
+suitl	1978	1978	1978		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1977	1977	1977		club:SG Biel (SUI)				swisschess+olimpbase
+suitl	1976	1976	1976		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1975	1975	1975		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1974	1974	1974		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1973	1973	1973		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1972	1972	1972		club:SG Winterthur (SUI)				swisschess+olimpbase
+suitl	1971	1971	1971		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1970	1970	1970		club:SK Birseck (SUI)				swisschess+olimpbase
+suitl	1969	1969	1969		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1968	1968	1968		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1967	1967	1967		club:SK Nimzowitsch Zürich (SUI)				swisschess+olimpbase
+suitl	1966	1966	1966		club:SK Nimzowitsch Zürich (SUI)				swisschess+olimpbase
+suitl	1965	1965	1965		club:SK Nimzowitsch Zürich (SUI)				swisschess+olimpbase
+suitl	1964	1964	1964		club:SK Nimzowitsch Zürich (SUI)				swisschess+olimpbase
+suitl	1963	1963	1963		club:SK Birseck (SUI)				swisschess+olimpbase
+suitl	1962	1962	1962		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1961	1961	1961		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1960	1960	1960		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1959	1959	1959		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1958	1958	1958		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1957	1957	1957		club:SK Nimzowitsch Zürich (SUI)				swisschess+olimpbase
+suitl	1956	1956	1956		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1955	1955	1955		club:SK Nimzowitsch Zürich (SUI)				swisschess+olimpbase
+suitl	1954	1954	1954		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1953	1953	1953		club:SG Zürich (SUI)				swisschess+olimpbase
+suitl	1952	1952	1952		club:SG Basel (SUI)				swisschess+olimpbase
+suitl	1951	1951	1951		club:SG Basel (SUI)				swisschess+olimpbase
+suisgm	2025	2025	2026		club:CE Payerne (SUI)				swisschess+olimpbase
+suisgm	2024	2024	2025		club:CE Nyon (SUI)				swisschess+olimpbase
+suisgm	2023	2023	2024		club:CE Nyon (SUI)				swisschess+olimpbase
+suisgm	2022	2022	2023		club:CE Nyon (SUI)				swisschess+olimpbase
+suisgm	2021	2021	2022		club:CE Nyon (SUI)				swisschess+olimpbase
+suisgm	2019	2019	2020		club:SG Winterthur (SUI)				swisschess+olimpbase
+suisgm	2018	2018	2019		club:SC Gonzen (SUI)				swisschess+olimpbase
+suisgm	2017	2017	2018		club:SC Gonzen (SUI)				swisschess+olimpbase
+suisgm	2016	2016	2017		club:SC Lyss-Seeland (SUI)				swisschess+olimpbase
+suisgm	2015	2015	2016		club:SC Gonzen (SUI)				swisschess+olimpbase
+suisgm	2014	2014	2015		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	2013	2013	2014		club:ASK Réti Zürich (SUI)				swisschess+olimpbase
+suisgm	2012	2012	2013		club:ASK Réti Zürich (SUI)				swisschess+olimpbase
+suisgm	2011	2011	2012		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	2010	2010	2011		club:SGM-Team Valais (SUI)				swisschess+olimpbase
+suisgm	2009	2009	2010		club:SGM-Team Valais (SUI)				swisschess+olimpbase
+suisgm	2008	2008	2009		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	2007	2007	2008		club:SV Birsfelden/Beider Basel (SUI)				swisschess+olimpbase
+suisgm	2006b	2006	2007		club:SV Birsfelden/Beider Basel (SUI)			Season 2006/07.	swisschess+olimpbase
+suisgm	2006	2006	2006		club:SV Birsfelden/Beider Basel (SUI)			The last season played within one calendar year.	swisschess+olimpbase
+suisgm	2005	2005	2005		club:SV Birsfelden/Beider Basel (SUI)				swisschess+olimpbase
+suisgm	2004	2004	2004		club:SK Basler Verkehrsbetriebe (SUI)				swisschess+olimpbase
+suisgm	2003	2003	2003		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	2002	2002	2002		club:SC Niederrohrdorf (SUI)				swisschess+olimpbase
+suisgm	2001	2001	2001		club:SV Wollishofen (SUI)				swisschess+olimpbase
+suisgm	2000	2000	2000		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	1999	1999	1999		club:SV Birsfelden/Beider Basel (SUI)			The federation list still uses the old name SC Beider Basel, which merged with SC Birsfelden in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1998	1998	1998		club:SV Birsfelden/Beider Basel (SUI)			The federation list still uses the old name SC Beider Basel, which merged with SC Birsfelden in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1997	1997	1997		club:SV Birsfelden/Beider Basel (SUI)			The federation list still uses the old name SC Beider Basel, which merged with SC Birsfelden in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1996	1996	1996		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1995	1995	1995		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1994	1994	1994		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1993	1993	1993		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1992	1992	1992		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1991	1991	1991		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1990	1990	1990		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1989	1989	1989		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1988	1988	1988		club:SV Birsfelden/Beider Basel (SUI)			Won as SC Beider Basel, which merged with SC Birsfelden into this club in 1997.	swisschess+olimpbase+birsfelden
+suisgm	1987	1987	1987		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	1986	1986	1986		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	1985	1985	1985		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	1984	1984	1984		club:ASK Winterthur (SUI)				swisschess+olimpbase
+suisgm	1982	1982	1982		club:SK Bubenberg-Köniz (SUI)				swisschess+olimpbase
+suisgm	1980	1980	1980		club:SK Bubenberg-Köniz (SUI)				swisschess+olimpbase
+suisgm	1978	1978	1978		club:SC Niederrohrdorf (SUI)				swisschess+olimpbase
+suisgm	1976	1976	1976		club:Omega Biel (SUI)				swisschess+olimpbase
+suisgm	1974	1974	1974		club:Friesenberg (SUI)				swisschess+olimpbase
+suisgm	1972	1972	1972		club:Friesenberg (SUI)				swisschess+olimpbase
+swetl	1950	1950	1951		club:Dalarnas SF (SWE)				schack.se+olimpbase
+swetl	1951	1951	1952		club:Wasa SK (SWE)				schack.se+olimpbase
+swetl	1952	1952	1953		club:Stockholms Södra SS (SWE)				schack.se+olimpbase
+swetl	1953	1953	1954		club:SK Kamraterna Göteborg (SWE)				schack.se+olimpbase
+swetl	1954	1954	1955		club:Stockholms Södra SS (SWE)				schack.se+olimpbase
+swetl	1955	1955	1956		club:Wasa SK (SWE)				schack.se+olimpbase
+swetl	1956	1956	1957		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1957	1957	1958		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1958	1958	1959		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1959	1959	1960		club:Stockholms SF (SWE)				schack.se+olimpbase
+swetl	1960	1960	1961		club:Stockholms SF (SWE)				schack.se+olimpbase
+swetl	1961	1961	1962		club:Stockholms SF (SWE)				schack.se+olimpbase
+swetl	1962	1962	1963		club:Wasa SK (SWE)				schack.se+olimpbase
+swetl	1963	1963	1964		club:Östergötlands SF (SWE)				schack.se+olimpbase
+swetl	1964	1964	1965		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1965	1965	1966		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1966	1966	1967		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1967	1967	1968		club:Wasa SK (SWE)				schack.se+wikipedia
+swetl	1968	1968	1969		club:Wasa SK (SWE)				schack.se+olimpbase
+swetl	1969	1969	1970		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1970	1970	1971		club:Stockholms Södra SS (SWE)				schack.se+olimpbase
+swetl	1971	1971	1972		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1972	1972	1973		club:Upsala ASS (SWE)				schack.se+olimpbase
+swetl	1973	1973	1974		club:Wasa SK (SWE)				schack.se+olimpbase
+swetl	1974	1974	1975		club:Solna SS (SWE)				schack.se+olimpbase
+swetl	1975	1975	1976		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1976	1976	1977		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1977	1977	1978		club:Lunds ASK (SWE)				schack.se+olimpbase
+swetl	1978	1978	1979		club:Solna SS (SWE)				schack.se+olimpbase
+swetl	1979	1979	1980		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1980	1980	1981		club:SK Kamraterna Göteborg (SWE)				schack.se+olimpbase
+swetl	1981	1981	1982		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1982	1982	1983		club:Limhamns SK (SWE)				schack.se+olimpbase
+swetl	1983	1983	1984		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1984	1984	1985		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1985	1985	1986		club:SK Rockaden Stockholm (SWE)				schack.se+olimpbase
+swetl	1986	1986	1987		club:Wasa SK (SWE)				schack.se+olimpbase
+crotl	1992	1992	1992		club:HAŠK Mladost Zagreb (CRO)				crochess+one-source
+rusrap	2026	2026	2026	Sochi	Daniil Dubov	Dmitry Kokarev		Dmitry Kokarev, Arseniy Nesterov and Dmitry Kryakvin had the same points, Daniil Dubov won on tie-break	federation+chess-results
+rusrap	2025	2025	2025-10-16	Sochi	Alexander Grischuk	Denis Khismatullin		Denis Khismatullin had the same points, Alexander Grischuk won on tie-break	federation+twic
+rusrap	2024	2024	2024-10-16	Sochi	Nikita Afanasiev	Vadim Moiseenko		Vadim Moiseenko had the same points, Nikita Afanasiev won on tie-break	federation+chess-results+twic
+rusrap	2023	2023	2023-10-16	Sochi	Roman Kezin	Pavel Ponkratov		Pavel Ponkratov and Mikhail Demidov had the same points, Roman Kezin won on tie-break	federation+twic
+rusrap	2022	2022	2022	Sochi	Vladislav Artemiev	Anton Shomoev			federation+crimeachess+spacesports+one-source
+rusrap	2021	2021	2021	Sochi	Sanan Sjugirov	Zhamsaran Tsydypov		Zhamsaran Tsydypov had the same points, Sanan Sjugirov won on tie-break	federation+twic+chessbase.ru
+rusrap	2019	2019	2019	Sochi	Aleksei Pridorozhni	Aleksandr Shimanov		Seven players had the same points, Aleksei Pridorozhni won on tie-break	federation+twic+chesspro
+rusrap	2018	2018	2018	Sochi	Vladislav Artemiev	Ivan Bocharov		Seven players had the same points, Vladislav Artemiev won on tie-break	twic+chesspro+crimeachess
+rusrap	2017	2017	2017	Sochi	Alexander Motylev	Evgeny Tomashevsky			federation+twic+chesspro
+rusrap	2016	2016-10-02	2016-10-03	Sochi	Dmitry Andreikin	Daniil Dubov		Daniil Dubov and Vadim Moiseenko had the same points, Dmitry Andreikin won on tie-break	twic+chessok.net
+rusrap	2015	2015	2015	Saint Petersburg	Pavel Ponkratov			Farrukh Amonatov and Ernesto Inarkiev had the same points, Pavel Ponkratov won on tie-break	twic+chesspro+shashki.org
+rusrap	2014	2014-05-19	2014-05-20	Saint Petersburg	Pavel Maletin	Vladimir Potkin			twic+federation
+rusrap	2013	2013-05-21	2013-05-22	Saint Petersburg	Mikhail Panarin	Alexey Dreev		Alexey Dreev, Vladimir Fedoseev and Anton Shomoev had the same points, Mikhail Panarin won on tie-break	twic+wikipedia
+rusrapw	2026	2026	2026	Sochi	Kateryna Lagno	Anna Zhurova		Anna Zhurova had the same points, Kateryna Lagno won on tie-break	federation+chess-results
+rusrapw	2025	2025	2025-10-16	Sochi	Diana Preobrazhenskaya	Polina Shuvalova			federation+twic
+rusrapw	2024	2024	2024-10-16	Sochi	Ekaterina Goltseva			Ekaterina Borisova and Marina Korneva had the same points, Ekaterina Goltseva won on tie-break	federation+twic+nnchess
+rusrapw	2023	2023	2023-10-16	Sochi	Anastasia Bodnaruk	Daria Charochkina		Daria Charochkina and Ekaterina Goltseva had the same points, Anastasia Bodnaruk won on tie-break	federation+twic
+rusrapw	2022	2022	2022	Sochi	Daria Voit	Olga Girya			federation+crimeachess+spacesports+one-source
+rusrapw	2021	2021	2021	Sochi	Alina Balaian				federation+twic+chessbase.ru
+rusrapw	2019	2019	2019	Sochi	Daria Voit	Ekaterina Goltseva			twic+chesspro+satkachess
+rusrapw	2018	2018	2018	Sochi	Polina Shuvalova	Dinara Dordzhieva		Dinara Dordzhieva had the same points, Polina Shuvalova won on tie-break	twic+chesspro+crimeachess
+rusrapw	2017	2017	2017	Sochi	Anastasia Bodnaruk				twic+chesspro
+rusrapw	2016	2016-10-02	2016-10-03	Sochi	Alexandra Kosteniuk	Aleksandra Goryachkina		Aleksandra Goryachkina had the same points, Alexandra Kosteniuk won on tie-break	twic+chessok.net
+rusrapw	2015	2015	2015	Saint Petersburg	Karina Ambartsumova	Ekaterina Ubiennykh			twic+chesspro
+rusrapw	2014	2014-05-19	2014-05-20	Saint Petersburg	Valentina Gunina	Alexandra Kosteniuk			twic+wikipedia
+rusrapw	2013	2013-05-21	2013-05-22	Saint Petersburg	Valentina Gunina	Daria Pustovoitova			twic+wikipedia
+rusblitz	2026	2026-10-16	2026-10-16	Sochi	Daniil Dubov	Vladimir Zakhartsov			federation+chess-results
+rusblitz	2025	2025-10-14	2025-10-14	Sochi	Yaroslav Remizov	Zhamsaran Tsydypov			federation+twic
+rusblitz	2024	2024-10-14	2024-10-14	Sochi	Matvey Galchenko	Nikita Afanasiev			federation+twic
+rusblitz	2023	2023-10-14	2023-10-14	Sochi	Zhamsaran Tsydypov	Alexander Grischuk		Alexander Grischuk and Boris Savchenko had the same points, Zhamsaran Tsydypov won on tie-break	federation+twic
+rusblitz	2022	2022	2022	Sochi	Aleksei Pridorozhni	Vladislav Artemiev			federation+spacesports+one-source
+rusblitz	2021	2021	2021	Sochi	Vladislav Artemiev				federation+twic+chessbase.ru
+rusblitz	2019	2019	2019	Sochi	Pavel Ponkratov	Boris Grachev			twic+chesspro
+rusblitz	2018	2018-10-07	2018-10-07	Sochi	Vladislav Artemiev	Sanan Sjugirov			twic+chesspro+crimeachess
+rusblitz	2017	2017	2017	Sochi	Vladislav Artemiev				twic+chesspro
+rusblitz	2016	2016-10-04	2016-10-04	Sochi	Vladislav Artemiev				twic+crimeachess
+rusblitz	2015	2015	2015	Saint Petersburg	Dmitry Bocharov				twic+chesspro
+rusblitzw	2026	2026-10-16	2026-10-16	Sochi	Margarita Potapova	Ekaterina Goltseva			federation+chess-results
+rusblitzw	2025	2025-10-14	2025-10-14	Sochi	Polina Shuvalova	Leya Garifullina			federation+twic
+rusblitzw	2024	2024-10-14	2024-10-14	Sochi	Kseniya Zeliantsova	Margarita Potapova		Margarita Potapova had the same points, Kseniya Zeliantsova won on tie-break. Kseniya Zeliantsova plays for Belarus	federation+twic+openchess.by
+rusblitzw	2023	2023-10-14	2023-10-14	Sochi	Leya Garifullina	Margarita Lysenko			federation+twic+oblgazeta
+rusblitzw	2022	2022	2022	Sochi	Daria Voit	Marina Guseva			federation+spacesports+one-source
+rusblitzw	2021	2021	2021	Sochi	Margarita Potapova				twic+chessbase.ru
+rusblitzw	2019	2019	2019	Sochi	Anastasia Bodnaruk	Natalija Pogonina			twic+chesspro
+rusblitzw	2018	2018-10-07	2018-10-07	Sochi	Alina Bivol	Anastasia Bodnaruk			twic+chesspro+crimeachess
+rusblitzw	2017	2017	2017	Sochi	Anastasia Bodnaruk	Alina Kashlinskaya		Alina Kashlinskaya had the same points, Anastasia Bodnaruk won on tie-break	twic+chesspro
+rusblitzw	2016	2016-10-04	2016-10-04	Sochi	Anastasia Bodnaruk	Natalija Pogonina			twic+crimeachess
+rusblitzw	2015	2015	2015	Saint Petersburg	Anastasia Bodnaruk	Ekaterina Ubiennykh			twic+chesspro+wikipedia
+polrap	2026	2026-10-03	2026-10-03	Lubin	Szymon Gumularz	Marcin Tazbir		Several players had the same points, Szymon Gumularz won on tie-break	szachypolskie+federation
+polrap	2025	2025-10-04	2025-10-04	Lubin	Kacper Piorun	Kacper Kacprzak		Kacper Kacprzak had the same points, Kacper Piorun won on tie-break	szachypolskie+federation
+polrap	2024	2024-10-05	2024-10-05	Lubin	Lukasz Licznerski	Jakub Seemann		Jakub Seemann and Krzysztof Raczek had the same points, Łukasz Licznerski won on tie-break	szachypolskie+federation
+polrap	2023	2023-10-07	2023-10-07	Lubin	Kacper Piorun	Jakub Kosakowski		Jakub Kosakowski and Szymon Gumularz had the same points, Kacper Piorun won on tie-break	szachypolskie+federation
+polrap	2022	2022-11-13	2022-11-13	Trzcianka	Marcin Sieciechowicz	Paweł Teclaf			szachypolskie+fide
+polrap	2020	2020-10-18	2020-10-18	Trzcianka	Maciej Klekowski	Michal Krasenkow			szachypolskie+federation
+polrap	2019	2019-10-06	2019-10-06	Zgierz	Bartosz Soćko	Igor Janik			szachypolskie+federation
+polrap	2018	2018-03-04	2018-03-04	Zgierz	Kacper Piorun	Mateusz Bartel			szachypolskie+federation
+polrap	2017	2017-01-08	2017-01-08	Zgierz	Bartosz Soćko	Kamil Mitoń		Kamil Mitoń had the same points, Bartosz Soćko won on tie-break	szachypolskie+federation
+polrap	2016	2016-10-14	2016-10-16	Poronin	Maciej Klekowski	Jerzy Kyć			szachypolskie+historiawisly
+polrap	2015	2015-04-19	2015-04-19	Trzcianka	Paweł Jaracz	Michal Krasenkow		Title for the best Polish player in an open event, Etienne Bacrot won the event on tie-break	wikipedia+szachypolskie
+polrap	2014	2014-04-13	2014-04-13	Trzcianka	Radosław Wojtaszek	Bartłomiej Heberla		Title for the best Polish player in an open event, Arkadij Naiditsch won the event	wikipedia+szachypolskie
+polrap	2007	2007	2007	Szczucin	Dariusz Szoen	Łukasz Cyborowski			wikipedia+szachypolskie
+polrap	2004	2004	2004	Jaworzno	Bartosz Soćko	Piotr Bobras			wikipedia+szachypolskie
+polrap	2002	2002	2002	Płock	Bartosz Soćko	Michal Krasenkow			wikipedia+szachypolskie
+polrap	2000	2000	2000	Żnin	Jacek Gdanski	Bartosz Soćko			wikipedia+szachypolskie
+polrap	1998	1998	1998	Lubliniec	Bartosz Soćko	Mirosław Grabarczyk			wikipedia+szachypolskie
+polrap	1996	1996	1996	Opole	Tomasz Markowski	Artur Pieniążek			wikipedia+szachypolskie
+polrap	1995	1995	1995	Łuków	Jacek Gdanski	Mirosław Grabarczyk			wikipedia+szachypolskie
+polrap	1994	1994	1994	Bydgoszcz	Paweł Jaracz	Marek Matlak			wikipedia+szachypolskie
+polrap	1993	1993	1993	Gdynia	Tomasz Markowski	Jacek Gdański			wikipedia+szachypolskie
+polrap	1992	1992	1992	Nowy Tomyśl	Marek Matlak	Aleksander Wojtkiewicz			wikipedia+szachypolskie
+polrap	1990	1990	1990	Dębica	Krzysztof Pańczyk	Witalis Sapis			wikipedia+szachypolskie
+polrap	1989	1989	1989	Katowice	Andrzej Maciejewski	Krzysztof Żołnierowicz			wikipedia+szachypolskie
+polrap	1988	1988	1988	Bydgoszcz	Paweł Stempin	Henryk Dobosz			wikipedia+szachypolskie
+polrapw	2026	2026-03-21	2026-03-21	Węgrów	Aleksandra Maltsevskaya	Oliwia Kiołbasa		Oliwia Kiołbasa had the same points, Aleksandra Maltsevskaya won on tie-break	szachypolskie+polsatsport
+polrapw	2024	2024-12-14	2024-12-14	Wrocław	Alina Kashlinskaya	Karina Cyfka			szachypolskie+federation
+polrapw	2023	2023-12-16	2023-12-16	Wrocław	Jolanta Zawadzka	Aleksandra Maltsevskaya		Aleksandra Maltsevskaya had the same points, Jolanta Zawadzka won on tie-break	szachypolskie+federation
+polrapw	2022	2022-11-13	2022-11-13	Trzcianka	Anna Andrzejewska	Małgorzata Bębnik		Małgorzata Bębnik had the same points, Anna Andrzejewska won on tie-break	szachypolskie+one-source
+polrapw	2020	2020-12-13	2020-12-13	Bydgoszcz	Monika Soćko	Karina Cyfka		Karina Cyfka and Klaudia Kulon had the same points, Monika Soćko won on tie-break	szachypolskie+federation
+polrapw	2019	2019-10-06	2019-10-06	Zgierz	Monika Soćko	Klaudia Kulon			szachypolskie+federation
+polrapw	2018	2018-03-04	2018-03-04	Zgierz	Monika Soćko	Jolanta Zawadzka			szachypolskie+one-source
+polrapw	2017	2017-01-08	2017-01-08	Zgierz	Klaudia Kulon	Monika Soćko			szachypolskie+federation
+polrapw	2016	2016-10-14	2016-10-16	Poronin	Anna Kubicka	Jolanta Guzik			szachypolskie+one-source
+polrapw	2015	2015-04-19	2015-04-19	Trzcianka	Aleksandra Lach	Joanna Worek			wikipedia+szachypolskie
+polrapw	2014	2014-04-13	2014-04-13	Trzcianka	Klaudia Kulon	Karina Cyfka		Karina Cyfka (then Szczepkowska-Horowska) had the same points, Klaudia Kulon won on tie-break	wikipedia+szachypolskie
+polrapw	2007	2007	2007	Szczucin	Beata Kądziołka	Katarzyna Toma			wikipedia+szachypolskie
+polrapw	2004	2004	2004	Jaworzno	Jolanta Guzik	Monika Soćko			wikipedia+szachypolskie
+polrapw	2002	2002	2002	Płock	Joanna Dworakowska	Marta Michna			wikipedia+szachypolskie
+polrapw	2000	2000	2000	Żnin	Joanna Dworakowska	Monika Soćko			wikipedia+szachypolskie
+polrapw	1998	1998	1998	Lubliniec	Agnieszka Brustman	Iweta Radziewicz			wikipedia+szachypolskie
+polrapw	1997	1997	1997	Płock	Krystyna Dąbrowska	Joanna Dworakowska			wikipedia+szachypolskie
+polrapw	1996	1996	1996	Opole	Monika Soćko	Agnieszka Brustman		Played as Monika Bobrowska	wikipedia+szachypolskie
+polrapw	1995	1995	1995	Łuków	Agnieszka Brustman	Barbara Kaczorowska			wikipedia+szachypolskie
+polrapw	1994	1994	1994	Bydgoszcz	Agnieszka Brustman	Krystyna Dąbrowska			wikipedia+szachypolskie
+polrapw	1990	1990	1990	Dębica	Danuta Kłusek	Halina Jałowiec			wikipedia+szachypolskie
+polblitz	2026	2026-10-10	2026-10-11	Łochów	Maciej Klekowski	Grzegorz Nasuta			szachypolskie+tylkoszachy
+polblitz	2025	2025-10-26	2025-10-26	Łochów	Kacper Piorun	Szymon Gumularz			wikipedia+szachypolskie+federation
+polblitz	2024	2024-11-30	2024-11-30	Opole	Radosław Psyk	Bartłomiej Niedbała			wikipedia+szachypolskie
+polblitz	2023	2023-10-14	2023-10-14	Suwałki	Jakub Kosakowski	Krzysztof Jakubowski			wikipedia+szachypolskie+federation
+polblitz	2022	2022-09-24	2022-09-25	Suwałki	Grzegorz Nasuta	Jakub Kosakowski			wikipedia+szachypolskie
+polblitz	2019	2019-04-12	2019-04-12	Katowice	Radosław Wojtaszek	Maciej Klekowski			wikipedia+szachypolskie+federation
+polblitz	2018	2018-12-15	2018-12-16	Szczawno-Zdrój	Marcin Sieciechowicz	Kamil Plichta		Kamil Plichta and Piotr Brodowski had the same points, Marcin Sieciechowicz won on tie-break	wikipedia+szachypolskie
+polblitz	2017	2017-07-02	2017-07-03	Piotrków Trybunalski	Wojciech Moranda	Andrei Maksimenko			wikipedia+szachypolskie
+polblitz	2016	2016-06-11	2016-06-12	Lublin	Łukasz Cyborowski	Zbigniew Pakleza			wikipedia+szachypolskie
+polblitz	2015	2015-06-20	2015-06-21	Lublin	Bartosz Soćko	Aleksander Miśta			wikipedia+szachypolskie
+polblitz	2014	2014-10-18	2014-10-19	Bydgoszcz	Paweł Jaracz	Rafał Antoniewski			wikipedia+szachypolskie
+polblitz	2013	2013-06-08	2013-06-09	Bydgoszcz	Kacper Piorun	Krzysztof Bulski			wikipedia+szachypolskie
+polblitz	2012	2012	2012	Bydgoszcz	Bartosz Soćko	Maciej Klekowski			wikipedia+szachypolskie
+polblitz	2011	2011	2011	Katowice	Bartosz Soćko	Dariusz Świercz			wikipedia+szachypolskie
+polblitz	2010	2010	2010	Myślibórz	Bartłomiej Heberla	Bartosz Soćko			wikipedia+szachypolskie
+polblitz	2009	2009	2009	Bydgoszcz	Tomasz Markowski	Bartłomiej Heberla			wikipedia+szachypolskie
+polblitz	2008	2008	2008	Racibórz	Jakub Czakon	Dariusz Świercz			wikipedia+szachypolskie
+polblitz	2007	2007	2007	Mielno	Tomasz Warakomski	Kamil Mitoń			wikipedia+szachypolskie
+polblitz	2006	2006	2006	Koszalin	Radosław Wojtaszek	Bartłomiej Macieja			wikipedia+szachypolskie
+polblitz	2005	2005	2005	Polanica-Zdrój	Marek Matlak	Artur Jakubiec			wikipedia+szachypolskie
+polblitz	2003	2003	2003	Jaworzno	Paweł Jaracz	Mateusz Bartel			wikipedia+szachypolskie
+polblitz	2001	2001	2001	Brzeg Dolny	Michal Krasenkow	Bartosz Soćko			wikipedia+szachypolskie
+polblitz	2000	2000	2000	Żnin	Jacek Gdanski	Klaudiusz Urban			wikipedia+szachypolskie
+polblitz	1999	1999	1999	Łódź	Michal Krasenkow	Paweł Jaracz			wikipedia+szachypolskie
+polblitz	1998	1998	1998	Kędzierzyn-Koźle	Jacek Gdanski	Bartosz Soćko			wikipedia+szachypolskie
+polblitz	1997	1997	1997	Poznań	Włodzimierz Schmidt	Paweł Blehm			wikipedia+szachypolskie
+polblitz	1996	1996	1996	Łuków	Paweł Jaracz	Marek Oliwa			wikipedia+szachypolskie
+polblitz	1995	1995	1995	Racibórz	Aleksander Wojtkiewicz	Tomasz Markowski			wikipedia+szachypolskie
+polblitz	1994	1994	1994	Głogów	Miroslaw Grabarczyk	Paweł Jaracz			wikipedia+szachypolskie
+polblitz	1993	1993	1993	Kalisz	Tomasz Markowski	Andrzej Maciejewski			wikipedia+szachypolskie
+polblitz	1992	1992	1992	Legnica	Marek Matlak	Waldemar Świć			wikipedia+szachypolskie
+polblitz	1991	1991	1991	Poznań	Włodzimierz Schmidt	Jacek Gdański			wikipedia+szachypolskie
+polblitz	1990	1990	1990	Gdynia	Krzysztof Żołnierowicz	Jan Kiedrowicz			wikipedia+szachypolskie
+polblitz	1989	1989	1989	Miętne	Stanisław Kostyra	Karol Pinkas			wikipedia+szachypolskie
+polblitz	1988	1988	1988	Katowice	Włodzimierz Schmidt				wikipedia+szachypolskie
+polblitz	1987	1987	1987	Bydgoszcz	Ignacy Nowak	Zbigniew Księski			wikipedia+szachypolskie
+polblitz	1986	1986	1986	Kalisz	Włodzimierz Schmidt	Bogusław Sygulski			wikipedia+szachypolskie
+polblitz	1985	1985	1985	Kalisz	Włodzimierz Schmidt	Henryk Dobosz			wikipedia+szachypolskie
+polblitz	1984	1984	1984		Włodzimierz Schmidt	Jan Adamski			wikipedia+szachypolskie
+polblitz	1983	1983	1983	Warsaw	Jan Adamski	Artur Sygulski			wikipedia+szachypolskie
+polblitz	1982	1982	1982	Katowice	Waldemar Świć	Artur Sygulski			wikipedia+szachypolskie
+polblitz	1981	1981	1981	Bydgoszcz	Włodzimierz Schmidt	Andrzej Łuczak			wikipedia+szachypolskie
+polblitz	1980	1980	1980	Kalisz	Włodzimierz Schmidt	Jerzy Kubień			wikipedia+szachypolskie
+polblitz	1979	1979	1979	Kalisz	Włodzimierz Schmidt	Krzysztof Pytel			wikipedia+szachypolskie
+polblitz	1978	1978	1978	Kalisz	Aleksander Sznapik	Włodzimierz Schmidt			wikipedia+szachypolskie
+polblitz	1977	1977	1977	Częstochowa	Włodzimierz Schmidt	Jacek Bednarski			wikipedia+szachypolskie
+polblitz	1976	1976	1976	Piotrków Trybunalski	Aleksander Sznapik	Zbigniew Księski			wikipedia+szachypolskie
+polblitz	1975	1975	1975	Bydgoszcz	Jan Adamski	Jacek Bielczyk			wikipedia+szachypolskie
+polblitz	1974	1974	1974	Łódź	Włodzimierz Schmidt	Waldemar Jagodziński			wikipedia+szachypolskie
+polblitz	1973	1973	1973	Łódź	Ignacy Nowak	Waldemar Jagodziński			wikipedia+szachypolskie
+polblitz	1972	1972	1972	Lubliniec	Włodzimierz Schmidt	Jan Adamski			wikipedia+szachypolskie
+polblitz	1971	1971	1971	Bydgoszcz	Włodzimierz Schmidt	Krzysztof Pytel			wikipedia+szachypolskie
+polblitz	1970	1970	1970	Poznań	Włodzimierz Schmidt	Ryszard Drozd			wikipedia+szachypolskie
+polblitz	1969	1969	1969	Kraków	Włodzimierz Schmidt	Przemysław Ereński			wikipedia+szachypolskie
+polblitz	1968	1968	1968	Kielce	Jacek Bednarski	Włodzimierz Schmidt			wikipedia+szachypolskie
+polblitz	1967	1967	1967	Wrocław	Włodzimierz Schmidt	Jacek Bednarski			wikipedia+szachypolskie
+polblitz	1966	1966	1966	Łódź	Jacek Bednarski				wikipedia+szachypolskie
+polblitzw	2026	2026-10-10	2026-10-11	Łochów	Monika Soćko	Michalina Rudzińska			szachypolskie+own
+polblitzw	2025	2025-10-26	2025-10-26	Łochów	Monika Soćko	Oliwia Kiołbasa		Oliwia Kiołbasa had the same points, Monika Soćko won the play-off	wikipedia+szachypolskie+federation
+polblitzw	2024	2024-11-30	2024-11-30	Opole	Aleksandra Maltsevskaya	Klaudia Kulon			wikipedia+szachypolskie
+polblitzw	2023	2023-10-14	2023-10-14	Suwałki	Klaudia Kulon	Anna Kubicka			wikipedia+szachypolskie+federation
+polblitzw	2022	2022-09-24	2022-09-25	Suwałki	Klaudia Kulon	Monika Soćko			wikipedia+szachypolskie
+polblitzw	2019	2019-04-12	2019-04-12	Katowice	Klaudia Kulon	Alicja Śliwicka			wikipedia+szachypolskie+federation
+polblitzw	2018	2018-12-15	2018-12-16	Szczawno-Zdrój	Klaudia Kulon	Paulina Cagara			wikipedia+szachypolskie
+polblitzw	2017	2017-07-02	2017-07-03	Piotrków Trybunalski	Klaudia Kulon	Karina Cyfka			wikipedia+szachypolskie
+polblitzw	2016	2016-06-11	2016-06-12	Lublin	Monika Soćko	Klaudia Kulon			wikipedia+szachypolskie
+polblitzw	2015	2015-06-20	2015-06-21	Lublin	Monika Soćko	Karina Cyfka			wikipedia+szachypolskie
+polblitzw	2014	2014-10-18	2014-10-19	Bydgoszcz	Monika Soćko	Karina Cyfka			wikipedia+szachypolskie
+polblitzw	2013	2013-06-08	2013-06-09	Bydgoszcz	Monika Soćko	Joanna Worek			wikipedia+szachypolskie
+polblitzw	2012	2012	2012	Bydgoszcz	Monika Soćko	Klaudia Kulon			wikipedia+szachypolskie
+polblitzw	2011	2011	2011	Katowice	Joanna Majdan	Marta Michna			wikipedia+szachypolskie
+polblitzw	2010	2010	2010	Myślibórz	Joanna Węglarz	Joanna Worek			wikipedia+szachypolskie
+polblitzw	2009	2009	2009	Bydgoszcz	Joanna Worek	Klaudia Kulon			wikipedia+szachypolskie
+polblitzw	2008	2008	2008	Racibórz	Joanna Worek	Monika Gonsior			wikipedia+szachypolskie
+polblitzw	2007	2007	2007	Mielno	Joanna Dworakowska	Joanna Majdan			wikipedia+szachypolskie
+polblitzw	2006	2006	2006	Koszalin	Klaudia Kulon	Joanna Majdan			wikipedia+szachypolskie
+polblitzw	2005	2005	2005	Polanica-Zdrój	Beata Andrejczuk	Karina Cyfka			wikipedia+szachypolskie
+polblitzw	2003	2003	2003	Rybnik	Monika Soćko	Marta Michna			wikipedia+szachypolskie
+polblitzw	2002	2002	2002	Rybnik	Joanna Dworakowska	Monika Soćko			wikipedia+szachypolskie
+polblitzw	2001	2001	2001	Brzeg Dolny	Monika Soćko	Joanna Dworakowska			wikipedia+szachypolskie
+polblitzw	2000	2000	2000	Żnin	Monika Soćko	Dalia Blimke			wikipedia+szachypolskie
+polblitzw	1999	1999	1999	Łódź	Monika Soćko	Agnieszka Brustman		Played as Monika Bobrowska	wikipedia+szachypolskie
+polblitzw	1998	1998	1998	Kędzierzyn-Koźle	Monika Soćko	Joanna Dworakowska		Listed as Monika Bobrowska or Monika Mirosławska	wikipedia+szachypolskie
+polblitzw	1997	1997	1997	Poznań	Joanna Dworakowska	Monika Soćko			wikipedia+szachypolskie
+polblitzw	1996	1996	1996	Łuków	Agnieszka Brustman	Joanna Dworakowska			wikipedia+szachypolskie
+polblitzw	1995	1995	1995	Konin	Hanna Ereńska-Radzewska	Marta Michna			wikipedia+szachypolskie
+polblitzw	1994	1994	1994	Głogów	Hanna Ereńska-Radzewska	Agnieszka Brustman			wikipedia+szachypolskie
+polblitzw	1993	1993	1993	Kalisz	Olimpia Bartosik	Hanna Ereńska-Radzewska			wikipedia+szachypolskie
+polblitzw	1992	1992	1992	Legnica	Hanna Ereńska-Radzewska	Grażyna Szmacińska			wikipedia+szachypolskie
+polblitzw	1991	1991	1991	Poznań	Hanna Ereńska-Radzewska	Joanna Jagodzińska			wikipedia+szachypolskie
+polblitzw	1990	1990	1990	Gdynia	Liliana Leszner	Halina Jałowiec			wikipedia+szachypolskie
+polblitzw	1989	1989	1989	Miętne	Hanna Ereńska-Radzewska	Bożena Sikora-Giżyńska			wikipedia+szachypolskie
+polblitzw	1988	1988	1988	Katowice	Grażyna Szmacińska	Liliana Leszner			wikipedia+szachypolskie
+polblitzw	1987	1987	1987	Bydgoszcz	Liliana Leszner	Grażyna Szmacińska			wikipedia+szachypolskie
+polblitzw	1986	1986	1986	Kalisz	Hanna Ereńska-Radzewska	Grażyna Szmacińska			wikipedia+szachypolskie
+polblitzw	1985	1985	1985	Kalisz	Hanna Ereńska-Radzewska	Grażyna Szmacińska			wikipedia+szachypolskie
+polblitzw	1984	1984	1984		Agnieszka Brustman	Bożena Sikora-Giżyńska			wikipedia+szachypolskie
+polblitzw	1983	1983	1983	Warsaw	Grażyna Szmacińska	Agnieszka Brustman			wikipedia+szachypolskie
+polblitzw	1982	1982	1982	Katowice	Agnieszka Brustman	Hanna Ereńska-Radzewska			wikipedia+szachypolskie
+polblitzw	1981	1981	1981	Bydgoszcz	Hanna Ereńska-Radzewska	Grażyna Szmacińska			wikipedia+szachypolskie
+polblitzw	1980	1980	1980	Kalisz	Hanna Ereńska-Radzewska	Grażyna Szmacińska			wikipedia+szachypolskie
+polblitzw	1979	1979	1979	Kalisz	Hanna Ereńska-Radzewska	Hanna Jagodzińska			wikipedia+szachypolskie
+polblitzw	1978	1978	1978	Piotrków Trybunalski	Hanna Ereńska-Radzewska	Bożena Sikora-Giżyńska			wikipedia+szachypolskie
+polblitzw	1972	1972	1972	Lubliniec	Lucyna Krawcewicz	Ewa Nagrocka			wikipedia+szachypolskie
+czerap	2026	2026-07-22	2026-07-23	Pardubice	Jan Vykouk	Vlastimil Babula		Title for the best Czech player in an open event, 4th overall	sachy.cz+one-source
+czerap	2025	2025-07-23	2025-07-24	Pardubice	Jakub Půlpán	Vojtěch Zwardoň		Title for the best Czech player in an open event, 4th overall	wikipedia+chess-results+sachy.cz
+czerap	2024	2024-07-17	2024-07-18	Pardubice	David Navara	Jakub Půlpán		Title for the best Czech player in an open event, 2nd overall	wikipedia+federation+chess-results
+czerap	2023	2023-07-19	2023-07-20	Pardubice	Jan Vykouk	Jakub Půlpán		Title for the best Czech player in an open event, 4th overall	wikipedia+federation+nss.cz
+czerap	2022	2022-07-20	2022-07-21	Pardubice	Vojtech Plat	Vlastimil Babula		Title for the best Czech player in an open event, 4th overall	wikipedia+sachy.cz
+czerap	2021	2021-07-21	2021-07-22	Pardubice	Jan Vykouk	Vlastimil Babula		Title for the best Czech player in an open event, 2nd overall	wikipedia+chess-results
+czerap	2020	2020-07-22	2020-07-23	Pardubice	Vlastimil Babula	Jakub Půlpán		Title for the best Czech player in an open event, 2nd overall	wikipedia+federation
+czerap	2019	2019-07-17	2019-07-18	Pardubice	Martin Červený	Jiří Jirka		Title for the best Czech player in an open event, 5th overall	wikipedia+federation
+czerap	2018	2018-07-18	2018-07-19	Pardubice	Jiri Stocek	Vojtěch Plát		Title for the best Czech player in an open event, 5th overall	wikipedia+federation
+czerap	2017	2017-07-19	2017-07-20	Pardubice	Vojtech Plat	Pavel Zpěvák		Title for the best Czech player in an open event, 7th overall	wikipedia+one-source
+czerap	2016	2016	2016	Pardubice	Štěpán Žilka	Robert Cvek		Title for the best Czech player in an open event, 10th overall	wikipedia+chess-results
+czerap	2015	2015	2015	Pardubice	Vojtech Plat	Viktor Láznička		Title for the best Czech player in an open event, 5th overall	wikipedia+chess-results
+czerap	2014	2014	2014	Pardubice	David Navara	Martin Petr		Title for the best Czech player in an open event, 6th overall	wikipedia+czech television
+czerap	2013	2013	2013	Pardubice	David Navara	Vojtěch Plát		Title for the best Czech player in an open event, 7th overall	wikipedia+czech television
+czerap	2012	2012	2012	Pardubice	David Navara	Vojtěch Zwardoň		Title for the best Czech player in an open event, 6th overall	wikipedia+one-source
+czerap	2011	2011	2011	Pardubice	David Navara	Viktor Láznička			wikipedia+one-source
+czerap	2010	2010	2010	Pardubice	Vlastimil Babula	Jiří Štoček		Title for the best Czech player in an open event, 4th overall	wikipedia+one-source
+czerap	2009	2009-07-22	2009-07-23	Pardubice	David Navara	Vlastimil Babula		Title for the best Czech player in an open event, 2nd overall	wikipedia+federation
+czerap	2008	2008-07-16	2008-07-17	Pardubice	Jiri Stocek	David Navara		Title for the best Czech player in an open event, 6th overall	wikipedia+federation
+czerap	2007	2007-07-18	2007-07-19	Pardubice	Viktor Laznicka	Vlastimil Babula		Title for the best Czech player in an open event, 3rd overall	wikipedia+federation
+czerap	2006	2006-07-19	2006-07-20	Pardubice	Jan Votava	Vlastimil Babula		Title for the best Czech player in an open event, 7th overall	wikipedia+federation
+czerap	2005	2005-07-20	2005-07-21	Pardubice	Jiri Stocek	Tomáš Polák			wikipedia+federation
+czerap	2004	2004-07-21	2004-07-22	Pardubice	David Navara	Marek Vokáč			wikipedia+federation
+czerap	2003	2003-07-16	2003-07-17	Pardubice	Jan Votava	Pavel Blatný		Title for the best Czech player in an open event, 3rd overall	wikipedia+federation
+czerap	2002	2002	2002	Pardubice	Jiri Stocek	Pavel Blatný		Title for the best Czech player in an open event, 6th overall	wikipedia+federation
+czerap	2001	2001	2001	Pardubice	Vlastimil Babula	Jiří Štoček			wikipedia+federation
+czerap	2000	2000	2000	Pardubice	Sergei Movsesian	Marek Vokáč			wikipedia+federation
+czerapw	2026	2026-05-23	2026-05-23	Světlá nad Sázavou	Nataša Richterová	Kristýna Novosadová			federation+sachy.cz
+czerapw	2025	2025	2025	Světlá nad Sázavou	Julia Movsesian	Karolína Pilsová		Karolína Pilsová had the same points, Julia Movsesian won on tie-break	wikipedia+chess-results
+czerapw	2024	2024	2024		Karolína Pilsová	Nataša Richterová			wikipedia+chess-results
+czerapw	2023	2023	2023		Tereza Rodshtein	Julia Movsesian			wikipedia+chess-results
+czerapw	2022	2022	2022	Česká Třebová	Olga Sikorová	Nataša Richterová			wikipedia+federation
+czerapw	2021	2021	2021		Kristýna Novosadová	Nataša Richterová			wikipedia+club page
+czerapw	2020	2020	2020	Znojmo	Nela Pýchová	Michaela Svobodová		Michaela Svobodová and Kristýna Novosadová had the same points, Nela Pýchová won on tie-break	wikipedia+federation
+czerapw	2019	2019	2019	Znojmo	Kristýna Novosadová			Title for the best Czech player in an open event, Julia Movsesian won the event on tie-break	wikipedia+federation
+czerapw	2018	2018-04-21	2018-04-22	Znojmo	Joanna Worek				wikipedia+federation+nss.cz
+czerapw	2017	2017-05-13	2017-05-14	Znojmo	Joanna Worek				wikipedia+federation
+czerapw	2016	2016	2016	Znojmo	Martina Fusková	Olga Sikorová		Title for the best Czech player in an open event, 2nd overall	wikipedia+chess-results
+czerapw	2015	2015-05-01	2015-05-02	Znojmo	Olga Sikorová	Martina Marečková			wikipedia+chess-results
+czerapw	2014	2014-05-10	2014-05-11	Znojmo	Olga Sikorová	Magdaléna Miturová			wikipedia+chess-results
+czerapw	2013	2013-04-27	2013-04-28	Znojmo	Olga Sikorová	Nataša Richterová		Title for the best Czech player in an open event, 3rd overall	wikipedia+chess-results
+czerapw	2012	2012-04-28	2012-04-29	Znojmo	Eva Kulovaná	Olga Sikorová		Title for the best Czech player in an open event, 2nd overall	wikipedia+chess-results
+czerapw	2011	2011-04-09	2011-04-10	Znojmo	Eliška Richtrová	Martina Marečková		Title for the best Czech player in an open event, 2nd overall	wikipedia+federation
+czerapw	2010	2010-04-24	2010-04-25	Znojmo	Olga Sikorová	Martina Kořenová			wikipedia+federation
+czerapw	2009	2009-05-10	2009-05-11	Znojmo	Jana Jacková	Olga Sikorová			wikipedia+federation
+czerapw	2008	2008-05-10	2008-05-11	Znojmo	Eva Kulovaná	Štěpánka Schirmbeck		Title for the best Czech player in an open event, 4th overall	wikipedia+federation
+czerapw	2007	2007-05-05	2007-05-06	Znojmo	Olga Sikorová	Jana Jacková		Title for the best Czech player in an open event, 2nd overall	wikipedia+federation
+czerapw	2006	2006-05-13	2006-05-14	Znojmo	Eliška Richtrová			Title for the best Czech player in an open event, 8th overall	wikipedia+federation
+czerapw	2005	2005-05-14	2005-05-15	Znojmo	Olga Sikorová	Petra Blažková			wikipedia+federation
+czerapw	2004	2004-05-15	2004-05-16	Znojmo	Olga Sikorová	Věra Medunová		Title for the best Czech player in an open event, 3rd overall	wikipedia+federation
+czerapw	2003	2003-05-10	2003-05-11	Znojmo	Olga Sikorová	Anna Bálková			wikipedia+federation
+czerapw	2002	2002	2002	Znojmo	Petra Krupková	Silvie Orságová			wikipedia+federation
+czerapw	2001	2001	2001	Znojmo	Olga Sikorová	Petra Blažková			wikipedia+federation
+czeblitz	2026	2026-12-19	2026-12-19	Pardubice	Taron Shagbazyan	Piotr Piesik			federation+nss.cz
+czeblitz	2025	2025-12-20	2025-12-20	Pardubice	Jakub Půlpán	Václav Finěk			federation+nss.cz
+czeblitz	2024	2024-12-21	2024-12-21	Brno	Peter Michalik	Jakub Půlpán			wikipedia+federation
+czeblitz	2023	2023-12-09	2023-12-09	Pardubice	David Navara	Tomáš Polák			wikipedia+federation
+czeblitz	2022	2022-12-17	2022-12-17	Prague	Vojtech Plat	Thai Dai Van Nguyen			wikipedia+federation
+czeblitz	2021	2021-12-11	2021-12-11	Brno	Peter Michalik	David Navara			wikipedia+federation
+czeblitz	2020	2020-04-25	2020-04-25		Alexey Kislinsky	David Navara		Played online on Chess.com, the regular championship was not held. David Navara and Epaminondas Kourousis had the same points, Alexey Kislinsky won on tie-break	wikipedia+federation+sachy.cz
+czeblitz	2019	2019	2019	Prague	David Navara	Viktor Láznička			wikipedia+federation
+czeblitz	2018	2018-12-22	2018-12-22	Prague	Viktor Laznicka	Vlastimil Babula			wikipedia+federation
+czeblitz	2017	2017-12-30	2017-12-30	Prague	Miloš Jirovský	Peter Michalík			wikipedia+federation
+czeblitz	2016	2016-12-17	2016-12-17	Prague	Viktor Laznicka	Zbyněk Hráček			wikipedia+nss.cz
+czeblitz	2015	2015-12-19	2015-12-19	Prague	Vojtech Plat	Viktor Láznička		Decided by a play-off final	wikipedia+regional bulletin
+czeblitz	2014	2014-12-13	2014-12-13	Brno	David Navara	Viktor Láznička		Decided by a play-off final	wikipedia+nss.cz
+czeblitz	2013	2013-12-21	2013-12-21	Brno	David Navara	Vlastimil Babula		Decided by a play-off final	wikipedia+federation
+czeblitz	2012	2012-12-15	2012-12-15	Prague	Vojtech Plat	Viktor Láznička		Decided by a play-off final	wikipedia+federation
+czeblitz	2011	2011-12-17	2011-12-17	Prague	Viktor Laznicka	Tomáš Polák		Decided by a play-off final	wikipedia+federation
+czeblitz	2010	2010-12-18	2010-12-18	Prague	David Navara	Miloš Jirovský		Decided by a play-off final	wikipedia+federation
+czeblitz	2009	2009-12-19	2009-12-19	Prague	Miloš Jirovský	David Navara		Decided by a play-off final	wikipedia+nss.cz
+czeblitz	2008	2008-12-20	2008-12-20	Prague	David Navara	Miloš Jirovský		Decided by a play-off final	wikipedia+federation
+czeblitz	2007	2007-12-15	2007-12-15	Prague	David Navara	Eduard Meduna		Decided by a play-off final	wikipedia+federation
+czeblitz	2006	2006-12-09	2006-12-09	Prague	Tomáš Polák	Radek Kalod		Decided by a play-off final	wikipedia+federation
+czeblitz	2005	2005-09-18	2005-09-18	Prague	David Navara	Miloš Jirovský		Decided by a play-off final	wikipedia+federation
+czeblitz	2004	2004-12-18	2004-12-18	Prague	David Navara	Petr Hába		Decided by a play-off final	wikipedia+federation
+czeblitz	2003	2003-12-20	2003-12-20	Prague	David Navara	Petr Hába		Decided by a play-off final	wikipedia+federation
+czeblitzw	2026	2026-12-19	2026-12-19	Pardubice	Tereza Rodshtein	Olga Sikorová			federation+nss.cz
+czeblitzw	2025	2025-12-20	2025-12-20	Pardubice	Martina Marečková	Kristýna Petrová			wikipedia+federation
+czeblitzw	2024	2024-12-21	2024-12-21	Brno	Olga Sikorová	Tereza Rodshtein			wikipedia+federation
+czeblitzw	2023	2023-12-09	2023-12-09	Pardubice	Tereza Rodshtein	Nataša Richterová			federation+kssv.cz
+czeblitzw	2022	2022-12-17	2022-12-17	Prague	Julia Movsesian	Nataša Richterová			wikipedia+federation
+czeblitzw	2021	2021-12-11	2021-12-11	Brno	Olga Sikorová				wikipedia+federation
+czeblitzw	2019	2019	2019	Prague	Karolína Pilsová	Olga Sikorová		Played as Karolína Olšarová. Olga Sikorová had the same points, Karolína Pilsová won on tie-break	wikipedia+federation
+czeblitzw	2018	2018-12-22	2018-12-22	Prague	Joanna Worek	Olga Sikorová			wikipedia+federation
+czeblitzw	2017	2017-12-30	2017-12-30	Prague	Olga Sikorová				wikipedia+federation
+czeblitzw	2016	2016-12-17	2016-12-17	Prague	Joanna Worek	Kristýna Petrová			wikipedia+nss.cz
+czeblitzw	2015	2015-12-19	2015-12-19	Prague	Karolína Pilsová	Eva Kulovaná		Played as Karolína Olšarová. Decided by a play-off final	wikipedia+regional bulletin
+czeblitzw	2014	2014-12-13	2014-12-13	Brno	Tereza Rodshtein	Olga Sikorová		Played as Tereza Olšarová. Decided by a play-off final	wikipedia+nss.cz
+czeblitzw	2013	2013-12-21	2013-12-21	Brno	Martina Marečková	Eliška Richtrová		Decided by a play-off final	wikipedia+federation
+czeblitzw	2012	2012-12-15	2012-12-15	Prague	Tereza Rodshtein	Eva Kulovaná		Played as Tereza Olšarová. Decided by a play-off final	wikipedia+federation
+czeblitzw	2011	2011-12-17	2011-12-17	Prague	Tereza Rodshtein	Martina Marečková		Played as Tereza Olšarová. Decided by a play-off final	wikipedia+federation
+czeblitzw	2010	2010-12-18	2010-12-18	Prague	Olga Sikorová	Kateřina Němcová		Decided by a play-off final	wikipedia+federation
+czeblitzw	2009	2009-12-19	2009-12-19	Prague	Kateřina Němcová	Olga Sikorová		Decided by a play-off final	wikipedia+nss.cz
+czeblitzw	2008	2008-12-20	2008-12-20	Prague	Eva Kulovaná	Olga Sikorová		Decided by a play-off final	wikipedia+federation
+czeblitzw	2007	2007-12-15	2007-12-15	Prague	Eva Kulovaná	Kateřina Němcová		Decided by a play-off final	wikipedia+federation
+czeblitzw	2006	2006-12-09	2006-12-09	Prague	Jana Jacková	Kateřina Němcová		Decided by a play-off final	wikipedia+federation
+czeblitzw	2005	2005-09-18	2005-09-18	Prague	Olga Sikorová	Jana Jacková		Played in one event with the men, best placed woman	wikipedia+federation
+czeblitzw	2004	2004-12-18	2004-12-18	Prague	Petra Blažková	Soňa Pertlová		Played in one event with the men, best placed woman	wikipedia+federation
+czeblitzw	2003	2003-12-20	2003-12-20	Prague	Olga Sikorová	Jana Jacková		Played in one event with the men, best placed woman	wikipedia+federation
+asiannc	2026	2026-11-10	2026-11-17	Abu Dhabi	team:Russia	team:India			chessbase india+federation
+asiannc	2018	2018-07-26	2018-08-04	Hamadan	team:Iran	team:India			wikipedia+chessbase
+asiannc	2016	2016	2016	Abu Dhabi	team:India	team:China			wikipedia+olimpbase
+asiannc	2014	2014	2014	Tabriz	team:China	team:India			wikipedia+olimpbase
+asiannc	2012	2012	2012	Zaozhuang	team:China	team:India			wikipedia+olimpbase
+asiannc	2009	2009	2009	Kolkata	team:India	team:Vietnam			wikipedia+olimpbase
+asiannc	2008	2008	2008	Visakhapatnam	team:China	team:India			wikipedia+olimpbase
+asiannc	2005	2005	2005	Isfahan	team:India	team:Vietnam			wikipedia+olimpbase
+asiannc	2003	2003	2003	Jodhpur	team:China	team:India			wikipedia+olimpbase
+asiannc	1999	1999	1999	Shenyang	team:Uzbekistan	team:Kazakhstan			wikipedia+olimpbase
+asiannc	1995	1995	1995	Singapore	team:Philippines	team:China			wikipedia+olimpbase
+asiannc	1993	1993	1993	Kuala Lumpur	team:Kazakhstan	team:Uzbekistan			wikipedia+olimpbase
+asiannc	1991	1991	1991	Penang	team:China	team:Philippines			wikipedia+olimpbase
+asiannc	1989	1989	1989	Genting Highlands	team:China	team:Indonesia			wikipedia+olimpbase
+asiannc	1987	1987	1987	Singapore	team:China	team:Indonesia			wikipedia+olimpbase
+asiannc	1986	1986	1986	Dubai	team:Philippines	team:India			wikipedia+olimpbase
+asiannc	1983	1983	1983	New Delhi	team:China	team:Philippines			wikipedia+olimpbase
+asiannc	1981	1981	1981	Hangzhou	team:Philippines	team:China			wikipedia+olimpbase
+asiannc	1979	1979	1979	Singapore	team:Philippines	team:China			wikipedia+olimpbase
+asiannc	1977	1977	1977	Auckland	team:Philippines	team:China			wikipedia+olimpbase
+asiannc	1974	1974	1974	Penang	team:Philippines	team:Australia			wikipedia+olimpbase
+asianncw	2026	2026-11-10	2026-11-17	Abu Dhabi	team:Russia	team:China			chessbase india+federation
+asianncw	2018	2018-07-26	2018-08-04	Hamadan	team:China	team:Vietnam			wikipedia+chessbase
+asianncw	2016	2016	2016	Abu Dhabi	team:China	team:Uzbekistan			wikipedia+olimpbase
+asianncw	2014	2014	2014	Tabriz	team:China	team:India			wikipedia+olimpbase
+asianncw	2012	2012	2012	Zaozhuang	team:China	team:India			wikipedia+olimpbase
+asianncw	2009	2009	2009	Kolkata	team:Vietnam	team:India			wikipedia+olimpbase
+asianncw	2008	2008	2008	Visakhapatnam	team:China	team:India			wikipedia+olimpbase
+asianncw	2005	2005	2005	Isfahan	team:Vietnam	team:India			wikipedia+olimpbase
+asianncw	2003	2003	2003	Jodhpur	team:China	team:Vietnam			wikipedia+olimpbase
+asianncw	1999	1999	1999	Shenyang	team:China			China's second team was second	wikipedia+olimpbase
+asianncw	1995	1995	1995	Singapore	team:China	team:Vietnam			wikipedia+olimpbase
+naopen	2025	2025-12-26	2025-12-30	Las Vegas	Abdimalik Abdisalimov; Ehsan Ghaem Maghami; Koustav Chatterjee; Eytan Rozen; Mukhammadali Abdurakhmonov; Amilal Munkhdalai; Aditya Samant; Alexander Katz; Jianchao Zhou; Santiago Avila Pavas			Ten players shared first place and split the prize equally	organiser+twic
+naopen	2024	2024-12-26	2024-12-30	Las Vegas	Brian Escalante				organiser+twic
+naopen	2023	2023-12-26	2023-12-30	Las Vegas	Grigoriy Oparin				organiser+twic
+naopen	2022	2022-12-26	2022-12-30	Las Vegas	Jason Wang				organiser+twic
+naopen	2021	2021-12-26	2021-12-29	Las Vegas	Awonder Liang; Vladimir Akopian				organiser+twic
+naopen	2019	2019-12-26	2019-12-30	Las Vegas	Hovhannes Gabuzyan; Zviad Izoria			Shared first place, Hovhannes Gabuzyan had the better tie-break and took the bonus	organiser+twic+chessbase
+naopen	2018	2018-12-26	2018-12-30	Las Vegas	Bai Jinshi				organiser+twic
+naopen	2017	2017-12-26	2017-12-30	Las Vegas	Robert Hess; Samuel Sevian; Ruifeng Li; Dionisio Aldama; S. Arun Prasad			Five players shared first place, Robert Hess had the best tie-break and took the bonus	organiser+twic
+naopen	2016	2016-12-26	2016-12-30	Las Vegas	Joshua Friedel; Ruifeng Li; Tamaz Gelashvili			Shared first place, Joshua Friedel is listed first by the organiser	organiser+twic
+naopen	2015	2015-12-26	2015-12-30	Las Vegas	Aleksey Dreev; Gata Kamsky; Eylon Nakar			Shared first place, Alexey Dreev had the best tie-break	organiser+twic
+naopen	2014	2014-12-26	2014-12-30	Las Vegas	Wesley So				organiser+twic
+naopen	2013	2013-12-26	2013-12-30	Las Vegas	Giorgi Kacheishvili; Wei Yi; Sergey Erenburg; Timur Gareyev; Aleksandr Shimanov; Varuzhan Akobian; Aleksandr Lenderman; Chen Wang			Eight players shared first place, Giorgi Kacheishvili had the best tie-break and took the bonus	twic+one-source
+naopen	2012	2012-12-26	2012-12-30	Las Vegas	Timur Gareyev	John Daniel Bryant			twic+chessbase
+naopen	2011	2011-12-26	2011-12-29	Las Vegas	Francisco Vallejo Pons				twic+chessblog
+naopen	2010	2010-12-26	2010-12-29	Las Vegas	Giorgi Kacheishvili; Jiri Stocek			Shared first place, Giorgi Kacheishvili had the better tie-break	twic+chess.com
+naopen	2009	2009-12-26	2009-12-29	Las Vegas	Varuzhan Akobian; Alexander Shabalov; Victor Mikhalevski; Joshua Friedel; Alex Yermolinsky			Five players shared first place, Varuzhan Akobian had the best tie-break and took the bonus	twic+one-source
+naopen	2008	2008-12-26	2008-12-29	Las Vegas	Giorgi Kacheishvili				twic+chessdrum
+naopen	2007	2007-12-26	2007-12-29	Las Vegas	Hikaru Nakamura; David Pruess				us chess crosstable+twic
+naopen	2006	2006-12-26	2006-12-29	Las Vegas	Hikaru Nakamura				us chess crosstable+twic
+naopen	2005	2005-12-26	2005-12-29	Las Vegas	Hikaru Nakamura				organiser+chesslodge
+naopen	2004	2004	2004	Las Vegas	Alexander Moiseenko; Varuzhan Akobian; Kamil Mitoń; Gregory Serper				organiser+chessbase
+naopen	2003	2003-12-26	2003-12-29	Las Vegas	Alexander Shabalov				organiser+twic
+naopen	2002	2002	2002	Las Vegas	Ildar Ibragimov; Nikola Mitkov				organiser+twic
+naopen	2001	2001-12-26	2001-12-29	Las Vegas	Alexander Onischuk; Gregory Kaidanov				organiser+twic
+naopen	2000	2000-12-26	2000-12-29	Las Vegas	Alexander Shabalov; Utut Adianto; Nikolay Andrianov				organiser+twic
+amopen	2026	2026	2026-11-29	Garden Grove	Enrico Sevillano	Tsegmed Batchuluun			scc federation+chesstopics
+amopen	2025	2025-11-24	2025-11-30	Garden Grove	Arman Mikaelyan				organiser+twic
+amopen	2024	2024	2024		Tsegmed Batchuluun; John Daniel Bryant				organiser+scc federation
+amopen	2023	2023	2023		Arman Mikaelyan; Ehsan Ghaem Maghami; John Daniel Bryant			The organiser page shows this 58th edition with the wrong year 2026	organiser+scc federation
+amopen	2022	2022	2022		John Daniel Bryant				organiser+scc federation
+amopen	2021	2021	2021		Melikset Khachiyan; Ashritha Eswaran				organiser+scc federation
+amopen	2019	2019	2019		Cameron Wheeler; Justin Sarkar				organiser+scc federation
+amopen	2018	2018	2018		John Daniel Bryant; Danial Asaria				organiser+scc federation
+amopen	2017	2017	2017		Vladimir Belous				organiser+scc federation
+amopen	2016	2016	2016		Timur Gareyev; John Daniel Bryant				organiser+scc federation
+amopen	2015	2015	2015		Varuzhan Akobian; Dionisio Aldama				organiser+scc federation
+amopen	2014	2014	2014		Timur Gareyev				organiser+scc federation
+amopen	2013	2013	2013		Timur Gareyev; Mackenzie Molner				organiser+scc federation
+amopen	2012	2012	2012		Melikset Khachiyan				organiser+scc federation
+amopen	2011	2011	2011		Varuzhan Akobian				organiser+scc federation
+amopen	2010	2010	2010		Joshua Friedel; Enrico Sevillano; Melikset Khachiyan				organiser+scc federation
+amopen	2009	2009	2009		Melikset Khachiyan; Andranik Matikozian; Julian Landaw				organiser+scc federation
+amopen	2008	2008	2008		Melikset Khachiyan				organiser+scc federation
+amopen	2007	2007	2007		Alex Yermolinsky				organiser+scc federation
+amopen	2006	2006	2006		Melikset Khachiyan; David Pruess				organiser+scc federation
+amopen	2005	2005	2005		Vladimir Mezentsev				organiser+scc federation
+amopen	2004	2004	2004		Melikset Khachiyan				organiser+scc federation
+amopen	2003	2003	2003		Suat Atalik; Varuzhan Akobian; Pavel Blatný				organiser+scc federation
+amopen	2002	2002	2002		Yury Shulman; Pavel Blatný				organiser+scc federation
+amopen	2001	2001	2001		Melikset Khachiyan				organiser+scc federation
+amopen	2000	2000	2000		Andranik Matikozian				organiser+scc federation
+amopen	1999	1999	1999		Eduard Gufeld				organiser+scc federation
+amopen	1998	1998	1998		Pavel Blatný; Cyrus Lakdawala				organiser+scc federation
+amopen	1997	1997	1997		Alexander Goldin; Walter Browne; Igor Ivanov				organiser+scc federation
+amopen	1996	1996	1996		Alex Yermolinsky				organiser+scc federation
+amopen	1995	1995	1995		Igor Ivanov				organiser+scc federation
+amopen	1994	1994	1994		Dmitry Gurevich				organiser+scc federation
+amopen	1993	1993	1993		Loek van Wely				organiser+scc federation
+amopen	1992	1992	1992		David Strauss; Jeremy Silman; Cris Ramayrat; Anthony Saidy				organiser+scc federation
+amopen	1991	1991	1991		Joel Benjamin				organiser+scc federation
+amopen	1990	1990	1990		Walter Browne; Igor Ivanov				organiser+scc federation
+amopen	1989	1989	1989		Gata Kamsky; Larry Christiansen; Maxim Dlugy; Walter Browne; Nick de Firmian				organiser+scc federation+one-source
+amopen	1988	1988	1988		Jack Peters				organiser+scc federation+one-source
+amopen	1987	1987	1987		Yasser Seirawan				organiser+scc federation+one-source
+amopen	1986	1986	1986		Lev Alburt; Walter Browne; Boris Gulko				organiser+scc federation+one-source
+amopen	1985	1985	1985		Yasser Seirawan; Igor Ivanov; David Strauss				organiser+scc federation+one-source
+amopen	1984	1984	1984		Jack Peters; Igor Ivanov				organiser+scc federation+one-source
+amopen	1983	1983	1983		Larry Christiansen; David Strauss; Nikolay Minev				organiser+scc federation+one-source
+amopen	1982	1982	1982		Jack Peters; James Tarjan; Ian Rogers				organiser+scc federation+wikipedia
+amopen	1981	1981	1981		Nick de Firmian; John Watson				organiser+scc federation+one-source
+amopen	1980	1980	1980		Walter Browne; John Grefe; David Strauss				organiser+scc federation+one-source
+amopen	1979	1979	1979		Perry Youngworth				organiser+scc federation+one-source
+amopen	1978	1978	1978		David Strauss; Paul Whitehead				organiser+scc federation+one-source
+amopen	1977	1977	1977		Jack Peters; Cicero Braga				organiser+scc federation+one-source
+amopen	1976	1976	1976		Yasser Seirawan; John Pike; Walter Browne				organiser+scc federation+one-source
+amopen	1975	1975	1975		Kim Commons; David Strauss				organiser+scc federation+one-source
+amopen	1974	1974	1974		Peter Biyiasas; Kim Commons				organiser+scc federation+billwall
+amopen	1973	1973	1973		James Tarjan				organiser+scc federation+billwall
+amopen	1972	1972	1972		Larry Remlinger				organiser+scc federation+billwall
+amopen	1971	1971	1971		Carl Pilnick			Larry Evans, Walter Browne, Ross Stoutenborough and David Strauss had the same points, Carl Pilnick won on tie-break	organiser+billwall+scc federation
+amopen	1970	1970	1970		Robert Byrne				organiser+scc federation+billwall
+amopen	1969	1969	1969		Ray Martin				organiser+billwall+club history
+amopen	1968	1968	1968		James Lazos				organiser+scc federation+billwall
+amopen	1967	1967	1967		Anthony Saidy				organiser+scc federation+billwall
+amopen	1966	1966	1966		Larry Kaufman			Robion Kirby had the same points, Larry Kaufman won on tie-break	organiser+billwall+scc federation
+amopen	1965	1965	1965		Pal Benko				organiser+scc federation+billwall+club history
+marshall	2026	2026	2026-12-06	New York	Mykola Bortnyk			Jianchao Zhou and Viktor Matviishen had the same points, Mykola Bortnyk won the blitz play-off	organiser+own
+marshall	2025	2025	2025	New York	Mykola Bortnyk	Jianchao Zhou		Jianchao Zhou had the same points, Mykola Bortnyk is the club champion	organiser+chess-results
+marshall	2024	2024-12-12	2024-12-15	New York	Mykola Bortnyk	Andrew Tang		Andrew Tang had the same points, Mykola Bortnyk won the blitz play-off	organiser+twic
+marshall	2023	2023	2023	New York	Mykola Bortnyk				organiser+own
+marshall	2022	2022	2022	New York	Zachary Tanenbaum	Djurabek Khamrakulov			organiser+one-source
+marshall	2021	2021-12-10	2021-12-19	New York	Brandon Jacobson	Djurabek Khamrakulov			organiser+one-source
+marshall	2019	2019	2019	New York	Djurabek Khamrakulov			Hans Niemann and Mark Paragua had the same points, Djurabek Khamrakulov won the blitz play-off	organiser+one-source
+marshall	2018	2018	2018	New York	Sergei Azarov				organiser+one-source
+marshall	2017	2017	2017	New York	Nicolas Checa			Nicolas Checa won a blitz play-off against Sergei Azarov	organiser+one-source
+marshall	2016	2016	2016	New York	Yaroslav Zherebukh				organiser+one-source
+marshall	2015	2015-12-11	2015-12-19	New York	Gata Kamsky; Zviad Izoria				organiser+twic
+marshall	2014	2014	2014	New York	Gata Kamsky; Mark Paragua				organiser+empire chess+jim west
+marshall	2013	2013	2013	New York	Aleksandr Lenderman				organiser+billwall+jim west
+marshall	2012	2012	2012	New York	Michael Rohde; Justin Sarkar				organiser+billwall+jim west
+marshall	2011	2011	2011	New York	Mikheil Kekelidze				organiser+billwall+jim west
+marshall	2010	2010-10-29	2010-11-07	New York	Mark Paragua; Sergey Kudrin				organiser+jim west+metrolirot
+marshall	2009	2009	2009	New York	Aleksandr Lenderman				organiser+billwall+jim west
+marshall	2008	2008	2008	New York	Zviad Izoria; Giorgi Kacheishvili				organiser+billwall+jim west
+marshall	2007	2007	2007	New York	Jaan Ehlvest				organiser+billwall+twic
+marshall	2006	2006-12-01	2006-12-10	New York	Jaan Ehlvest				organiser+billwall+twic+chessbase
+marshall	2005	2005-12-09	2005-12-18	New York	Leonid Yudasin				organiser+billwall+twic
+marshall	2004	2004-12-11	2004-12-19	New York	Jaan Ehlvest				organiser+billwall+twic
+marshall	2003	2003-12-07	2003-12-15	New York	Jaan Ehlvest				organiser+billwall+twic
+marshall	2002	2002	2002	New York	Igor Novikov				organiser+billwall+chessbase
+marshall	2001	2001	2001	New York	Yury Lapshun				organiser+billwall+one-source
+marshall	2000	2000	2000	New York	Yury Lapshun				organiser+billwall+one-source
+marshall	1999	1999	1999	New York	Dmitry Schneider				organiser+billwall+one-source
+marshall	1996	1996	1996	New York	Joshua Waitzkin				organiser+billwall+one-source
+marshall	1995	1995	1995	New York	Joshua Waitzkin				organiser+billwall+one-source
+marshall	1994	1994	1994	New York	Michael Rohde				organiser+billwall+one-source
+marshall	1993	1993	1993	New York	Maurice Ashley				organiser+billwall+one-source
+marshall	1992	1992	1992	New York	John Fedorowicz; Gennady Sagalchik				organiser+billwall+one-source
+marshall	1991	1991	1991	New York	Roman Dzindzichashvili				organiser+billwall+one-source
+marshall	1990	1990	1990	New York	Michael Rohde				organiser+billwall+one-source
+marshall	1989	1989	1989	New York	Robert Sulman				organiser+billwall+one-source
+marshall	1988	1988	1988	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1987	1987	1987	New York	Jay Bonin				organiser+billwall+one-source
+marshall	1986	1986	1986	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1985	1985	1985	New York	Leslie Braun; Charles Weldon				organiser+billwall+one-source
+marshall	1984	1984	1984	New York	Jay Bonin				organiser+billwall+one-source
+marshall	1983	1983	1983	New York	Jerry Simon				organiser+billwall+one-source
+marshall	1982	1982	1982	New York	Leslie Braun				organiser+billwall+one-source
+marshall	1981	1981	1981	New York	Mitchell Saltzberg				organiser+billwall+one-source
+marshall	1980	1980	1980	New York	Leslie Braun				organiser+billwall+one-source
+marshall	1979	1979	1979	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1978	1978	1978	New York	Brian Hulse				organiser+billwall+jim west
+marshall	1977	1977	1977	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1976	1976	1976	New York	Joseph Tamargo				organiser+billwall+anusha.com
+marshall	1975	1975	1975	New York	Sal Matera				organiser+billwall+one-source
+marshall	1974	1974	1974	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1973	1973	1973	New York	Sal Matera				organiser+billwall+one-source
+marshall	1972	1972	1972	New York	George Kane				organiser+billwall+one-source
+marshall	1971	1971	1971	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1970	1970	1970	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1969	1969	1969	New York	Andrew Soltis				organiser+billwall+one-source
+marshall	1968	1968	1968	New York	Marc Yoffie				organiser+billwall+one-source
+marshall	1967	1967	1967	New York	Andrew Soltis				organiser+billwall
+marshall	1966	1966	1966	New York	Paul Robey			Won a play-off against Walter Browne	organiser+billwall
+marshall	1965	1965	1965	New York	Herbert Seidman				organiser+billwall
+marshall	1964	1964	1964	New York	Shelby Lyman				organiser+billwall
+marshall	1963	1963	1963	New York	Karl Burger				organiser+billwall
+marshall	1962	1962	1962	New York	Raymond Weinstein				organiser+billwall
+marshall	1961	1961	1961	New York	Raymond Weinstein				organiser+billwall
+marshall	1960	1960	1960	New York	Raymond Weinstein; James Sherwin				organiser+billwall
+marshall	1959	1959	1959	New York	Nicholas Bakos				organiser+billwall
+marshall	1958	1958	1958	New York	Sidney Bernstein				organiser+billwall
+marshall	1957	1957	1957	New York	Sidney Bernstein				organiser+billwall
+marshall	1956	1956	1956	New York	Herbert Seidman				organiser+billwall
+marshall	1955	1955	1955	New York	William Lombardy; Frank Howard				organiser+billwall
+marshall	1954	1954	1954	New York	John W. Collins				organiser+billwall
+marshall	1953	1953	1953	New York	Carl Pilnick; Anthony Santasiere				organiser+billwall
+marshall	1952	1952	1952	New York	Eliot Hearst				organiser+billwall
+marshall	1951	1951	1951	New York	Milton Hanauer				organiser+billwall
+marshall	1950	1950	1950	New York	Larry Evans				organiser+billwall
+marshall	1949	1949	1949	New York	Larry Evans				organiser+billwall
+marshall	1948	1948	1948	New York	Larry Evans				organiser+billwall
+marshall	1947	1947	1947	New York	Rodrigo Flores				organiser+billwall
+marshall	1945	1945	1945	New York	Herbert Seidman				organiser+billwall
+marshall	1944	1944	1944	New York	Herbert Seidman				organiser+billwall
+marshall	1943	1943	1943	New York	Anthony Santasiere				organiser+billwall
+marshall	1942	1942	1942	New York	Herbert Seidman				organiser+billwall
+marshall	1941	1941	1941	New York	Reuben Fine				organiser+billwall
+marshall	1940	1940	1940	New York	Reuben Fine				organiser+billwall
+marshall	1939	1939	1939	New York	Sidney Bernstein; Milton Hanauer				organiser+billwall
+marshall	1938	1938	1938	New York	Frank Marshall; David Polland				organiser+billwall
+marshall	1937	1937	1937	New York	Frank Marshall				organiser+billwall
+marshall	1936	1936	1936	New York	Anthony Santasiere				organiser+billwall
+marshall	1935	1935	1935	New York	Fred Reinfeld				organiser+billwall
+marshall	1934	1934	1934	New York	Reuben Fine				organiser+billwall
+marshall	1933	1933	1933	New York	Reuben Fine				organiser+billwall
+marshall	1932	1932	1932	New York	Reuben Fine				organiser+billwall
+marshall	1930	1930	1930	New York	Arthur Dake				organiser+billwall
+marshall	1929	1929	1929	New York	Rudolph Smirka			Sidney Bernstein lost the play-off	organiser+billwall
+marshall	1928	1928	1928	New York	Horace Ransom Bigelow				organiser+billwall+chess.com
+marshall	1927	1927	1927	New York	Albert Pinkus				organiser+billwall
+marshall	1926	1926	1926	New York	Anthony Santasiere				organiser+billwall
+marshall	1924	1924	1924	New York	Erling Tholfsen				organiser+billwall
+marshall	1923	1923	1923	New York	Erling Tholfsen				organiser+billwall
+marshall	1922	1922	1922	New York	Anthony Santasiere				organiser+billwall
+marshall	1921	1921	1921	New York	Bruno Forsberg				organiser+billwall
+marshall	1920	1920	1920	New York	Frank E. Parker				organiser+billwall
+marshall	1919	1919	1919	New York	Howard Morton Hartshorne				organiser+billwall
+marshall	1918	1918	1918	New York	Edward B. Edwards				organiser+billwall

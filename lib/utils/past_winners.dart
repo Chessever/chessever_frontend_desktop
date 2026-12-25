@@ -163,6 +163,15 @@ class PastWinners {
   /// from 1993 to 2006 there were two champions.
   static const _uncounted = {'wch', 'wwch'};
 
+  /// 2026 for the season "2025/26", 2000 for "1999/00".
+  static int? _seasonEnd(Object? label) {
+    final parts = RegExp(r'^(\d{4})/(\d\d)$').firstMatch('$label');
+    if (parts == null) return null;
+    final start = int.parse(parts[1]!);
+    final end = start - start % 100 + int.parse(parts[2]!);
+    return end < start ? end + 100 : end;
+  }
+
   static const _plain = {
     'a': 'áàâäãåāăą',
     'c': 'çčćĉ',
@@ -232,6 +241,12 @@ class PastWinners {
         final last = until ?? today;
         return day.isBefore(DateTime.utc(last.year, last.month, last.day)) ||
             finished && !day.isAfter(last);
+      }
+      // A league's season ends in the year after it began: "2025/26", and once
+      // "2019/21". An event played in spring belongs to the season before.
+      if ((_seasonEnd(row['label']), until) case (final ends?, final last?)) {
+        return ends < last.year ||
+            ends == last.year && (finished || last.month > 7);
       }
       if ((row['year'] as int) < year) return true;
       final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
@@ -316,6 +331,17 @@ class PastWinners {
 class PastWinnersHistory {
   const PastWinnersHistory._(this.tabs);
 
+  /// What our sections call a women's group, without accents.
+  static const _women = {
+    'women',
+    'womens',
+    'femenino',
+    'femminile',
+    'frauen',
+    'kobiet',
+    'zen',
+  };
+
   /// One per title the event decides: World Rapid & Blitz has four.
   final List<PastWinnersTab> tabs;
 
@@ -335,8 +361,13 @@ class PastWinnersHistory {
             when words.contains(PastWinners._words(speed)))
           speed,
     };
+    // "Open and Women" is the whole event, not the women's half of it.
+    final women =
+        words.any(_women.contains) &&
+        !words.contains('open') &&
+        !words.contains('absoluto');
     int fit(PastWinnersTab tab) =>
-        ((tab.group == 'Women') == words.contains('women') ? 2 : 0) +
+        ((tab.group == 'Women') == women ? 2 : 0) +
         (words.contains(tab.group?.toLowerCase()) ? 1 : 0) +
         (speeds.length == 1 && speeds.contains(tab.speed) ? 1 : 0);
     return tabs.reduce((best, tab) => fit(tab) > fit(best) ? tab : best);
