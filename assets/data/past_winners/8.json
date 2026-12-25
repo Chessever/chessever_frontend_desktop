@@ -27,6 +27,10 @@
 {"year":2026,"city":"St. Louis","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}]},
 {"year":2025,"city":"São Paulo","winners":[{"name":"Fabiano Caruana","fed":"USA"}]}
 ]},
+"owncharbel":{"name":"Saint Charbel Chess Cup","own":true,"editions":[
+{"year":2026,"end":"2026-09-09","winners":[{"name":"Maksym Dubnevych","fed":"UKR"}]},
+{"year":2024,"end":"2024-10-13","winners":[{"name":"Vugar Asadli","fed":"AZE"}]}
+]},
 "president":{"name":"President Cup","editions":[
 {"year":2026,"city":"Tashkent","winners":[{"name":"Frederik Svane","fed":"GER"}],"end":"2026-12-06"},
 {"year":2025,"city":"Tashkent","winners":[{"name":"Nihal Sarin","fed":"IND"}]}
@@ -45,6 +49,7 @@
 "Ian Nepomniachtchi":{"profile":"Nepomniachtchi, Ian","title":"GM","fide":4168119,"photo":"fide"},
 "Kaido Külaots":{"profile":"Kulaots, Kaido","title":"GM","fide":4500261,"photo":"fide"},
 "Le Quang Liem":{"profile":"Le, Quang Liem","title":"GM","fide":12401137,"photo":"fide"},
+"Maksym Dubnevych":{"profile":"Dubnevych, Maksym","title":"FM","fide":14184001},
 "Mateusz Bartel":{"profile":"Bartel, Mateusz","title":"GM","fide":1112635,"photo":"fide"},
 "Nihal Sarin":{"profile":"Nihal Sarin","title":"GM","fide":25092340,"photo":"fide"},
 "Praggnanandhaa Rameshbabu":{"profile":"Praggnanandhaa R","title":"GM","fide":25059530,"photo":"fide"},
@@ -53,5 +58,6 @@
 "Victor Bologan":{"profile":"Bologan, Victor","title":"GM","fide":13900048,"photo":"fide"},
 "Vladimir Fedoseev":{"profile":"Fedoseev, Vladimir","title":"GM","fide":24130737,"photo":"fide"},
 "Vladislav Kovalev":{"profile":"Kovalev, Vladislav","title":"GM","fide":13504398,"photo":"fide"},
+"Vugar Asadli":{"profile":"Asadli, Vugar","title":"GM","fide":13405764,"photo":"fide"},
 "Étienne Bacrot":{"profile":"Bacrot, Etienne","title":"GM","fide":605506,"photo":"fide"}
 }}

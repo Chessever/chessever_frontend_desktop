@@ -96,6 +96,10 @@
 {"year":2024,"city":"Chennai","winners":[{"name":"Aravindh Chithambaram","fed":"IND"}]},
 {"year":2023,"city":"Chennai","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}]}
 ]},
+"owncampello":{"name":"Torneo Internacional El Campello","own":true,"editions":[
+{"year":2026,"end":"2026-08-19","winners":[{"name":"Sebastian Felipe Sanchez","fed":"COL"}]},
+{"year":2025,"end":"2025-08-20","winners":[{"name":"Sebastian Felipe Sanchez","fed":"COL"}]}
+]},
 "tata":{"name":"Tata Steel Chess","editions":[
 {"year":2026,"city":"Wijk aan Zee","winners":[{"name":"Nodirbek Abdusattorov","fed":"UZB"}]},
 {"year":2025,"city":"Wijk aan Zee","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}]},
@@ -310,6 +314,7 @@
 "Ruslan Ponomariov":{"profile":"Ponomariov, Ruslan","title":"GM","fide":14103320,"photo":"fide"},
 "Sam Shankland":{"profile":"Shankland, Sam","title":"GM","fide":2004887,"photo":"fide"},
 "Savielly Tartakower":{},
+"Sebastian Felipe Sanchez":{"profile":"Sanchez, Sebastian Felipe","title":"IM","fide":4403304,"photo":"fide"},
 "Sergey Karjakin":{"profile":"Karjakin, Sergey","title":"GM","fide":14109603,"photo":"fide"},
 "Teimour Radjabov":{"profile":"Radjabov, Teimour","title":"GM","fide":13400924,"photo":"fide"},
 "Thai Dai Van Nguyen":{"profile":"Nguyen, Thai Dai Van","title":"GM","fide":358878,"photo":"fide"},

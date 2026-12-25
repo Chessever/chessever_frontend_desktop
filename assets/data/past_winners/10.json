@@ -56,6 +56,18 @@
 {"year":2022,"city":"Reykjavík","winners":[{"name":"Hikaru Nakamura","fed":"USA"}],"runnerUp":"Ian Nepomniachtchi"},
 {"year":2019,"city":"Bærum","winners":[{"name":"Wesley So","fed":"USA"}],"runnerUp":"Magnus Carlsen"}
 ]},
+"ownbotswana":{"name":"Botswana Metropolitan Championship","own":true,"editions":[
+{"year":2025,"end":"2025-05-11","winners":[{"name":"Providence Oatlhotse","fed":"BOT"}]},
+{"year":2024,"end":"2024-04-21","winners":[{"name":"Providence Oatlhotse","fed":"BOT"}]}
+]},
+"ownpuebla":{"name":"Encuentro Nacional de Ajedrez Puebla","own":true,"editions":[
+{"year":2026,"end":"2026-02-22","winners":[{"name":"Kevin Joel Cori Quispe","fed":"MEX"}]},
+{"year":2025,"end":"2025-02-09","winners":[{"name":"Kevin Joel Cori Quispe","fed":"MEX"}]}
+]},
+"ownwieneradvent":{"name":"Wiener Advent Open","own":true,"editions":[
+{"year":2023,"end":"2023-12-17","winners":[{"name":"Nikolaus Stanec","fed":"AUT"}]},
+{"year":2022,"end":"2022-12-11","winners":[{"name":"Slaven Pastar","fed":"BIH"}]}
+]},
 "rbstl":{"name":"Saint Louis Rapid & Blitz","editions":[
 {"year":2026,"city":"St. Louis","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}],"runnerUp":"Javokhir Sindarov","end":"2026-08-06"},
 {"year":2025,"city":"St. Louis","winners":[{"name":"Levon Aronian","fed":"USA"}],"runnerUp":"Fabiano Caruana"},
@@ -259,6 +271,7 @@
 "Joel Benjamin":{"profile":"Benjamin, Joel","title":"GM","fide":2000091,"photo":"fide"},
 "John Grefe":{},
 "John Nunn":{"profile":"Nunn, John D M","title":"GM","fide":400017,"photo":"fide"},
+"Kevin Joel Cori Quispe":{"profile":"Cori Quispe, Kevin Joel","title":"GM","fide":3814017,"photo":"fide"},
 "Larry Christiansen":{"profile":"Christiansen, Larry","title":"GM","fide":2000059,"photo":"fide"},
 "Larry Evans":{"profile":"Evans, Larry","title":"GM","memorial":"2000369","route":"2000369","photo":"memorial"},
 "Le Quang Liem":{"profile":"Le, Quang Liem","title":"GM","fide":12401137,"photo":"fide"},
@@ -277,9 +290,11 @@
 "Nancy Roos":{},
 "Nazí Paikidze":{"profile":"Paikidze, Nazi","title":"IM","fide":13603620,"photo":"fide"},
 "Nick de Firmian":{"profile":"De Firmian, Nick","title":"GM","fide":2000105,"photo":"fide"},
+"Nikolaus Stanec":{"profile":"Stanec, Nikolaus","title":"GM","fide":1601776,"photo":"fide"},
 "Patrick Wolff":{"profile":"Wolff, Patrick G","title":"GM","fide":2000148},
 "Peter Svidler":{"profile":"Svidler, Peter","title":"GM","fide":4102142,"photo":"fide"},
 "Praggnanandhaa Rameshbabu":{"profile":"Praggnanandhaa R","title":"GM","fide":25059530,"photo":"fide"},
+"Providence Oatlhotse":{"profile":"Oatlhotse, Providence","title":"IM","fide":11300507,"photo":"fide"},
 "Rachael Li":{"profile":"Li, Rachael","title":"WIM","fide":30929849},
 "Rachel Crotto":{"profile":"Crotto, Rachel","title":"WIM","fide":2004550,"memorial":"2004550","route":"2004550","photo":"fide"},
 "Radosław Wojtaszek":{"profile":"Wojtaszek, Radoslaw","title":"GM","fide":1118358,"photo":"fide"},
@@ -293,6 +308,7 @@
 "Samuel Reshevsky":{"profile":"Reshevsky, Samuel","title":"GM","memorial":"memorial:memorial-432ac8d676420377","route":"memorial-432ac8d676420377","photo":"memorial"},
 "Shakhriyar Mamedyarov":{"profile":"Mamedyarov, Shakhriyar","title":"GM","fide":13401319,"photo":"fide"},
 "Sharon Burtman":{},
+"Slaven Pastar":{"profile":"Pastar, Slaven","title":"IM","fide":14402718,"photo":"fide"},
 "Sonja Graf":{},
 "Stuart Rachels":{"profile":"Rachels, Stuart","title":"IM","fide":2000350},
 "Tony Miles":{"profile":"Miles, Anthony J.","title":"GM","memorial":"403385","route":"403385","photo":"memorial"},

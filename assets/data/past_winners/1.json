@@ -1,4 +1,12 @@
 {"series":{
+"owncharlottefall":{"name":"Charlotte Fall Norm Invitational","own":true,"editions":[
+{"year":2026,"end":"2026-11-24","winners":[{"name":"Olexandr Bortnyk","fed":"UKR"}]},
+{"year":2025,"end":"2025-11-25","winners":[{"name":"Tanguy Ringoir","fed":"BEL"}]}
+]},
+"ownmaplewood":{"name":"Maplewood Invitational","own":true,"editions":[
+{"year":2024,"end":"2024-07-25","winners":[{"name":"Jorden van Foreest","fed":"NED"}]},
+{"year":2022,"end":"2022-11-19","winners":[{"name":"Jason Liang","fed":"USA"}]}
+]},
 "rbpol":{"name":"Rapid & Blitz Poland","editions":[
 {"year":2026,"city":"Warsaw","winners":[{"name":"Hans Niemann","fed":"USA"}],"runnerUp":"Fabiano Caruana","end":"2026-05-09"},
 {"year":2025,"city":"Warsaw","winners":[{"name":"Vladimir Fedoseev","fed":"SLO"}],"runnerUp":"Maxime Vachier-Lagrave"},
@@ -109,6 +117,8 @@
 "Igor Lysyj":{"profile":"Lysyj, Igor","title":"GM","fide":4150120,"photo":"fide"},
 "Irina Slavina Turova":{"profile":"Turova, Irina","title":"IM","fide":4120876,"photo":"fide"},
 "Jan-Krzysztof Duda":{"profile":"Duda, Jan-Krzysztof","title":"GM","fide":1170546,"photo":"fide"},
+"Jason Liang":{"profile":"Liang, Jason","title":"GM","fide":30940303,"photo":"fide"},
+"Jorden van Foreest":{"profile":"Van Foreest, Jorden","title":"GM","fide":1039784,"photo":"fide"},
 "Julia Demina":{"profile":"Demina, Julia","title":"WGM","fide":4105621,"memorial":"4105621","route":"4105621","photo":"fide"},
 "Kateryna Lagno":{"profile":"Lagno, Kateryna","title":"GM","fide":14109336,"photo":"fide"},
 "Konstantin Sakaev":{"profile":"Sakaev, Konstantin","title":"GM","fide":4104226,"photo":"fide"},
@@ -118,12 +128,14 @@
 "Nadezhda Kosintseva":{"profile":"Kosintseva, Nadezhda","title":"GM","fide":4134974,"photo":"fide"},
 "Natalija Pogonina":{"profile":"Pogonina, Natalija","title":"WGM","fide":4147855,"photo":"fide"},
 "Nikita Vitiugov":{"profile":"Vitiugov, Nikita","title":"GM","fide":4152956,"photo":"fide"},
+"Olexandr Bortnyk":{"profile":"Bortnyk, Olexandr","title":"GM","fide":14120828,"photo":"fide"},
 "Olga Girya":{"profile":"Girya, Olga","title":"GM","fide":4195752,"photo":"fide"},
 "Olga Zimina":{"profile":"Zimina, Olga","title":"IM","fide":4132190,"photo":"fide"},
 "Peter Svidler":{"profile":"Svidler, Peter","title":"GM","fide":4102142,"photo":"fide"},
 "Sergei Rublevsky":{"profile":"Rublevsky, Sergei","title":"GM","fide":4115309,"photo":"fide"},
 "Sergey Volkov":{"profile":"Volkov, Sergey","title":"GM","fide":4122763,"photo":"fide"},
 "Svetlana Prudnikova":{"profile":"Prudnikova, Svetlana","title":"WGM","fide":929700,"photo":"fide"},
+"Tanguy Ringoir":{"profile":"Ringoir, Tanguy","title":"GM","fide":208027,"photo":"fide"},
 "Tatiana Kosintseva":{"profile":"Kosintseva, Tatiana","title":"GM","fide":4133471,"photo":"fide"},
 "Valentina Gunina":{"profile":"Gunina, Valentina","title":"GM","fide":4167570,"photo":"fide"},
 "Vladimir Fedoseev":{"profile":"Fedoseev, Vladimir","title":"GM","fide":24130737,"photo":"fide"},

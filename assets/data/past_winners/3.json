@@ -72,6 +72,19 @@
 {"year":2017,"city":"Karlsruhe","winners":[{"name":"Nikita Vitiugov","fed":"RUS"}]},
 {"year":2016,"city":"Karlsruhe","winners":[{"name":"Matthias Blübaum","fed":"GER"}]}
 ]},
+"ownlankaran":{"name":"Lankaran Open","own":true,"editions":[
+{"year":2026,"end":"2026-07-04","winners":[{"name":"Sanan Sjugirov","fed":"HUN"}],"note":"Mayank Chakraborty had the same points, Sjugirov won on tie-break"},
+{"year":2025,"end":"2025-07-13","winners":[{"name":"Khagan Ahmad","fed":"AZE"}]}
+]},
+"ownnato":{"name":"NATO Chess Championship","own":true,"editions":[
+{"year":2026,"end":"2026-10-16","winners":[{"name":"Vahap Sanal","fed":"TUR"}]},
+{"year":2024,"end":"2024-10-25","winners":[{"name":"Dimitris Alexakis","fed":"GRE"}]}
+]},
+"ownpeace":{"name":"Tournament of Peace","own":true,"editions":[
+{"year":2026,"end":"2026-11-19","winners":[{"name":"Jan Subelj","fed":"SLO"}],"note":"Hasan Huseyin Celik had the same points, Subelj won on tie-break"},
+{"year":2023,"end":"2023-11-30","winners":[{"name":"Hans Niemann","fed":"USA"}]},
+{"year":2022,"end":"2022-10-20","winners":[{"name":"Jules Moussard","fed":"FRA"}]}
+]},
 "romania":{"name":"Super Chess Classic Romania","editions":[
 {"year":2026,"city":"Bucharest","winners":[{"name":"Vincent Keymer","fed":"GER"}]},
 {"year":2025,"city":"Bucharest","winners":[{"name":"Praggnanandhaa Rameshbabu","fed":"IND"}]},
@@ -109,12 +122,16 @@
 "Aswath S":{"profile":"Aswath, S","title":"GM","fide":46694919,"photo":"fide"},
 "Boris Gelfand":{"profile":"Gelfand, Boris","title":"GM","fide":2805677,"photo":"fide"},
 "Daniel Fridman":{"profile":"Fridman, Daniel","title":"GM","fide":11600454,"photo":"fide"},
+"Dimitris Alexakis":{"profile":"Alexakis, Dimitris","title":"GM","fide":4277023},
 "Divya Deshmukh":{"profile":"Divya Deshmukh","title":"GM","fide":35006916,"photo":"fide"},
 "Fabiano Caruana":{"profile":"Caruana, Fabiano","title":"GM","fide":2020009,"photo":"fide"},
 "Gata Kamsky":{"profile":"Kamsky, Gata","title":"GM","fide":2000024,"photo":"fide"},
 "Hans Niemann":{"profile":"Niemann, Hans Moke","title":"GM","fide":2093596,"photo":"fide"},
+"Jan Subelj":{"profile":"Subelj, Jan","title":"GM","fide":14618583,"photo":"fide"},
 "Jan-Krzysztof Duda":{"profile":"Duda, Jan-Krzysztof","title":"GM","fide":1170546,"photo":"fide"},
 "Javokhir Sindarov":{"profile":"Sindarov, Javokhir","title":"GM","fide":14205483,"photo":"fide"},
+"Jules Moussard":{"profile":"Moussard, Jules","title":"GM","fide":642908,"photo":"fide"},
+"Khagan Ahmad":{"profile":"Ahmad, Khagan","title":"IM","fide":13431552},
 "Levon Aronian":{"profile":"Aronian, Levon","title":"GM","fide":13300474,"photo":"fide"},
 "Magnus Carlsen":{"profile":"Carlsen, Magnus","title":"GM","fide":1503014,"photo":"fide"},
 "Matthias Blübaum":{"profile":"Bluebaum, Matthias","title":"GM","fide":24651516,"photo":"fide"},
@@ -123,9 +140,11 @@
 "Nikita Vitiugov":{"profile":"Vitiugov, Nikita","title":"GM","fide":4152956,"photo":"fide"},
 "Peter Svidler":{"profile":"Svidler, Peter","title":"GM","fide":4102142,"photo":"fide"},
 "Praggnanandhaa Rameshbabu":{"profile":"Praggnanandhaa R","title":"GM","fide":25059530,"photo":"fide"},
+"Sanan Sjugirov":{"profile":"Sjugirov, Sanan","title":"GM","fide":4189302,"photo":"fide"},
 "Sergey Karjakin":{"profile":"Karjakin, Sergey","title":"GM","fide":14109603,"photo":"fide"},
 "Shakhriyar Mamedyarov":{"profile":"Mamedyarov, Shakhriyar","title":"GM","fide":13401319,"photo":"fide"},
 "Teimour Radjabov":{"profile":"Radjabov, Teimour","title":"GM","fide":13400924,"photo":"fide"},
+"Vahap Sanal":{"profile":"Sanal, Vahap","title":"GM","fide":6300545,"photo":"fide"},
 "Vincent Keymer":{"profile":"Keymer, Vincent","title":"GM","fide":12940690,"photo":"fide"},
 "Viswanathan Anand":{"profile":"Anand, Viswanathan","title":"GM","fide":5000017,"photo":"fide"},
 "Vladimir Kramnik":{"profile":"Kramnik, Vladimir","title":"GM","fide":4101588,"photo":"fide"},

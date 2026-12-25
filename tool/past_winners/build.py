@@ -8,12 +8,15 @@ editions.tsv  one row per edition: who won, runner-up, score, sources
 people.tsv    which player a winner is: FIDE id, flag, page, photo
 series.tsv    the title of each series
 events.json   which event names show which series
+own.tsv       winners from our own final standings (own.py), own_names.tsv their events
 """
 import csv
 import json
 import re
 import sys
 import zlib
+from collections import Counter
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -32,6 +35,21 @@ TEAMS = {
 MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'hastings': 12, 'tata': 1}
 # Notes that explain the data, not the result.
 DULL = re.compile(r"edition$|^City of|Sources differ|organiser's list")
+
+
+ACCENTS = str.maketrans('áàâäãåéèêëíïóôöõøúüçčñńšșžł', 'aaaaaaeeeeiiooooouuccnnsszl')
+
+
+def normalize(name):
+    """PastWinners.normalize in lib/utils/past_winners.dart."""
+    plain = re.sub('[^a-z0-9]+', ' ', name.lower().translate(ACCENTS))
+    plain = re.sub(' +', ' ', re.sub(r'\b(19|20)\d\d\b', ' ', plain)).strip()
+    return re.sub(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+', '', plain)
+
+
+def natural(name):
+    last, _, first = name.partition(',')
+    return f'{first.strip()} {last.strip()}'.strip()
 
 
 def table(name):
@@ -85,8 +103,39 @@ def build():
             item['end'] = row['end']
         editions.setdefault(row['series'], []).append((row['end'] or start, row['key'], item))
     names = {row['id']: row['name'] for row in table('series.tsv')}
-    own = set()
+    known = {row['fide_id']: name for name, row in people.items() if row['fide_id']}
+    own_rows = table('own.tsv')
+    own = {row['series'] for row in own_rows}
+    months = Counter((row['series'], row['year']) for row in own_rows)
+    for row in own_rows:
+        # A player we already have keeps one name and one page.
+        name = known.get(row['fide_id']) or natural(row['profile_name'])
+        if name not in people:
+            people[name] = {'profile_name': row['profile_name'] if row['fide_id'] else '', 'title': row['title'],
+                            'fide_id': row['fide_id'], 'memorial_id': '', 'memorial_route': '',
+                            'photo': 'fide' if row['photo'] == 'fide' else ''}
+        used.add(name)
+        item = {'year': int(row['year']), 'end': row['end'],
+                'winners': [{'name': name, **({'fed': row['federation']} if row['federation'] else {})}]}
+        notes = []
+        if months[row['series'], row['year']] > 1:
+            notes.append(date.fromisoformat(row['start']).strftime('%B'))
+        if row['level']:
+            level = [natural(who) for who in row['level'].split('; ')]
+            notes.append(f"{' and '.join(level)} had the same points, {name.split()[-1]} won on tie-break")
+        if notes:
+            item['note'] = '. '.join(notes)
+        editions.setdefault(row['series'], []).append((row['end'], row['start'], item))
+        names[row['series']] = row['name']
     rules = json.loads((HERE / 'events.json').read_text(encoding='utf-8'))['events']
+    spoken = {}
+    for row in table('own_names.tsv'):
+        spoken.setdefault(row['series'], set()).add(normalize(row['name']))
+    groups = {row['series']: row['group'] for row in own_rows}
+    rules += [
+        {'id': id, 'names': sorted(spoken[id]), 'tabs': [[id, None, None]], **({'group': groups[id]} if groups[id] else {})}
+        for id in sorted(groups)
+    ]
     shown = {tab[0] for rule in rules for tab in rule['tabs']}
     assert shown == set(editions), shown ^ set(editions)
     players = {}

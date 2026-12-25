@@ -47,6 +47,15 @@
 {"year":1928,"city":"The Hague","teams":[{"name":"Hungary","fed":"HUN"}]},
 {"year":1927,"city":"London","teams":[{"name":"Hungary","fed":"HUN"}]}
 ]},
+"ownsalamanca":{"name":"Festival Salamanca","own":true,"editions":[
+{"year":2026,"end":"2026-11-14","winners":[{"name":"Francisco Vallejo Pons","fed":"ESP"}]},
+{"year":2024,"end":"2024-05-25","winners":[{"name":"Ruslan Ponomariov","fed":"UKR"}]}
+]},
+"ownswissyoung":{"name":"Swiss Young Masters","own":true,"editions":[
+{"year":2026,"end":"2026-04-08","winners":[{"name":"Eline Roebers","fed":"NED"}],"note":"Simon Lamaze had the same points, Roebers won on tie-break"},
+{"year":2025,"end":"2025-04-26","winners":[{"name":"Anatole Vlachos","fed":"GRE"}]},
+{"year":2023,"end":"2023-04-15","winners":[{"name":"Pierre Laurent-Paoli","fed":"FRA"}]}
+]},
 "sigeman":{"name":"TePe Sigeman","editions":[
 {"year":2026,"city":"Malmö","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2025,"city":"Malmö","winners":[{"name":"Javokhir Sindarov","fed":"UZB"}]},
@@ -146,6 +155,7 @@
 "players":{
 "Aleksandra Goryachkina":{"profile":"Goryachkina, Aleksandra","title":"GM","fide":4147103,"photo":"fide"},
 "Alexander Grischuk":{"profile":"Grischuk, Alexander","title":"GM","fide":4126025,"photo":"fide"},
+"Anatole Vlachos":{"profile":"Vlachos, Anatole","title":"GM","fide":26093189},
 "Anish Giri":{"profile":"Giri, Anish","title":"GM","fide":24116068,"photo":"fide"},
 "Anna Ushenina":{"profile":"Ushenina, Anna","title":"GM","fide":14110911,"photo":"fide"},
 "Arjun Erigaisi":{"profile":"Erigaisi Arjun","title":"GM","fide":35009192,"photo":"fide"},
@@ -155,8 +165,10 @@
 "Carissa Yip":{"profile":"Yip, Carissa","title":"IM","fide":2090732,"photo":"fide"},
 "Curt Hansen":{"profile":"Hansen, Curt","title":"GM","fide":1400010,"photo":"fide"},
 "Divya Deshmukh":{"profile":"Divya Deshmukh","title":"GM","fide":35006916,"photo":"fide"},
+"Eline Roebers":{"profile":"Roebers, Eline","title":"IM","fide":1058401,"photo":"fide"},
 "Fabiano Caruana":{"profile":"Caruana, Fabiano","title":"GM","fide":2020009,"photo":"fide"},
 "Ferdinand Hellers":{"profile":"Hellers, Ferdinand","title":"GM","fide":1700022},
+"Francisco Vallejo Pons":{"profile":"Vallejo Pons, Francisco","title":"GM","fide":2205530,"photo":"fide"},
 "Gawain Jones":{"profile":"Maroroa Jones, Gawain C B","title":"GM","fide":409561,"photo":"fide"},
 "Hans Niemann":{"profile":"Niemann, Hans Moke","title":"GM","fide":2093596,"photo":"fide"},
 "Hans Tikkanen":{"profile":"Tikkanen, Hans","title":"GM","fide":1706446,"photo":"fide"},
@@ -182,7 +194,9 @@
 "Nodirbek Abdusattorov":{"profile":"Abdusattorov, Nodirbek","title":"GM","fide":14204118,"photo":"fide"},
 "Peter Heine Nielsen":{"profile":"Nielsen, Peter Heine","title":"GM","fide":1400355,"photo":"fide"},
 "Peter Svidler":{"profile":"Svidler, Peter","title":"GM","fide":4102142,"photo":"fide"},
+"Pierre Laurent-Paoli":{"profile":"Laurent-Paoli, Pierre","title":"GM","fide":26017962,"photo":"fide"},
 "Richard Rapport":{"profile":"Rapport, Richard","title":"GM","fide":738590,"photo":"fide"},
+"Ruslan Ponomariov":{"profile":"Ponomariov, Ruslan","title":"GM","fide":14103320,"photo":"fide"},
 "Tiger Hillarp Persson":{"profile":"Hillarp Persson, Tiger","title":"GM","fide":1700812,"photo":"fide"},
 "Vaishali Rameshbabu":{"profile":"Vaishali, Rameshbabu","title":"GM","fide":5091756,"photo":"fide"},
 "Vasyl Ivanchuk":{"profile":"Ivanchuk, Vasyl","title":"GM","fide":14100010,"photo":"fide"},

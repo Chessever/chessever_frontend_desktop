@@ -8,6 +8,8 @@ About shows who won a recurring event before. When About opens, `lib/utils/past_
 | `people.tsv` | which player a winner is: FIDE id, flag, flag history, own page, photo |
 | `series.tsv` | the name of each series |
 | `events.json` | which event names show which series |
+| `own.tsv` | winners from our own final standings, made by `own.py`; a name or FIDE id corrected by hand is kept |
+| `own_names.tsv` | the event names of those series |
 
 After a change run `python3 tool/past_winners/build.py`, then `flutter test test/desktop/past_winners_test.dart`. The website has it after its next deploy; desktop with its next release.
 

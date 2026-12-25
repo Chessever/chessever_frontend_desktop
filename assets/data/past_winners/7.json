@@ -144,6 +144,15 @@
 {"year":1989,"city":"León","winners":[{"name":"József Pintér","fed":"HUN"}]},
 {"year":1988,"city":"León","winners":[{"name":"Javier Campos"}]}
 ]},
+"ownkazchess":{"name":"KazChess Masters","own":true,"editions":[
+{"year":2026,"end":"2026-03-29","winners":[{"name":"V Pranav","fed":"IND"}]},
+{"year":2025,"end":"2025-11-29","winners":[{"name":"Alexey Sarana","fed":"SRB"}]}
+]},
+"ownmargaryan":{"name":"Andranik Margaryan Memorial","own":true,"editions":[
+{"year":2026,"end":"2026-01-16","winners":[{"name":"Aaryan Varshney","fed":"IND"}]},
+{"year":2025,"end":"2025-01-16","winners":[{"name":"Vladislav Nozdrachev","fed":"RUS"}]},
+{"year":2022,"end":"2022-01-17","winners":[{"name":"Sergei Lobanov","fed":"FID"}]}
+]},
 "wgswiss":{"name":"Women's Grand Swiss","editions":[
 {"year":2025,"city":"Samarkand","winners":[{"name":"Vaishali Rameshbabu","fed":"IND"}]},
 {"year":2023,"city":"Isle of Man","winners":[{"name":"Vaishali Rameshbabu","fed":"IND"}]},
@@ -151,6 +160,7 @@
 ]}
 },
 "players":{
+"Aaryan Varshney":{"profile":"Aaryan Varshney","title":"GM","fide":45048975},
 "Abhijeet Gupta":{"profile":"Gupta, Abhijeet","title":"GM","fide":5010608,"photo":"fide"},
 "Akiba Rubinstein":{},
 "Aleksander Mista":{"profile":"Mista, Aleksander","title":"GM","fide":1110381,"photo":"fide"},
@@ -164,6 +174,7 @@
 "Alexander Kovchan":{"profile":"Kovchan, Alexander","title":"GM","fide":14103052,"photo":"fide"},
 "Alexei Barsov":{"profile":"Barsov, Alexei","title":"GM","fide":14200082},
 "Alexei Shirov":{"profile":"Shirov, Alexei","title":"GM","fide":2209390,"photo":"fide"},
+"Alexey Sarana":{"profile":"Sarana, Alexey","title":"GM","fide":24133795,"photo":"fide"},
 "Alireza Firouzja":{"profile":"Firouzja, Alireza","title":"GM","fide":12573981,"photo":"fide"},
 "Anatoly Karpov":{"profile":"Karpov, Anatoly","title":"GM","fide":4100026,"photo":"fide"},
 "Andrei Istrățescu":{"profile":"Istratescu, Andrei","title":"GM","fide":1200372,"photo":"fide"},
@@ -258,6 +269,7 @@
 "Samuel Reshevsky":{"profile":"Reshevsky, Samuel","title":"GM","memorial":"memorial:memorial-432ac8d676420377","route":"memorial-432ac8d676420377","photo":"memorial"},
 "Sarunas Sulskis":{"profile":"Sulskis, Sarunas","title":"GM","fide":12800112,"photo":"fide"},
 "Savielly Tartakower":{},
+"Sergei Lobanov":{"profile":"Lobanov, Sergei","title":"GM","fide":24183750,"photo":"fide"},
 "Sergey Dolmatov":{"profile":"Dolmatov, Sergey","title":"GM","fide":4100093,"photo":"fide"},
 "Smbat Lputian":{"profile":"Lputian, Smbat","title":"GM","fide":13300024,"photo":"fide"},
 "Stuart Conquest":{"profile":"Conquest, Stuart C","title":"GM","fide":400181},
@@ -265,6 +277,7 @@
 "Sándor Takács":{},
 "Thomas Luther":{"profile":"Luther, Thomas","title":"GM","fide":4611420,"photo":"fide"},
 "Ulf Andersson":{"profile":"Andersson, Ulf","title":"GM","fide":1700014,"photo":"fide"},
+"V Pranav":{"profile":"Pranav, V","title":"GM","fide":25060783,"photo":"fide"},
 "Vadim Malakhatko":{"profile":"Malakhatko, Vadim","title":"GM","fide":14104202,"memorial":"14104202","route":"14104202","photo":"memorial"},
 "Vaishali Rameshbabu":{"profile":"Vaishali, Rameshbabu","title":"GM","fide":5091756,"photo":"fide"},
 "Valeriy Neverov":{"profile":"Neverov, Valeriy","title":"GM","fide":14100150,"photo":"fide"},
@@ -277,6 +290,7 @@
 "Viswanathan Anand":{"profile":"Anand, Viswanathan","title":"GM","fide":5000017,"photo":"fide"},
 "Vladimir Belov":{"profile":"Belov, Vladimir","title":"GM","fide":4132394},
 "Vladimir Kramnik":{"profile":"Kramnik, Vladimir","title":"GM","fide":4101588,"photo":"fide"},
+"Vladislav Nozdrachev":{"profile":"Nozdrachev, Vladislav","title":"IM","fide":24113441,"photo":"fide"},
 "Vlastimil Hort":{"profile":"Hort, Vlastimil","title":"GM","fide":4600029,"memorial":"4600029","route":"4600029","photo":"memorial"},
 "Wang Hao":{"profile":"Wang, Hao","title":"GM","fide":8602883,"photo":"fide"},
 "Wang Yue":{"profile":"Wang, Yue","title":"GM","fide":8601429,"photo":"fide"},

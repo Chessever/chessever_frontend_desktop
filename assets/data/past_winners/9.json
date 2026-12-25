@@ -45,6 +45,11 @@
 {"year":2010,"city":"London","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]},
 {"year":2009,"city":"London","winners":[{"name":"Magnus Carlsen","fed":"NOR"}]}
 ]},
+"owntrusts":{"name":"Trusts Open","own":true,"editions":[
+{"year":2026,"end":"2026-06-01","winners":[{"name":"Daqi Mao","fed":"NZL"}]},
+{"year":2025,"end":"2025-06-02","winners":[{"name":"Alphaeus Wei Ern Ang","fed":"NZL"}]},
+{"year":2024,"end":"2024-06-03","winners":[{"name":"Alphaeus Wei Ern Ang","fed":"NZL"}]}
+]},
 "scc":{"name":"Speed Chess Championship","editions":[
 {"year":2025,"winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Alireza Firouzja","score":"15-12","note":"Semi-finals and final in February 2026"},
 {"year":2024,"winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Alireza Firouzja","score":"23½-7½"},
@@ -169,6 +174,7 @@
 "Alice Lee":{"profile":"Lee, Alice","title":"IM","fide":30941822,"photo":"fide"},
 "Alina Kashlinskaya":{"profile":"Kashlinskaya, Alina","title":"IM","fide":4198026,"photo":"fide"},
 "Almira Skripchenko":{"profile":"Skripchenko, Almira","title":"IM","fide":13900145,"photo":"fide"},
+"Alphaeus Wei Ern Ang":{"profile":"Ang, Alphaeus Wei Ern","title":"FM","fide":4303636},
 "Anastasiia Hnatyshyn":{"profile":"Hnatyshyn, Anastasiia","title":"WFM","fide":14198339,"photo":"fide"},
 "Anatoly Karpov":{"profile":"Karpov, Anatoly","title":"GM","fide":4100026,"photo":"fide"},
 "Anna Ushenina":{"profile":"Ushenina, Anna","title":"GM","fide":14110911,"photo":"fide"},
@@ -177,6 +183,7 @@
 "Bartłomiej Macieja":{"profile":"Macieja, Bartlomiej","title":"GM","fide":1104306,"photo":"fide"},
 "Bobby Fischer":{"profile":"Fischer, Robert James","title":"GM","memorial":"2000016","route":"2000016","photo":"memorial"},
 "Boris Spassky":{"profile":"Spassky, Boris V.","title":"GM","fide":600024,"memorial":"600024","route":"600024","photo":"memorial"},
+"Daqi Mao":{"profile":"Mao, Daqi","title":"FM","fide":4311370},
 "Ding Liren":{"profile":"Ding, Liren","title":"GM","fide":8603677,"photo":"fide"},
 "Dmitry Jakovenko":{"profile":"Jakovenko, Dmitry","title":"GM","fide":4122356,"photo":"fide"},
 "Ekaterina Atalik":{"profile":"Atalik, Ekaterina","title":"IM","fide":4130189,"photo":"fide"},

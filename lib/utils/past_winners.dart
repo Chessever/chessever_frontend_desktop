@@ -116,11 +116,13 @@ class PastWinners {
   /// part of it, and this year's only once that title is decided: the event
   /// has [finished], or the title's own last day has come. World Rapid ends
   /// two days before World Blitz, and a winner enters the file only after the
-  /// last game.
+  /// last game. An event held several times a year ends its list with the
+  /// edition that was over by [until], the event's last day.
   PastWinnersHistory? forEvent(
     PastWinnersEvent event, {
     required int year,
     required bool finished,
+    DateTime? until,
     DateTime? now,
   }) {
     final rule = event._rule;
@@ -128,7 +130,11 @@ class PastWinners {
     bool decided(Map<String, dynamic> row) {
       if (row['year'] != year) return (row['year'] as int) < year;
       final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
-      return finished || end != null && !today.isBefore(end);
+      if (end == null) return finished;
+      if (until != null && end.isAfter(until.add(const Duration(days: 1)))) {
+        return false;
+      }
+      return finished || !today.isBefore(end);
     }
 
     final tabs = [
@@ -153,7 +159,9 @@ class PastWinners {
     bool Function(Map<String, dynamic> row) decided,
   ) {
     final counts = <String, int>{};
-    final counted = !_uncounted.contains(series);
+    // Our broadcasts do not know who won before them.
+    final counted =
+        !_uncounted.contains(series) && _series[series]!['own'] != true;
     final rows = (_series[series]!['editions'] as List)
         .cast<Map<String, dynamic>>()
         .where(decided);

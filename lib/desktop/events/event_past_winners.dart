@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import 'package:chessever/desktop/events/event_reading.dart';
 import 'package:chessever/desktop/state/active_player.dart';
+import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -53,6 +54,7 @@ PastWinnersHistory? watchPastWinners(
       ?.forEvent(
         event,
         year: start.year,
+        until: end,
         // An event that still has days to play never shows its own winner,
         // whatever its state says between two rounds.
         finished: finished && (over == null || over.isBefore(DateTime.now())),
@@ -142,8 +144,9 @@ class _EventPastWinnersState extends State<EventPastWinners> {
         ].whereType<Widget>().toList();
     final summary = [
       [tab.name, if (tab.section case final part?) part].join(', '),
-      'winners since ${tab.since}'
-          '${tab.fromBroadcasts ? ', from our broadcasts' : ''}',
+      tab.fromBroadcasts
+          ? 'winners from our broadcasts since ${tab.since}'
+          : 'winners since ${tab.since}',
       if (tab.record case final record?)
         'most titles: ${record.names.join(' and ')}, ${record.titles}'
             '${record.names.length > 1 ? ' each' : ''}',
@@ -342,7 +345,8 @@ class _WinnerLineState extends ConsumerState<_WinnerLine>
         sourceIdentity: winner.memorialIdentity,
       );
     }
-    if (!winner.hasFidePhoto) return null;
+    // Without a connection to our storage the placeholder stays.
+    if (!winner.hasFidePhoto || !DesktopSupabaseInit.isInitialized) return null;
     final pixels = fidePhotoRenditionStep(
       (_photo * MediaQuery.devicePixelRatioOf(context)).round(),
     );

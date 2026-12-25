@@ -134,6 +134,34 @@ void main() {
     expect(newest(30), [2026, 2026]);
   });
 
+  test('an event held several times a year never tells who won later', () {
+    final event =
+        PastWinnersIndex.parse('''
+{"events":[{"id":"x","file":"x.json","names":["club open may"],
+"tabs":[["x",null,null]]}]}''').eventFor(['Club Open May 2026'])!;
+    final shown =
+        PastWinners.parse('''
+{"players":{},"series":{"x":{"name":"Club Open","own":true,"editions":[
+{"year":2026,"end":"2026-07-04","winners":[{"name":"July"}]},
+{"year":2026,"end":"2026-05-04","winners":[{"name":"May"}]},
+{"year":2026,"end":"2026-03-04","winners":[{"name":"May"}]}]}}}''')
+            .forEvent(
+              event,
+              year: 2026,
+              finished: true,
+              until: DateTime.utc(2026, 5, 4, 9),
+            )!
+            .tabs
+            .single;
+    expect(
+      [for (final e in shown.editions) e.winners.single.name],
+      ['May', 'May'],
+    );
+    // Who won before our broadcasts is unknown, so no title is counted.
+    expect(shown.editions.first.winners.single.titles, isNull);
+    expect(shown.record, isNull);
+  });
+
   test('World Rapid & Blitz keeps its four titles apart', () {
     final shown = history('World Rapid & World Blitz 2026')!;
     expect(

@@ -19,6 +19,10 @@
 {"year":2007,"city":"Moscow","winners":[{"name":"Vasyl Ivanchuk","fed":"UKR"}],"runnerUp":"Viswanathan Anand"},
 {"year":2006,"city":"Rishon Lezion","winners":[{"name":"Alexander Grischuk","fed":"RUS"}],"runnerUp":"Peter Svidler"}
 ]},
+"ownlanucia":{"name":"Magistral La Nucía","own":true,"editions":[
+{"year":2026,"end":"2026-10-12","winners":[{"name":"Lelys Stanley Martinez Duany","fed":"CUB"}],"note":"Diego Macias Pino had the same points, Duany won on tie-break"},
+{"year":2025,"end":"2025-10-24","winners":[{"name":"Carlos Daniel Albornoz Cabrera","fed":"CUB"}]}
+]},
 "rapid":{"name":"World Rapid Championship","editions":[
 {"year":2025,"city":"Doha","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Vladislav Artemiev"},
 {"year":2024,"city":"New York","winners":[{"name":"Volodar Murzin","fed":"FID"}],"runnerUp":"Alexander Grischuk"},
@@ -73,6 +77,7 @@
 "Anna Muzychuk":{"profile":"Muzychuk, Anna","title":"GM","fide":14111330,"photo":"fide"},
 "Antoaneta Stefanova":{"profile":"Stefanova, Antoaneta","title":"GM","fide":2902257,"photo":"fide"},
 "Bibisara Assaubayeva":{"profile":"Assaubayeva, Bibisara","title":"GM","fide":13708694,"photo":"fide"},
+"Carlos Daniel Albornoz Cabrera":{"profile":"Albornoz Cabrera, Carlos Daniel","title":"GM","fide":3518736,"photo":"fide"},
 "Daniil Dubov":{"profile":"Dubov, Daniil","title":"GM","fide":24126055,"photo":"fide"},
 "Garry Kasparov":{"profile":"Kasparov, Garry","title":"GM","fide":4100018,"photo":"fide"},
 "Humpy Koneru":{"profile":"Koneru, Humpy","title":"GM","fide":5008123,"photo":"fide"},
@@ -81,6 +86,7 @@
 "Kateryna Lagno":{"profile":"Lagno, Kateryna","title":"GM","fide":14109336,"photo":"fide"},
 "Le Quang Liem":{"profile":"Le, Quang Liem","title":"GM","fide":12401137,"photo":"fide"},
 "Leinier Domínguez":{"profile":"Dominguez Perez, Leinier","title":"GM","fide":3503240,"photo":"fide"},
+"Lelys Stanley Martinez Duany":{"profile":"Martinez Duany, Lelys Stanley","title":"GM","fide":3504727,"photo":"fide"},
 "Levon Aronian":{"profile":"Aronian, Levon","title":"GM","fide":13300474,"photo":"fide"},
 "Magnus Carlsen":{"profile":"Carlsen, Magnus","title":"GM","fide":1503014,"photo":"fide"},
 "Maxime Vachier-Lagrave":{"profile":"Vachier-Lagrave, Maxime","title":"GM","fide":623539,"photo":"fide"},
