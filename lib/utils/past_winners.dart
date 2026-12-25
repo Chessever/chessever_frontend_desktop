@@ -62,34 +62,27 @@ class PastWinners {
   /// from 1993 to 2006 there were two champions.
   static const _uncounted = {'wch', 'wwch'};
 
-  static const _accents = {
-    'á': 'a',
-    'à': 'a',
-    'â': 'a',
-    'ä': 'a',
-    'ã': 'a',
-    'å': 'a',
-    'é': 'e',
-    'è': 'e',
-    'ê': 'e',
-    'ë': 'e',
-    'í': 'i',
-    'ï': 'i',
-    'ó': 'o',
-    'ô': 'o',
-    'ö': 'o',
-    'õ': 'o',
-    'ø': 'o',
-    'ú': 'u',
-    'ü': 'u',
-    'ç': 'c',
-    'č': 'c',
-    'ñ': 'n',
-    'ń': 'n',
-    'š': 's',
-    'ș': 's',
-    'ž': 'z',
-    'ł': 'l',
+  static const _plain = {
+    'a': 'áàâäãåāăą',
+    'c': 'çčćĉ',
+    'd': 'ďđð',
+    'e': 'éèêëēėęě',
+    'g': 'ğģ',
+    'i': 'íìîïīįı',
+    'k': 'ķ',
+    'l': 'łļľ',
+    'n': 'ñńňņ',
+    'o': 'óòôöõøőō',
+    'r': 'řŕ',
+    's': 'šșşś',
+    't': 'țţť',
+    'u': 'úùûüūůűų',
+    'y': 'ýÿ',
+    'z': 'žżź',
+  };
+  static final _accents = {
+    for (final MapEntry(key: plain, value: letters) in _plain.entries)
+      for (final letter in letters.split('')) letter: plain,
   };
 
   /// An event's name without what changes from year to year.
@@ -128,6 +121,13 @@ class PastWinners {
     final rule = event._rule;
     final today = (now ?? DateTime.now()).toUtc();
     bool decided(Map<String, dynamic> row) {
+      // A weekly event goes by its day, whatever year its name says.
+      if (row['label'] != null) {
+        final day = DateTime.parse('${row['end']}T00:00:00Z');
+        final last = until ?? today;
+        return day.isBefore(DateTime.utc(last.year, last.month, last.day)) ||
+            finished && !day.isAfter(last);
+      }
       if (row['year'] != year) return (row['year'] as int) < year;
       final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
       if (end == null) return finished;

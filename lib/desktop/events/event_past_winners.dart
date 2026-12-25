@@ -32,6 +32,19 @@ final _pastWinnersFileProvider = FutureProvider.family<PastWinners, String>(
       PastWinners.parse(await rootBundle.loadString('$_folder/$file')),
 );
 
+/// A championship named after last year can be played in January.
+int _editionYear(String name, DateTime start) =>
+    start.month < 3 &&
+            !name.contains('/') &&
+            RegExp(r'\b20\d\d\b')
+                .allMatches(name)
+                .map((year) => year[0])
+                .toSet()
+                .every((year) => year == '${start.year - 1}') &&
+            name.contains('${start.year - 1}')
+        ? start.year - 1
+        : start.year;
+
 /// The history to show on an event's About, or null when it has none.
 PastWinnersHistory? watchPastWinners(
   WidgetRef ref, {
@@ -53,7 +66,7 @@ PastWinnersHistory? watchPastWinners(
       .valueOrNull
       ?.forEvent(
         event,
-        year: start.year,
+        year: _editionYear(names.first, start),
         until: end,
         // An event that still has days to play never shows its own winner,
         // whatever its state says between two rounds.

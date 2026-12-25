@@ -38,7 +38,9 @@ MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'ha
 DULL = re.compile(r"edition$|^City of|Sources differ|organiser's list")
 
 
-ACCENTS = str.maketrans('áàâäãåéèêëíïóôöõøúüçčñńšșžł', 'aaaaaaeeeeiiooooouuccnnsszl')
+ACCENTS = {ord(letter): plain for plain, letters in {
+    'a': 'áàâäãåāăą', 'c': 'çčćĉ', 'd': 'ďđð', 'e': 'éèêëēėęě', 'g': 'ğģ', 'i': 'íìîïīįı', 'k': 'ķ', 'l': 'łļľ', 'n': 'ñńňņ', 'o': 'óòôöõøőō', 'r': 'řŕ', 's': 'šșşś', 't': 'țţť', 'u': 'úùûüūůűų', 'y': 'ýÿ', 'z': 'žżź',
+}.items() for letter in letters}
 
 
 def normalize(name):
