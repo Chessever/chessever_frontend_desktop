@@ -10,6 +10,7 @@ import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_name_lookup.dart';
 import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -30,11 +31,9 @@ Future<ReportsQuery?> showReportsFilterDialog({
   bool phone = false,
 }) {
   if (phone) {
-    return showFSheet<ReportsQuery>(
+    return showDesktopBottomSheet<ReportsQuery>(
       context: context,
-      side: FLayout.btt,
       mainAxisMaxRatio: .92,
-      useSafeArea: true,
       builder:
           (ctx) => FTheme(
             data: ctx.chessColors.forui,
