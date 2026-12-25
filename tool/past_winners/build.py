@@ -3,6 +3,8 @@
 
     python3 tool/past_winners/build.py          write the files
     python3 tool/past_winners/build.py --check  fail when they are out of date
+    python3 tool/past_winners/build.py publish  show the difference to the server (--apply writes it)
+    python3 tool/past_winners/build.py undo N   take publish N back
 
 editions.tsv  one row per edition: who won, runner-up, score, sources
 people.tsv    which player a winner is: FIDE id, flag, page, photo
@@ -11,10 +13,14 @@ events.json   which event names show which series
 weekly.tsv    weekly online events, from our archive of official results (weekly.py)
 own.tsv       winners from our own final standings (own.py), own_names.tsv their events
 """
+import argparse
 import csv
 import json
+import os
 import re
 import sys
+import urllib.error
+import urllib.request
 import zlib
 from collections import Counter
 from datetime import date
@@ -246,14 +252,69 @@ def lines(index, files):
     return out
 
 
-if __name__ == '__main__':
+def server(function, **arguments):
+    """Call one of the two write functions. The key comes from the environment only."""
+    url = re.search(r'^SUPABASE_URL=(\S+)', (HERE.parents[1] / '.env.example').read_text(), re.M)[1]
+    key = os.environ.get('SUPABASE_SERVICE_ROLE_KEY') or sys.exit('SUPABASE_SERVICE_ROLE_KEY is not set')
+    request = urllib.request.Request(
+        f'{url}/rest/v1/rpc/{function}', json.dumps(arguments).encode(),
+        {'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        problem = json.loads(error.read() or b'{}')
+        sys.exit(f"refused: {problem.get('message', error)}\n{problem.get('hint') or ''}".strip())
+
+
+def publish(options):
+    """Show what would change on the server; with --apply, change it."""
+    result = server('past_winners_publish', payload=payload(), note=options.note, dry_run=not options.apply,
+                    allow_remove=options.allow_remove, overwrite=options.overwrite)
+    for change in result['changes']:
+        lost = f"  loses {', '.join(change['lost_editions'])}" if change.get('lost_editions') else ''
+        print(f"{change['op']:7} {change['relation']:7} {change['key']}{lost}")
+    if result['applied']:
+        print(f"published as {result['publish']}; take it back with: build.py undo {result['publish']}")
+    elif not result['changes']:
+        print('the server already has these tables')
+    else:
+        print(f"{len(result['changes'])} changes, nothing written. Write them with --apply")
+        for key, flag in (('removes', '--allow-remove'), ('other_hand', '--overwrite')):
+            if result[key]:
+                print(f"needs {flag}: {', '.join(result[key])}")
+
+
+def files(options):
     texts = lines(*build())
     for text in texts.values():
         json.loads(text)
-    if '--check' in sys.argv:
+    if options.check:
         old = {path.name: path.read_text(encoding='utf-8') for path in OUT.glob('*.json')}
         sys.exit(0 if old == texts else 'assets/data/past_winners is out of date: run tool/past_winners/build.py')
     OUT.mkdir(exist_ok=True)
     for name, text in texts.items():
         (OUT / name).write_text(text, encoding='utf-8')
     print(', '.join(f'{name} {len(text.encode()) // 1024} KB' for name, text in texts.items()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--check', action='store_true', help='fail when the files are out of date')
+    commands = parser.add_subparsers(dest='command')
+    step = commands.add_parser('publish', help='show, or with --apply write, the difference to the server')
+    step.add_argument('--note', default='tables of tool/past_winners')
+    for flag in ('--apply', '--allow-remove', '--overwrite'):
+        step.add_argument(flag, action='store_true')
+    commands.add_parser('undo', help='take the newest publish back').add_argument('publish', type=int)
+    options = parser.parse_args()
+    if options.command == 'publish':
+        publish(options)
+    elif options.command == 'undo':
+        print(server('past_winners_undo', publish=options.publish))
+    else:
+        files(options)
+
+
+if __name__ == '__main__':
+    main()
