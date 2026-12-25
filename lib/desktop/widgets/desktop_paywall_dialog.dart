@@ -368,6 +368,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
 
   bool _requestingReward = false;
   String? _rewardMessage;
+  String? _adWarningTitle;
 
   Future<void> _watchAd() async {
     if (_requestingReward || _phase != _PaywallPhase.idle) return;
@@ -384,6 +385,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     setState(() {
       _requestingReward = true;
       _rewardMessage = null;
+      _adWarningTitle = null;
     });
     var result = 'unavailable';
     try {
@@ -423,11 +425,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if (!mounted) return;
     setState(() {
       _requestingReward = false;
+      _adWarningTitle = switch (result) {
+        'blocked' => 'Ads appear to be blocked',
+        'load_failed' => 'The ad couldn’t load',
+        _ => null,
+      };
       _rewardMessage = switch (result) {
         'blocked' =>
-          'Ads appear to be blocked. Pause your ad blocker for ChessEver, then reload and try again.',
+          'Disable your ad blocker for ChessEver, then reload to watch the ad.',
         'load_failed' =>
-          'The ad couldn’t load. Check your connection. If you use an ad blocker, pause it for ChessEver and reload.',
+          'Check your connection. If you use an ad blocker, disable it for ChessEver and reload.',
         'offline' => 'You’re offline. Reconnect and try again.',
         'pending' =>
           'Waiting for confirmation. Check again without watching another ad.',
@@ -435,7 +442,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         'unconfirmed' => 'The ad closed without a confirmed reward.',
         'closed' => 'Ad closed. No reward earned.',
         'earned' => null,
-        _ => 'No ad available right now. Try again later.',
+        _ =>
+          'No ad available. If you use an ad blocker, disable it for ChessEver and reload.',
       };
     });
   }
@@ -1101,9 +1109,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       label:
           _requestingReward
               ? (_rewardMessage == null ? 'Loading ad…' : 'Checking reward…')
-              : ref.read(collectionRewardFlowProvider)?.pending == true
-              ? 'Check reward'
-              : 'Watch an ad for 10 free minutes',
+              : _adWarningTitle ??
+                  (ref.read(collectionRewardFlowProvider)?.pending == true
+                      ? 'Check reward'
+                      : 'Watch an ad for 10 free minutes'),
       busy: _requestingReward,
       message: _rewardMessage,
       onPress: _requestingReward ? null : _watchAd,

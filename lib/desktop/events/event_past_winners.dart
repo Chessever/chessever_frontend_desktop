@@ -66,6 +66,16 @@ int _editionYear(String name, DateTime start) =>
       : (history: history, section: answer.tab ?? section);
 }
 
+/// Holds the winners' place until their answer is known, so that what stands
+/// below them appears once, where it stays.
+class EventPastWinnersPending extends StatelessWidget {
+  const EventPastWinnersPending({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(height: MediaQuery.sizeOf(context).height);
+}
+
 /// Who won this event before, newest first.
 class EventPastWinners extends StatefulWidget {
   const EventPastWinners({super.key, required this.history, this.section});
