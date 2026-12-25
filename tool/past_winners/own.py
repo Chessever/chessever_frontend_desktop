@@ -18,7 +18,6 @@ HERE = Path(__file__).parent
 # name in our data: (id, title, group shown, the group's name in our data)
 OWN = {
     'kazchess masters': ('ownkazchess', 'KazChess Masters', '', ''),
-    'tournament of peace': ('ownpeace', 'Tournament of Peace', '', ''),
     'maplewood invitational': ('ownmaplewood', 'Maplewood Invitational', '', ''),
     'festival salamanca cuna del ajedrez moderno': ('ownsalamanca', 'Festival Salamanca', '', ''),
     'charlotte fall norm invitational': ('owncharlottefall', 'Charlotte Fall Norm Invitational', 'GM A', 'GM'),

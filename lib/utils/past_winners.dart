@@ -124,7 +124,7 @@ class PastWinners {
     final today = (now ?? DateTime.now()).toUtc();
     bool decided(Map<String, dynamic> row) {
       // A weekly event goes by its day, whatever year its name says.
-      if (row['label'] != null) {
+      if (row['day'] == true) {
         final day = DateTime.parse('${row['end']}T00:00:00Z');
         final last = until ?? today;
         return day.isBefore(DateTime.utc(last.year, last.month, last.day)) ||
@@ -148,6 +148,7 @@ class PastWinners {
             _series[tab.series]!['name'] as String,
             rule.group,
             _series[tab.series]!['own'] == true,
+            _series[tab.series]!['partial'] == true,
             editions,
           ),
     ];
@@ -240,6 +241,7 @@ class PastWinnersTab {
     this.name,
     this.section,
     this.fromBroadcasts,
+    this._partial,
     this.editions,
   ) : speed = tab.speed,
       group = tab.group;
@@ -259,6 +261,10 @@ class PastWinnersTab {
 
   /// Whether the winners come from our own final standings.
   final bool fromBroadcasts;
+  final bool _partial;
+
+  /// Whether editions may be missing between the ones shown.
+  bool get hasGaps => fromBroadcasts || _partial;
 
   /// Newest first.
   final List<PastEdition> editions;
@@ -317,7 +323,7 @@ class PastEdition {
 
   final int year;
 
-  /// The day, for an event held every week.
+  /// The season of a league ("2025/26"), or the day of a weekly event.
   final String? label;
 
   /// Several for a shared first place, none when no title was given.

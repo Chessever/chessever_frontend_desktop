@@ -83,6 +83,7 @@
     {"id": "german-championship", "match": ["german (women s )?chess championships?", "german championship masters", "german championships women s masters"], "tabs": [["ger", null, "Open"], ["gerw", null, "Women"]]},
     {"id": "dutch-championship", "match": ["dutch (women s )?championships?"], "tabs": [["ned", null, "Open"], ["nedw", null, "Women"]]},
     {"id": "azerbaijani-championship", "match": ["azerbaijani? (women s |men s )?(chess )?championship"], "tabs": [["aze", null, "Open"], ["azew", null, "Women"]]},
+    {"id": "tournament-of-peace", "match": ["(zagreb )?tournament of peace"], "tabs": [["peace", null, null]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }

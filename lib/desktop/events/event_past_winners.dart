@@ -157,9 +157,9 @@ class _EventPastWinnersState extends State<EventPastWinners> {
         ].whereType<Widget>().toList();
     final summary = [
       [tab.name, if (tab.section case final part?) part].join(', '),
-      tab.fromBroadcasts
-          ? 'winners from our broadcasts since ${tab.since}'
-          : 'winners since ${tab.since}',
+      // Do not promise every year where some are unknown to us.
+      '${tab.hasGaps ? 'winners we know' : 'winners'} since ${tab.since}'
+          '${tab.fromBroadcasts ? ', from our broadcasts' : ''}',
       if (tab.record case final record?)
         'most titles: ${record.names.join(' and ')}, ${record.titles}'
             '${record.names.length > 1 ? ' each' : ''}',
@@ -301,7 +301,7 @@ class _EditionRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: narrow && edition.label == null ? 48 : 64,
+            width: edition.label != null ? 72 : (narrow ? 48 : 64),
             height: 48,
             child: Align(
               alignment: Alignment.centerLeft,
