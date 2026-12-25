@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -12,6 +13,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -26,6 +28,10 @@ import 'board_3d_settings.dart';
 import 'board_3d_studio_controls.dart';
 
 enum BoardPresentation { flat, threeD }
+
+/// Whether the board may follow the reader's head through the camera. The Mac
+/// App Store edition has no camera entitlement, so it never offers this.
+bool get board3DUsesCamera => kIsWeb || !isMacAppStore;
 
 enum _BoardViewOption { flat, threeD, immersive }
 
@@ -630,7 +636,12 @@ class _DesktopBoardPresentationState
   }
 
   void _startCamera() {
-    if (!_ready || _camera || MediaQuery.disableAnimationsOf(context)) return;
+    if (!board3DUsesCamera ||
+        !_ready ||
+        _camera ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
     final workspace = widget.workspace;
     unawaited(
       _withModal(
@@ -1194,7 +1205,9 @@ class _DesktopBoardPresentationState
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      camera ? 'Camera' : 'Lighting',
+                      camera
+                          ? (board3DUsesCamera ? 'Camera' : 'View')
+                          : 'Lighting',
                       style: TextStyle(
                         color: context.chessColors.studioHeading,
                         fontSize: 15,
@@ -1204,7 +1217,9 @@ class _DesktopBoardPresentationState
                     Semantics(
                       label:
                           camera
-                              ? 'Close camera options'
+                              ? (board3DUsesCamera
+                                  ? 'Close camera options'
+                                  : 'Close view options')
                               : 'Close lighting options',
                       button: true,
                       onTap: _closeStudio,
@@ -1294,6 +1309,36 @@ class _DesktopBoardPresentationState
   ];
 
   List<Widget> _cameraOptions() => [
+    if (board3DUsesCamera) ..._hologramOptions(),
+    _presets(
+      _cameraLabels,
+      _cameraPreset,
+      (choice) => setState(() => _setCameraPreset(choice)),
+    ),
+    if (board3DUsesCamera) ..._trackingOptions(),
+    Board3DStudioRange(
+      label: 'Perspective',
+      value: _fov,
+      min: 25,
+      max: 65,
+      divisions: 40,
+      unit: '°',
+      precision: 0,
+      onChanged: (value) => setState(() => _fov = value),
+    ),
+    _check(
+      'Auto-rotate',
+      _autoRotate,
+      _camera || MediaQuery.disableAnimationsOf(context)
+          ? null
+          : (value) => setState(() => _autoRotate = value),
+    ),
+    _help(
+      'Drag pieces to move. Drag empty space or hold Alt to rotate. Scroll or pinch to zoom.',
+    ),
+  ];
+
+  List<Widget> _hologramOptions() => [
     Text(
       'Virtual Hologram',
       style: TextStyle(
@@ -1341,11 +1386,9 @@ class _DesktopBoardPresentationState
                   ? const SizedBox.shrink()
                   : _help('Relative distance: ${distance.toStringAsFixed(2)}×'),
     ),
-    _presets(
-      _cameraLabels,
-      _cameraPreset,
-      (choice) => setState(() => _setCameraPreset(choice)),
-    ),
+  ];
+
+  List<Widget> _trackingOptions() => [
     _depthTuning(),
     _check(
       'Show camera & diagnostics',
@@ -1383,26 +1426,6 @@ class _DesktopBoardPresentationState
               ),
             ),
       ),
-    Board3DStudioRange(
-      label: 'Perspective',
-      value: _fov,
-      min: 25,
-      max: 65,
-      divisions: 40,
-      unit: '°',
-      precision: 0,
-      onChanged: (value) => setState(() => _fov = value),
-    ),
-    _check(
-      'Auto-rotate',
-      _autoRotate,
-      _camera || MediaQuery.disableAnimationsOf(context)
-          ? null
-          : (value) => setState(() => _autoRotate = value),
-    ),
-    _help(
-      'Drag pieces to move. Drag empty space or hold Alt to rotate. Scroll or pinch to zoom.',
-    ),
   ];
 
   Widget _depthTuning() {
@@ -2138,20 +2161,21 @@ class _DesktopBoardPresentationState
                 selected: _studioPanel == _StudioPanel.lighting,
               ),
               _toolbarAction(
-                FIcons.camera,
-                _camera ? 'Camera ●' : 'Camera',
+                board3DUsesCamera ? FIcons.camera : FIcons.eye,
+                board3DUsesCamera ? (_camera ? 'Camera ●' : 'Camera') : 'View',
                 _ready ? () => _toggleStudio(_StudioPanel.camera) : null,
                 showLabel: true,
                 selected: _studioPanel == _StudioPanel.camera,
               ),
-              _toolbarAction(
-                FIcons.scanFace,
-                'Depth View',
-                _depthAction,
-                showLabel: true,
-                selected: _camera,
-                depthSwitch: true,
-              ),
+              if (board3DUsesCamera)
+                _toolbarAction(
+                  FIcons.scanFace,
+                  'Depth View',
+                  _depthAction,
+                  showLabel: true,
+                  selected: _camera,
+                  depthSwitch: true,
+                ),
               if (_immersive) divider,
               Row(
                 mainAxisSize: MainAxisSize.min,

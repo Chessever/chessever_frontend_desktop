@@ -128,8 +128,10 @@ const kPremiumPage = SitePageDocument(
   ],
 );
 
-/// Questions about buying on the website, by their text above.
+/// Questions about the website's plans and ads, by their text above. The Mac
+/// App Store edition leaves them out.
 const Set<String> kPremiumWebsiteFaqs = {
+  'Can I use advanced tools without Premium?',
   'When does billing start?',
   'Can I cancel anytime?',
   'How does Lifetime work, and can I refund it?',

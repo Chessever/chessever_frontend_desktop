@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/services/mac_app_store.dart';
+
 /// An editorial message: a title, a body that is plain text or Markdown
 /// (never HTML), at most one attached image, and at most one button that
 /// opens a link.
@@ -30,6 +32,30 @@ class InboxMessage {
   /// The words on the message's button, and where it leads. Both or neither.
   final String? actionLabel;
   final String? actionUrl;
+
+  /// Whether the message sells something the Mac App Store edition may not:
+  /// Premium at the website's prices, gifts, codes, contests, or an app for
+  /// another platform (App Review 2.3.10 and 3.1.1).
+  bool get hiddenInStoreEdition {
+    final text = [title, body, actionLabel, actionUrl].nonNulls.join('\n');
+    return _offer.hasMatch(text) ||
+        _address
+            .allMatches(text)
+            .map((match) => Uri.tryParse(match[0]!))
+            .nonNulls
+            .any(
+              (uri) =>
+                  isWebsitePurchasePage(uri) || isOtherEditionDownload(uri),
+            );
+  }
+
+  static final _address = RegExp(r'https?://[^\s)\]>"]+');
+  static final _offer = RegExp(
+    r'\d\s*% off|\bdiscount|\bsale\b|\bgift|\bpromo|\b(use|with) (the )?code\b|'
+    r'\bfree (year|month|trial)|\breferral|\bcontest\b|[$€£]\s?\d|'
+    r'\bAndroid\b|\bGoogle Play\b',
+    caseSensitive: false,
+  );
 
   bool get isUnread => readAt == null || readAt!.isBefore(publishedAt);
 
