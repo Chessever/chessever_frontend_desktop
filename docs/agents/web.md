@@ -30,7 +30,7 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 `assets/events_globe/` is built; its source is not public. It lives in the private repo `Chessever/chessever-world`, folder `events-globe/`, whose `build.mjs` writes this folder. Nothing of it loads before somebody presses the globe: the website gets it from `scripts/build_web.sh` under `events-globe/<hash>/`, outside the asset, preload and service worker lists, and the desktop apps carry it as an asset. Keep it so. `view=globe` is its address on `/events`.
 
 - **Switch it off** without a build, on the website and in installed desktop apps, within about a minute: `printf off | npx wrangler@4 secret put EVENTS_GLOBE -c wrangler.web.apex.jsonc`. The Worker then says `"globe": false` in the Events list the apps read anyway, and the button goes. Back on: `npx wrangler@4 secret delete EVENTS_GLOBE -c wrangler.web.apex.jsonc`.
-- Places come from the events' free text by rules that prefer no place to a wrong one. A new text is matched in the reader's browser; a wrong one is corrected in `events-globe/known.json`.
+- Places come from the events' free text by rules that prefer no place to a wrong one. Only towns become dots: an event whose town nobody names, such as a league played all over a country, stands under "Without a city" in the legend. A new text is matched in the reader's browser; a wrong one is corrected in `events-globe/known.json`.
 
 ## Shader preparation
 

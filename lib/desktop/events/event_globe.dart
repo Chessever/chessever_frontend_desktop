@@ -380,7 +380,7 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
     // While more pages arrive, the places already read stay on the map.
     if (places.valueOrNull case final read?) _places = {..._places, ...read};
     // Send the events once their places are known, or without them if that
-    // read failed: those events then stand under "Place not announced".
+    // read failed: those events then stand under "Without a city".
     final message =
         !_loaded || (_places.isEmpty && places.isLoading)
             ? ''
