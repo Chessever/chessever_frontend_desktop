@@ -43,7 +43,7 @@
 {"id":"grenke","file":"3.json","match":["grenke chess (festival|classic|open)( a open)?","grenke freestyle chess open"],"tabs":[["grenkefree",null,"Freestyle"],["grenke",null,"Classic"],["grenkeopen",null,"Open"]]},
 {"id":"european-individual","file":"9.json","match":["european (individual )?(chess )?championship"],"tabs":[["eic",null,"Open"],["weic",null,"Women"]]},
 {"id":"european-women","file":"9.json","match":["european (women s|women) (individual )?chess championship"],"tabs":[["eic",null,"Open"],["weic",null,"Women"]]},
-{"id":"european-club-cup","file":"3.json","match":["european (women s )?(chess )?club cup"],"tabs":[["ecc",null,"Open"],["wecc",null,"Women"]]},
+{"id":"european-club-cup","file":"3.json","match":["european (women s )?(chess )?club cup( open and women)?"],"tabs":[["ecc",null,"Open"],["wecc",null,"Women"]]},
 {"id":"aeroflot","file":"8.json","match":["aeroflot open"],"tabs":[["aero",null,null]],"group":"A tournament"},
 {"id":"german-bundesliga","file":"0.json","match":["(german )?bundesliga( \\d\\d)?( \\d\\d)?( schachbundesliga)?","german schachbundesliga( \\d\\d)?"],"tabs":[["buli",null,null]]},
 {"id":"titled-tuesday","file":"4.json","match":["titled tuesday[a-z0-9 ]*"],"tabs":[["weektt",null,null]]},

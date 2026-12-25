@@ -43,6 +43,7 @@ void main() {
           'russian-championship',
       'President Cup 2026 · Tashkent': 'president-cup',
       'German Schachbundesliga 2026/27': 'german-bundesliga',
+      'European Chess Club Cup 2026 — Open and Women': 'european-club-cup',
       '25th European Women\'s Chess Championship 2026': 'european-women',
     };
     for (final MapEntry(key: name, value: rule) in events.entries) {
