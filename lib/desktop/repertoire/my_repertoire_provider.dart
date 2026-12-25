@@ -25,6 +25,16 @@ const freeRepertoireEntries = 4;
 bool repertoireFull({required int openings, required int positions}) =>
     openings + positions >= freeRepertoireEntries;
 
+/// The free plan's room for more entries: negative when a reader whose
+/// Premium ended holds more than it keeps.
+int repertoireRoom({required int openings, required int positions}) =>
+    freeRepertoireEntries - openings - positions;
+
+/// Whether one more entry fits beside [adding] others and [removing] removals
+/// not saved yet. A null [room] is Premium.
+bool repertoireFits(int? room, {required int adding, required int removing}) =>
+    room == null || room + removing - adding > 0;
+
 enum RepertoireSave { saved, duplicate, limit, unavailable }
 
 /// What one [MyRepertoireNotifier.applyEdits] did. [limited] are adds left
@@ -396,11 +406,14 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
   /// [RepertoireOpeningsEdit.limited]. With [whole] a batch that does not fit
   /// saves nothing at all, so a multi-add never stops half-way. When the
   /// write fails nothing changes ([RepertoireOpeningsEdit.failed]).
+  /// [undoesAdds]: [removeIds] are adds the reader took back
+  /// ([RepertoireLocalChanges.openingRemoved]).
   Future<RepertoireOpeningsEdit> applyEdits({
     List<OpeningSearchSelection> add = const [],
     Set<String> removeIds = const {},
     required bool premium,
     bool whole = false,
+    bool undoesAdds = false,
   }) async {
     final removed = [
       for (final item in state.openings)
@@ -460,7 +473,7 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
       );
     }
     for (final opening in removed) {
-      _sync.openingRemoved(opening);
+      _sync.openingRemoved(opening, undoesAdd: undoesAdds);
     }
     for (final opening in added) {
       _sync.openingSaved(opening);

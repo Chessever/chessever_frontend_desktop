@@ -99,6 +99,14 @@ String? repertoireScope(WidgetRef ref) => ref.read(currentUserProvider)?.id;
 
 bool _subscribed(WidgetRef ref) => ref.read(subscriptionProvider).isSubscribed;
 
+/// The app's own container. A board tab has one of its own, which goes with
+/// the tab, while a toast's Undo and the account's lists live on.
+ProviderContainer _appContainer(BuildContext context) =>
+    ProviderScope.containerOf(
+      Navigator.of(context, rootNavigator: true).context,
+      listen: false,
+    );
+
 /// Whether a free reader's openings and positions fill every free slot.
 bool repertoireIsFull(WidgetRef ref, String? scope) =>
     !_subscribed(ref) &&
@@ -131,7 +139,7 @@ Future<String?> addRepertoireOpening(
     for (final opening in ref.read(myRepertoireProvider(scope)).openings)
       opening.id,
   };
-  final container = ProviderScope.containerOf(context, listen: false);
+  final container = _appContainer(context);
   RepertoireRoom now() {
     final openings = container.read(myRepertoireProvider(scope)).openings;
     final positions = container.read(repertoirePositionsProvider(scope));
@@ -140,8 +148,10 @@ Future<String?> addRepertoireOpening(
       room:
           container.read(subscriptionProvider).isSubscribed
               ? null
-              : (freeRepertoireEntries - openings.length - positions.length)
-                  .clamp(0, freeRepertoireEntries),
+              : repertoireRoom(
+                openings: openings.length,
+                positions: positions.length,
+              ),
     );
   }
 
@@ -162,8 +172,9 @@ Future<String?> addRepertoireOpening(
   var takenStar = RepertoireStarChoice.off;
   Future<OpeningBatchResult?> save(
     List<OpeningSearchSelection> add,
-    List<OpeningSearchSelection> remove,
-  ) async {
+    List<OpeningSearchSelection> remove, {
+    bool undo = false,
+  }) async {
     if (!context.mounted || repertoireScope(ref) != scope) return null;
     final provider = myRepertoireProvider(scope);
     final starBefore = ref.read(provider).star;
@@ -175,10 +186,13 @@ Future<String?> addRepertoireOpening(
             for (final selection in remove) RepertoireOpening(selection).id,
           },
           premium: _subscribed(ref),
-          whole: true,
+          // A batch is saved whole or not at all; an Undo brings back what
+          // fits.
+          whole: !undo,
+          undoesAdds: undo,
         );
     if (!context.mounted || repertoireScope(ref) != scope) return null;
-    if (edit.limited.isNotEmpty) {
+    if (edit.limited.isNotEmpty && !undo) {
       // More than the free plan has room for: nothing was saved, the ticks
       // stay. With Premium now on, the same batch goes through.
       await ref.read(repertoirePremiumPromptProvider)(
@@ -201,12 +215,19 @@ Future<String?> addRepertoireOpening(
     if (edit.added.isNotEmpty) {
       WebEvent.repertoireSave.track(WebPlacement.library);
     }
+    if (edit.limited.isNotEmpty && context.mounted) {
+      await ref.read(repertoirePremiumPromptProvider)(
+        context,
+        RepertoirePremiumAsk.entries,
+      );
+    }
     if (!context.mounted || repertoireScope(ref) != scope) return null;
     return (
       added: [for (final opening in edit.added) opening.selection],
       removed: [for (final opening in edit.removed) opening.selection],
       now: now(),
       failed: edit.failed ? [...add, ...remove] : edit.unavailable,
+      limited: edit.limited,
     );
   }
 
@@ -259,7 +280,7 @@ Future<String?> addRepertoirePosition(
   ValueChanged<String>? onSeeGames,
 }) async {
   final scope = repertoireScope(ref);
-  final container = ProviderScope.containerOf(context, listen: false);
+  final container = _appContainer(context);
   // A line typed or played in the dialog keeps the dialog open between
   // saves; a position from a board is one save.
   final keepOpen = fen == null;
@@ -279,7 +300,7 @@ Future<String?> addRepertoirePosition(
   Future<bool> undo(String id) async {
     final removed = await container
         .read(repertoirePositionsProvider(scope).notifier)
-        .remove(id);
+        .remove(id, undoesAdd: true);
     if (removed) added.remove(id);
     return removed;
   }
@@ -367,7 +388,7 @@ Future<bool> removeRepertoireOpening(
   RepertoireOpening opening,
 ) async {
   final scope = repertoireScope(ref);
-  final container = ProviderScope.containerOf(context, listen: false);
+  final container = _appContainer(context);
   final provider = myRepertoireProvider(scope);
   final star = container.read(provider).star;
   final removed = await container.read(provider.notifier).remove(opening.id);
@@ -403,7 +424,7 @@ Future<bool> removeRepertoirePosition(
   RepertoirePosition position,
 ) async {
   final scope = repertoireScope(ref);
-  final container = ProviderScope.containerOf(context, listen: false);
+  final container = _appContainer(context);
   final provider = repertoirePositionsProvider(scope);
   final star = container.read(myRepertoireProvider(scope)).star;
   final removed = await container.read(provider.notifier).remove(position.id);
@@ -458,7 +479,7 @@ Future<Set<String>> removeRepertoireEntries(
     return removed ? {entry.id} : const {};
   }
   final scope = repertoireScope(ref);
-  final container = ProviderScope.containerOf(context, listen: false);
+  final container = _appContainer(context);
   final openingsProvider = myRepertoireProvider(scope);
   final positionsProvider = repertoirePositionsProvider(scope);
   final star = container.read(openingsProvider).star;

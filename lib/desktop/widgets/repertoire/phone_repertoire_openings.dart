@@ -99,7 +99,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                     onChanged: _onQueryChanged,
                     onEditingComplete: () {
                       _fieldFocus.unfocus();
-                      if (searching && _searching && _room != 0) {
+                      if (searching && _searching && (_pending || _fits)) {
                         _submit();
                       }
                     },
@@ -384,18 +384,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
   /// Above the save button: the last save's result with its Undo, the free
   /// plan's limit, or what is ticked.
   Widget? _phoneNote(bool over) {
-    final error = _error;
-    if (error != null) {
-      return Text(
-        error,
-        key: const ValueKey('repertoire-opening-error'),
-        textAlign: TextAlign.center,
-        style: RepertoireType.note(
-          context,
-        ).copyWith(color: context.chessColors.error),
-      );
-    }
-    if (_roomFull || over) {
+    if (_error == null && (_roomFull || over)) {
       return Text(
         'The free plan keeps $freeRepertoireEntries entries. Premium keeps any number.',
         textAlign: TextAlign.center,
@@ -404,12 +393,11 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
         ).copyWith(color: context.chessColors.error),
       );
     }
-    final note = _note;
-    if (note != null) {
+    if (_result case final result?) {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Flexible(child: RepertoireAddedNote(note)),
+          Flexible(child: result),
           if (_canUndo) ...[
             const SizedBox(width: 8),
             DesktopDialogButton(

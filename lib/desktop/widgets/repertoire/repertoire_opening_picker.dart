@@ -27,28 +27,91 @@ import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 part 'phone_repertoire_openings.dart';
 
 /// The repertoire's openings, and the free plan's room left for more (null
-/// for Premium).
+/// for Premium, negative for a reader above the limit).
 typedef RepertoireRoom = ({List<OpeningSearchSelection> saved, int? room});
 
 /// What one saved batch did, for the picker to show and carry on from: the
 /// openings it [added] and [removed] (what Undo takes back), the repertoire
-/// after it, and the picks that [failed] (still ticked, marked, so the
-/// reader can try again).
+/// after it, the picks that [failed] (still ticked, marked, so the reader can
+/// try again) and, for an Undo, what the free plan had no room to bring back
+/// ([limited]).
 typedef OpeningBatchResult =
     ({
       List<OpeningSearchSelection> added,
       List<OpeningSearchSelection> removed,
       RepertoireRoom now,
       List<OpeningSearchSelection> failed,
+      List<OpeningSearchSelection> limited,
     });
 
+/// What an Undo leaves: the openings still to bring [back] and to take [out],
+/// offered again, and what to say.
+typedef OpeningUndo =
+    ({
+      List<OpeningSearchSelection> back,
+      List<OpeningSearchSelection> out,
+      String? note,
+      String? error,
+    });
+
+/// Reads what an Undo of [back] and [out] did. A [batch] that is null or
+/// failed changed nothing, so all of it is offered again; what the free plan
+/// had no room for stays on offer too.
+OpeningUndo openingUndoOutcome({
+  required List<OpeningSearchSelection> back,
+  required List<OpeningSearchSelection> out,
+  required OpeningBatchResult? batch,
+}) {
+  if (batch == null || batch.failed.isNotEmpty) {
+    return (
+      back: back,
+      out: out,
+      note: null,
+      error: 'Couldn’t undo that. Nothing changed.',
+    );
+  }
+  final restored = batch.added.length;
+  final note =
+      restored > 0 && batch.removed.isEmpty
+          ? 'Restored ${_openings(restored)}'
+          : _batchNote(restored, batch.removed.length);
+  final left = batch.limited;
+  if (left.isEmpty) {
+    return (back: const [], out: const [], note: note, error: null);
+  }
+  return (
+    back: left,
+    out: const [],
+    note: null,
+    error:
+        '${note == null ? '' : '$note. '}'
+        'Couldn’t restore ${_openings(left.length)}.',
+  );
+}
+
+/// "3 openings added", "Opening removed", "2 openings added, 1 opening
+/// removed"; null for nothing.
+String? _batchNote(int added, int removed) {
+  final parts = [
+    if (added > 0) '${_openings(added)} added',
+    if (removed > 0) '${_openings(removed)} removed',
+  ];
+  if (parts.isEmpty) return null;
+  final text = parts.join(', ');
+  return '${text[0].toUpperCase()}${text.substring(1)}'
+      .replaceFirst(RegExp(r'^1 opening added$'), 'Opening added')
+      .replaceFirst(RegExp(r'^1 opening removed$'), 'Opening removed');
+}
+
 /// Saves one batch: the openings to [add] and the saved ones to [remove].
-/// Null when nothing was saved and every tick stays.
+/// Null when nothing was saved and every tick stays. An [undo] takes the
+/// last batch back.
 typedef SaveOpeningBatch =
     Future<OpeningBatchResult?> Function(
       List<OpeningSearchSelection> add,
-      List<OpeningSearchSelection> remove,
-    );
+      List<OpeningSearchSelection> remove, {
+      bool undo,
+    });
 
 /// Picks openings, as many as the reader ticks. With the field empty it
 /// browses the whole opening tree ([ecoFilterBrowseTree], the phone's
@@ -259,7 +322,8 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
       _land(widget.live.value);
       _selected.removeWhere((id, _) => _savedIds.contains(id));
       _removing.removeWhere((id, _) => !_savedIds.contains(id));
-      _roomFull = (_roomLeft ?? 0) < 0;
+      // Above the limit with nothing ticked is no fault of this session.
+      _roomFull = _selected.isNotEmpty && (_roomLeft ?? 0) < 0;
     });
   }
 
@@ -615,6 +679,12 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     return room == null ? null : room + _removing.length - _selected.length;
   }
 
+  bool get _fits => repertoireFits(
+    _room,
+    adding: _selected.length,
+    removing: _removing.length,
+  );
+
   /// Ticks or unticks one row. [to] forces a state (a range or select-all);
   /// returns whether the row changed. Does not rebuild the rows.
   bool _setTicked(OpeningSearchSuggestion suggestion, {bool? to}) {
@@ -623,9 +693,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     if (want == _ticked(suggestion)) return false;
     if (_savedIds.contains(id)) {
       if (want) {
-        final left = _roomLeft;
-        // Keeping it again takes back the slot its removal gave.
-        if (left != null && left <= 0) {
+        // Keeping it again takes back the slot its removal gave, which a new
+        // tick may be using.
+        if (_selected.isNotEmpty && !_fits) {
           _roomFull = true;
           return false;
         }
@@ -634,8 +704,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
         _removing[id] = suggestion;
       }
     } else if (want) {
-      final left = _roomLeft;
-      if (left != null && left <= 0) {
+      if (!_fits) {
         _roomFull = true;
         return false;
       }
@@ -843,7 +912,7 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     if (add.isEmpty && remove.isEmpty) {
       // Enter with no ticks adds the row under the cursor.
       final item = _cursorRow?.suggestion;
-      if (item == null || _room == 0 || _isSaved(item)) return;
+      if (item == null || !_fits || _isSaved(item)) return;
       add.add(item.selection);
     }
     setState(() {
@@ -919,40 +988,23 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
               12
           : 0.0;
 
-  static String? _batchNote(int added, int removed) {
-    final parts = [
-      if (added > 0) '${_openings(added)} added',
-      if (removed > 0) '${_openings(removed)} removed',
-    ];
-    if (parts.isEmpty) return null;
-    final text = parts.join(', ');
-    return '${text[0].toUpperCase()}${text.substring(1)}'
-        .replaceFirst(RegExp(r'^1 opening added$'), 'Opening added')
-        .replaceFirst(RegExp(r'^1 opening removed$'), 'Opening removed');
-  }
-
   /// Takes the last save back, as one more save: what it added leaves, what
-  /// it removed returns.
+  /// it removed returns. What could not be undone stays on offer.
   Future<void> _undo() async {
     if (!_canUndo || _saving) return;
     final back = _lastRemoved;
     final out = _lastAdded;
-    setState(() {
-      _saving = true;
-      _changed();
-    });
+    setState(() => _saving = true);
+    OpeningBatchResult? batch;
     try {
-      final batch = await widget.onSave(back, out);
-      if (!mounted || batch == null) return;
-      _note =
-          batch.removed.isEmpty && batch.added.isNotEmpty
-              ? 'Restored ${_openings(batch.added.length)}'
-              : _batchNote(batch.added.length, batch.removed.length);
-      _error =
-          batch.failed.isEmpty ? null : 'Couldn’t undo that. Nothing changed.';
-      _land(batch.now);
+      batch = await widget.onSave(back, out, undo: true);
     } finally {
       if (mounted) {
+        final outcome = openingUndoOutcome(back: back, out: out, batch: batch);
+        _lastRemoved = outcome.back;
+        _lastAdded = outcome.out;
+        _note = outcome.note;
+        _error = outcome.error;
         _saving = false;
         _follow();
       }
@@ -1239,9 +1291,9 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
     ].join(' · ');
   }
 
-  Widget _footerNote() {
-    final error = _error;
-    if (error != null) {
+  /// What the last save or Undo did, or why it could not.
+  Widget? get _result {
+    if (_error case final error?) {
       return Text(
         error,
         key: const ValueKey('repertoire-opening-error'),
@@ -1250,11 +1302,14 @@ class _RepertoireOpeningPickerState extends State<RepertoireOpeningPicker> {
         ).copyWith(color: context.chessColors.error),
       );
     }
-    final note = _note;
-    if (note != null) {
+    return _note == null ? null : RepertoireAddedNote(_note!);
+  }
+
+  Widget _footerNote() {
+    if (_result case final result?) {
       return Row(
         children: [
-          Flexible(child: RepertoireAddedNote(note)),
+          Flexible(child: result),
           if (_canUndo) ...[
             const SizedBox(width: 8),
             DesktopDialogButton(

@@ -63,8 +63,13 @@ server derives from the synced rows.
   `keepVisitorOpenings`, within the account's limit.
 - Adding several: the opening picker's batch passes `whole` to `applyEdits`,
   so a batch over the free limit saves nothing and asks for Premium first. The
-  picker follows the account while it is open. A row the server refuses is
-  skipped in the push and stays dirty; the other rows and the pull go on.
+  picker follows the account while it is open.
+- Undo of an add passes `undoesAdd`: it removes only the row that add wrote,
+  never one another device had saved. A sync with a new add reads the account
+  before it pushes, and an entry already there stays as it is.
+- A row the server refuses stays on the device, is named in the status and is
+  sent again when it changes or the app starts; the other rows and the pull go
+  on. A replaced opening's tombstone waits with a refused replacement.
 - Entries hold no colour (White or Black), here or on the phone.
 - Premium: every Repertoire game is Premium (`repertoireUnionGamesOpen`,
   `repertoireEntryGamesOpen`), including a repertoire of positions only. A
