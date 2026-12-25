@@ -4,6 +4,7 @@ import test from 'node:test';
 import worker from '../../web_worker/index.js';
 import { contestPageInfo } from '../../web/home_seo.js';
 import { contestMarkup, pageDocument } from '../../web_worker/page_ssr.js';
+import { historyProfile } from '../../web/rankings-history/profile-links.js';
 
 const APP = 'https://app.chessever.com';
 const SITE = 'https://chessever.com';
@@ -12,6 +13,10 @@ const request = (path, init) => new Request(APP + path, init);
 const document = (path, init) => pageDocument(request(path, init), new URL(APP + path));
 
 test('both history routes ship their own card and crawler content without a backend read', async () => {
+  assert.equal(historyProfile('Magnus Carlsen', ['Magnus Carlsen', 'NOR', 1990, null, 1503014]),
+    '/player/magnus-carlsen/1503014/about');
+  assert.equal(historyProfile('Magnus Carlsen', ['Magnus Carlsen', 'NOR', 1990, null, 1]), null);
+  assert.equal(historyProfile('Robert J Fischer'), '/player/robert-james-fischer/2000016');
   for (const [path, name] of [['/rankings/time-machine', 'time-machine'], ['/rankings/game', 'game']]) {
     for (const crawler of [true, false]) {
       const response = await worker.fetch(new Request(SITE + path + '?private=ignored', {
@@ -136,6 +141,7 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
     ['h1', 'h1', 'Chess &amp; players'],
     ['main h2,', 'p', 'Games from the world&#8217;s leading players.'],
     ['main a,', 'a', 'Chess News', '/news?campaign=private'],
+    ['main a,', 'a', 'Rankings at peak', '/rankings/time-machine#players-2014-05'],
     ['script[', 'script', JSON.stringify({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Chess players' })],
   ];
   const previous = globalThis.HTMLRewriter;
@@ -170,6 +176,7 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
     assert.match(html, /<h1>Chess &amp; players<\/h1>/);
     assert.match(html, /Games from the world’s leading players/);
     assert.match(html, /href="news">Chess News/);
+    assert.match(html, /href="rankings\/time-machine#players-2014-05"/);
     assert.match(html, /"@type":"CollectionPage"/);
     assert.doesNotMatch(html, /alert\("unsafe"\)|private@example.org|campaign=private/);
   } finally {

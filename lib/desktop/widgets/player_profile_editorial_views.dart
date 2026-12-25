@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -71,6 +72,7 @@ class PlayerBiographyView extends ConsumerWidget {
     final analytics = stats.valueOrNull;
     final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
     final facts = _facts();
+    final history = playerPeakRankings(peakClassical?.month);
     return PlayerAboutLayout(
       facts:
           facts.isEmpty
@@ -87,6 +89,16 @@ class PlayerBiographyView extends ConsumerWidget {
                         detail: fact.detail,
                         last: index == facts.length - 1,
                       ),
+                    const SizedBox(height: 12),
+                    _EditorialAction(
+                      history.anchor == null
+                          ? 'Rankings Time Machine'
+                          : 'World rankings at peak',
+                      () => openRankingsLocation(
+                        ProviderScope.containerOf(context, listen: false),
+                        history,
+                      ),
+                    ),
                   ],
                 ),
               ),

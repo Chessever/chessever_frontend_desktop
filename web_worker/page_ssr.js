@@ -317,7 +317,10 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (content.links.size >= 120 || content.links.has(path)) return;
       const request = new Request(SITE + path);
       const url = new URL(request.url);
-      if (pageDocument(request, url)?.source || eventDocument(request, url)) content.links.set(path, label);
+      if (pageDocument(request, url)?.source || eventDocument(request, url)) {
+        const month = path === '/rankings/time-machine' && /^#players-\d{4}-(0[1-9]|1[0-2])$/.test(target.hash);
+        content.links.set(month ? path + target.hash : path, label);
+      }
     });
   }
   collect('script[type="application/ld+json"]', 128_000, onSchema ??
