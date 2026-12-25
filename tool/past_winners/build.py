@@ -47,7 +47,7 @@ ACCENTS = {ord(letter): plain for plain, letters in {
 
 def normalize(name):
     """PastWinners.normalize in lib/utils/past_winners.dart."""
-    plain = re.sub('[^a-z0-9]+', ' ', name.lower().translate(ACCENTS))
+    plain = re.sub('[^a-z0-9]+', ' ', name.lower().replace('\u0307', '').translate(ACCENTS))
     plain = re.sub(' +', ' ', re.sub(r'\b(19|20)\d\d\b', ' ', plain)).strip()
     return re.sub(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+', '', plain)
 
@@ -204,6 +204,31 @@ def build():
                 files[place[id]]['players'][winner['name']] = players[winner['name']]
     index = [{'id': rule['id'], 'file': place[rule['tabs'][0][0]], **rule} for rule in rules]
     return index, files
+
+
+def payload():
+    """The same data for the server: one document per series, sources beside it."""
+    index, files = build()
+    sources = {}
+    urls = {(row['series'], row['key']): row['urls'] for row in table('urls.tsv')}
+    for row in table('editions.tsv'):
+        sources.setdefault(row['series'], []).append(
+            {'key': row['key'], 'sources': row['sources'], **({'urls': urls[row['series'], row['key']]}
+             if urls.get((row['series'], row['key'])) else {})})
+    series = []
+    for data in files.values():
+        for slug, value in data['series'].items():
+            who = {winner['name'] for item in value['editions'] for winner in item.get('winners', [])}
+            series.append({
+                'slug': slug, 'name': value['name'], 'sources': sources.get(slug, []),
+                'doc': {**{key: part for key, part in value.items() if key != 'name'},
+                        'players': {name: data['players'][name] for name in sorted(who)}},
+            })
+    events = [{
+        'slug': rule['id'], 'position': place, 'section': rule.get('group'), 'tabs': rule['tabs'],
+        'patterns': rule.get('match', []), 'names': rule.get('names', []), 'need': rule.get('need'),
+    } for place, rule in enumerate(index)]
+    return {'series': sorted(series, key=lambda item: item['slug']), 'events': events}
 
 
 def lines(index, files):

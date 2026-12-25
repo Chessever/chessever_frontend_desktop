@@ -99,6 +99,8 @@ class PastWinners {
   static String _words(String text) =>
       text
           .toLowerCase()
+          // A lower case Turkish İ is an i and a separate dot.
+          .replaceAll('\u0307', '')
           .split('')
           .map((letter) => _accents[letter] ?? letter)
           .join()
