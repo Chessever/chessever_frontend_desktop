@@ -256,8 +256,17 @@ class DesktopEventsPane extends HookConsumerWidget {
             selection,
           ).select((page) => page.valueOrNull?.globe ?? true),
         );
+    // A list that could not load says so itself, with its own Retry.
+    final listFailed =
+        globeOn &&
+        ref.watch(
+          eventDirectoryPageProvider(
+            selection,
+          ).select((page) => page.hasError && !page.hasValue),
+        );
     final globe =
         globeOn &&
+        !listFailed &&
         ref.watch(
           eventGlobeByTabProvider.select((tabs) => tabs[tabId] ?? false),
         );

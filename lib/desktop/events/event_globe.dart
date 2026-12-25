@@ -59,6 +59,7 @@ class EventGlobe extends ConsumerStatefulWidget {
 class _EventGlobeState extends ConsumerState<EventGlobe> {
   final _commands = StreamController<String>.broadcast();
   List<EventCardData> _cards = const [];
+  bool _loaded = false;
   ({String name, Set<String> ids})? _place;
   bool _failed = false;
 
@@ -133,7 +134,8 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
       for (final period in periods)
         ref.watch(eventDirectoryPageProvider(period)).valueOrNull,
     ];
-    if (pages.first == null) return _cards;
+    _loaded = pages.first != null;
+    if (!_loaded) return _cards;
     final cards = <String, EventCardData>{};
     for (final page in pages) {
       if (page == null) continue;
@@ -194,7 +196,7 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
     // Send the events once their places are known, or without them if that
     // read failed: those events then stand under "no city yet".
     final message =
-        cards.isEmpty || (places.isLoading && !places.hasValue)
+        !_loaded || (places.isLoading && !places.hasValue)
             ? ''
             : _message(cards, places.valueOrNull ?? const {});
     final chosen = [
