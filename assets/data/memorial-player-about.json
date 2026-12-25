@@ -35316,5 +35316,137 @@
         }
       ]
     }
+  },
+  {
+    "routeId": "2006960",
+    "about": {
+      "summary": [
+        "Yury Lapshun was one of the best-loved figures of New York chess. He won the championship of the Marshall Chess Club in 1998, 2000 and 2001, the first time together with Igor Shliperman. In 2025 he became its senior champion as well.",
+        "He was born and raised in Odesa, where his father brought him to a chess club as a boy. In New York he grew into a strong master and became an international master in 2002. He played in three championships of the United States. In Seattle in 2002 he drew with Yasser Seirawan, a former champion, and in 2004 he finished in the top 20 with 5 points from 9 games.",
+        "Lapshun liked to surprise people with his very first move. He often began by pushing the b-pawn two squares, and he wrote a book about it, Play 1 b4!, with Nick Conticello. For many years he taught children through Chess in the Schools, and several of his students won national titles. Friends and students remember his laugh, his kindness and the time he took to look at a game with anyone who asked. He died in December 2026, aged 54."
+      ],
+      "achievements": [
+        {
+          "year": "1999",
+          "label": "Peak Classical rating: 2507 · July 1999"
+        },
+        {
+          "year": "1998, 2000, 2001",
+          "label": "Won the Marshall Chess Club Championship, shared the first time"
+        },
+        {
+          "year": "2002",
+          "label": "Received the International Master title"
+        },
+        {
+          "year": "2002–2004",
+          "label": "Played in three United States Championships"
+        },
+        {
+          "year": "2008",
+          "label": "Published Play 1 b4! with Nick Conticello"
+        },
+        {
+          "year": "2025",
+          "label": "Won the Marshall Chess Club Senior Championship"
+        }
+      ]
+    }
+  },
+  {
+    "routeId": "14100037",
+    "about": {
+      "summary": [
+        "Igor Novikov won world team titles more than forty years apart. In 1985 he was part of the Soviet side that won the world under-26 championship, and in 2026 he was still collecting gold with the American seniors. In between he played for independent Ukraine and won silver at the 1996 Olympiad in Yerevan.",
+        "He grew up in Kharkiv, attended the chess school of Tigran Petrosian and was Soviet junior champion in 1981. In 1989 he shared the Ukrainian title with Gennady Kuzmin and won the Rubinstein Memorial in Poland. He became a grandmaster the next year.",
+        "In the late 1990s Novikov settled in Brooklyn. He tied for first at the World Open in 1999, won the championship of the Marshall Chess Club in 2002 and played for the United States team that came fourth at the 2004 Olympiad. As a coach he worked with Irina Krush and Alexandr Lenderman. From 2019 on he won six world titles with the American seniors. He died on 6 December 2026, aged 64, during a trip to Thailand with his wife."
+      ],
+      "achievements": [
+        {
+          "year": "1999",
+          "label": "Peak Classical rating: 2614 · July 1999"
+        },
+        {
+          "year": "1981",
+          "label": "Won the Soviet Junior Championship"
+        },
+        {
+          "year": "1985",
+          "label": "Won team gold and individual gold at the World Youth Under-26 Team Championship"
+        },
+        {
+          "year": "1989",
+          "label": "Shared first place in the Ukrainian Championship and won the Rubinstein Memorial"
+        },
+        {
+          "year": "1990",
+          "label": "Received the Grandmaster title"
+        },
+        {
+          "year": "1992",
+          "label": "Won team silver at the European Team Championship with Ukraine"
+        },
+        {
+          "year": "1996",
+          "label": "Won team silver at the Yerevan Olympiad with Ukraine"
+        },
+        {
+          "year": "1999",
+          "label": "Tied for first place at the World Open"
+        },
+        {
+          "year": "2002",
+          "label": "Won the Marshall Chess Club Championship"
+        },
+        {
+          "year": "2019–2026",
+          "label": "Won six World Senior Team Championships (50+) with the United States"
+        }
+      ]
+    }
+  },
+  {
+    "routeId": "1000187",
+    "about": {
+      "summary": [
+        "Hans Bouwmeester never made chess his profession, yet few people did more for the game in the Netherlands. He earned his living as a mathematics teacher, played 229 games for the national team and wrote the books from which generations of Dutch players learned.",
+        "He was born in Haarlem and learned the game from his father, a violinist. In 1952 he beat Max Euwe in the Dutch championship, and two years later he shared first place with Vasja Pirc at the Hoogovens tournament and became an international master. In seven Olympiads he lost only nine of his 94 games. In 1967 he tied with Hans Ree for the Dutch title, but Ree won the playoff.",
+        "As national coach in the 1970s he trained Jan Timman and many other young players. He became a grandmaster of correspondence chess in 1981 and received the Euwe ring for his services to Dutch chess in 1983. He was also a keen pianist, a love he shared with his friend Mark Taimanov. Bouwmeester died on 19 December 2026, aged 97."
+      ],
+      "achievements": [
+        {
+          "year": "1971",
+          "label": "Peak Classical rating: 2430 · January 1971"
+        },
+        {
+          "year": "1954",
+          "label": "Shared first place at the Hoogovens tournament and became an International Master"
+        },
+        {
+          "year": "1955, 1957, 1973",
+          "label": "Won individual gold medals at the Clare Benedict Cup"
+        },
+        {
+          "year": "1956–1970",
+          "label": "Played in seven Chess Olympiads for the Netherlands"
+        },
+        {
+          "year": "1967",
+          "label": "Shared first place in the Dutch Championship and lost the playoff"
+        },
+        {
+          "year": "1970–1977",
+          "label": "Coached the Dutch national team"
+        },
+        {
+          "year": "1981",
+          "label": "Received the correspondence Grandmaster title"
+        },
+        {
+          "year": "1983",
+          "label": "Received the Euwe ring"
+        }
+      ]
+    }
   }
 ]

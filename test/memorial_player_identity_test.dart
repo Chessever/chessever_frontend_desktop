@@ -1,11 +1,60 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/gamebase/memorial_player_about.dart';
 import 'package:chessever/repository/gamebase/memorial_player_local_search.dart';
 import 'package:chessever/repository/gamebase/memorial_tree_scope.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// A games service that lists no Memorial player, only regular ones.
+class _UnlistedMemorialAdapter implements HttpClientAdapter {
+  final List<String> paths = [];
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    paths.add(path);
+    final body = switch (path) {
+      '/api/player' => {
+        'data': [
+          {
+            'id': 'regular-novikov',
+            'fideId': '14100037',
+            'name': 'Novikov, Igor',
+            'gender': 'MALE',
+            'fed': 'USA',
+          },
+        ],
+      },
+      '/api/player/regular-novikov/games' => {
+        'data': [
+          {'id': 'game-1'},
+        ],
+      },
+      _ => null,
+    };
+    return ResponseBody.fromString(
+      jsonEncode(body ?? {'status': 'error'}),
+      body == null ? 404 : 200,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+}
 
 FavoritePlayer favorite({
   required String id,
@@ -178,6 +227,38 @@ void main() {
       },
     );
   });
+
+  test(
+    'a Memorial player the games service does not list keeps their games',
+    () async {
+      final adapter = _UnlistedMemorialAdapter();
+      final repository = GamebaseRepository(
+        Dio()..httpClientAdapter = adapter,
+        baseUrl: 'https://example.test',
+      );
+
+      for (var visit = 0; visit < 2; visit++) {
+        final games = await repository.getMemorialPlayerGames(
+          sourceIdentity: '14100037',
+        );
+        expect((games['data'] as List).single['id'], 'game-1');
+      }
+      expect(adapter.paths, [
+        '/api/player/memorial/14100037/games',
+        '/api/player',
+        '/api/player/regular-novikov/games',
+        '/api/player/regular-novikov/games',
+      ]);
+
+      // Without a FIDE ID of their own there is nobody else to read.
+      await expectLater(
+        repository.getMemorialPlayerGames(
+          sourceIdentity: 'memorial:memorial-e03cdf6af47b368c',
+        ),
+        throwsA(isA<DioException>()),
+      );
+    },
+  );
 
   group('Bundled Memorial overview', () {
     test('loads authored biography for a no-FIDE identity', () async {
