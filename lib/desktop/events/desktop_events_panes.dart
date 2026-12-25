@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_past_winners.dart';
 import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_detail_request.dart';
@@ -1612,6 +1613,34 @@ class _EventPage extends HookConsumerWidget {
     }, [location, normalized, card.title, pendingContent != null, provisional]);
 
     final phone = isCompactWebLayout(context);
+    Widget? pastWinners(EventDetails data, EventLocation target) {
+      if ((target.section ?? data.initialSection) != EventSection.about) {
+        return null;
+      }
+      final event = data.card;
+      final history = watchPastWinners(
+        ref,
+        names: [event.title],
+        start: DateTime.tryParse(event.start ?? event.startsAt ?? ''),
+        end: DateTime.tryParse(event.end ?? ''),
+        finished: event.state == 'past',
+      );
+      if (history == null) return null;
+      return EventPastWinners(
+        key: ValueKey(('past-winners', event.slug, data.edition)),
+        history: history,
+        section:
+            data.tours
+                    .where((item) => item['id'] == data.tour)
+                    .firstOrNull?['title']
+                as String?,
+      );
+    }
+
+    // Read beside About's own answer, and only when About is open.
+    if (section == EventSection.about) {
+      ref.listen(pastWinnersProvider, (_, _) {});
+    }
     Widget directoryContent(EventDetails data, EventLocation target) =>
         target.coverage == 'board-prizes'
             ? _EventBoardPrizes(snapshot: data.boardPrizes)
@@ -1653,6 +1682,7 @@ class _EventPage extends HookConsumerWidget {
                           }.contains(target.section ?? data.initialSection)
                       ? data.tour
                       : null,
+              pastWinners: pastWinners(data, target),
               related: [
                 if ((target.section ?? data.initialSection) ==
                         EventSection.about &&
@@ -3165,6 +3195,7 @@ class _EventEntries extends ConsumerWidget {
     required this.section,
     required this.onRound,
     this.plannedTour,
+    this.pastWinners,
     this.related = const [],
     this.nextEditionLabel,
     this.nextEditionHref,
@@ -3175,6 +3206,9 @@ class _EventEntries extends ConsumerWidget {
   /// The broadcast tour of an event still ahead, for its countdown (About)
   /// and its days of play (Schedule).
   final String? plannedTour;
+
+  /// Who won this event before (About).
+  final Widget? pastWinners;
   final List<Widget> related;
   final String? nextEditionLabel;
   final String? nextEditionHref;
@@ -3246,6 +3280,9 @@ class _EventEntries extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final (leading, listsRounds) = _plan(ref);
+    // The list of winners already says who won last.
+    final latestSeriesWinner =
+        pastWinners == null ? this.latestSeriesWinner : null;
     // The website's own round rows are one section in one order; the days of
     // play say the same and more. An organizer's program stays: it also has
     // the ceremonies and rest days.
@@ -3259,6 +3296,7 @@ class _EventEntries extends ConsumerWidget {
     if (entries.isEmpty &&
         leading == null &&
         related.isEmpty &&
+        pastWinners == null &&
         !hasHighlights &&
         selectedEditionLabel == null) {
       return _EventsMessage(switch (section) {
@@ -3311,6 +3349,15 @@ class _EventEntries extends ConsumerWidget {
         tableHeaders: tableHeaders,
       );
     }
+    // The overview comes first, then the winners.
+    final ordered = groups.entries.toList();
+    final afterOverview =
+        pastWinners == null
+            ? null
+            : ordered
+                .map((group) => group.key)
+                .where((key) => key != 'overview')
+                .firstOrNull;
     return SingleChildScrollView(
       padding: PageGrid.sides(context, top: 18, bottom: 40),
       child: SizedBox(
@@ -3361,7 +3408,11 @@ class _EventEntries extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
             ],
-            for (final group in groups.entries) ...[
+            for (final group in ordered) ...[
+              if (group.key == afterOverview) ...[
+                pastWinners!,
+                const SizedBox(height: 24),
+              ],
               if (headings[group.key] case final heading?) ...[
                 Text(
                   heading,
@@ -3410,6 +3461,8 @@ class _EventEntries extends ConsumerWidget {
                   ),
               const SizedBox(height: 18),
             ],
+            if (pastWinners case final winners? when afterOverview == null)
+              winners,
             if (selectedEditionLabel case final label?
                 when section == EventSection.about)
               _eventText(context, label),
@@ -3475,7 +3528,7 @@ class _EventEntries extends ConsumerWidget {
           const SizedBox(height: 20),
         ],
       if (section == EventSection.about)
-        if (latestSeriesWinner case final winner?) ...[
+        if (latestSeriesWinner case final winner? when pastWinners == null) ...[
           const EventReadingHeading('Latest documented winner'),
           const SizedBox(height: 10),
           Text(
@@ -3493,6 +3546,10 @@ class _EventEntries extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
         ],
+      if (pastWinners case final winners?) ...[
+        winners,
+        const SizedBox(height: 24),
+      ],
       if (links.isNotEmpty) ...[
         EventReadingHeading(headings['links']!),
         const SizedBox(height: 6),
