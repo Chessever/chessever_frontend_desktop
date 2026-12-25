@@ -38,11 +38,11 @@ export function contestPageInfo(now = Date.now()) {
   const closed = now >= Date.UTC(2027, 0, 5);
   return {
     path: contestPath, canonical: origin + contestPath, closed,
-    heading: closed ? 'Year-end referral standings' : 'Win a year of ChessEver',
-    title: closed ? 'Year-End Referral Contest Results | ChessEver' : 'Refer Friends to Win a Year of ChessEver',
+    heading: closed ? 'Year-end referral leaderboard' : 'Win up to a year of ChessEver Premium',
+    title: closed ? 'Year-End Referral Contest Results | ChessEver' : 'Refer Friends, Win up to a Year of Premium | ChessEver',
     description: closed
-      ? 'The ChessEver year-end referral contest closed on January 5, 2027. Sign in to see the standings and the five winners after review.'
-      : 'Refer friends to ChessEver through January 4, 2027 UTC. Earn 100 points per verified referral and compete for one of five free annual subscriptions.',
+      ? 'The ChessEver year-end referral contest closed on January 5, 2027. Sign in to see the leaderboard and the five winners after review.'
+      : 'Bring chess friends to ChessEver through January 4, 2027 UTC. The top five players win 1 year, 9 months, 6 months, 3 months and 1 month of free Premium.',
   };
 }
 

@@ -87,14 +87,14 @@ function workspaceSource(path, query) {
 }
 
 // Only public rules belong in the first response. Flutter loads the signed-in
-// player's link, score and standings after the session has been checked.
+// player's link, score and leaderboard after the session has been checked.
 export function contestMarkup(page) {
   const intro = page.closed
-    ? 'The contest has ended. Sign in to see the standings and confirmed winners after review.'
-    : 'Refer friends to compete. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.';
+    ? 'The contest has ended. Sign in to see the leaderboard and confirmed winners after review.'
+    : 'Bring the most chess friends to ChessEver. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.';
   return appShell(page.path, 'Referral contest',
     `<article><h1>${escape(page.heading)}</h1><p>${intro}</p>` +
-    '<p>The top 5 referrers each win a free annual subscription. Winners announced January 5 after review.</p>' +
+    '<h2>The prizes</h2><p>Free Premium for the top five: 1 year for 1st place, 9 months for 2nd, 6 months for 3rd, 3 months for 4th and 1 month for 5th. Winners announced January 5 after review.</p>' +
     '<h2>How referrals count</h2><p>Friends must verify between December 24, 2026 at 20:37:25 UTC and the end of January 4, 2027 UTC. Each new friend counts once.</p>' +
     '<p>The last referral link used in the 30 days before signup gets credit. Otherwise the first matching email invitation in that period counts.</p>' +
     '<p>If scores tie, the player who reached that total first ranks higher.</p></article>');
