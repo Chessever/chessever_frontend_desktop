@@ -50,6 +50,8 @@ void main() {
       'European Chess Club Cup 2026 — Open and Women': 'european-club-cup',
       '25th European Women\'s Chess Championship 2026': 'european-women',
       'FIDE World Senior Chess Championships 2026': 'world-senior',
+      'FIDE World Junior U20 Championships 2027': 'world-junior',
+      'Global Chess League Season 4': 'global-chess-league',
       'European Team Chess Championship 2025': 'european-team',
       'XVII Campeonato Continental Femenino de Ajedrez de Las Américas 2026':
           'american-continental-women',

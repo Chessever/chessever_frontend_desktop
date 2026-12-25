@@ -16,6 +16,8 @@ A row needs two sources that do not copy each other. A row with one source stays
 
 ## Open
 
+- Next to collect, all on the site's list in autumn 2026: the women's Bundesliga and the 2nd Bundesliga, Allsvenskan, the Slovak, Norwegian, Icelandic, Croatian and Swiss leagues; the rapid and blitz championships of Russia, Poland and the Czech Republic; the Asian Nations Cup; the American Open
+- The site's own title can differ from the broadcast's name (Global Chess League Season 4): compare both when a rule is new
 - One source only, not shown: many early women's championships (Denmark, Slovakia), India before 1990, Armenia before 1995
 - Swedish women's champions: no usable list found
 - ChessFocus and The Week in Chess have final tables of many small round robins: use them to fill the gaps of the events that rest on our own standings
