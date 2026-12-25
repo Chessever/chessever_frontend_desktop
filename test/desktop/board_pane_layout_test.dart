@@ -1,3 +1,7 @@
+import 'package:chessever/desktop/services/engine/game_analysis_report.dart'
+    show GameReportStatus;
+import 'package:chessever/desktop/widgets/engine_panel.dart'
+    show reportWentUnanswered;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
