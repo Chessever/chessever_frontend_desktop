@@ -581,10 +581,15 @@ final twicProfileSummaryProvider = FutureProvider.family
           // Fall through to stats.
         }
 
-        if ((totalGames == null || totalGames <= 0) &&
-            playerId != null &&
-            playerId.isNotEmpty) {
-          final statsResponse = await repo.getPlayerStats(playerId: playerId);
+        // Not every games response carries a total; the stats always do.
+        final hasPlayerId = playerId != null && playerId.isNotEmpty;
+        if (totalGames == null || (totalGames <= 0 && hasPlayerId)) {
+          final statsResponse =
+              hasPlayerId
+                  ? await repo.getPlayerStats(playerId: playerId)
+                  : await repo.getMemorialPlayerStats(
+                    sourceIdentity: memorialIdentity!,
+                  );
           final data = statsResponse['data'];
           if (data is! Map) return null;
           final totals = Map<String, dynamic>.from(
@@ -593,7 +598,7 @@ final twicProfileSummaryProvider = FutureProvider.family
           totalGames = (totals['games'] as num?)?.toInt() ?? 0;
         }
 
-        if ((totalGames ?? 0) <= 0) return null;
+        if (totalGames <= 0) return null;
 
         int totalEvents = 0;
         if (playerId != null && playerId.isNotEmpty) {
@@ -611,7 +616,7 @@ final twicProfileSummaryProvider = FutureProvider.family
 
         return TwicProfileSummary(
           gamebasePlayerId: playerId ?? '',
-          totalGames: totalGames!,
+          totalGames: totalGames,
           totalEvents: totalEvents,
         );
       } catch (_) {

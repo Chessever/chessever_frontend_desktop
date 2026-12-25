@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/events/visitor_live_feed.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart';
@@ -64,6 +65,8 @@ void main() {
     required bool visitor,
     required ForYouState feed,
     required List<String> visitorFeedReads,
+    ValueChanged<GroupEventCardModel>? onOpenEvent,
+    ValueChanged<String>? onOpenGameOfTour,
   }) async {
     tester.view.physicalSize = const Size(1740, 1400);
     tester.view.devicePixelRatio = 1;
@@ -101,6 +104,11 @@ void main() {
           gameCardEvalCacheOnlyProvider.overrideWith(
             (ref, fen) async => _eval(fen),
           ),
+          // The first thing opening a game asks. It stays unanswered here.
+          desktopGameIsPastProvider.overrideWith((ref, game) {
+            onOpenGameOfTour?.call(game.tourId);
+            return Completer<bool>().future;
+          }),
           eventArtworkProvider.overrideWith(
             (ref, eventId) async => const EventImageData(),
           ),
@@ -110,7 +118,10 @@ void main() {
             builder: (context) {
               ResponsiveHelper.init(context);
               return Scaffold(
-                body: buildDesktopForYouFeedForTesting(tabId: tabId),
+                body: buildDesktopForYouFeedForTesting(
+                  tabId: tabId,
+                  onOpenTournament: onOpenEvent,
+                ),
               );
             },
           ),
@@ -160,6 +171,37 @@ void main() {
     expect(visitorCards, greaterThan(0));
     expect(visitorReads, isEmpty, reason: 'no separate guest feed');
     expect(signedInReads, isEmpty);
+  });
+
+  testWidgets('a click beside the boards opens the event, on a board not', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    final openedGames = <String>[];
+    await renderedTitles(
+      tester,
+      visitor: false,
+      feed: ForYouState(events: feedEvents, hasMore: false),
+      visitorFeedReads: [],
+      onOpenEvent: (event) => opened.add(event.id),
+      onOpenGameOfTour: openedGames.add,
+    );
+    final boards = find.byType(LiveDesktopGameCard);
+    final first = tester.getRect(boards.at(0));
+    final second = tester.getRect(boards.at(1));
+    expect(second.top, first.top, reason: 'both boards of the first event');
+
+    // The free area to the right of the last board.
+    await tester.tapAt(second.centerRight + const Offset(40, 0));
+    await tester.pump();
+    expect(opened, [feedEvents.first.id]);
+    expect(openedGames, isEmpty);
+
+    opened.clear();
+    await tester.tapAt(first.center);
+    await tester.pump();
+    expect(opened, isEmpty);
+    expect(openedGames, ['tour-${feedEvents.first.id}']);
   });
 
   testWidgets('a failed feed falls back to the public live feed', (

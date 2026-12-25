@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPlayerPath;
 import 'package:chessever/desktop/share/player_profile_card.dart';
@@ -716,7 +717,6 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       memorialSourceIdentity: widget.args.memorialSourceIdentity,
       birthday: birthday,
       lifespan: memorialLifespan(remembered?.birthDate, remembered?.deathDate),
-      accounts: published?.accounts ?? const [],
       totalGames: twicSummaryAsync.valueOrNull?.totalGames,
       isSummaryLoading: twicSummaryAsync.isLoading,
       isFavorite: isFavorite,
@@ -884,7 +884,6 @@ class _Header extends StatelessWidget {
     this.memorialSourceIdentity,
     required this.birthday,
     this.lifespan,
-    required this.accounts,
     required this.totalGames,
     required this.isSummaryLoading,
     required this.isFavorite,
@@ -912,7 +911,8 @@ class _Header extends StatelessWidget {
 
   /// A Memorial player's years, such as "1943 – 2008".
   final String? lifespan;
-  final List<PlayerPublicAccount> accounts;
+  bool get canShowLinks =>
+      hasFideId && (memorialSourceIdentity?.trim().isEmpty ?? true);
   final int? totalGames;
   final bool isSummaryLoading;
   final bool isFavorite;
@@ -1012,10 +1012,10 @@ class _Header extends StatelessWidget {
                               ),
                             ),
                           ),
-                      if (accounts.isNotEmpty)
+                      if (canShowLinks)
                         PlayerLinksButton(
                           name: _formatDisplayName(name),
-                          accounts: accounts,
+                          fideId: fideId!,
                         ),
                     ],
                   ),
@@ -3822,38 +3822,10 @@ String _fmtScoreValue(double score) {
 }
 
 String _formatProfileEventDates(DateTime? start, DateTime? end) {
-  if (start == null && end == null) return 'Date unavailable';
-  final first = start ?? end!;
-  final last = end ?? start!;
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  if (first.year == last.year && first.month == last.month) {
-    if (first.day == last.day) {
-      return '${months[first.month - 1]} ${first.day}, ${first.year}';
-    }
-    return '${months[first.month - 1]} ${first.day}–${last.day}, ${first.year}';
-  }
-  return '${months[first.month - 1]} ${first.day}, ${first.year} – '
-      '${months[last.month - 1]} ${last.day}, ${last.year}';
+  final dates = eventDatesLabel(start, end);
+  return dates.isEmpty ? 'Date unavailable' : dates;
 }
 
-/// The first section of the desktop player-profile About tab.
-///
-/// Result filters deliberately stay in one horizontal row at every desktop
-/// width. This makes the W/D/L comparison scannable and avoids the previous
-/// triangular wrapping pattern in narrower profile panes.
 class DesktopPlayerProfileResultSummary extends StatelessWidget {
   const DesktopPlayerProfileResultSummary({
     super.key,
@@ -5410,7 +5382,10 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
       return _ErrorState(message: state.error!);
     }
     if (state.allGames.isEmpty) {
-      return const _EmptyGames();
+      return _EmptyGames(
+        memorial:
+            widget.activeKey.memorialSourceIdentity?.trim().isNotEmpty == true,
+      );
     }
 
     final games = state.filteredGames;
@@ -7568,7 +7543,10 @@ void _openContextPlayerProfile(WidgetRef ref, PlayerCard player) {
 }
 
 class _EmptyGames extends StatelessWidget {
-  const _EmptyGames();
+  const _EmptyGames({required this.memorial});
+
+  /// The player has died, so no new games are coming.
+  final bool memorial;
 
   @override
   Widget build(BuildContext context) {
@@ -7585,7 +7563,9 @@ class _EmptyGames extends StatelessWidget {
             ),
             SizedBox(height: 12),
             Text(
-              'No games to relive — yet',
+              memorial
+                  ? 'We don’t have this player’s games yet'
+                  : 'No games to relive — yet',
               style: TextStyle(
                 color: context.chessColors.secondary,
                 fontSize: 13,
@@ -7593,7 +7573,9 @@ class _EmptyGames extends StatelessWidget {
             ),
             SizedBox(height: 6),
             Text(
-              'As soon as this player sits down at the board, their games will appear here.',
+              memorial
+                  ? 'When we add them, they will appear here.'
+                  : 'As soon as this player sits down at the board, their games will appear here.',
               textAlign: TextAlign.center,
               style: TextStyle(color: context.chessColors.muted, fontSize: 11),
             ),

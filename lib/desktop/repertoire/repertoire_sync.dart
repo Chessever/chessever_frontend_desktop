@@ -232,6 +232,20 @@ class RepertoireSyncController implements RepertoireLocalChanges {
   bool _disposed = false;
   Timer? _debounce;
 
+  /// The entries added here since the app started: the clock of the row the
+  /// add wrote (null while the first sync has not written one) and the row it
+  /// took the place of. Undo takes back that row and no other.
+  final _adds =
+      <RepertoireEntryId, ({DateTime? at, RepertoireSyncEntry? before})>{};
+
+  /// Adds taken back before the server was seen to hold them, by the clock
+  /// they wrote: one that was already on its way is removed there too.
+  final _undone = <RepertoireEntryId, DateTime>{};
+
+  /// Rows the server refused, as they were sent. They stay on the device and
+  /// are sent again when they change or the app starts again.
+  final _refused = <RepertoireEntryId, RepertoireSyncEntry>{};
+
   SharedPreferences? get _prefs =>
       _prefsOverride ?? SharedPreferencesService.instance.prefsOrNull;
 
@@ -258,14 +272,52 @@ class RepertoireSyncController implements RepertoireLocalChanges {
 
   /// Records a local edit: the ledger first, then a sync (contract §3.2).
   /// Before adoption the device's lists are what adoption reads, so the
-  /// edit is already in them.
-  void _record(RepertoireSyncLedger Function(RepertoireSyncLedger) change) {
+  /// edit is already in them. [added] is the entry a new add writes.
+  void _record(
+    RepertoireSyncLedger Function(RepertoireSyncLedger) change, {
+    RepertoireEntryId? added,
+  }) {
     if (_disposed) return;
+    final before = _ledger.entries[added];
     if (_ledger.adopted) {
       _ledger = change(_ledger);
       _save();
     }
+    if (added != null && before?.isLive != true) {
+      _adds[added] = (at: _ledger.entries[added]?.updatedAt, before: before);
+      _undone.remove(added);
+    }
     schedule(immediate: true);
+  }
+
+  /// Takes an add back. Only the row that add wrote goes: when another device
+  /// had saved the entry, or changed it since, its row stays and shows again.
+  void _undoAdd(RepertoireEntryId id) {
+    if (_disposed) return;
+    final add = _adds.remove(id);
+    final row = _ledger.entries[id];
+    if (_ledger.adopted && row != null) {
+      final at = add?.at;
+      if (at == null || !row.updatedAt.isAtSameMomentAs(at)) {
+        unawaited(_land());
+      } else if (row.dirty) {
+        // Not seen on the server: nothing to remove there, unless it is on
+        // its way now ([_merge]).
+        _ledger = _ledger.putBack(id, add?.before);
+        _undone[id] = at;
+      } else {
+        _ledger = _ledger.remove(id.kind, id.key, now: _after(at));
+      }
+      _save();
+    }
+    schedule(immediate: true);
+  }
+
+  /// Now, or just past [at] when the device's clock was set back since: the
+  /// server skips a write that is not newer than the row it changes.
+  DateTime _after(DateTime at) {
+    final now = _now;
+    return now.isAfter(at) ? now : at.add(const Duration(milliseconds: 1));
   }
 
   @override
@@ -274,23 +326,36 @@ class RepertoireSyncController implements RepertoireLocalChanges {
         replacedId == null
             ? ledger.addOpening(opening, now: _now)
             : ledger.replaceOpening(replacedId, opening, now: _now),
+    added:
+        replacedId == null
+            ? (kind: RepertoireEntryKind.opening, key: opening.id)
+            : null,
   );
 
   @override
-  void openingRemoved(RepertoireOpening opening) => _record(
-    (ledger) =>
-        ledger.remove(RepertoireEntryKind.opening, opening.id, now: _now),
+  void openingRemoved(RepertoireOpening opening, {bool undoesAdd = false}) =>
+      _removed((
+        kind: RepertoireEntryKind.opening,
+        key: opening.id,
+      ), undoesAdd: undoesAdd);
+
+  @override
+  void positionSaved(RepertoirePosition position) => _record(
+    (ledger) => ledger.addPosition(position, now: _now),
+    added: (kind: RepertoireEntryKind.position, key: position.id),
   );
 
   @override
-  void positionSaved(RepertoirePosition position) =>
-      _record((ledger) => ledger.addPosition(position, now: _now));
+  void positionRemoved(RepertoirePosition position, {bool undoesAdd = false}) =>
+      _removed((
+        kind: RepertoireEntryKind.position,
+        key: position.id,
+      ), undoesAdd: undoesAdd);
 
-  @override
-  void positionRemoved(RepertoirePosition position) => _record(
-    (ledger) =>
-        ledger.remove(RepertoireEntryKind.position, position.id, now: _now),
-  );
+  void _removed(RepertoireEntryId id, {required bool undoesAdd}) =>
+      undoesAdd
+          ? _undoAdd(id)
+          : _record((ledger) => ledger.remove(id.kind, id.key, now: _now));
 
   @override
   void starChanged(RepertoireStarChoice star) =>
@@ -331,8 +396,26 @@ class RepertoireSyncController implements RepertoireLocalChanges {
     } while (_again && !_disposed && _supported != false);
   }
 
+  /// Whether anything is left that the server may still take.
+  bool get _pending =>
+      _ledger.dirtySettings != null || _ledger.pushable(_refused).isNotEmpty;
+
+  /// The status once nothing is [_pending]: synced, or how many changes the
+  /// server refused, which stay on this device.
+  String get _settled {
+    final kept =
+        _ledger.dirtyEntries
+            .where((row) => _refused[row.id]?.sameContent(row) ?? false)
+            .length;
+    return switch (kept) {
+      0 => 'Synced with your account',
+      1 => 'One change is on this device only',
+      _ => '$kept changes are on this device only',
+    };
+  }
+
   Future<void> _syncOnce() async {
-    if (_ledger.hasDirty) setStatus('Saving…');
+    if (_pending) setStatus('Saving…');
     try {
       if (!_ledger.adopted) {
         await _adopt();
@@ -343,7 +426,7 @@ class RepertoireSyncController implements RepertoireLocalChanges {
       await _pull();
       if (_disposed) return;
       _supported = true;
-      setStatus(_ledger.hasDirty ? 'Saving…' : 'Synced with your account');
+      setStatus(_pending ? 'Saving…' : _settled);
     } on RepertoireSyncUnsupported {
       if (_disposed) return;
       // The server has no sync tables yet: the Repertoire stays on this
@@ -362,9 +445,9 @@ class RepertoireSyncController implements RepertoireLocalChanges {
     } catch (_) {
       if (_disposed) return;
       setStatus(
-        _ledger.hasDirty || !_ledger.adopted
+        _pending || !_ledger.adopted
             ? 'Saved on this device, syncs when online'
-            : 'Synced with your account',
+            : _settled,
       );
     }
   }
@@ -399,27 +482,107 @@ class RepertoireSyncController implements RepertoireLocalChanges {
       localState: own,
       now: _now,
     );
+    // What was added here before this first sync and is new to the account
+    // was written just now.
+    _adds.updateAll((id, add) {
+      final row = _ledger.entries[id];
+      return row != null && row.dirty
+          ? (at: row.updatedAt, before: add.before)
+          : add;
+    });
     _save();
     await _land();
     _clearGuestScopes(guests);
   }
 
   Future<void> _push() async {
-    final rows = _ledger.dirtyEntries;
+    if (_ledger.pushable(_refused).any(_isNewHere)) {
+      // An entry added here may be on the account already, from a device this
+      // one has not heard of. That row stays as it is, name and all.
+      final remote = await _remote.pull();
+      if (_disposed) return;
+      for (final row in remote.entries) {
+        final local = _ledger.entries[row.id];
+        if (row.isLive && local != null && _isNewHere(local)) {
+          _ledger = _ledger.putBack(row.id, row);
+        }
+      }
+      _merge(remote);
+    }
+    final rows = _ledger.pushable(_refused);
     final settings = _ledger.dirtySettings;
     if (rows.isEmpty && settings == null) return;
-    await _remote.pushEntries(rows);
+    var sent = rows;
+    try {
+      await _remote.pushEntries(rows);
+    } on PostgrestException catch (error) {
+      if (!_isRefusal(error)) rethrow;
+      sent = [];
+      if (rows.length == 1) {
+        _refused[rows.single.id] = rows.single;
+      } else {
+        // One row the server will not take fails the whole request. Send
+        // them one by one, so it cannot hold back the others or the pull
+        // after it. Live rows first: a replaced opening goes only once its
+        // replacement is in.
+        for (final row in [
+          ...rows.where((row) => row.isLive),
+          ...rows.where((row) => !row.isLive),
+        ]) {
+          if (!_ledger.pushable(_refused).any((r) => r.id == row.id)) continue;
+          try {
+            await _remote.pushEntries([row]);
+            sent.add(row);
+          } on PostgrestException catch (error) {
+            if (!_isRefusal(error)) rethrow;
+            _refused[row.id] = row;
+          }
+          if (_disposed) return;
+        }
+      }
+    }
     if (settings != null) await _remote.pushSettings(settings);
     if (_disposed) return;
-    _ledger = _ledger.markPushed(rows, settings);
+    _ledger = _ledger.markPushed(sent, settings);
+    _save();
+  }
+
+  /// Whether the server refused the content of a row (SQLSTATE classes 22
+  /// and 23), rather than the request.
+  static bool _isRefusal(PostgrestException error) =>
+      RegExp(r'^2[23]\w{3}$').hasMatch(error.code ?? '');
+
+  /// Whether [row] is an add made here that the server has not been seen to
+  /// hold. An entry removed and saved again here is an edit of it instead.
+  bool _isNewHere(RepertoireSyncEntry row) {
+    final add = _adds[row.id];
+    final at = add?.at;
+    return at != null &&
+        row.isLive &&
+        row.dirty &&
+        row.updatedAt.isAtSameMomentAs(at) &&
+        add?.before?.dirty != true;
+  }
+
+  /// Merges a read of the account. An add taken back while it was on its way
+  /// to the server is removed there now.
+  void _merge(RepertoireRemoteSnapshot remote) {
+    _ledger = _ledger.mergePull(remote.entries, remote.settings);
+    for (final MapEntry(key: id, value: at) in _undone.entries.toList()) {
+      final row = _ledger.entries[id];
+      if (row != null && row.isLive && row.updatedAt.isAtSameMomentAs(at)) {
+        _ledger = _ledger.remove(id.kind, id.key, now: _after(at));
+        _undone.remove(id);
+        _again = true;
+      }
+    }
     _save();
   }
 
   Future<void> _pull() async {
     final remote = await _remote.pull();
     if (_disposed) return;
-    _ledger = _ledger.mergePull(remote.entries, remote.settings);
-    _save();
+    _merge(remote);
     await _land();
   }
 

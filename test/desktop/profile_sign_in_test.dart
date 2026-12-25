@@ -12,6 +12,8 @@ import 'package:chessever/desktop/services/play/play_achievements.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_profile_sign_in.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/player_links_button.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -25,6 +27,55 @@ void main() {
       );
     }
     await font.load();
+  });
+
+  testWidgets('player links are loaded on sign-in and removed on sign-out', (
+    tester,
+  ) async {
+    final identity = _Identity();
+    var reads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          desktopAccountIdentityProvider.overrideWith(() => identity),
+          playerLinksProvider.overrideWith((ref, key) async {
+            reads++;
+            return [
+              (
+                provider: 'lichess',
+                label: 'Member handle',
+                url: Uri.https('lichess.org', '/@/example'),
+              ),
+            ];
+          }),
+        ],
+        child: _app(
+          const Center(child: PlayerLinksButton(name: 'Player', fideId: 123)),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(PlayerLinksButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopDialogButton), findsNWidgets(2));
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byType(DesktopDialogButton).at(i));
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInWithGoogleButton), findsOneWidget);
+      expect(find.byType(SignInWithAppleButton), findsOneWidget);
+      if (i == 0) {
+        Navigator.of(tester.element(find.byType(SignInWithGoogleButton))).pop();
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(reads, 0);
+    identity.setPermanent();
+    await tester.pumpAndSettle();
+    expect(find.text('Member handle'), findsOneWidget);
+    identity.signOut();
+    await tester.pumpAndSettle();
+    expect(find.text('Member handle'), findsNothing);
+    expect(find.byType(DesktopDialogButton), findsNWidgets(2));
+    expect(reads, 1);
   });
 
   testWidgets('guest sign-in is immediate and survives a profile load error', (
@@ -166,6 +217,8 @@ class _Identity extends DesktopAccountIdentityNotifier {
   @override
   DesktopAccountIdentity build() =>
       const DesktopAccountIdentity(userId: 'guest', isAnonymous: true);
+
+  void signOut() => state = const DesktopAccountIdentity(generation: 2);
 
   void setPermanent() {
     state = const DesktopAccountIdentity(userId: 'signed-in');

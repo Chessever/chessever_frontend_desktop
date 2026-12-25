@@ -310,3 +310,27 @@ test('keeps the last Watch library while the website cannot answer', async () =>
   assert.deepEqual(await (await read()).json(), { events: ['first'] },
     'a 503 from the website never replaces the last good library');
 });
+
+test('links relay isolates private reads from cookies, public cache and other routes', async () => {
+  let reads = 0;
+  const env = { WEB_APEX_CUTOVER: '1', RANKINGS_SITE: { async fetch(request) {
+    reads++;
+    assert.equal(request.url, 'https://chessever.com/api/chess-players/player/1503014/links');
+    assert.equal(request.headers.get('Authorization'), 'Bearer reader');
+    assert.equal(request.headers.get('Cookie'), null);
+    assert.equal(request.redirect, 'manual');
+    return Response.json({ accounts: [] }, { headers: { 'Cache-Control': 'public' } });
+  } } };
+  const url = 'https://chessever.com/_rankings/api/chess-players/player/1503014/links';
+  const headers = { Authorization: 'Bearer reader', Cookie: 'private=test', 'CF-Connecting-IP': '192.0.2.1' };
+  const response = await worker.fetch(new Request(url, { headers }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal((await worker.fetch(new Request(url), env)).status, 401);
+  assert.equal((await worker.fetch(new Request(url + '?q=1', { headers }), env)).status, 400);
+  const limited = await worker.fetch(new Request(url, { headers }), {
+    ...env, RANKING_SEARCH_LIMITER: { limit: async ({ key }) => ({ success: key !== 'links:192.0.2.1' }) },
+  });
+  assert.equal(limited.status, 429);
+  assert.equal(reads, 1);
+});

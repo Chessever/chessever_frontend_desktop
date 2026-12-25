@@ -7,13 +7,14 @@ const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'ut
 const script = (marker) => [...shell.matchAll(/<script(?: id="[^"]*")?>([\s\S]*?)<\/script>/g)]
   .find(([, body]) => body.includes(marker))[1];
 
-function runHead(now, stored = {}, season = 'on') {
+function runHead(now, stored = {}, season = 'on', pathname = '/') {
   const classes = new Set();
   const window = {};
   const clock = { now: () => now, UTC: Date.UTC };
   runInNewContext(script("window.__chesseverHolidayPhase = phase"), {
     window,
     Date: clock,
+    location: { pathname },
     localStorage: { getItem: (key) => stored[key] ?? null },
     document: {
       documentElement: { classList: { add: (name) => classes.add(name) } },
@@ -32,6 +33,11 @@ test('the strip is decided before the first paint, so a preview starts below it'
     { phase: null, reserved: false });
   // One switch turns the season off.
   assert.deepEqual(runHead(Date.UTC(2026, 11, 21), {}, 'off'), { phase: null, reserved: false });
+  // The legal pages carry no offer and reserve no space for one.
+  for (const path of ['/privacy-policy', '/terms-of-use', '/terms-of-use/', '/app/privacy-policy']) {
+    assert.deepEqual(runHead(Date.UTC(2026, 11, 21), {}, 'on', path), { phase: null, reserved: false }, path);
+  }
+  assert.equal(runHead(Date.UTC(2026, 11, 21), {}, 'on', '/about').phase, 'sale');
   // The reserved space is where the preview starts.
   assert.match(shell, /\.holiday-preview #public-page-preview \{ top: 36px; \}/);
   // The preview's own mount uses the same decision.

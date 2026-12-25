@@ -329,6 +329,7 @@ class DatabaseGameSearchSummary extends HookConsumerWidget {
     this.onNamesResolved,
     this.score,
     this.scoreIsPartial = false,
+    this.showVariants = false,
     this.padding = const EdgeInsets.fromLTRB(20, 0, 18, 10),
   });
 
@@ -345,6 +346,9 @@ class DatabaseGameSearchSummary extends HookConsumerWidget {
 
   /// True while more of the pair's games remain to load.
   final bool scoreIsPartial;
+
+  /// Offers All, Standard and Chess960: the pair has played both.
+  final bool showVariants;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -427,6 +431,12 @@ class DatabaseGameSearchSummary extends HookConsumerWidget {
                           databaseSearchWithout(search, chip.field),
                         ),
                   ),
+              if (showVariants)
+                _VariantChoice(
+                  selected: search.variant,
+                  onChanged:
+                      (variant) => onChanged(search.copyWith(variant: variant)),
+                ),
               DesktopToolbarPillButton(
                 label: 'Clear',
                 icon: Icons.close_rounded,
@@ -449,6 +459,33 @@ class DatabaseGameSearchSummary extends HookConsumerWidget {
       ),
     );
   }
+}
+
+/// All, Standard or Chess960, in plain text with a tint on the chosen one.
+class _VariantChoice extends StatelessWidget {
+  const _VariantChoice({required this.selected, required this.onChanged});
+
+  final DatabaseSearchVariant selected;
+  final ValueChanged<DatabaseSearchVariant> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final variant in DatabaseSearchVariant.values)
+        DesktopSelectorSegment(
+          key: ValueKey('database-variant-${variant.name}'),
+          label: switch (variant) {
+            DatabaseSearchVariant.all => 'All',
+            DatabaseSearchVariant.standard => 'Standard',
+            DatabaseSearchVariant.chess960 => 'Chess960',
+          },
+          selected: variant == selected,
+          outlined: false,
+          onTap: () => onChanged(variant),
+        ),
+    ],
+  );
 }
 
 class _FilterChip extends StatelessWidget {
@@ -716,6 +753,12 @@ class DatabaseAdvancedSearchPanel extends HookWidget {
         result: draft.value.result,
         eco: eco.text,
         timeControl: draft.value.timeControl,
+        // Another pair starts with all of its games.
+        variant:
+            draft.value.player?.id == initial.player?.id &&
+                    draft.value.opponent?.id == initial.opponent?.id
+                ? initial.variant
+                : DatabaseSearchVariant.all,
       ).normalized();
     }
 

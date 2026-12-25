@@ -25,7 +25,6 @@ GameAnalysisReport _reportFor(ChessGame game) => GameAnalysisReport(
 );
 
 void main() {
-
   test('premium can generate after the free success is spent', () async {
     final allowance = GameReportAllowanceStore.memory();
     final store = GameAnalysisReportStore.memory();
@@ -111,6 +110,39 @@ void main() {
       expect(result.outcome, GameReportRequestOutcome.unavailable);
     }
     expect(runs, 0);
+  });
+
+  test('looking for an existing report spends and starts nothing', () async {
+    final allowance = GameReportAllowanceStore.memory();
+    final store = GameAnalysisReportStore.memory();
+    var premium = false;
+    GameReportRequestCoordinator coordinator({bool web = false}) =>
+        GameReportRequestCoordinator(
+          accountId: () => 'account-1',
+          isPremium: () => premium,
+          store: store,
+          allowanceStore: allowance,
+          premiumRequired: web,
+        );
+    Future<bool> openable({bool web = false}) => coordinator(
+      web: web,
+    ).hasOpenableReport(game: _gameA, gameFinished: true);
+
+    await store.save('account-1', _reportFor(_gameA));
+    // Opening it would spend the free report, so it stays behind the button.
+    expect(await openable(), isFalse);
+    expect(await allowance.hasLifetimeSuccess('account-1'), isFalse);
+
+    await allowance.markFreeSuccess('account-1', gameReportFingerprint(_gameA));
+    expect(await openable(), isTrue);
+    expect(await openable(web: true), isFalse);
+
+    premium = true;
+    expect(await openable(web: true), isTrue);
+    expect(
+      await coordinator().hasOpenableReport(game: _gameB, gameFinished: true),
+      isFalse,
+    );
   });
 
   test('a final result is required before a report', () {

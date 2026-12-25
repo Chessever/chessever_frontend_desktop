@@ -127,6 +127,21 @@ RankingsLocation rankingsLocation(
 
 final rankingsHome = rankingsLocation(RankingsPage.hub);
 
+RankingsLocation playerPeakRankings(String? month) {
+  final dated =
+      month != null &&
+      RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month) &&
+      month.compareTo('1971-07') >= 0 &&
+      month.compareTo(
+            DateTime.now().toUtc().toIso8601String().substring(0, 7),
+          ) <=
+          0;
+  return rankingsLocation(
+    RankingsPage.timeMachine,
+    anchor: dated ? 'players-$month' : null,
+  );
+}
+
 // Scope phone focus to the mounted page. A hidden game in a different
 // workspace must never hide the active workspace's navigation.
 final rankingsFocusProvider = StateProvider.autoDispose

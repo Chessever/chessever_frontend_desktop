@@ -255,6 +255,68 @@ void main() {
     expect(repository.countCalls, isEmpty);
   });
 
+  testWidgets('a Source list is shown in the order next takes', (tester) async {
+    // As Reports lists them, strongest first; the boards are of three events.
+    final games = [
+      for (final (id, board) in [('Andreikin', 14), ('Osbo', 25), ('Leiva', 8)])
+        TournamentGameSummary.fromGame(
+          _smartGmGame(
+            id: id,
+            boardNumber: board,
+            averageRating: 2500,
+            whiteName: id,
+            blackName: 'Rival of $id',
+            day: DateTime(2026, 12, 24),
+          ),
+        ),
+    ];
+    WidgetRef? capturedRef;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentBroadcastGames,
+          gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => <String, BoardTabGameArgs>{
+              'fixture-board': BoardTabGameArgs(
+                gameId: 'Andreikin',
+                pgn: '',
+                label: '',
+                whiteName: 'Andreikin',
+                blackName: '',
+                routeTitle: 'Reports · Brilliant',
+                routeGames: games,
+                gameListSelectedId: 'Andreikin',
+              ),
+            },
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SizedBox(
+                width: EventGamesTable.width,
+                height: 700,
+                child: EventGamesTable(tabId: 'fixture-board'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    double top(String player) => tester.getTopLeft(find.text(player)).dy;
+    expect(top('Andreikin'), lessThan(top('Osbo')));
+    expect(top('Osbo'), lessThan(top('Leiva')));
+    expect(peekActiveEventGame(capturedRef!, delta: 1)?.game?.id, 'Osbo');
+  });
+
   testWidgets('GM Source Ctrl navigation follows the visible Smart order', (
     tester,
   ) async {

@@ -56,3 +56,4 @@ Never copy these four, which share a name with the phone's but have diverged; po
 - Rating changes, event names, consultation pairs: `docs/agents/broadcast-rules.md`
 - Knockouts, match play, round order: `docs/agents/knockouts.md`
 - Paid collections: `docs/agents/paid-collections.md`
+- Past winners in an event's About: `docs/agents/past-winners.md`

@@ -20,10 +20,14 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
       ),
     );
     final advancedKey = advanced.isActive ? advanced.queryKey : null;
-    final games =
+    final loaded =
         advancedKey != null
             ? ref.watch(databaseGameSearchResultsProvider(advancedKey))
             : ref.watch(gamebaseDatabaseGamesPaginatedProvider);
+    final games = useMemoized(
+      () => databaseSearchShownGames(advanced, loaded),
+      [loaded, advanced.variant, advanced.hasOpponent],
+    );
     final events =
         hasFilters && advancedKey == null
             ? ref.watch(twicEventAggregatesPaginatedProvider)
@@ -278,6 +282,7 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                       ? databaseSearchScore(advanced.player!.id, games.games)
                       : null,
               scoreIsPartial: games.hasMore,
+              showVariants: databaseSearchHasVariants(advanced, loaded),
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             )
           else if (query.isNotEmpty)

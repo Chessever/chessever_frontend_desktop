@@ -75,7 +75,8 @@ extension on _MarketingLayout {
               _label(context, 'ChessEver Desktop'),
               _title(context, desktop.title, _sectionSize(width)),
               _paragraph(context, desktop.of<SiteParagraph>().single),
-              _premiumAction(context, desktop),
+              // Its page offers the website's downloads.
+              if (kIsWeb || !isMacAppStore) _premiumAction(context, desktop),
             ]),
             const _Screenshot(_workspace, zoom: true),
           ],

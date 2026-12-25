@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -6,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:forui/forui.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -259,7 +261,9 @@ class _UsernameRow extends HookConsumerWidget {
                     editing.value = true;
                   },
                 ),
-                SettingsButton(label: 'View profile', onPress: viewProfile),
+                // The public profile is a page of the website.
+                if (kIsWeb || !isMacAppStore)
+                  SettingsButton(label: 'View profile', onPress: viewProfile),
                 SettingsButton(
                   label: 'Copy profile link',
                   onPress: () => copy(profile),

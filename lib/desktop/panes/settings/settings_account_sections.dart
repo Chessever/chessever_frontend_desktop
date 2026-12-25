@@ -236,7 +236,7 @@ class SettingsAccountSection extends HookConsumerWidget {
               label: 'Delete account',
               description:
                   'Permanently deletes your account and synced data. It does '
-                  'not cancel an App Store or Google Play subscription; cancel '
+                  'not cancel ${!kIsWeb && isMacAppStore ? 'a store' : 'an App Store or Google Play'} subscription; cancel '
                   'that in the store first.',
               trailing: SettingsButton(
                 key: const ValueKey('desktop-delete-account-open'),

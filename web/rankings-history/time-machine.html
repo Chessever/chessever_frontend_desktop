@@ -252,7 +252,17 @@ function list(glide){const ms=glide===true?320:glide,was=glide&&!still()?new Map
  if(was)for(const l of $('list').children){const y=was.get(l.firstChild.dataset.p),d=(y??0)-l.offsetTop;if(y==null)l.animate([{opacity:0},{opacity:1}],{duration:240});else if(d){l.style.zIndex=d>0?2:1;l.animate([{transform:`translateY(${d}px)`},{transform:'none'}],{duration:ms,easing:'cubic-bezier(.3,.7,.3,1)'})}}
  const h=S.born?.list==L[i][0]&&R[0]&&S.tc=='standard'?bornText(R[0],L[i][0]):'';$('hint').classList.toggle('mine',!!h);if(h)$('hint').textContent=h;else if(!$('hint').firstElementChild)hint();face();
  $('more').hidden=R.length<=20;$('more').textContent=S.all?'Show top 20':'Show all '+R.length}
+let profileFor;
+function linkProfile(){
+ const p=P?.[S.sel[0]],path=p&&!land()&&profileFor?.(p[0],p);
+ if(!path)return;
+ const a=document.createElement('a');a.href=path;a.target='_top';a.textContent='Biography';
+ $('pi').append($('pi').textContent?' · ':'',a)
+}
+// Optional links must never hold up the lists or the standalone archive.
+if(window.ONSITE)import('./profile-links.js').then(m=>{profileFor=m.historyProfile;linkProfile()}).catch(()=>{});
 function panel(){const p=P[S.sel[0]];if(!p)return;$('pn').innerHTML=(!land()&&LAND[p[1]]?.[2]?`<button class="fb" data-f="${esc(p[1])}" aria-label="Open ${esc(country(p[1]))}">${flag(p[1])}</button>`:flag(p[1]))+esc(p[0]);$('ax').hidden=land();if(!land())$('pi').innerHTML=[p[2]?'born '+p[2]:'',p[3]?'died '+p[3]:''].filter(Boolean).join(', ');
+ linkProfile();
  $('pf').innerHTML=(land()?[[p[5]||'–','best average'],[p[6]?shortDate(p[6]):'–','best list'],[p[7]<999?'#'+p[7]:'–','best rank'],[p[12],S.cat=='w'?'most in women’s top 100':'most in the top 100']]:[[p[5]??'–','peak rating'],[p[6]?shortDate(p[6]):'–','peak list'],[p[7]?'#'+p[7]:'–','best world rank'],[p[9]&&p[10]?'#'+p[10]:p[8]?shortDate(p[8]):'–',p[9]?'best women’s rank':'first at that rank']]).map(x=>`<div><b>${esc(x[0])}</b><span>${x[1]}</span></div>`).join('');
  press('ax',S.ax);$('chips').innerHTML=S.sel.map((s,k)=>`<button style="--c:${COL[k]}" data-x="${s}" aria-label="Remove ${esc(P[s][0])}"><i></i>${flag(P[s][1])}${esc(P[s][0])}${S.sel.length>1?' ×':''}</button>`).join('');chart();team()}
 // The ten players behind a country's number on the chosen date. A player with a page of his own opens it.
@@ -315,6 +325,7 @@ const HOME=WHERE.lists,hashNow=()=>'#'+(land()?'countries':{o:'players',w:'women
 let hereT=0;const tellHere=()=>{clearTimeout(hereT);if(!film)hereT=setTimeout(()=>window.toSite?.('here',{hash:hashNow()}),700)};
 const still=()=>matchMedia('(prefers-reduced-motion:reduce)').matches,compact=()=>innerWidth<700||innerWidth<1000&&innerHeight<500,hint=()=>$('hint').innerHTML=COPY[S.who][0].replace(/^(.*?\. )/,'<span>$1</span>');
 // ---- Watching: the lists go by on their own, about four months a step, and the rows glide to their new places.
+const watchStepMs=650;
 // Unless the reader picked a player, the career on the right is always that of the number one.
 let film=0,picked=false;const ICON={play:'M5 3.200v11.600L14.500 9z',pause:'M4.500 3h3v12h-3zM10.500 3h3v12h-3z'},inRun=()=>document.body.classList.contains('run');
 function face(){const L=lists(),i=cur(),end=i>=L.length-1,t=film?'Pause':inRun()?(end?'Watch again':'Continue'):`Watch from ${L[end?0:i][0].slice(0,4)}`,b=$('run');if(b.dataset.t!=t){b.dataset.t=t;b.innerHTML=`<svg width="18" height="18" fill="currentColor"><path d="${ICON[film?'pause':'play']}"/></svg>${t}`}}
@@ -327,7 +338,7 @@ function arrow(id,d){const b=$(id);let timer=0,ran=false;const stop=()=>{if(time
  b.onpointerdown=e=>{if(e.button)return;halt();cancelAnimationFrame(trip);ran=false;stop();b.setPointerCapture(e.pointerId);timer=setTimeout(run,350)};b.onpointerup=b.onpointercancel=b.onlostpointercapture=stop;b.oncontextmenu=e=>e.preventDefault();
  b.onclick=()=>{if(ran){ran=false;return}halt();cancelAnimationFrame(trip);const L=lists().length-1;move(Math.min(L,Math.max(0,cur()+d)),true)}}
 function watch(){if(film){halt();return}cancelAnimationFrame(trip);S.born=null;if(cur()>=lists().length-1)go(0);if(!inRun()){document.body.classList.add('run');if(compact())window.toSite?.('focus',{on:true});scrollTo({top:0})}
- $('when').removeAttribute('aria-live');const step=()=>{if(cur()>=lists().length-1){film=setTimeout(leave,1500);return}move(leap(1),true);film=setTimeout(step,430)};film=setTimeout(step,350);face()}
+ $('when').removeAttribute('aria-live');const step=()=>{if(cur()>=lists().length-1){film=setTimeout(leave,1500);return}move(leap(1),true);film=setTimeout(step,watchStepMs)};film=setTimeout(step,watchStepMs);face()}
 // ---- When you were born: any month since 1930. Before the first list of July 1971 the page says how old the reader was then.
 function bornText(r,d){const b=S.born;return b.at<d&&b.at<'1971-07'?`The first list came out in ${longDate(d)}, the year you turned ${d.slice(0,4)-b.at.slice(0,4)}. ${r.name} was number one with ${r.rating}.`:`When you were born, in ${longDate(b.at)}, ${r.name} was number one with ${r.rating}.`}
 function ask(){halt();const d=$('dlg'),b=S.born?.at??'1990-01',y1=+WORLD[S.who].D.standard.at(-1)[0].slice(0,4);d.oncancel=null;d.innerHTML=`<h2 id="dt">When were you born?</h2><p>See who ruled chess that month.</p><form id="bf"><select id="bm" aria-label="Month">${MONTHS.map((m,i)=>`<option value="${String(i+1).padStart(2,'0')}"${i+1==b.slice(5)?' selected':''}>${m}</option>`).join('')}</select><select id="by" aria-label="Year">${Array.from({length:y1-1929},(_,i)=>`<option${y1-i==b.slice(0,4)?' selected':''}>${y1-i}</option>`).join('')}</select><button class="go">Show me</button></form>${CROSS}`;

@@ -4,6 +4,7 @@ import { contestPath, homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
 import { countryPage, countryPreview } from './rankings_ssr.js';
 import { relayRankings } from './rankings_relay.js';
+import { friendMatch } from './rankings_match.js';
 import { appRatings } from './app_ratings.js';
 import { BR_PREFIX, brotliVariant, isBootAsset } from './boot_assets.js';
 import { handleSignInPreview } from './signin_preview.js';
@@ -132,6 +133,7 @@ async function serveApex(request, url, env, ctx) {
   }
   // First-party Learn tutorial, including the byte-range requests used by video players.
   if (path === '/videos/learn/favorite-player-news.mp4') return serveAsset(request, env);
+  if (path === '/rankings-history/match') return friendMatch(request, env);
   // Both frames and their monthly data are app assets, including JSON
   // requests without a document Accept header. Let the edge compress them.
   if (path.startsWith('/rankings-history/')) {
@@ -399,7 +401,7 @@ async function serveAppDocument(request, url, env, ctx) {
       : cachedPageHead('player', new URL(player.canonical),
         () => loadPlayerDocument(env.RANKINGS_SITE, player, true), ctx, globalThis.caches?.default, playerHead))
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
-      globalThis.caches?.default, browserHead)
+      globalThis.caches?.default, browserHead, crawler && event.endpoint.searchParams.has('slug'))
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)

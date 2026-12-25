@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -16,6 +17,8 @@ import 'package:chessever/chat/chat_references.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_mark.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_sign_in.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_ai_consent_dialog.dart';
@@ -1174,7 +1177,14 @@ class _AssistantMessage extends ConsumerWidget {
                   return;
                 }
                 final uri = safeChatSourceUri(href);
-                if (uri != null) unawaited(launchDesktopWebUrl(uri));
+                if (uri == null) return;
+                if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) {
+                  unawaited(
+                    ref.read(desktopEditorialLinkOpenerProvider)(context, uri),
+                  );
+                  return;
+                }
+                unawaited(launchDesktopWebUrl(uri));
               },
             ),
           ),

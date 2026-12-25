@@ -19,7 +19,9 @@ enum _BoardContextAction {
   toggleBoardFocus,
   copyPgn,
   copyFen,
-  saveToRepertoire,
+  addToRepertoire,
+  nameForRepertoire,
+  removeFromRepertoire,
   saveGameToLibrary,
   savePgn,
   clearAnalysis,
@@ -159,9 +161,12 @@ Future<void> showBoardContextMenu(
   bool pictureInPictureSelected = false,
   bool showBoardFocusAction = true,
   VoidCallback? onPlayFromHere,
-  // Saves the position on the board to Repertoire (the phone's Add
-  // Position). Null hides the row.
-  VoidCallback? onSaveToRepertoire,
+  // Adds the position on the board to Repertoire at once, or asks for a name
+  // first. Null hides the rows. [onRemoveFromRepertoire] takes their place
+  // on a position that is saved already.
+  VoidCallback? onAddToRepertoire,
+  VoidCallback? onNameForRepertoire,
+  VoidCallback? onRemoveFromRepertoire,
   // Raw PGN mode: the row shows its state and flips the reader's setting.
   // Null hides the row.
   bool rawPgnMode = false,
@@ -227,12 +232,24 @@ Future<void> showBoardContextMenu(
         shortcut: hintFor(BoardActionKey.saveGameToLibrary),
         enabled: canSaveGameToLibrary ?? canCopyOrSavePgn,
       ),
-      if (onSaveToRepertoire != null)
+      if (onRemoveFromRepertoire != null)
         const DesktopContextMenuItem(
-          value: _BoardContextAction.saveToRepertoire,
+          value: _BoardContextAction.removeFromRepertoire,
+          icon: Icons.playlist_remove_rounded,
+          label: 'Remove position from Repertoire',
+        )
+      else if (onAddToRepertoire != null) ...[
+        const DesktopContextMenuItem(
+          value: _BoardContextAction.addToRepertoire,
           icon: Icons.account_tree_outlined,
-          label: 'Save position to Repertoire…',
+          label: 'Add position to Repertoire',
         ),
+        const DesktopContextMenuItem(
+          value: _BoardContextAction.nameForRepertoire,
+          icon: Icons.edit_outlined,
+          label: 'Add position with a name…',
+        ),
+      ],
       DesktopContextMenuItem(
         value: _BoardContextAction.savePgn,
         icon: Icons.save_alt_rounded,
@@ -317,8 +334,12 @@ Future<void> showBoardContextMenu(
       onCopyPgn();
     case _BoardContextAction.copyFen:
       onCopyFen();
-    case _BoardContextAction.saveToRepertoire:
-      onSaveToRepertoire?.call();
+    case _BoardContextAction.addToRepertoire:
+      onAddToRepertoire?.call();
+    case _BoardContextAction.nameForRepertoire:
+      onNameForRepertoire?.call();
+    case _BoardContextAction.removeFromRepertoire:
+      onRemoveFromRepertoire?.call();
     case _BoardContextAction.saveGameToLibrary:
       onSaveGameToLibrary();
     case _BoardContextAction.savePgn:
