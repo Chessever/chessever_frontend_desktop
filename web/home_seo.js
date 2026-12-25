@@ -41,7 +41,7 @@ export function contestPageInfo(now = Date.now()) {
     heading: closed ? 'Year-end referral leaderboard' : 'Win up to a year of ChessEver Premium',
     title: closed ? 'Year-End Referral Contest Results | ChessEver' : 'Refer Friends, Win up to a Year of Premium | ChessEver',
     description: closed
-      ? 'The ChessEver year-end referral contest closed on January 5, 2027. Sign in to see the leaderboard and the five winners after review.'
+      ? 'The ChessEver year-end referral contest closed on January 5, 2027. See the leaderboard, and the five winners after review.'
       : 'Bring chess friends to ChessEver through January 4, 2027 UTC. The top five players win 1 year, 9 months, 6 months, 3 months and 1 month of free Premium.',
   };
 }

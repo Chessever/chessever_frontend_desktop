@@ -90,7 +90,7 @@ function workspaceSource(path, query) {
 // player's link, score and leaderboard after the session has been checked.
 export function contestMarkup(page) {
   const intro = page.closed
-    ? 'The contest has ended. Sign in to see the leaderboard and confirmed winners after review.'
+    ? 'The contest has ended. See the leaderboard, and the confirmed winners after review.'
     : 'Bring the most chess friends to ChessEver. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.';
   return appShell(page.path, 'Referral contest',
     `<article><h1>${escape(page.heading)}</h1><p>${intro}</p>` +

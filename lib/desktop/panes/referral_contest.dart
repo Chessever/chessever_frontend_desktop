@@ -57,15 +57,17 @@ class _ContestBanner extends HookConsumerWidget {
   }
 }
 
-typedef _BoardQuery = ({String owner, int page});
+/// Without an [owner] it is what a signed-out visitor sees.
+typedef _BoardQuery = ({String? owner, int page});
 final _standings = FutureProvider.autoDispose
     .family<Map<String, dynamic>, _BoardQuery>((ref, q) async {
-      final client = Supabase.instance.client;
-      if (client.auth.currentUser?.id != q.owner) {
-        throw StateError('Account changed');
-      }
+      // Set first, so a failed read is tried again too.
       final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
       ref.onDispose(timer.cancel);
+      final client = Supabase.instance.client;
+      if (q.owner != null && client.auth.currentUser?.id != q.owner) {
+        throw StateError('Account changed');
+      }
       return await client.rpc(
             'year_end_leaderboard',
             params: {'p_page': q.page},
@@ -115,13 +117,22 @@ class ReferralContest extends HookConsumerWidget {
     final owner = _useOwner();
     final closed = !_useClock().isBefore(_end);
     final page = useState(1);
-    if (visitor || owner == null) {
-      return ContestView(visitor: visitor, closed: closed);
+    // Everyone sees the leaderboard, signed in or not.
+    final reader = visitor ? null : owner;
+    final first = (owner: reader, page: 1);
+    final shown = (owner: reader, page: page.value);
+    if (reader == null) {
+      return ContestView(
+        visitor: visitor,
+        closed: closed,
+        top: ref.watch(_standings(first)),
+        board: ref.watch(_standings(shown)),
+        onPage: (value) => page.value = value,
+        onRetry: () => ref.invalidate(_standings),
+      );
     }
-    final summary = (owner: owner, view: 'summary', offset: 0);
-    final friends = (owner: owner, view: 'referrals', offset: 0);
-    final first = (owner: owner, page: 1);
-    final shown = (owner: owner, page: page.value);
+    final summary = (owner: reader, view: 'summary', offset: 0);
+    final friends = (owner: reader, view: 'referrals', offset: 0);
     return ContestView(
       closed: closed,
       account: ref.watch(_dashboard(summary)),
@@ -182,7 +193,6 @@ class ContestView extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.chessColors;
-    final price = ref.watch(sitePremiumPricesProvider).valueOrNull?.annual;
     final data = top?.valueOrNull;
     final rows = (data?['rows'] as List? ?? const []).cast<Map>();
     final mine = data?['mine'] as Map?;
@@ -258,7 +268,7 @@ class ContestView extends HookConsumerWidget {
               ),
               SizedBox(height: wide ? 12 : 10),
               ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: wide ? 400 : 520),
+                constraints: const BoxConstraints(maxWidth: 520),
                 child: Text(
                   published
                       ? 'They brought the most chess friends to ChessEver.'
@@ -266,8 +276,7 @@ class ContestView extends HookConsumerWidget {
                       ? 'The contest has ended. Thank you to everyone who '
                           'brought a friend.'
                       : 'Bring the most chess friends to ChessEver by '
-                          'January\u00a04.${price == null ? '' : ' First prize '
-                                  'is worth \$${price.toStringAsFixed(2)}.'}',
+                          'January\u00a04.',
                   style: TextStyle(
                     color: _white,
                     fontSize: wide ? 18 : 16,
@@ -309,12 +318,14 @@ class ContestView extends HookConsumerWidget {
                     ),
                   );
 
-          // Nobody has scored yet: the steps say more than an empty list.
           final unscored = data != null && rows.isEmpty && !closed;
-          final left =
-              account == null || unscored
-                  ? _howToWin(context)
-                  : _leaderboard(context);
+          final left = [
+            ..._leaderboard(context),
+            if (!closed && (account == null || unscored)) ...[
+              const SizedBox(height: 36),
+              ..._howToWin(context),
+            ],
+          ];
           final right = [
             if (account != null && !closed) ..._yourFriends(context, ref),
             ..._rules(context),
@@ -519,6 +530,10 @@ class ContestView extends HookConsumerWidget {
         style: TextStyle(color: colors.secondary, fontSize: 15),
       ),
     );
+    // The places nobody holds yet, so the list always shows all five prizes.
+    List<Widget> open(int from, [String name = 'Open']) => [
+      for (var i = from; i < 5; i++) _LeaderRow.open(i + 1, name),
+    ];
     if (data == null) {
       return [
         _heading(context, 'Leaderboard'),
@@ -541,8 +556,11 @@ class ContestView extends HookConsumerWidget {
               ),
             ),
           )
-        else
+        else ...[
           note('Loading…'),
+          const _LeaderRow.head(),
+          ...open(0, ''),
+        ],
       ];
     }
     final published = data['published'] == true;
@@ -556,9 +574,11 @@ class ContestView extends HookConsumerWidget {
             ? 'Final'
             : closed
             ? 'Being checked'
+            : rows.isEmpty
+            ? 'Nobody has scored yet. One friend puts you in 1st place.'
             : 'Updated every minute',
       ),
-      if (rows.isEmpty)
+      if (rows.isEmpty && closed)
         Text(
           'No qualifying referrals.',
           style: TextStyle(color: colors.foreground, fontSize: 16),
@@ -582,6 +602,7 @@ class ContestView extends HookConsumerWidget {
             ),
           ),
       ],
+      if (!closed && current == 1) ...open(rows.length),
       if (pages > 1)
         Padding(
           padding: const EdgeInsets.only(top: 14),
@@ -1153,6 +1174,7 @@ class _Tap extends HookWidget {
 class _LeaderRow extends StatelessWidget {
   const _LeaderRow(Map this.row);
   const _LeaderRow.head() : row = null;
+  _LeaderRow.open(int rank, String name) : row = {'rank': rank, 'open': name};
   final Map? row;
 
   @override
@@ -1162,6 +1184,7 @@ class _LeaderRow extends StatelessWidget {
     final rank = r?['rank'] as int?;
     final mine = r?['mine'] == true;
     final top = rank != null && rank <= 5;
+    final open = r?['open'] as String?;
     return Semantics(
       container: true,
       child: Container(
@@ -1177,12 +1200,13 @@ class _LeaderRow extends StatelessWidget {
             color:
                 mine
                     ? colors.accent
-                    : r == null
+                    : r == null || open != null
                     ? colors.secondary
                     : colors.foreground,
             fontSize: r == null ? 14 : 16,
             height: 1.45,
-            fontWeight: mine || top ? FontWeight.w700 : FontWeight.w400,
+            fontWeight:
+                mine || top && open == null ? FontWeight.w700 : FontWeight.w400,
           ),
           child: Row(
             children: [
@@ -1191,7 +1215,7 @@ class _LeaderRow extends StatelessWidget {
                 child: Text(
                   r == null
                       ? 'Player'
-                      : '${r['handle']}${mine ? ' (you)' : ''}',
+                      : open ?? '${r['handle']}${mine ? ' (you)' : ''}',
                 ),
               ),
               const SizedBox(width: 10),
@@ -1208,7 +1232,11 @@ class _LeaderRow extends StatelessWidget {
               SizedBox(
                 width: 56,
                 child: Text(
-                  r == null ? 'Friends' : '${r['score']}',
+                  r == null
+                      ? 'Friends'
+                      : open != null
+                      ? ''
+                      : '${r['score']}',
                   textAlign: TextAlign.end,
                 ),
               ),
