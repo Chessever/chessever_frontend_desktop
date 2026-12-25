@@ -2485,7 +2485,15 @@ class GamebaseRepository {
       if (ratingTo != null) 'ratingTo': ratingTo,
       if (isOnline != null) 'isOnline': isOnline,
     };
-    return _getMemorialResource(sourceIdentity, 'games', queryParams);
+    return _getMemorialResource(
+      sourceIdentity,
+      'games',
+      queryParams,
+      whenUnlisted: const {
+        'data': <Object>[],
+        'metadata': {'totalCount': 0, 'hasMore': false},
+      },
+    );
   }
 
   final Map<String, String> _memorialRegularPlayerIds = {};
@@ -2495,11 +2503,13 @@ class GamebaseRepository {
   /// The games service keeps its own Memorial list and answers 404 for anyone
   /// added to ours after its last update. Those players' games are still filed
   /// under their own FIDE ID, so read them there instead of showing none.
+  /// Someone without one gets [whenUnlisted], or the 404 when that is null.
   Future<Map<String, dynamic>> _getMemorialResource(
     String sourceIdentity,
     String resource,
-    Map<String, dynamic> queryParams,
-  ) async {
+    Map<String, dynamic> queryParams, {
+    Map<String, dynamic>? whenUnlisted,
+  }) async {
     Future<Map<String, dynamic>> read(String player) async {
       final response = await _dio.get(
         '$_baseUrl/api/player/$player/$resource',
@@ -2516,7 +2526,10 @@ class GamebaseRepository {
     } on DioException catch (e) {
       if (e.response?.statusCode != 404) rethrow;
       final regularId = await _regularPlayerIdForMemorial(sourceIdentity);
-      if (regularId == null) rethrow;
+      if (regularId == null) {
+        if (whenUnlisted == null) rethrow;
+        return whenUnlisted;
+      }
       _memorialRegularPlayerIds[sourceIdentity] = regularId;
       return read(regularId);
     }
@@ -2535,15 +2548,10 @@ class GamebaseRepository {
         fideId != sourceIdentity) {
       return null;
     }
-    try {
-      final players = await getPlayers(fideId: fideId);
-      for (final player in players) {
-        if (player.fideId.trim() == fideId && player.id.trim().isNotEmpty) {
-          return player.id.trim();
-        }
+    for (final player in await getPlayers(fideId: fideId)) {
+      if (player.fideId.trim() == fideId && player.id.trim().isNotEmpty) {
+        return player.id.trim();
       }
-    } catch (_) {
-      // The caller reports the original 404.
     }
     return null;
   }

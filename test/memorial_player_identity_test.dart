@@ -250,13 +250,12 @@ void main() {
         '/api/player/regular-novikov/games',
       ]);
 
-      // Without a FIDE ID of their own there is nobody else to read.
-      await expectLater(
-        repository.getMemorialPlayerGames(
-          sourceIdentity: 'memorial:memorial-e03cdf6af47b368c',
-        ),
-        throwsA(isA<DioException>()),
+      // Lisa Lane never had a FIDE ID: an empty list, not an error page.
+      final none = await repository.getMemorialPlayerGames(
+        sourceIdentity: 'memorial:memorial-c59db127d660f8fa',
       );
+      expect(none['data'], isEmpty);
+      expect((none['metadata'] as Map)['hasMore'], isFalse);
     },
   );
 
