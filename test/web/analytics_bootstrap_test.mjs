@@ -245,10 +245,26 @@ for (const suffix of [
   '?error_description=private%40example.org',
   '/auth/callback?token_hash=TOKEN_SECRET&type=recovery',
   '/analysis?fen=PRIVATE_FEN&pgn=PRIVATE_PGN',
-  '?utm_source=PRIVATE_CAMPAIGN',
+  '?utm_source=PRIVATE_CAMPAIGN&code=OAUTH_SECRET',
+  '?tour=wUgQa6Qd&contact=private@example.org',
+  '?ref=%70rivate%40example.org',
+  '?sb_access_token=ACCESS_SECRET',
+  '?broken=%E0%A4%A',
+  '/app/profile?friend=11111111-1111-4111-8111-111111111111',
+  '/databases/twic?player=PRIVATE_ID&event=my+typed+text&eco=Najdorf',
+  '/databases/twic?eco=B90',
+  '/player/PRIVATE/1234/games?eco=Najdorf',
+  '?utm_source=mail&contact=private%2540example.org',
+  '?utm_source=private%2540example.org',
+  '/signin?next=%252Faccount%253Fcode%253DOAUTH_SECRET',
+  '?code%5B%5D=OAUTH_SECRET',
+  '?code[]=OAUTH_SECRET',
+  '?oobCode=OAUTH_SECRET',
+  '?tour=wUgQa6Qd&unknown=1',
+  '?__proto__=PRIVATE',
   '#/player/private-person',
 ]) {
-  test('no third-party script or command on data-bearing arrival ' + suffix.split(/[=?#]/)[0], () => {
+  test('no third-party script or command on data-bearing arrival ' + suffix, () => {
     const url = 'https://chessever.com/' + suffix;
     const b = boot(url);
     assert.equal(b.scripts.length, 0);
@@ -498,8 +514,8 @@ for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) 
 
   test('blocked arrivals stay disabled after cleanup on ' + root, () => {
     for (const part of ['auth/callback', 'checkout/return', '?tab=current&code=PRIVATE',
-      '?tab=past&tab=past', '?tab=PRIVATE', 'events?q=PRIVATE', 'analysis?fen=PRIVATE',
-      '?utm_campaign=PRIVATE', 'analysis?explorer=1#PRIVATE', 'premium?view=plans']) {
+      'events?q=PRIVATE', 'analysis?fen=PRIVATE', 'analysis?explorer=1#PRIVATE',
+      '?utm_campaign=PRIVATE&email=PRIVATE']) {
       const b = boot(root + part);
       b.location.href = root;
       assert.equal(b.window.chesseverWebEvent, undefined, part);
@@ -508,6 +524,31 @@ for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) 
     }
   });
 }
+
+test('campaign tags and other harmless address parts are dropped, the visit is counted', () => {
+  for (const [part, name] of [
+    ['?utm_source=PRIVATE&utm_campaign=PRIVATE&fbclid=PRIVATE&gclid=PRIVATE', 'home'],
+    ['?tab=past&utm_source=PRIVATE', 'home_past'],
+    ['?tab=PRIVATE', 'home'],
+    ['?tab=past&tab=past', 'home'],
+    ['events/PRIVATE/games?tour=PRIVATE', 'event_games'],
+    ['events/PRIVATE/games?tab=standings&tour=PRIVATE&round=PRIVATE', 'event_standings'],
+    ['?utm_source=PRIVATE&utm_campaign=PRIVATE%20PRIVATE', 'home'],
+    ['games/PRIVATE?tour=PRIVATE&round=PRIVATE&ply=12', 'game'],
+    ['player/PRIVATE/1234/games?color=white&eco=B90&result=win&time=blitz', 'player_games'],
+    ['chess-players/country/PRIVATE?scope=all&page=2', 'country'],
+    ['premium?view=plans', 'premium'],
+  ]) {
+    const b = boot('https://chessever.com/' + part);
+    assert.deepEqual(views(b), [name], part);
+    b.window.chesseverWebEvent('game_select', 'event');
+    assert.equal(hits(b).at(-1)[1], 'game_select', part);
+    b.arrive();
+    assert.equal(b.scripts.length, 1);
+    assert.equal(b.scripts[0].referrerPolicy, 'no-referrer');
+    assert.doesNotMatch(JSON.stringify([b.commands(), b.scripts]), /PRIVATE|utm|clid|tour=|B90/, part);
+  }
+});
 
 test('only fixed Dart event and placement labels and responsive context reach GA', () => {
   const b = boot('https://chessever.com/', { window: {innerWidth: 390, innerHeight: 780} });

@@ -250,7 +250,7 @@
       function path() {
         return (mounted ? location.pathname.slice(7) : location.pathname).replace(/\/+$/, '') || '/';
       }
-      // Match complete query strings. No loose parsing, extra keys or duplicates.
+      // Match complete query strings. No loose parsing or duplicates.
       function safeQuery(p, q) {
         if (!q) return true;
         if (p === '/' || p === '/home') return /^\?tab=(current|past|upcoming)$/.test(q);
@@ -266,11 +266,36 @@
         return /^\/(rankings|chess-players)(\/|$)/.test(p) &&
           /^\?(scope=all|list=(classical|rapid|blitz)(&scope=all)?)$/.test(q);
       }
+      // The part of the address a page name may be read from. The rest (campaign
+      // tags, ?tour=, unknown keys) is dropped and never sent.
+      function knownQuery() {
+        var p = path(), kept = '?' + location.search.slice(1).split('&').filter(function (part) {
+          return part && safeQuery(p, '?' + part);
+        }).join('&');
+        return kept !== '?' && safeQuery(p, kept) ? kept : '';
+      }
+      // Parameters that carry a choice in the app or a campaign tag: never a
+      // person, a code or typed text. Google's script can read the address
+      // itself, so any other name keeps it off the page, uncounted.
+      var harmless = new Set(('tour round team edition combined section scope list tab filter status view ' +
+        'interval src flip explorer editor page sort dir color result time ply board country ' +
+        'utm_source utm_medium utm_campaign utm_content utm_id gclid gbraid wbraid fbclid msclkid ttclid ' +
+        'twclid igshid srsltid googsrc').split(' '));
+      function harmlessQuery(p, q) {
+        return q.slice(1).split('&').every(function (part) {
+          var name = part.split('=')[0], value = part.slice(name.length + 1);
+          // No other encoding: it can hide an address or a second query.
+          if (!/^(?:[\w.~:,|+-]|%20)*$/.test(value)) return false;
+          return !part || harmless.has(name) ||
+            // An opening code on a player page; elsewhere it is typed text.
+            (name === 'eco' && p.startsWith('/player/') && /^[A-E]\d\d$/.test(value));
+        });
+      }
       function allowed() {
         return location.origin === origin &&
           (!mounted || /^\/webapp(?:\/|$)/.test(location.pathname)) &&
           !/^\/(auth|oauth|callback|recovery|reset-password|checkout)(\/|$)/i.test(path()) &&
-          !location.hash && safeQuery(path(), location.search) &&
+          !location.hash && harmlessQuery(path(), location.search) &&
           navigator.globalPrivacyControl !== true &&
           navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
           window['ga-disable-' + id] !== true;
@@ -391,7 +416,7 @@
         }, fields));
       }
       function view(mode) {
-        var p = path(), next = pageName(p, location.search);
+        var p = path(), next = pageName(p, knownQuery());
         var key = next + ':' + p;
         if (next.startsWith('player_') && p.startsWith('/player/')) key = next + ':' + p.split('/')[3];
         if (next === 'article') key = next + ':' + p.split('/').slice(0,-1).join('/');
