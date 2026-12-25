@@ -849,7 +849,7 @@ Future<bool> _openWorkspaceLocation(
       container.read,
       tabId,
       search.isActive
-          ? DatabaseGameSearch(
+          ? search.copyWith(
             player:
                 previous?.player?.id == search.player!.id
                     ? previous!.player
@@ -859,13 +859,6 @@ Future<bool> _openWorkspaceLocation(
                         previous?.opponent?.id == search.opponent!.id
                     ? previous!.opponent
                     : search.opponent,
-            color: search.color,
-            yearFrom: search.yearFrom,
-            yearTo: search.yearTo,
-            event: search.event,
-            result: search.result,
-            eco: search.eco,
-            timeControl: search.timeControl,
           )
           : search,
     );

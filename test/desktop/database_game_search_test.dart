@@ -556,6 +556,27 @@ void main() {
     });
   });
 
+  test('Chess960 is an event of that name without an opening code', () {
+    bool chess960(String? event, {String? eco, String? canonical}) =>
+        isChess960Row({
+          'event': event,
+          'canonicalEvent': canonical,
+          'eco': eco,
+        });
+    expect(chess960('FIDE Freestyle Chess World Championship KO'), isTrue);
+    expect(chess960('Fischer Random WCh', eco: '?'), isTrue);
+    expect(chess960('Chess 960 Open', eco: ' '), isTrue);
+    expect(chess960('Weissenhaus Play-In'), isTrue);
+    expect(chess960('TCEC FRC 7'), isTrue);
+    expect(chess960('Rd 3', canonical: 'Champions Chess960'), isTrue);
+    // A standard game of a Freestyle event has its opening code.
+    expect(chess960('Freestyle Friday', eco: 'B40'), isFalse);
+    expect(chess960('World Blitz Final KO 2025'), isFalse);
+    expect(chess960('Paris Rapid'), isFalse);
+    expect(chess960('Open A1960'), isFalse);
+    expect(chess960(null), isFalse);
+  });
+
   test('score counts each game from Player A\'s side', () {
     GamesTourModel game(String id, String whiteId, String blackId, String r) =>
         GamesTourModel(
@@ -652,6 +673,57 @@ void main() {
       // Canonical names from the endpoint, not "Karpov, Ana".
       expect(state.games.first.whitePlayer.name, 'Anatoly Karpov');
     });
+
+    test(
+      'Standard and Chess960 split the pair without a new request',
+      () async {
+        final gamebase = _Gamebase(
+          games: [
+            for (var i = 0; i < 6; i++) _row(i, result: 'W'),
+            for (var i = 6; i < 10; i++)
+              {..._row(i, event: 'Freestyle Chess Paris'), 'eco': null},
+          ],
+        );
+        final container = containerFor(gamebase);
+        final all = DatabaseGameSearch(
+          player: _pick(_anatoly),
+          opponent: _pick(_garry),
+        );
+        final loaded = await settle(container, all.queryKey);
+        final requests = gamebase.playerGamesCalls.length;
+        expect(databaseSearchHasVariants(all, loaded), isTrue);
+
+        DatabaseSearchScore scoreOf(DatabaseSearchVariant variant) {
+          final search = all.copyWith(variant: variant);
+          // The address carries the choice, the request does not.
+          expect(
+            DatabaseGameSearch.fromQueryParameters(
+              search.toQueryParameters(),
+            ).variant,
+            variant,
+          );
+          expect(search.queryKey, all.queryKey);
+          return databaseSearchScore(
+            _karpovId,
+            databaseSearchShownGames(search, loaded).games,
+          );
+        }
+
+        expect(
+          scoreOf(DatabaseSearchVariant.all),
+          const DatabaseSearchScore(wins: 6, draws: 4, losses: 0),
+        );
+        expect(
+          scoreOf(DatabaseSearchVariant.standard),
+          const DatabaseSearchScore(wins: 6, draws: 0, losses: 0),
+        );
+        expect(
+          scoreOf(DatabaseSearchVariant.chess960),
+          const DatabaseSearchScore(wins: 0, draws: 4, losses: 0),
+        );
+        expect(gamebase.playerGamesCalls, hasLength(requests));
+      },
+    );
 
     test('event text is matched on the player\'s games here', () async {
       final gamebase = _Gamebase(
