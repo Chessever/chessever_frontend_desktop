@@ -1218,7 +1218,10 @@
           contest.textContent = 'Win a free year';
           const end = Date.UTC(2027, 0, 5);
           const embedded = new URLSearchParams(location.search).get('embedded') === '1';
-          root.querySelector('.site-season__line').append(contest);
+          // The lights hang from the line's ends, so they follow its width.
+          const line = root.querySelector('.site-season__line');
+          line.prepend(...root.querySelectorAll('.site-season__lights'));
+          line.append(contest);
           const tick = () => {
             const moment = seasonMoment(Date.now());
             root.querySelector('.site-season__greeting').firstChild.data = moment.greeting;
