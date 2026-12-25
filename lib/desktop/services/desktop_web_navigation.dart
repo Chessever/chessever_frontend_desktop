@@ -194,6 +194,11 @@ Future<bool> _openLocation(
   }
   final context = desktopRootNavigatorKey.currentContext;
   if (context != null && context.mounted) {
+    // The store edition has no website to hand this page to.
+    if (!kIsWeb && isMacAppStore && link.website) {
+      showStoreEditionNoPage(context);
+      return false;
+    }
     showDesktopToast(
       context,
       "Couldn't open the link. Please try again.",

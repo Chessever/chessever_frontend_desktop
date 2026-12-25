@@ -42,6 +42,7 @@ import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
@@ -3227,7 +3228,10 @@ class _EventEntries extends ConsumerWidget {
         await openDesktopAttachment(uri, container)) {
       return;
     }
-    if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) return;
+    if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) {
+      if (context.mounted) showStoreEditionNoPage(context);
+      return;
+    }
     await launchUrl(uri);
   }
 
