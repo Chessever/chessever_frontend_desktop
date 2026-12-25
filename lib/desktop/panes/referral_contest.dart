@@ -217,15 +217,15 @@ class _PrizeHeader extends HookWidget {
 
 // Preview only. Never merge these rows into the server totals or winners.
 const _examples = [
-  ('knight_owl', 2),
-  ('quiet_gambit', 2),
-  ('rook_runner', 2),
-  ('bishop_pair', 2),
-  ('pawn_pilot', 1),
-  ('castle_early', 1),
-  ('tempo_seeker', 1),
-  ('file_opener', 1),
-  ('last_rank', 1),
+  ('avi247', 2),
+  ('lina08', 2),
+  ('mk_91', 2),
+  ('arjun7', 2),
+  ('leo404', 1),
+  ('sam_23', 1),
+  ('d4dan', 1),
+  ('ria99', 1),
+  ('jx2004', 1),
 ];
 
 class _Board extends HookConsumerWidget {
