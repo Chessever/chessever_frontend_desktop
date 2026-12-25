@@ -10,11 +10,11 @@ A row needs two sources that do not copy each other. A row with one source stays
 - **24.0.93:** Tata Steel Challengers, Speed Chess Championship open and women, Clutch Champions Showdown, GRENKE Classic, Open and Freestyle
 - **24.0.94:** European Individual open and women, European Club Cup open and women, Aeroflot, Bundesliga; and from our own final standings: Andranik Margaryan Memorial, Australasian Masters, Botswana Metropolitan, Budapest One Week, Charlotte Fall, El Campello, Gambit Closed, KazChess Masters, La Nucía, Lankaran, Maplewood, Mediterranean Flower, Menchik Memorial, NATO, Puebla, Saint Charbel, Salamanca, SixDays Budapest, Swiss Young Masters, Toronto Open, Tournament of Peace, Trusts Open, Wiener Advent Open, Wood Green
 
-- **Round 2:** Rilton Cup, Zurich Christmas Open, Staufer Open, Basel Christmas, Cracovia, Groningen, Sunway Sitges, Reykjavik, Czech Open, Teplice, Marienbad, Prague Open, Monselice, Andorra, Benidorm, Menorca, Baku Open, Serbia Open, Dortmund A-Open; Titled Tuesday and Freestyle Friday of 2026 from the official results; the leagues 4NCL, Dutch Meesterklasse, French Top 16, Czech Extraliga, Polish Ekstraliga and Austrian Bundesliga
+- **Round 2:** Rilton Cup, Zurich Christmas Open, Staufer Open, Basel Christmas, Cracovia, Groningen, Sunway Sitges, Reykjavik, Czech Open, Teplice, Marienbad, Prague Open, Monselice, Andorra, Benidorm, Menorca, Baku Open, Serbia Open, Dortmund A-Open; Titled Tuesday and Freestyle Friday of 2026 from the official results; the leagues 4NCL, Dutch Meesterklasse, French Top 16, Czech Extraliga, Polish Ekstraliga and Austrian Bundesliga; the championships of Armenia, Azerbaijan, Britain, France, Germany (since 1991) and the Netherlands, open and women
 
 ## Being checked
 
-- National championships of 18 countries, open and women
+- National championships of Norway, Poland, Spain, Italy, India, Sweden, Switzerland, Austria, Denmark, Finland, the Czech Republic and Slovakia
 - World Junior, World Senior, team and continental championships, opens in Asia, the Americas and Australia
 
 ## Open
@@ -27,6 +27,8 @@ A row needs two sources that do not copy each other. A row with one source stays
 
 | Event | Why |
 | --- | --- |
+| Azerbaijan 1995-2000 | English and Azerbaijani Wikipedia name different winners every year, no report found |
+| German championships before 1991 (West, East, 1933-43, congresses) | Collected, but they are other championships; no event of ours belongs to them |
 | Dortmund, old grandmaster tournament | The list mixes different tournaments; today's event is an open |
 | Tal Memorial 2026 | Not the old series |
 | Marienbad, Olomouc, Fagernes, Fredericia, Sonflow, Chess Boss Tour, from our standings | The safe years belong to different groups |

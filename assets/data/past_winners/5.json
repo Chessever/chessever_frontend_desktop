@@ -22,7 +22,7 @@
 "ownmenchik":{"name":"Menchik Memorial","own":true,"editions":[
 {"year":2026,"end":"2026-08-30","winners":[{"name":"Klaudia Kulon","fed":"POL"}]},
 {"year":2025,"end":"2025-03-24","winners":[{"name":"Andreea Navrotescu","fed":"FRA"}]},
-{"year":2024,"end":"2024-03-26","winners":[{"name":"Harriet V Hunt","fed":"ENG"}]}
+{"year":2024,"end":"2024-03-26","winners":[{"name":"Harriet Hunt","fed":"ENG"}]}
 ]},
 "ownoneweek":{"name":"Budapest One Week","own":true,"editions":[
 {"year":2026,"end":"2026-10-17","winners":[{"name":"Valeriy Aveskulov","fed":"UKR"}],"note":"October"},
@@ -244,7 +244,7 @@
 "Grzegorz Nasuta":{"profile":"Nasuta, Grzegorz","title":"GM","fide":1141686,"photo":"fide"},
 "Gudmundur Sigurjonsson":{"profile":"Sigurjonsson, Gudmundur","title":"GM","fide":2300079},
 "Hannes Stefansson":{"profile":"Stefansson, Hannes","title":"GM","fide":2300087,"photo":"fide"},
-"Harriet V Hunt":{"profile":"Hunt, Harriet V","title":"IM","fide":403512,"photo":"fide"},
+"Harriet Hunt":{"profile":"Hunt, Harriet V","title":"IM","fide":403512,"photo":"fide"},
 "Harry Schussler":{"profile":"Schussler, Harry","title":"GM","fide":1700081},
 "Hedinn Steingrimsson":{"profile":"Steingrimsson, Hedinn","title":"GM","fide":2300117,"photo":"fide"},
 "Heikki Westerinen":{},

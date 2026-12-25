@@ -77,6 +77,12 @@
     {"id": "czech-extraliga", "match": ["czech extraliga( \\d\\d)?", "sachy cz extraliga( \\d\\d)?"], "tabs": [["extracz", null, null]]},
     {"id": "polish-ekstraliga", "match": ["(enea )?polish ekstraliga", "druzynowe mistrzostwa polski ekstraliga"], "tabs": [["ekstra", null, null]]},
     {"id": "austrian-bundesliga", "match": ["austrian bundesliga( \\d\\d)?", "osterreichische bundesliga", "bundesliga austria"], "tabs": [["buliat", null, null]]},
+    {"id": "armenian-championship", "match": ["armenian (women s )?championship( highest league)?", "armenian ch the highest league"], "tabs": [["arm", null, "Open"], ["armw", null, "Women"]]},
+    {"id": "british-championship", "match": ["(chessable )?british (chess )?championships?"], "tabs": [["gbr", null, "Open"], ["gbrw", null, "Women"]]},
+    {"id": "french-championship", "match": ["french (women ?s )?(chess )?championship"], "tabs": [["fra", null, "Open"], ["fraw", null, "Women"]]},
+    {"id": "german-championship", "match": ["german (women s )?chess championships?", "german championship masters", "german championships women s masters"], "tabs": [["ger", null, "Open"], ["gerw", null, "Women"]]},
+    {"id": "dutch-championship", "match": ["dutch (women s )?championships?"], "tabs": [["ned", null, "Open"], ["nedw", null, "Women"]]},
+    {"id": "azerbaijani-championship", "match": ["azerbaijani? (women s |men s )?(chess )?championship"], "tabs": [["aze", null, "Open"], ["azew", null, "Women"]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }
