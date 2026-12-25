@@ -18,7 +18,10 @@ import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 class PhoneRepertoireLine {
   final _plies = <_Ply>[_Ply(Chess.initial)];
   int _index = 0;
-  Side orientation = Side.white;
+
+  /// The side the reader last turned to the bottom, kept for the next line
+  /// they add: a repertoire is built from one side of the board.
+  static Side orientation = Side.white;
   Position get position => _plies[_index].position;
   Move? get lastMove => _plies[_index].move;
   int get currentPly => _index;
@@ -127,7 +130,7 @@ class RepertoireLineBoard extends StatelessWidget {
     if (fixed) {
       return RepertoireBoard(
         size: size,
-        orientation: line.orientation,
+        orientation: PhoneRepertoireLine.orientation,
         fen: position.fen,
         lastMove: line.lastMove,
       );
@@ -137,7 +140,7 @@ class RepertoireLineBoard extends StatelessWidget {
       child: DesktopChessBoard(
         size: size,
         fen: position.fen,
-        orientation: line.orientation,
+        orientation: PhoneRepertoireLine.orientation,
         lastMove: line.lastMove,
         pieceShiftMethod: pieceShiftMethod,
         showInlineViewSelector: false,
@@ -342,8 +345,8 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                           icon: const Icon(Icons.swap_vert_rounded),
                           onPress:
                               () => setState(() {
-                                widget.line.orientation =
-                                    widget.line.orientation.opposite;
+                                PhoneRepertoireLine.orientation =
+                                    PhoneRepertoireLine.orientation.opposite;
                               }),
                         ),
                       ],

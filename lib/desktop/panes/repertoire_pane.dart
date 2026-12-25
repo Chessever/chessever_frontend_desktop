@@ -998,8 +998,8 @@ class _EmptyRepertoire extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'On any board, right-click and choose Save position to '
-                'Repertoire.',
+                'On any board, open the three-dot menu and choose Add '
+                'position to Repertoire.',
                 style: RepertoireType.meta(context),
                 textAlign: TextAlign.center,
               ),
