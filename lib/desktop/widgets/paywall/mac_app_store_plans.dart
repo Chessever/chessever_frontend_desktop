@@ -172,6 +172,13 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                         'a moment.',
                 style: TextStyle(color: context.chessColors.secondary),
               )
+            else
+              // App Review 3.1.2(c): say what the subscription is and unlocks
+              // before the purchase button, and also while Apple's prices are
+              // loading or missing.
+              ..._subscriptionIntro(context),
+            if (subscribed || checking)
+              const SizedBox.shrink()
             else if (snapshot.hasError) ...[
               Text(
                 'App Store prices could not be loaded.',
@@ -192,27 +199,6 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
                 style: TextStyle(color: context.chessColors.secondary),
               )
             else ...[
-              // App Review 3.1.2(c): say what the price buys before the
-              // purchase button — the subscription, its length, its price
-              // and what it unlocks.
-              Text(
-                widget.benefits
-                    ? 'ChessEver Premium is an auto-renewable subscription. '
-                        'Every plan includes:'
-                    : 'ChessEver Premium is an auto-renewable subscription. '
-                        'Both plans include everything.',
-                style: TextStyle(
-                  color: context.chessColors.foreground,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (widget.benefits)
-                for (final benefit in kPremiumPlanBenefits)
-                  PremiumPlanBenefit(benefit),
-              const SizedBox(height: 10),
               PremiumPlanSwitch<Package>(
                 plans: packages.reversed.toList(),
                 selected: selected!,
@@ -330,6 +316,24 @@ class _MacAppStorePlansState extends ConsumerState<MacAppStorePlans> {
 }
 
 extension on _MacAppStorePlansState {
+  /// The subscription, its two lengths and what both unlock.
+  List<Widget> _subscriptionIntro(BuildContext context) => [
+    Text(
+      'ChessEver Premium is an auto-renewable subscription, monthly or '
+      'annual. ${widget.benefits ? 'Every plan includes:' : 'Both plans include everything.'}',
+      style: TextStyle(
+        color: context.chessColors.foreground,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        height: 1.4,
+      ),
+    ),
+    const SizedBox(height: 10),
+    if (widget.benefits)
+      for (final benefit in kPremiumPlanBenefits) PremiumPlanBenefit(benefit),
+    const SizedBox(height: 10),
+  ];
+
   /// A member's view of the App Store plans: their own plan marked and off,
   /// the other one a switch Apple makes inside the subscription group. A
   /// member this Mac's products do not bill (the website, the phone, a
