@@ -32,6 +32,19 @@ final _pastWinnersFileProvider = FutureProvider.family<PastWinners, String>(
       PastWinners.parse(await rootBundle.loadString('$_folder/$file')),
 );
 
+/// A championship named after last year can be played in January.
+int _editionYear(String name, DateTime start) =>
+    start.month < 3 &&
+            !name.contains('/') &&
+            RegExp(r'\b20\d\d\b')
+                .allMatches(name)
+                .map((year) => year[0])
+                .toSet()
+                .every((year) => year == '${start.year - 1}') &&
+            name.contains('${start.year - 1}')
+        ? start.year - 1
+        : start.year;
+
 /// The history to show on an event's About, or null when it has none.
 PastWinnersHistory? watchPastWinners(
   WidgetRef ref, {
@@ -53,7 +66,7 @@ PastWinnersHistory? watchPastWinners(
       .valueOrNull
       ?.forEvent(
         event,
-        year: start.year,
+        year: _editionYear(names.first, start),
         until: end,
         // An event that still has days to play never shows its own winner,
         // whatever its state says between two rounds.
@@ -180,7 +193,12 @@ class _EventPastWinnersState extends State<EventPastWinners> {
             const SizedBox(height: 8),
             for (final edition in editions)
               _EditionRow(
-                key: ValueKey((tab.name, edition.year, edition.note)),
+                key: ValueKey((
+                  tab.name,
+                  edition.year,
+                  edition.label,
+                  edition.note,
+                )),
                 tab: tab,
                 edition: edition,
                 narrow: narrow,
@@ -217,7 +235,10 @@ class _EditionRow extends StatelessWidget {
     final shared = winners.length > 1;
     final opponent = switch ((edition.runnerUp, edition.score)) {
       (final name?, final score?) => 'beat $name $score',
-      (final name?, null) => 'Runner-up $name',
+      // Under a winner, a note such as "X had the same points" says it already.
+      (final name?, null)
+          when !narrow || !(edition.note ?? '').contains(name) =>
+        'Runner-up $name',
       _ => null,
     };
     // A drawn or unplayed match is told by its note, not as a win.
@@ -280,12 +301,12 @@ class _EditionRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: narrow ? 48 : 64,
+            width: narrow && edition.label == null ? 48 : 64,
             height: 48,
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '${edition.year}',
+                edition.label ?? '${edition.year}',
                 style: TextStyle(
                   color: colors.secondary,
                   fontSize: 15,
