@@ -10,6 +10,7 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
@@ -100,7 +101,7 @@ void main() {
     DateTime? start,
     DateTime? end,
     bool past = false,
-  }) => (id: 'event', start: start, end: end, fromPastList: past);
+  }) => (id: 'event', start: start, end: end, played: null, fromPastList: past);
 
   test('last event day and undated events stay free; grace matches phone', () {
     expect(desktopEventWindowIsPast(end: now, now: now), isFalse);
@@ -713,37 +714,62 @@ void main() {
     // the finals, and the archive knows it under another name.
     final today = DateTime.now();
     final played = today.subtract(const Duration(days: 10));
-    GroupBroadcast championship({required DateTime? end}) => GroupBroadcast(
-      id: 'gb_championship',
-      createdAt: today,
-      name: 'Speed Chess Championship XI (2026-27)',
-      search: [],
-      dateStart: today.subtract(const Duration(days: 40)),
-      dateEnd: end,
-    );
+    final started = today.subtract(const Duration(days: 40));
+    GroupBroadcast championship({required DateTime? end, DateTime? start}) =>
+        GroupBroadcast(
+          id: 'gb_championship',
+          createdAt: today,
+          name: 'Speed Chess Championship XI (2026-27)',
+          search: [],
+          dateStart: start ?? started,
+          dateEnd: end,
+        );
     final running = championship(end: today.add(const Duration(days: 40)));
+
+    GamesTourModel finished({
+      required GameSource source,
+      String? slug,
+      DateTime? day,
+    }) => _game().copyWith(
+      source: source,
+      tourId:
+          source == GameSource.supabase
+              ? 'tour'
+              : '2026 Speed Chess Championship',
+      broadcastSlug: slug,
+      gameStatus: GameStatus.whiteWins,
+      gameDay: day,
+      lastMoveTime: day,
+    );
 
     Future<DesktopFeature> open(
       _Lookup lookup, {
       bool eventPage = false,
       String? slug = 'speed-chess-championship',
       DateTime? day,
+      bool dated = true,
+      bool sideList = false,
+      DesktopDiscoveryOrigin origin = DesktopDiscoveryOrigin.broadcast,
     }) async {
       final container = containerFor(lookup..past = true);
       addTearDown(container.dispose);
+      var game = finished(
+        source: eventPage ? GameSource.supabase : GameSource.twic,
+        slug: eventPage ? null : slug,
+        day: dated ? day ?? played : null,
+      );
+      if (sideList) {
+        game = gamesTourModelFromTournamentSummary(
+          TournamentGameSummary.fromGamesTourModel(game),
+          source: game.source,
+        );
+      }
       final access = await resolveDesktopGameEventAccess(
         container,
-        game: _game().copyWith(
-          source: eventPage ? GameSource.supabase : GameSource.twic,
-          tourId: eventPage ? 'tour' : '2026 Speed Chess Championship',
-          broadcastSlug: eventPage ? null : slug,
-          gameStatus: GameStatus.whiteWins,
-          gameDay: day ?? played,
-          lastMoveTime: day ?? played,
-        ),
+        game: game,
         access:
             eventPage
-                ? desktopPastEventOpenContext
+                ? desktopPastEventOpenContext.copyWith(origin: origin)
                 : const DesktopAccessContext(
                   feature: DesktopFeature.playerProfile,
                   action: DesktopAction.openContent,
@@ -796,6 +822,52 @@ void main() {
       }
     });
 
+    test('only the edition running now opens, on every route', () async {
+      final lookup = withEvent(running, roundAhead: true);
+      final lastYear = today.subtract(const Duration(days: 400));
+      for (final (sideList, origin) in [
+        (false, DesktopDiscoveryOrigin.broadcast),
+        (true, DesktopDiscoveryOrigin.broadcast),
+        (false, DesktopDiscoveryOrigin.deepLink),
+      ]) {
+        Future<DesktopFeature> from(DateTime? day, {_Lookup? event}) => open(
+          event ?? lookup,
+          eventPage: true,
+          sideList: sideList,
+          origin: origin,
+          day: day,
+          dated: day != null,
+        );
+        final route = 'side list: $sideList, ${origin.name}';
+        expect(await from(started), DesktopFeature.broadcast, reason: route);
+        expect(await from(played), DesktopFeature.broadcast, reason: route);
+        for (final day in [
+          started.subtract(const Duration(days: 1)),
+          lastYear,
+          null,
+        ]) {
+          expect(
+            await from(day),
+            DesktopFeature.eventDiscovery,
+            reason: '$route, played $day',
+          );
+        }
+        // Next year's edition is announced: nothing of this one opens yet.
+        final next = withEvent(
+          championship(
+            start: today.add(const Duration(days: 30)),
+            end: today.add(const Duration(days: 40)),
+          ),
+          roundAhead: true,
+        );
+        expect(
+          await from(played, event: next),
+          DesktopFeature.eventDiscovery,
+          reason: '$route, next edition',
+        );
+      }
+    });
+
     test('unknown event or an older edition: locked', () async {
       final lookup = archiveOnly(running, roundAhead: true);
       expect(await open(lookup), DesktopFeature.broadcast);
@@ -806,6 +878,72 @@ void main() {
         DesktopFeature.eventDiscovery,
       );
     });
+  });
+
+  test('copying a side list asks for each game, not for the board', () async {
+    final today = DateTime.now();
+    final event = GroupBroadcast(
+      id: 'gb_league',
+      createdAt: today,
+      name: 'League',
+      search: [],
+      dateStart: today.subtract(const Duration(days: 40)),
+      dateEnd: today.add(const Duration(days: 40)),
+    );
+    final lookup =
+        _Lookup()
+          ..past = true
+          ..roundAhead = true
+          ..tourSlugs['league'] = event;
+    final container = containerFor(lookup);
+    addTearDown(container.dispose);
+    GamesTourModel row(String id, DateTime day, {String? slug}) =>
+        _game().copyWith(
+          gameId: id,
+          source: GameSource.twic,
+          tourId: 'Name in the archive',
+          broadcastSlug: slug,
+          gameStatus: GameStatus.whiteWins,
+          lastMoveTime: day,
+        );
+    final day = today.subtract(const Duration(days: 10));
+    final free = row('free', day, slug: 'league');
+    final old = row('old', DateTime(2019, 5, 4));
+    // The board opened from a player page on its one free game.
+    final board = BoardTabGameArgs(
+      gameId: 'free',
+      pgn: '1. e4 e5 *',
+      label: 'Free game',
+      whiteName: 'White',
+      blackName: 'Black',
+      sourceGame: free,
+      accessContext: desktopPastEventOpenContext.copyWith(
+        feature: DesktopFeature.broadcast,
+      ),
+    );
+    Future<bool> copies(List<GamesTourModel> games, {bool restored = false}) {
+      final rows = games.map(TournamentGameSummary.fromGamesTourModel).toList();
+      final args =
+          restored
+              ? DesktopBoardWindowPayload.decode(
+                DesktopBoardWindowPayload.fromArgs(
+                  board.copyWith(routeGames: rows),
+                ).encode(),
+              ).args!
+              : board;
+      return admitEventRailCopy(
+        container,
+        activeArgs: args,
+        games: restored ? args.routeGames : rows,
+      );
+    }
+
+    expect(await copies([free]), isTrue);
+    expect(await copies([old]), isFalse);
+    expect(await copies([free, old]), isFalse);
+    // The same in a detached window, which keeps no source game.
+    expect(await copies([free], restored: true), isTrue);
+    expect(await copies([free, old], restored: true), isFalse);
   });
 
   test('disabling game classification does not query the event', () async {

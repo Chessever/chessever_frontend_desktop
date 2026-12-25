@@ -1792,6 +1792,7 @@ bool _eventRailSummariesEqual(
       current.openingName == incoming.openingName &&
       current.lastMoveTime == incoming.lastMoveTime &&
       current.startsAt == incoming.startsAt &&
+      current.gameDay == incoming.gameDay &&
       current.roundStartsAt == incoming.roundStartsAt &&
       current.hasStarted == incoming.hasStarted &&
       current.pgn == incoming.pgn &&

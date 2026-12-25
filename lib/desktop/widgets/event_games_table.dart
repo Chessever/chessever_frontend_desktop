@@ -4129,13 +4129,12 @@ Future<int> _copyEventGameSummariesAsPgn({
   if (!await ensureWebPgnAccess(context, importing: false)) return 0;
   if (!context.mounted) return 0;
   // Denied => no PGN is resolved or fetched for any of the games.
-  if (!admitEventRailContentAction(
-    ProviderScope.containerOf(context, listen: false),
-    activeArgs: activeArgs,
-    games: games,
-    action: DesktopAction.copy,
-    surface: 'board_rail_copy',
-  )) {
+  if (!await admitEventRailCopy(
+        ProviderScope.containerOf(context, listen: false),
+        activeArgs: activeArgs,
+        games: games,
+      ) ||
+      !context.mounted) {
     return 0;
   }
 
@@ -5502,6 +5501,7 @@ TournamentGameSummary _mergeFreshEventGameSummary(
     openingName: fresh.openingName ?? current.openingName,
     lastMoveTime: fresh.lastMoveTime ?? current.lastMoveTime,
     startsAt: fresh.startsAt ?? current.startsAt,
+    gameDay: fresh.gameDay ?? current.gameDay,
     roundStartsAt: fresh.roundStartsAt ?? current.roundStartsAt,
     hasStarted: fresh.hasStarted || current.hasStarted,
     pgn: fresh.pgn ?? current.pgn,
@@ -7241,6 +7241,81 @@ bool admitEventRailContentAction(
   return true;
 }
 
+/// The game a rail row stands for, as its event's access rule reads it. An
+/// archive row says so itself; other rows share the board's source.
+GamesTourModel _railGameForAccess(
+  TournamentGameSummary game,
+  DesktopAccessContext access,
+  BoardTabGameArgs? activeArgs,
+) => gamesTourModelFromTournamentSummary(
+  game,
+  source: switch ((game.gameSource, access.feature)) {
+    (GameSource.gamebase, _) || (_, DesktopFeature.gamebase) =>
+      GameSource.gamebase,
+    (GameSource.twic, _) || (_, DesktopFeature.twic) => GameSource.twic,
+    _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
+  },
+);
+
+/// Admits copying rail [games]. The board's own game can be free while others
+/// in its list are not, so each row's event is asked: a game that would not
+/// open is not copied either. One locked game refuses the whole copy.
+@visibleForTesting
+Future<bool> admitEventRailCopy(
+  ProviderContainer container, {
+  required BoardTabGameArgs? activeArgs,
+  required Iterable<TournamentGameSummary> games,
+}) async {
+  const surface = 'board_rail_copy';
+  if (!admitEventRailContentAction(
+    container,
+    activeArgs: activeArgs,
+    games: games,
+    action: DesktopAction.copy,
+    surface: surface,
+  )) {
+    return false;
+  }
+  final source = activeArgs?.sourceAccessContext;
+  if (source == null ||
+      source.isCollectionContent ||
+      !container.read(desktopPastEventAccessEnabledProvider)) {
+    return true;
+  }
+  DesktopAccessContext copying(DesktopAccessContext access) => access.copyWith(
+    action: DesktopAction.copy,
+    quota: DesktopQuota.none,
+    additions: 0,
+  );
+  // A member may copy past games too; no event has to be looked up.
+  if (readDesktopAccess(
+    container.read,
+    copying(desktopGameEventAccessContext(source, past: true)),
+  ).isAllowed) {
+    return true;
+  }
+  for (final game in games) {
+    if (game.localPgnSource != null) continue;
+    final access = retargetMiniatureAccessContext(
+      source,
+      game.lastMoveTime,
+    ).copyWith(action: DesktopAction.openContent);
+    final resolved = await resolveDesktopGameEventAccess(
+      container,
+      game: _railGameForAccess(game, access, activeArgs),
+      access: access,
+    );
+    if (!await requireDesktopAction(
+      container,
+      copying(resolved),
+      surface: surface,
+    )) {
+      return false;
+    }
+  }
+  return true;
+}
+
 Future<void> _insertEventGame({
   required WidgetRef ref,
   required TournamentGameSummary game,
@@ -7252,14 +7327,9 @@ Future<void> _insertEventGame({
   if (sourceAccess != null &&
       game.localPgnSource == null &&
       container.read(desktopPastEventAccessEnabledProvider)) {
-    final source = switch (sourceAccess.feature) {
-      DesktopFeature.gamebase => GameSource.gamebase,
-      DesktopFeature.twic => GameSource.twic,
-      _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
-    };
     final access = await resolveDesktopGameEventAccess(
       container,
-      game: gamesTourModelFromTournamentSummary(game, source: source),
+      game: _railGameForAccess(game, sourceAccess, activeArgs),
       access: sourceAccess.copyWith(action: DesktopAction.insertMove),
     );
     if (!await requireDesktopAction(
@@ -7639,14 +7709,9 @@ Future<void> _openEventGame({
   if (railAccess != null &&
       game.localPgnSource == null &&
       ownerContainer.read(desktopPastEventAccessEnabledProvider)) {
-    final source = switch (railAccess.feature) {
-      DesktopFeature.gamebase => GameSource.gamebase,
-      DesktopFeature.twic => GameSource.twic,
-      _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
-    };
     railAccess = await resolveDesktopGameEventAccess(
       ownerContainer,
-      game: gamesTourModelFromTournamentSummary(game, source: source),
+      game: _railGameForAccess(game, railAccess, activeArgs),
       access: railAccess,
     );
     if (!stillOwnsOpen() ||
@@ -10213,12 +10278,7 @@ PeekedEventGameAccess watchPhoneGameAccess(
   var access = retargetMiniatureAccessContext(sourceAccess, game.lastMoveTime);
   if (game.localPgnSource == null &&
       ref.watch(desktopPastEventAccessEnabledProvider)) {
-    final source = switch (access.feature) {
-      DesktopFeature.gamebase => GameSource.gamebase,
-      DesktopFeature.twic => GameSource.twic,
-      _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
-    };
-    final model = gamesTourModelFromTournamentSummary(game, source: source);
+    final model = _railGameForAccess(game, access, activeArgs);
     final immediate = desktopGameEventAccessWithoutLookup(access, model);
     if (immediate != null) {
       access = immediate;

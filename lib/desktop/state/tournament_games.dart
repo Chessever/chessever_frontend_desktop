@@ -62,6 +62,7 @@ class TournamentGameSummary {
     this.openingName,
     this.lastMoveTime,
     this.startsAt,
+    this.gameDay,
     this.roundStartsAt,
     this.hasStarted = false,
     this.pgn,
@@ -129,6 +130,7 @@ class TournamentGameSummary {
       openingName: game.openingName ?? game.eco,
       lastMoveTime: game.lastMoveTime,
       startsAt: game.dateStart,
+      gameDay: game.gameDay,
       // Explicit round schedule (Tournament Detail passes a rounds map) wins;
       // otherwise fall back to the round time the model carried from its
       // source `Games` row so board-side round headers show real times.
@@ -193,6 +195,7 @@ class TournamentGameSummary {
       openingName: game.openingName ?? game.eco,
       lastMoveTime: game.lastMoveTime,
       startsAt: game.dateStart,
+      gameDay: game.gameDay,
       roundStartsAt: game.roundStartsAt,
       hasStarted: game.lastMove?.trim().isNotEmpty == true,
       whiteTeam: white?.team.trim() ?? '',
@@ -211,6 +214,10 @@ class TournamentGameSummary {
 
   /// [GamesTourModel.broadcastSlug].
   final String? broadcastSlug;
+
+  /// The day the game was played. [startsAt] can be the earlier day its pairing
+  /// was uploaded.
+  final DateTime? gameDay;
   final String whiteFederation; // FIDE 3-letter / ISO2 / country name
   final String blackFederation;
   final String whiteTitle; // GM, IM, FM, etc. (may be empty)
@@ -337,6 +344,7 @@ class TournamentGameSummary {
       openingName: openingName,
       lastMoveTime: lastMoveTime ?? this.lastMoveTime,
       startsAt: startsAt,
+      gameDay: gameDay,
       roundStartsAt: roundStartsAt,
       hasStarted: hasStarted ?? this.hasStarted,
       pgn: pgn ?? this.pgn,
@@ -399,6 +407,7 @@ GamesTourModel gamesTourModelFromTournamentSummary(
     broadcastSlug: summary.broadcastSlug,
     lastMoveTime: summary.lastMoveTime,
     dateStart: summary.startsAt,
+    gameDay: summary.gameDay,
     roundStartsAt: summary.roundStartsAt,
     openingName: summary.openingName,
   );
@@ -465,6 +474,7 @@ TournamentGameSummary tournamentSummaryWithArbitratedLiveGame({
     openingName: liveGame.openingName ?? structuralSummary.openingName,
     lastMoveTime: liveGame.lastMoveTime,
     startsAt: liveGame.dateStart ?? structuralSummary.startsAt,
+    gameDay: liveGame.gameDay ?? structuralSummary.gameDay,
     roundStartsAt: liveGame.roundStartsAt ?? structuralSummary.roundStartsAt,
     hasStarted: hasStarted,
     pgn: pgn == null || pgn.isEmpty ? null : liveGame.pgn,

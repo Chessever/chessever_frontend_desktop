@@ -180,7 +180,15 @@ bool desktopEventWindowIsPast({
         : start != null && now.isAfter(start.add(const Duration(days: 7)));
 
 typedef DesktopEventAccessKey =
-    ({String id, DateTime? start, DateTime? end, bool fromPastList});
+    ({
+      String id,
+      DateTime? start,
+      DateTime? end,
+
+      /// The day the game in question was played.
+      DateTime? played,
+      bool fromPastList,
+    });
 
 const desktopPastEventOpenContext = DesktopAccessContext(
   feature: DesktopFeature.eventDiscovery,
@@ -189,15 +197,21 @@ const desktopPastEventOpenContext = DesktopAccessContext(
 );
 
 /// Past also lists an event between two rounds: a league from one weekend to
-/// the next, a knockout before its finals. Such an event is still running. Both
-/// its end date and a scheduled round must say so; anything less stays Past.
+/// the next, a knockout before its finals. Such an event is still running: it
+/// has started, its end is ahead and a further round is scheduled.
+///
+/// A yearly series keeps one event id, dated by the edition being played or the
+/// next one. So the game must be from that edition; an older game, or one with
+/// no day, stays Past.
 Future<bool> _isBetweenRounds(
   DesktopEventAccessLookup lookup,
   DesktopEventAccessKey event,
   DateTime now,
 ) async {
-  final end = event.end;
-  if (end == null || !end.isAfter(now)) return false;
+  final (start, end, played) = (event.start, event.end, event.played);
+  if (start == null || end == null || played == null) return false;
+  if (start.isAfter(now) || !end.isAfter(now)) return false;
+  if (_utcDay(played).isBefore(_utcDay(start.toUtc()))) return false;
   return await lookup.hasRoundAhead(event.id) == true;
 }
 
@@ -420,10 +434,11 @@ bool _playedDuring(GroupBroadcast event, DateTime? day) {
   final start = event.dateStart?.toUtc();
   final end = event.dateEnd?.toUtc();
   if (day == null || start == null || end == null) return false;
-  final played = DateTime.utc(day.year, day.month, day.day);
-  return !played.isBefore(DateTime.utc(start.year, start.month, start.day)) &&
-      !played.isAfter(DateTime.utc(end.year, end.month, end.day));
+  final played = _utcDay(day);
+  return !played.isBefore(_utcDay(start)) && !played.isAfter(_utcDay(end));
 }
+
+DateTime _utcDay(DateTime day) => DateTime.utc(day.year, day.month, day.day);
 
 Future<bool> _resolveDesktopGameIsPast(
   Ref ref,
@@ -473,6 +488,7 @@ Future<bool> _resolveDesktopGameIsPast(
         id: broadcast.id,
         start: broadcast.dateStart,
         end: broadcast.dateEnd,
+        played: game.day,
         fromPastList:
             broadcast.dateStart == null &&
             broadcast.dateEnd == null &&
