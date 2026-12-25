@@ -47,7 +47,7 @@ Future<PastWinnersAnswer> resolvePastWinners({
   required Future<Object?> Function() lastAnswer,
   required Future<void> Function(Object answer) keep,
   required Future<PastWinnersAnswer> Function() builtIn,
-  Duration patience = const Duration(milliseconds: 1500),
+  Duration patience = const Duration(seconds: 1),
 }) async {
   Future<PastWinnersAnswer?> ask() async {
     try {

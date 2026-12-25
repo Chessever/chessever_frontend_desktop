@@ -67,9 +67,9 @@
 "rilton":{"name":"Rilton Cup","editions":[
 {"year":2025,"city":"Stockholm","winners":[{"name":"Xu Xiangyu","fed":"CHN"}],"runnerUp":"Anton Demchenko"},
 {"year":2024,"city":"Stockholm","winners":[{"name":"Bassem Amin","fed":"EGY"}],"runnerUp":"Bartlomiej Heberla"},
-{"year":2023,"city":"Stockholm","winners":[{"name":"Vitaly Sivuk","fed":"UKR"}],"runnerUp":"Yahli Sokolovsky"},
+{"year":2023,"city":"Stockholm","winners":[{"name":"Vitaly Sivuk","fed":"SWE"}],"runnerUp":"Yahli Sokolovsky"},
 {"year":2022,"city":"Stockholm","winners":[{"name":"Pranesh M","fed":"IND"}],"runnerUp":"Kaan Kucuksari"},
-{"year":2019,"city":"Stockholm","winners":[{"name":"Elshan Moradiabadi","fed":"IRI"}],"runnerUp":"Arseniy Nesterov","note":"Arseniy Nesterov had the same points, Elshan Moradiabadi won on tie-break"},
+{"year":2019,"city":"Stockholm","winners":[{"name":"Elshan Moradiabadi","fed":"USA"}],"runnerUp":"Arseniy Nesterov","note":"Arseniy Nesterov had the same points, Elshan Moradiabadi won on tie-break"},
 {"year":2018,"city":"Stockholm","winners":[{"name":"Tamir Nabaty","fed":"ISR"}],"runnerUp":"Tiger Hillarp Persson"},
 {"year":2017,"city":"Stockholm","winners":[{"name":"Kirill Alekseenko","fed":"RUS"}],"runnerUp":"Maksim Chigaev"},
 {"year":2016,"city":"Stockholm","winners":[{"name":"Krishnan Sasikiran","fed":"IND"}],"runnerUp":"Sergey Volkov"},
@@ -122,8 +122,8 @@
 "swe":{"name":"Swedish Championship","editions":[
 {"year":2026,"city":"Jönköping","winners":[{"name":"Edvin Trost","fed":"SWE"}],"runnerUp":"Jung Min Seo","note":"Won a play-off against Jung Min Seo"},
 {"year":2025,"city":"Uppsala","winners":[{"name":"Jung Min Seo","fed":"SWE"}]},
-{"year":2024,"city":"Växjö","winners":[{"name":"Vitaly Sivuk","fed":"UKR"}]},
-{"year":2023,"city":"Helsingborg","winners":[{"name":"Vitaly Sivuk","fed":"UKR"}]},
+{"year":2024,"city":"Växjö","winners":[{"name":"Vitaly Sivuk","fed":"SWE"}]},
+{"year":2023,"city":"Helsingborg","winners":[{"name":"Vitaly Sivuk","fed":"SWE"}]},
 {"year":2022,"city":"Uppsala","winners":[{"name":"Jonny Hector","fed":"SWE"}]},
 {"year":2021,"city":"Helsingborg","winners":[{"name":"Jung Min Seo","fed":"SWE"}]},
 {"year":2019,"city":"Eskilstuna","winners":[{"name":"Erik Blomqvist","fed":"SWE"}]},
