@@ -315,6 +315,13 @@ void main() {
       expect(got.fromServer, isTrue);
     });
 
+    test('a list chosen for the event says so', () async {
+      final chosen = {...answer('Chosen'), 'linked': true, 'tab': 'Women'};
+      final got = await resolve(server: () async => chosen);
+      expect((got.linked, got.tab), (true, 'Women'));
+      expect(read('By name').linked, isFalse);
+    });
+
     test('without it the last good answer shows, then the release', () async {
       Future<Object?> down() => Future.error(StateError('offline'));
       expect(shown(await resolve(server: down, last: answer('Last'))), 'Last');

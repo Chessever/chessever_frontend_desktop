@@ -53,6 +53,7 @@ class PastWinnersEvent {
 class PastWinnersAnswer {
   const PastWinnersAnswer.none()
     : fromServer = false,
+      linked = false,
       tab = null,
       _event = null,
       _winners = null;
@@ -61,17 +62,22 @@ class PastWinnersAnswer {
     PastWinnersEvent this._event,
     PastWinners this._winners,
   ) : fromServer = false,
+      linked = false,
       tab = null;
 
-  const PastWinnersAnswer._server(this._event, this._winners, this.tab)
-    : fromServer = true;
+  const PastWinnersAnswer._server(
+    this._event,
+    this._winners, {
+    this.linked = false,
+    this.tab,
+  }) : fromServer = true;
 
   /// Reads the answer of `event_past_winners`. Null when it cannot be used:
   /// another format, or a list that would not draw.
   static PastWinnersAnswer? parse(Object? json) {
     if (json is! Map || json['v'] != 1) return null;
     if (json['none'] == true) {
-      return const PastWinnersAnswer._server(null, null, null);
+      return const PastWinnersAnswer._server(null, null);
     }
     try {
       final data = json.cast<String, dynamic>();
@@ -94,13 +100,22 @@ class PastWinnersAnswer {
             ..homeCity;
         }
       }
-      return PastWinnersAnswer._server(event, winners, data['tab'] as String?);
+      return PastWinnersAnswer._server(
+        event,
+        winners,
+        linked: data['linked'] == true,
+        tab: data['tab'] as String?,
+      );
     } catch (_) {
       return null;
     }
   }
 
   final bool fromServer;
+
+  /// Somebody chose these winners for this very event, so no doubt about its
+  /// name or its sections counts.
+  final bool linked;
 
   /// The tab to open first, when somebody chose one for this event.
   final String? tab;

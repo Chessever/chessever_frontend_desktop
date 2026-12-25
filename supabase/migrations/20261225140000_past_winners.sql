@@ -2,118 +2,62 @@
 --
 -- Additive only: a schema of its own, and functions in public. No existing
 -- table, policy or function changes. The tables are closed to every client;
--- the one way to read is public.event_past_winners(), the one way to write is
--- public.past_winners_publish() with the service role.
+-- the one way to read is public.event_past_winners(). Writing always stores a
+-- complete new version, through past_winners.accept(), with the service role.
+-- Never write into the tables by hand: the next version replaces them.
+--
+-- Apply this file in one transaction.
 set local lock_timeout = '3s';
 
 create schema past_winners;
 revoke all on schema past_winners from public, anon, authenticated;
 
--- One run of the publish step, so that it can be taken back as a whole.
+-- Every accepted version, complete:
+-- {"series": {slug: {name, own, partial, editions, players, sources, hidden}},
+--  "events": {slug: {position, group, tabs, match, names, need, hidden}},
+--  "links": {event key: {event, tab, reason}}}
 create table past_winners.publishes (
-  id bigint generated always as identity primary key,
+  version bigint primary key,
   created_at timestamptz not null default now(),
-  note text not null check (length(note) between 1 and 500),
-  changes jsonb not null default '[]',
-  undone_at timestamptz
+  note text not null,
+  report jsonb not null,
+  payload jsonb not null
 );
 
--- One list of winners: "World Rapid Championship". doc is what the client
--- gets: own, partial, editions, players. sources stay on the server.
+-- The three tables below hold what the newest version unpacks to, without
+-- hidden rows, sources and reasons: only what an answer is made of.
+
+-- One list of winners: "World Rapid Championship".
 create table past_winners.series (
-  slug text primary key check (slug ~ '^[a-z0-9]{2,40}$'),
-  name text not null check (length(name) between 1 and 120),
-  doc jsonb not null check (
-    jsonb_typeof(doc -> 'editions') = 'array'
-    and jsonb_typeof(doc -> 'players') = 'object'
-  ),
-  sources jsonb not null default '[]' check (jsonb_typeof(sources) = 'array'),
-  published boolean not null default true,
-  revision integer not null default 1,
-  publish_id bigint references past_winners.publishes (id),
-  updated_at timestamptz not null default now()
+  slug text primary key,
+  shown jsonb not null, -- name, own, partial, editions
+  players jsonb not null
 );
 
--- A recurring event: the series it shows, and the names it goes by.
+-- A recurring event: the lists it shows, and the names it goes by.
 create table past_winners.events (
-  slug text primary key check (slug ~ '^[a-z0-9-]{2,60}$'),
+  slug text primary key,
   position integer not null,
   section text,
-  -- [[series, speed or null, group or null], ...]
-  tabs jsonb not null check (jsonb_typeof(tabs) = 'array' and jsonb_array_length(tabs) between 1 and 8),
-  patterns text[] not null default '{}',
-  names text[] not null default '{}',
-  need text,
-  published boolean not null default true,
-  revision integer not null default 1,
-  publish_id bigint references past_winners.publishes (id),
-  updated_at timestamptz not null default now()
+  tabs jsonb not null, -- [[series, speed or null, group or null], ...]
+  patterns text[] not null,
+  names text[] not null,
+  need text
 );
 
--- The explicit word on one event; it wins over the names. event_slug null
--- says: this event shows no winners.
+-- The explicit word on one event; it wins over the names.
 create table past_winners.links (
   -- group_broadcasts.id, or the calendar's own key ("calendar~fide-21369")
-  event_key text primary key check (length(event_key) between 1 and 300),
-  event_slug text references past_winners.events (slug),
-  -- the tab to open first: "Women", "Blitz"
-  tab text check (length(tab) <= 40),
-  reason text not null check (length(reason) between 1 and 500),
-  revision integer not null default 1,
-  publish_id bigint references past_winners.publishes (id),
-  updated_at timestamptz not null default now()
-);
-create index links_event_slug on past_winners.links (event_slug);
-
--- Every earlier state of every row above.
-create table past_winners.revisions (
-  relation text not null,
-  key text not null,
-  revision integer not null,
-  data jsonb not null,
-  replaced_at timestamptz not null default now(),
-  primary key (relation, key, revision)
+  event_key text primary key,
+  event_slug text, -- null: this event shows no winners
+  tab text -- the tab to open first: "Women", "Blitz"
 );
 
 alter table past_winners.publishes enable row level security;
 alter table past_winners.series enable row level security;
 alter table past_winners.events enable row level security;
 alter table past_winners.links enable row level security;
-alter table past_winners.revisions enable row level security;
 revoke all on all tables in schema past_winners from public, anon, authenticated;
-
--- Keeps the old row and counts the revision, whoever writes.
-create function past_winners.keep_revision() returns trigger
-language plpgsql set search_path = pg_catalog, past_winners, pg_temp as $$
-declare
-  pk text := tg_argv[0];
-  k text := to_jsonb(coalesce(new, old)) ->> pk;
-  meta text[] := array['revision', 'publish_id', 'updated_at'];
-begin
-  if tg_op = 'UPDATE' and to_jsonb(new) - meta = to_jsonb(old) - meta then
-    return null; -- nothing changed: no new revision
-  end if;
-  if tg_op <> 'INSERT' then
-    insert into revisions (relation, key, revision, data)
-    values (tg_table_name, k, old.revision, to_jsonb(old));
-    if tg_op = 'DELETE' then return old; end if;
-    if to_jsonb(new) ->> pk <> k then raise exception 'the key of a row cannot change'; end if;
-  end if;
-  new.revision := 1 + coalesce(
-    (select max(r.revision) from revisions r where r.relation = tg_table_name and r.key = k), 0);
-  new.updated_at := now();
-  -- Only the publish step names itself; any other hand leaves null, and the
-  -- next publish will not overwrite it unasked.
-  new.publish_id := nullif(current_setting('past_winners.publish_id', true), '')::bigint;
-  return new;
-end $$;
-
-create trigger keep_revision before insert or update or delete on past_winners.series
-  for each row execute function past_winners.keep_revision('slug');
-create trigger keep_revision before insert or update or delete on past_winners.events
-  for each row execute function past_winners.keep_revision('slug');
-create trigger keep_revision before insert or update or delete on past_winners.links
-  for each row execute function past_winners.keep_revision('event_key');
 
 -- PastWinners.normalize in lib/utils/past_winners.dart and normalize() in
 -- tool/past_winners/build.py. The three must agree.
@@ -138,59 +82,74 @@ returns jsonb
 language plpgsql stable security definer
 set search_path = pg_catalog, past_winners, pg_temp as $$
 declare
+  nothing constant jsonb := jsonb_build_object('v', 1, 'none', true);
   link past_winners.links;
   event past_winners.events;
+  linked boolean;
   titles text[];
+  title text;
 begin
   if p_event is null or length(p_event) not between 1 and 300
-     or coalesce(cardinality(p_titles), 0) > 4 then
+     or not exists (select from events) then
     return null;
   end if;
 
-  select * into link from links where event_key = p_event;
-  if found then
-    if link.event_slug is null then return jsonb_build_object('v', 1, 'none', true); end if;
-    select * into event from events e where e.slug = link.event_slug and e.published;
+  select * into link from links l where l.event_key = p_event;
+  linked := found;
+  if linked then
+    select * into event from events e where e.slug = link.event_slug;
   else
+    titles := array(
+      select left(u.name, 300) from unnest(p_titles) with ordinality u (name, place)
+      where u.place <= 4 and u.name is not null order by u.place);
     -- A youth event can carry the plain name of the national championship.
+    -- Where no sections are stored, the client looks at the ones on its page.
     if (select bool_and(t.name ~* '\y(u|under|sub)[- ]?\d{1,2}\y')
         from public.tours t where t.group_broadcast_id = p_event) then
-      return jsonb_build_object('v', 1, 'none', true);
+      return nothing;
     end if;
-    select array_agg(past_winners.normalize(left(n.title, 300)) order by n.place) into titles
-    from (
-      select u.title, u.place from unnest(p_titles) with ordinality u (title, place)
-      union all
-      select g.name, 100 from public.group_broadcasts g where g.id = p_event
-    ) n where n.title is not null;
-    select e.* into event
-    from unnest(titles) with ordinality t (title, place)
-    join events e on e.published and (
-      t.title = any (e.names)
-      or ((e.need is null or strpos(t.title, e.need) > 0)
-          and exists (select from unnest(e.patterns) p where t.title ~ ('^(?:' || p || ')$'))))
-    order by t.place, e.position limit 1;
+    -- Each name once, the page's own first; exact names before patterns.
+    for title in
+      select n.name from (
+        select past_winners.normalize(u.name) as name, u.place
+        from unnest(titles) with ordinality u (name, place)
+        union all
+        select past_winners.normalize(left(g.name, 300)), 100
+        from public.group_broadcasts g where g.id = p_event
+      ) n where n.name <> '' group by n.name order by min(n.place)
+    loop
+      select * into event from events e
+        where title = any (e.names) order by e.position limit 1;
+      exit when found;
+      select * into event from events e
+        where (e.need is null or strpos(title, e.need) > 0)
+          and exists (select from unnest(e.patterns) p where title ~ ('^(?:' || p || ')$'))
+        order by e.position limit 1;
+      exit when found;
+    end loop;
   end if;
-  if event.slug is null then return jsonb_build_object('v', 1, 'none', true); end if;
+  if event.slug is null then return nothing; end if;
 
   return (
     with shown as (
-      select s.slug, s.name, s.doc, tab.value as tab, tab.ordinality as place
+      select s.slug, s.shown, s.players, tab.value as tab, tab.ordinality as place
       from jsonb_array_elements(event.tabs) with ordinality tab
-      join series s on s.slug = tab.value ->> 0 and s.published
+      join series s on s.slug = tab.value ->> 0
     )
-    select case when count(*) = 0 then jsonb_build_object('v', 1, 'none', true)
+    select case when count(*) = 0 then nothing
     else jsonb_strip_nulls(jsonb_build_object(
       'v', 1,
       'event', event.slug,
       'group', event.section,
-      'tab', link.tab,
+      -- Somebody chose this event's winners: a client's own doubts, like
+      -- "youth sections only", do not count.
+      'linked', nullif(linked, false),
+      'tab', max(link.tab) filter (where link.tab in (shown.tab ->> 1, shown.tab ->> 2)),
       'tabs', jsonb_agg(shown.tab order by shown.place),
-      'series', jsonb_object_agg(shown.slug,
-        jsonb_build_object('name', shown.name) || (shown.doc - 'players')),
+      'series', jsonb_object_agg(shown.slug, shown.shown),
       'players', (
         select coalesce(jsonb_object_agg(p.key, p.value), '{}')
-        from shown s2 cross join lateral jsonb_each(s2.doc -> 'players') p)
+        from shown s2 cross join lateral jsonb_each(s2.players) p)
     )) end
     from shown
   );
@@ -198,191 +157,394 @@ end $$;
 revoke all on function public.event_past_winners(text, text[]) from public;
 grant execute on function public.event_past_winners(text, text[]) to anon, authenticated, service_role;
 
--- What a publish would do, and with dry_run => false, does.
--- payload: {"series": [{slug, name, doc, sources}], "events": [{slug,
--- position, section, tabs, patterns, names, need}], "links": [...] or absent}.
--- It is the whole table: a row missing from it is a removal, and so is an
--- edition missing from its series. Both need allow_remove. A row last changed
--- by another hand needs overwrite. Links stay untouched when absent.
-create function public.past_winners_publish(
-  payload jsonb, note text, dry_run boolean default true,
-  allow_remove boolean default false, overwrite boolean default false
-) returns jsonb
-language plpgsql security definer
-set search_path = pg_catalog, past_winners, pg_temp as $$
-declare
-  diff jsonb;
-  removed jsonb;
-  foreign_rows jsonb;
-  id bigint;
-begin
-  perform pg_advisory_xact_lock(hashtextextended('past_winners.publish', 0));
-  if jsonb_typeof(payload -> 'series') is distinct from 'array'
-     or jsonb_typeof(payload -> 'events') is distinct from 'array'
-     or jsonb_array_length(payload -> 'series') = 0 then
-    raise exception 'the payload needs series and events';
-  end if;
-
-  create temporary table wanted on commit drop as
-    select 'series' as relation, x ->> 'slug' as key,
-      jsonb_build_object('slug', x -> 'slug', 'name', x -> 'name', 'doc', x -> 'doc',
-        'sources', coalesce(x -> 'sources', '[]'), 'published', coalesce(x -> 'published', 'true')) as data
-    from jsonb_array_elements(payload -> 'series') x
-    union all
-    select 'events', x ->> 'slug',
-      jsonb_build_object('slug', x -> 'slug', 'position', x -> 'position', 'section', x -> 'section',
-        'tabs', x -> 'tabs', 'patterns', coalesce(x -> 'patterns', '[]'),
-        'names', coalesce(x -> 'names', '[]'), 'need', x -> 'need', 'published', coalesce(x -> 'published', 'true'))
-    from jsonb_array_elements(payload -> 'events') x
-    union all
-    select 'links', x ->> 'event_key',
-      jsonb_build_object('event_key', x -> 'event_key', 'event_slug', x -> 'event_slug',
-        'tab', x -> 'tab', 'reason', x -> 'reason')
-    from jsonb_array_elements(coalesce(payload -> 'links', '[]')) x;
-  update wanted set data = jsonb_strip_nulls(data);
-  create unique index on wanted (relation, key);
-
-  create temporary table present on commit drop as
-    select 'series' as relation, s.slug as key, to_jsonb(s) as data, s.publish_id from series s
-    union all select 'events', e.slug, to_jsonb(e), e.publish_id from events e
-    union all select 'links', l.event_key, to_jsonb(l), l.publish_id from links l where payload ? 'links';
-  update present set data = jsonb_strip_nulls(data - array['revision', 'publish_id', 'updated_at']);
-
-  create temporary table changes on commit drop as
-    select coalesce(w.relation, p.relation) as relation, coalesce(w.key, p.key) as key,
-      case when p.key is null then 'add' when w.key is null then 'remove' else 'change' end as op,
-      p.key is not null and p.publish_id is null as other_hand,
-      -- Editions that were there and are not any more, by year and label.
-      (select jsonb_agg(o.edition order by o.edition) from (
-          select concat_ws(' ', e ->> 'year', e ->> 'label') as edition, count(*) as n
-          from jsonb_array_elements(p.data -> 'doc' -> 'editions') e group by 1) o
-        left join (
-          select concat_ws(' ', e ->> 'year', e ->> 'label') as edition, count(*) as n
-          from jsonb_array_elements(w.data -> 'doc' -> 'editions') e group by 1) n using (edition)
-        where w.key is not null and o.n > coalesce(n.n, 0)) as lost_editions
-    from wanted w full join present p on p.relation = w.relation and p.key = w.key
-    where w.data is distinct from p.data;
-
-  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('relation', c.relation, 'key', c.key,
-      'op', c.op, 'lost_editions', c.lost_editions)) order by c.relation, c.op, c.key), '[]'),
-    coalesce(jsonb_agg(c.relation || ' ' || c.key) filter (where c.op = 'remove' or c.lost_editions is not null), '[]'),
-    coalesce(jsonb_agg(c.relation || ' ' || c.key) filter (where c.other_hand), '[]')
-  into diff, removed, foreign_rows from changes c;
-
-  if dry_run or diff = '[]' then
-    return jsonb_build_object('applied', false, 'changes', diff, 'removes', removed, 'other_hand', foreign_rows);
-  end if;
-  if removed <> '[]' and not allow_remove then
-    raise exception 'this would remove: %', removed using hint = 'publish with allow_remove';
-  end if;
-  if foreign_rows <> '[]' and not overwrite then
-    raise exception 'changed by another hand since the last publish: %', foreign_rows
-      using hint = 'take the change into the tables first, or publish with overwrite';
-  end if;
-
-  insert into publishes (note, changes) values (past_winners_publish.note, diff) returning publishes.id into id;
-  perform set_config('past_winners.publish_id', id::text, true);
-  delete from links l using changes c where c.relation = 'links' and c.op = 'remove' and c.key = l.event_key;
-  insert into series (slug, name, doc, sources, published)
-    select r.slug, r.name, r.doc, r.sources, r.published
-    from changes c join wanted w using (relation, key), jsonb_populate_record(null::series, w.data) r
-    where c.relation = 'series'
-    on conflict (slug) do update set name = excluded.name, doc = excluded.doc,
-      sources = excluded.sources, published = excluded.published;
-  insert into events (slug, position, section, tabs, patterns, names, need, published)
-    select r.slug, r.position, r.section, r.tabs, r.patterns, r.names, r.need, r.published
-    from changes c join wanted w using (relation, key), jsonb_populate_record(null::events, w.data) r
-    where c.relation = 'events'
-    on conflict (slug) do update set position = excluded.position, section = excluded.section,
-      tabs = excluded.tabs, patterns = excluded.patterns, names = excluded.names,
-      need = excluded.need, published = excluded.published;
-  insert into links (event_key, event_slug, tab, reason)
-    select r.event_key, r.event_slug, r.tab, r.reason
-    from changes c join wanted w using (relation, key), jsonb_populate_record(null::links, w.data) r
-    where c.relation = 'links' and c.op <> 'remove'
-    on conflict (event_key) do update set event_slug = excluded.event_slug,
-      tab = excluded.tab, reason = excluded.reason;
-  delete from events e using changes c where c.relation = 'events' and c.op = 'remove' and c.key = e.slug;
-  delete from series s using changes c where c.relation = 'series' and c.op = 'remove' and c.key = s.slug;
-  perform past_winners.check_tabs();
-  perform set_config('past_winners.publish_id', '', true);
-  return jsonb_build_object('applied', true, 'publish', id, 'changes', diff);
-end $$;
-
--- Every tab names a series that exists, and every pattern is a valid one.
-create function past_winners.check_tabs() returns void
+-- What is wrong with the shape of a payload, in words. Nothing below has to
+-- look at shapes again, and no row that gets through can break an answer.
+create function past_winners.faults(payload jsonb) returns setof text
 language plpgsql set search_path = pg_catalog, past_winners, pg_temp as $$
-declare bad text;
-begin
-  select string_agg(e.slug || ' -> ' || (t ->> 0), ', ') into bad
-  from events e cross join jsonb_array_elements(e.tabs) t
-  where not exists (select from series s where s.slug = t ->> 0);
-  if bad is not null then raise exception 'tabs without a series: %', bad; end if;
-  perform '' ~ ('^(?:' || p || ')$') from events e cross join unnest(e.patterns) p;
-end $$;
-
--- Takes the newest publish back, row by row, as new revisions.
-create function public.past_winners_undo(publish bigint) returns jsonb
-language plpgsql security definer
-set search_path = pg_catalog, past_winners, pg_temp as $$
 declare
-  run past_winners.publishes;
-  c record;
-  old jsonb;
+  part text;
+  row_key text;
+  item jsonb;
+  field text;
+  tab_or_name jsonb;
+  n bigint;
+  -- field: the JSON types it may have
+  known constant jsonb := '{
+    "series": {"name": ["string"], "own": ["boolean"], "partial": ["boolean"], "editions": ["array"],
+      "players": ["object"], "sources": ["array"], "hidden": ["boolean"]},
+    "events": {"position": ["number"], "group": ["string", "null"], "tabs": ["array"], "match": ["array"],
+      "names": ["array"], "need": ["string", "null"], "hidden": ["boolean"]},
+    "links": {"event": ["string", "null"], "tab": ["string", "null"], "reason": ["string"]},
+    "edition": {"year": ["number"], "label": ["string"], "city": ["string"], "runnerUp": ["string"],
+      "score": ["string"], "note": ["string"], "end": ["string"], "day": ["boolean"],
+      "winners": ["array"], "teams": ["array"]},
+    "winner": {"name": ["string"], "fed": ["string"]},
+    "player": {"profile": ["string"], "title": ["string"], "fide": ["number"], "memorial": ["string"],
+      "route": ["string"], "photo": ["string"]}}';
+  needed constant jsonb := '{"series": ["name", "editions", "players"], "events": ["position", "tabs"],
+    "links": ["event", "reason"], "edition": ["year"], "winner": ["name"], "player": []}';
 begin
-  perform pg_advisory_xact_lock(hashtextextended('past_winners.publish', 0));
-  select * into run from publishes p where p.id = publish;
-  if not found or run.undone_at is not null then raise exception 'no such publish, or already undone'; end if;
-  if publish <> (select max(p.id) from publishes p where p.undone_at is null) then
-    raise exception 'only the newest publish can be undone';
+  if jsonb_typeof(payload) is distinct from 'object' then
+    return next 'the payload is not an object';
+    return;
   end if;
-  if exists (
-    select from jsonb_to_recordset(run.changes) x (relation text, key text, op text)
-    left join series s on x.relation = 'series' and s.slug = x.key
-    left join events e on x.relation = 'events' and e.slug = x.key
-    left join links l on x.relation = 'links' and l.event_key = x.key
-    where x.op <> 'remove' and coalesce(s.publish_id, e.publish_id, l.publish_id) is distinct from publish
-  ) then raise exception 'rows of this publish were changed since'; end if;
-
-  -- Rows that are put back count as published, not as somebody else's hand.
-  perform set_config('past_winners.publish_id', publish::text, true);
-  for c in
-    select * from jsonb_to_recordset(run.changes) x (relation text, key text, op text)
-    -- series before events before links when putting back, the reverse when taking away
-    order by (op = 'add')::int,
-      case when op = 'add' then array_position(array['links', 'events', 'series'], relation)
-        else array_position(array['series', 'events', 'links'], relation) end
-  loop
-    if c.op = 'add' then
-      execute format('delete from past_winners.%I where %I = $1', c.relation,
-        case c.relation when 'links' then 'event_key' else 'slug' end) using c.key;
-      continue;
-    end if;
-    select r.data into strict old from revisions r
-      where r.relation = c.relation and r.key = c.key order by r.revision desc limit 1;
-    if c.op = 'change' then
-      case c.relation
-        when 'series' then update series s set name = o.name, doc = o.doc, sources = o.sources,
-          published = o.published from jsonb_populate_record(null::series, old) o where s.slug = c.key;
-        when 'events' then update events e set position = o.position, section = o.section, tabs = o.tabs,
-          patterns = o.patterns, names = o.names, need = o.need, published = o.published
-          from jsonb_populate_record(null::events, old) o where e.slug = c.key;
-        else update links l set event_slug = o.event_slug, tab = o.tab, reason = o.reason
-          from jsonb_populate_record(null::links, old) o where l.event_key = c.key;
-      end case;
-    else
-      execute format('insert into past_winners.%I select * from jsonb_populate_record(null::past_winners.%I, $1)',
-        c.relation, c.relation) using old;
+  for row_key in select k from jsonb_object_keys(payload) k where k not in ('series', 'events', 'links') loop
+    return next format('unknown part %L', row_key);
+  end loop;
+  foreach part in array array['series', 'events', 'links'] loop
+    if jsonb_typeof(payload -> part) is distinct from 'object' then
+      return next format('%s is missing or not an object', part);
+      return;
     end if;
   end loop;
-  perform past_winners.check_tabs();
-  perform set_config('past_winners.publish_id', '', true);
-  update publishes p set undone_at = now() where p.id = publish;
-  return jsonb_build_object('undone', publish, 'rows', jsonb_array_length(run.changes));
+  if payload -> 'series' = '{}' or payload -> 'events' = '{}' then
+    return next 'series or events are empty';
+  end if;
+
+  -- Fields and their types, for rows, editions, winners and players alike.
+  n := 0;
+  for field in
+    with rows as (
+      select p.part as kind, format('%s %s', p.part, r.key) as place, r.value as row
+      from unnest(array['series', 'events', 'links']) p (part) cross join jsonb_each(payload -> p.part) r
+    ), editions as (
+      select 'edition', format('%s, edition %s', r.place, e.ordinality), e.value
+      from rows r cross join lateral jsonb_array_elements(
+        case when jsonb_typeof(r.row -> 'editions') = 'array' then r.row -> 'editions' else '[]' end) with ordinality e
+      where r.kind = 'series'
+    ), players as (
+      select 'player', format('%s, player %s', r.place, e.key), e.value
+      from rows r cross join lateral jsonb_each(
+        case when jsonb_typeof(r.row -> 'players') = 'object' then r.row -> 'players' else '{}' end) e
+      where r.kind = 'series'
+    ), winners as (
+      select 'winner', e.place || ', winner', w
+      from editions e (kind, place, row) cross join unnest(array['winners', 'teams']) f (name)
+      cross join lateral jsonb_array_elements(
+        case when jsonb_typeof(e.row -> f.name) = 'array' then e.row -> f.name else '[]' end) w
+    ), everything (kind, place, row) as (
+      select * from rows union all select * from editions union all select * from players union all select * from winners
+    )
+    select format('%s is not an object', a.place) from everything a where jsonb_typeof(a.row) <> 'object'
+    union all
+    select format('%s: %s is missing', a.place, f.name)
+    from everything a cross join lateral jsonb_array_elements_text(needed -> a.kind) f (name)
+    where jsonb_typeof(a.row) = 'object' and not a.row ? f.name
+    union all
+    select format('%s: %s', a.place, case when known -> a.kind ? f.key
+      then format('%s is a %s', f.key, jsonb_typeof(f.value)) else format('unknown field %s', f.key) end)
+    from everything a cross join lateral jsonb_each(case when jsonb_typeof(a.row) = 'object' then a.row else '{}' end) f
+    where not coalesce(known -> a.kind -> f.key ? jsonb_typeof(f.value), false)
+  loop
+    n := n + 1;
+    return next field;
+  end loop;
+  -- What follows reads the fields, so it needs their types to be right.
+  if n > 0 then return; end if;
+
+  for row_key, item in select * from jsonb_each(payload -> 'series') loop
+    if row_key !~ '^[a-z0-9]{2,40}$' then return next format('series %L: not a valid key', row_key); end if;
+    if length(btrim(item ->> 'name')) not between 1 and 120 then return next format('series %s: name', row_key); end if;
+    if item -> 'editions' = '[]' then return next format('series %s has no editions', row_key); end if;
+    return query
+      select format('series %s, edition %s: %s', row_key, e.ordinality, f.wrong)
+      from jsonb_array_elements(item -> 'editions') with ordinality e
+      cross join lateral (values
+        (case when (e.value ->> 'year') !~ '^(1[89]|20)\d\d$' then 'year ' || (e.value ->> 'year') end),
+        (case when e.value ->> 'end' !~ '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$' then 'end ' || (e.value ->> 'end') end),
+        (case when e.value -> 'day' = 'true' and not e.value ? 'end' then 'a day needs its end' end),
+        (case when (e.value ? 'winners') = (e.value ? 'teams') then 'needs winners or teams' end),
+        (case when exists (
+          select from jsonb_array_elements(coalesce(e.value -> 'winners', e.value -> 'teams', '[]')) w
+          where btrim(w ->> 'name') = '') then 'a winner without a name' end)
+      ) f (wrong) where f.wrong is not null;
+    return query
+      select format('series %s, player %s: fide %s', row_key, p.key, p.value ->> 'fide')
+      from jsonb_each(item -> 'players') p where p.value ->> 'fide' !~ '^\d{1,10}$';
+  end loop;
+
+  for row_key, item in select * from jsonb_each(payload -> 'events') loop
+    if row_key !~ '^[a-z0-9-]{2,60}$' then return next format('event %L: not a valid key', row_key); end if;
+    if item ->> 'position' !~ '^\d{1,6}$' then return next format('event %s: position', row_key); end if;
+    if jsonb_array_length(item -> 'tabs') not between 1 and 8 then return next format('event %s: 1 to 8 tabs', row_key); end if;
+    for tab_or_name in select * from jsonb_array_elements(item -> 'tabs') loop
+      if jsonb_typeof(tab_or_name) <> 'array' then
+        return next format('event %s: a tab is a %s', row_key, jsonb_typeof(tab_or_name));
+      elsif jsonb_array_length(tab_or_name) <> 3 or jsonb_typeof(tab_or_name -> 0) <> 'string'
+         or jsonb_typeof(tab_or_name -> 1) not in ('string', 'null') or jsonb_typeof(tab_or_name -> 2) not in ('string', 'null') then
+        return next format('event %s: a tab is [series, speed or null, group or null], not %s', row_key, tab_or_name);
+      elsif not payload -> 'series' ? (tab_or_name ->> 0) then
+        return next format('event %s shows the list %s, which does not exist', row_key, tab_or_name ->> 0);
+      end if;
+    end loop;
+    for field, tab_or_name in
+      select f.name, x from unnest(array['match', 'names']) f (name)
+      cross join lateral jsonb_array_elements(coalesce(item -> f.name, '[]')) x
+    loop
+      if jsonb_typeof(tab_or_name) <> 'string' then
+        return next format('event %s: %s holds a %s', row_key, field, jsonb_typeof(tab_or_name));
+      elsif field = 'names' and tab_or_name #>> '{}' is distinct from past_winners.normalize(tab_or_name #>> '{}') then
+        return next format('event %s: the name %s can never match, normalize it', row_key, tab_or_name);
+      elsif field = 'match' then
+        begin
+          if '' ~ ('^(?:' || (tab_or_name #>> '{}') || ')$') then
+            return next format('event %s: the pattern %s matches an empty name', row_key, tab_or_name);
+          end if;
+        exception when others then
+          return next format('event %s: the pattern %s does not compile: %s', row_key, tab_or_name, sqlerrm);
+        end;
+      end if;
+    end loop;
+  end loop;
+
+  for row_key, item in select * from jsonb_each(payload -> 'links') loop
+    if length(row_key) not between 1 and 300 then return next format('link %L: not a valid key', row_key); end if;
+    if btrim(item ->> 'reason') = '' then return next format('link %s needs a reason', row_key); end if;
+    if item ->> 'event' is not null and not payload -> 'events' ? (item ->> 'event') then
+      return next format('link %s names the event %s, which does not exist', row_key, item ->> 'event');
+    elsif item ->> 'tab' is not null and not exists (
+      select from jsonb_array_elements(coalesce(payload -> 'events' -> (item ->> 'event') -> 'tabs', '[]')) t
+      where jsonb_typeof(t) = 'array' and item ->> 'tab' in (t ->> 1, t ->> 2)
+    ) then
+      return next format('link %s opens the tab %s, which its event does not have', row_key, item ->> 'tab');
+    end if;
+  end loop;
 end $$;
 
-revoke all on function public.past_winners_publish(jsonb, text, boolean, boolean, boolean) from public, anon, authenticated;
-revoke all on function public.past_winners_undo(bigint) from public, anon, authenticated;
-grant execute on function public.past_winners_publish(jsonb, text, boolean, boolean, boolean) to service_role;
-grant execute on function public.past_winners_undo(bigint) to service_role;
+-- What must not get lost unasked: editions, their winners, tabs and names.
+create function past_winners.facts(part text, item jsonb) returns setof text
+language sql immutable set search_path = pg_catalog as $$
+  select concat_ws(' ', e ->> 'year', e ->> 'label') || w.name
+  from jsonb_array_elements(case when part = 'series' then item -> 'editions' end) e
+  cross join lateral (
+    select '' as name
+    union all
+    select ': ' || (x ->> 'name') from jsonb_array_elements(coalesce(e -> 'winners', e -> 'teams')) x
+  ) w
+  union all
+  select 'tab ' || (t ->> 0) from jsonb_array_elements(case when part = 'events' then item -> 'tabs' end) t
+  union all
+  select 'name ' || n from jsonb_array_elements_text(case when part = 'events' then coalesce(item -> 'names', '[]') end) n
+  union all
+  select 'pattern ' || n from jsonb_array_elements_text(case when part = 'events' then coalesce(item -> 'match', '[]') end) n
+$$;
+
+-- The one place that decides. A dry run answers with the report; a real run
+-- refuses with the same problems, or stores the next version and unpacks it.
+create function past_winners.accept(
+  payload jsonb, base_version bigint, note text, dry_run boolean, allow_remove boolean
+) returns jsonb
+language plpgsql set search_path = pg_catalog, past_winners, pg_temp as $$
+declare
+  writing constant boolean := accept.dry_run is false; -- null is a dry run
+  newest bigint;
+  present jsonb;
+  problems jsonb;
+  changes jsonb := '[]';
+  removes jsonb := '[]';
+  moved integer := 0;
+  report jsonb;
+begin
+  if writing then perform pg_advisory_xact_lock(hashtextextended('past_winners.publish', 0)); end if;
+  select p.version, p.payload into newest, present from publishes p order by p.version desc limit 1;
+  newest := coalesce(newest, 0);
+  present := coalesce(present, '{"series": {}, "events": {}, "links": {}}');
+
+  select coalesce(jsonb_agg(f), '[]') into problems from past_winners.faults(accept.payload) f;
+  if problems = '[]' then
+    select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('part', d.part, 'key', d.key, 'op', d.op,
+        'fields', d.fields, 'loses', d.loses, 'gains', d.gains)) order by d.part, d.op, d.key)
+        filter (where d.fields is distinct from '["position"]'), '[]'),
+      coalesce(jsonb_agg(case when d.op = 'remove' then d.part || ' ' || d.key
+        else format('%s %s: %s', d.part, d.key, (select string_agg(l, ', ') from jsonb_array_elements_text(d.loses) l)) end
+        order by d.part, d.key) filter (where d.op = 'remove' or d.loses is not null), '[]'),
+      count(*) filter (where d.fields = '["position"]')
+    into changes, removes, moved
+    from (
+      select r.part, r.key, case when r.o is null then 'add' when r.n is null then 'remove' else 'change' end as op,
+        c.fields, c.loses, c.gains
+      from (
+        select p.part, x.key, jsonb_strip_nulls(x.o) as o, jsonb_strip_nulls(x.n) as n
+        from unnest(array['series', 'events', 'links']) p (part)
+        cross join lateral (
+          select key, o.value as o, n.value as n
+          from jsonb_each(present -> p.part) o full join jsonb_each(accept.payload -> p.part) n using (key)) x
+      ) r
+      left join lateral (
+        select
+          (select jsonb_agg(k order by k) from (
+            select jsonb_object_keys(r.o) union select jsonb_object_keys(r.n)) f (k)
+           where r.o -> k is distinct from r.n -> k) as fields,
+          (select jsonb_agg(f order by f) from (
+            select past_winners.facts(r.part, r.o) except all select past_winners.facts(r.part, r.n)) f (f)) as loses,
+          (select jsonb_agg(f order by f) from (
+            select past_winners.facts(r.part, r.n) except all select past_winners.facts(r.part, r.o)) f (f)) as gains
+      ) c on r.o is not null and r.n is not null
+      where r.o is distinct from r.n
+    ) d;
+    if removes <> '[]' and accept.allow_remove is not true then
+      problems := problems || jsonb_build_array('something would get lost: allow_remove is needed');
+    end if;
+  end if;
+  if accept.base_version is distinct from newest then
+    problems := problems || jsonb_build_array(format('made from version %s, but the newest is %s%s',
+      coalesce(accept.base_version::text, 'null'), newest,
+      (select ': ' || string_agg(format('%s "%s"', p.version, p.note), ', ' order by p.version)
+       from publishes p where p.version > accept.base_version)));
+  end if;
+  if coalesce(length(btrim(accept.note)), 0) not between 1 and 500 then
+    problems := problems || jsonb_build_array('a note of 1 to 500 characters is needed');
+  end if;
+
+  report := jsonb_build_object('applied', false, 'newest', newest, 'changes', changes,
+    'removes', removes, 'moved', moved, 'problems', problems);
+  if not writing then return report; end if;
+  if problems <> '[]' then
+    raise exception 'refused: %', left((select string_agg(p, '; ') from jsonb_array_elements_text(problems) p), 4000)
+      using detail = left(removes::text, 4000);
+  end if;
+  if changes = '[]' and moved = 0 then return report; end if;
+
+  insert into publishes (version, note, report, payload)
+    values (newest + 1, btrim(accept.note), report - array['applied', 'problems'], accept.payload);
+  delete from links l where l.event_key is not null;
+  delete from events e where e.slug is not null;
+  delete from series s where s.slug is not null;
+  insert into series (slug, shown, players)
+    select x.key, jsonb_strip_nulls(jsonb_build_object('name', x.value -> 'name', 'own', x.value -> 'own',
+      'partial', x.value -> 'partial', 'editions', x.value -> 'editions')), x.value -> 'players'
+    from jsonb_each(accept.payload -> 'series') x where x.value -> 'hidden' is distinct from 'true';
+  insert into events (slug, position, section, tabs, patterns, names, need)
+    select x.key, (x.value ->> 'position')::integer, x.value ->> 'group', x.value -> 'tabs',
+      array(select jsonb_array_elements_text(coalesce(x.value -> 'match', '[]'))),
+      array(select jsonb_array_elements_text(coalesce(x.value -> 'names', '[]'))), x.value ->> 'need'
+    from jsonb_each(accept.payload -> 'events') x where x.value -> 'hidden' is distinct from 'true';
+  insert into links (event_key, event_slug, tab)
+    select x.key, x.value ->> 'event', x.value ->> 'tab' from jsonb_each(accept.payload -> 'links') x;
+  return report || jsonb_build_object('applied', true, 'newest', newest + 1);
+end $$;
+
+-- The newest version with a small correction in it:
+-- {"links": {key: {...} or null}, "events": {...}, "series": {slug: {...}}}
+-- null takes a row away; a field replaces the field of that row, and players
+-- are added to the ones there. A series also takes "put": [edition, ...], new
+-- or in place of the edition of that year and label, and "drop": [{year, label}].
+create function past_winners.patched(patch jsonb) returns jsonb
+language plpgsql set search_path = pg_catalog, past_winners, pg_temp as $$
+declare
+  result jsonb;
+  part text;
+  k text;
+  item jsonb;
+  old jsonb;
+  op text;
+  edition jsonb;
+  hits bigint;
+  place bigint;
+begin
+  select p.payload into result from publishes p order by p.version desc limit 1;
+  if not found then raise exception 'refused: there is no version to correct yet'; end if;
+  if jsonb_typeof(patch) is distinct from 'object' then raise exception 'refused: the patch is not an object'; end if;
+  for part, item in select * from jsonb_each(patch) loop
+    if part not in ('series', 'events', 'links') or jsonb_typeof(item) <> 'object' then
+      raise exception 'refused: unknown or broken part % in the patch', part;
+    end if;
+  end loop;
+
+  for part, k, item in
+    select p.key, r.key, r.value from jsonb_each(patch) p cross join lateral jsonb_each(p.value) r
+  loop
+    old := result -> part -> k;
+    if jsonb_typeof(item) = 'null' then
+      if old is null then raise exception 'refused: there is no % % to take away', part, k; end if;
+      result := result #- array[part, k];
+      continue;
+    end if;
+    if jsonb_typeof(item) <> 'object' then raise exception 'refused: % % in the patch is not an object', part, k; end if;
+    if part = 'series' then
+      if jsonb_typeof(item -> 'players') = 'object' then
+        item := jsonb_set(item, '{players}', coalesce(old -> 'players', '{}') || (item -> 'players'));
+      end if;
+      old := coalesce(old, '{}') || (item - array['put', 'drop']);
+      foreach op in array array['drop', 'put'] loop
+        if not item ? op then continue; end if;
+        if jsonb_typeof(item -> op) <> 'array' or jsonb_typeof(coalesce(old -> 'editions', '[]')) <> 'array' then
+          raise exception 'refused: % of % is not a list', op, k;
+        end if;
+        for edition in select * from jsonb_array_elements(item -> op) loop
+          if jsonb_typeof(edition) <> 'object' then raise exception 'refused: % of % holds no edition', op, k; end if;
+          -- Two editions of one year are told apart by their last day.
+          select count(*), min(e.ordinality) - 1 into hits, place
+          from jsonb_array_elements(coalesce(old -> 'editions', '[]')) with ordinality e
+          where e.value -> 'year' = edition -> 'year'
+            and e.value -> 'label' is not distinct from edition -> 'label'
+            and (not e.value ? 'end' or not edition ? 'end' or e.value -> 'end' = edition -> 'end');
+          if hits > 1 or (op = 'drop' and hits = 0) then
+            raise exception 'refused: % editions of % fit %', hits, k, edition;
+          end if;
+          if op = 'drop' then
+            old := old #- array['editions', place::text];
+          elsif hits = 1 then
+            old := jsonb_set(old, array['editions', place::text], edition);
+          else -- the newest edition comes first
+            select min(e.ordinality) - 1 into place
+            from jsonb_array_elements(coalesce(old -> 'editions', '[]')) with ordinality e
+            where coalesce(e.value ->> 'end', e.value ->> 'year') collate "C"
+              <= coalesce(edition ->> 'end', edition ->> 'year') collate "C";
+            old := case when place is null
+              then jsonb_set(old, '{editions}', coalesce(old -> 'editions', '[]') || jsonb_build_array(edition))
+              else jsonb_insert(old, array['editions', place::text], edition) end;
+          end if;
+        end loop;
+      end loop;
+      -- Nobody keeps the details of a winner who is gone.
+      if item ?| array['put', 'drop'] and jsonb_typeof(old -> 'players') = 'object' then
+        old := jsonb_set(old, '{players}', (
+          select coalesce(jsonb_object_agg(p.key, p.value), '{}') from jsonb_each(old -> 'players') p
+          where to_jsonb(p.key) in (select jsonb_path_query(old -> 'editions', '$[*].winners[*].name'))));
+      end if;
+    else
+      old := coalesce(old, '{}') || item;
+    end if;
+    result := jsonb_set(result, array[part, k], old);
+  end loop;
+  return result;
+end $$;
+
+-- The three ways to write. All go through past_winners.accept(), all are a
+-- dry run unless dry_run is false, and all name the version they were made
+-- from: when another one came in between, they are refused.
+
+-- A complete payload.
+create function public.past_winners_publish(
+  payload jsonb, base_version bigint, note text, dry_run boolean default true, allow_remove boolean default false
+) returns jsonb
+language sql security definer set search_path = pg_catalog, pg_temp as $$
+  select past_winners.accept(payload, base_version, note, dry_run, allow_remove)
+$$;
+
+-- A small correction of the newest version.
+create function public.past_winners_patch(
+  patch jsonb, base_version bigint, note text, dry_run boolean default true, allow_remove boolean default false
+) returns jsonb
+language sql security definer set search_path = pg_catalog, pg_temp as $$
+  select past_winners.accept(past_winners.patched(patch), base_version, note, dry_run, allow_remove)
+$$;
+
+-- An earlier version once more, as the next one.
+create function public.past_winners_restore(
+  version bigint, base_version bigint, note text, dry_run boolean default true, allow_remove boolean default false
+) returns jsonb
+language sql security definer set search_path = pg_catalog, pg_temp as $$
+  select past_winners.accept(
+    (select p.payload from past_winners.publishes p where p.version = past_winners_restore.version),
+    base_version, note, dry_run, allow_remove)
+$$;
+
+revoke all on function public.past_winners_publish(jsonb, bigint, text, boolean, boolean) from public, anon, authenticated;
+revoke all on function public.past_winners_patch(jsonb, bigint, text, boolean, boolean) from public, anon, authenticated;
+revoke all on function public.past_winners_restore(bigint, bigint, text, boolean, boolean) from public, anon, authenticated;
+grant execute on function public.past_winners_publish(jsonb, bigint, text, boolean, boolean) to service_role;
+grant execute on function public.past_winners_patch(jsonb, bigint, text, boolean, boolean) to service_role;
+grant execute on function public.past_winners_restore(bigint, bigint, text, boolean, boolean) to service_role;
 revoke all on all functions in schema past_winners from public, anon, authenticated;

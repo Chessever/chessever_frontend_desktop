@@ -44,9 +44,9 @@ int _editionYear(String name, DateTime start) =>
 }) {
   if (start == null) return null;
   final answer = ref.watch(pastWinnersProvider(query)).valueOrNull;
-  // The server looks at the sections itself, and a link can overrule them.
+  // The page can know sections the server does not. A link overrules them.
   if (answer == null ||
-      !answer.fromServer && PastWinnersIndex.isYouthOnly(sections)) {
+      !answer.linked && PastWinnersIndex.isYouthOnly(sections)) {
     return null;
   }
   // A date without a time lasts until the end of that day.

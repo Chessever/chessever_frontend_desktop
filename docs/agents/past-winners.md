@@ -11,31 +11,52 @@ About shows who won a recurring event before. When About opens, `lib/utils/past_
 | `own.tsv` | winners from our own final standings, made by `own.py`; a name or FIDE id corrected by hand is kept |
 | `weekly.tsv` | Titled Tuesday and Freestyle Friday, from our archive of the official results, made by `weekly.py` |
 | `own_names.tsv` | the event names of those series |
+| `links.tsv` | single events whose name says the wrong thing: whose winners they show, or none; server only |
 
 After a change run `python3 tool/past_winners/build.py`, then `flutter test test/desktop/past_winners_test.dart`. Then `build.py publish --apply`. The files are what a release shows when the server cannot be reached.
 
 ## The server
 
-The winners also live in the database, so that a new one or a correction reaches the website, desktop and the phone without a release. `supabase/migrations/20261225140000_past_winners.sql` holds the tables, `supabase/deployment/past_winners_rollback.sql` takes them back. Test with `python3 supabase/tests/run_past_winners_tests.py`; it starts its own local PostgreSQL.
+The winners also live in the database, so that a new one or a correction reaches the website, desktop and the phone without a release. `supabase/migrations/20261225140000_past_winners.sql` holds it, `supabase/deployment/past_winners_rollback.sql` takes it back. Test with `python3 supabase/tests/run_past_winners_tests.py`; it starts its own local PostgreSQL.
 
 **Reading**, the same for every client: `event_past_winners(p_event, p_titles)` through PostgREST, with the public key.
 
 - `p_event`: the `group_broadcasts` id, or the page's own key where there is none (`calendar~fide-21369`). `p_titles`: up to four names the page shows, the most visible first.
 - Ask when the winners are about to be shown, never at the start of the app.
 - `{"v": 1, "none": true}`: show nothing, whatever the client has built in.
-- Otherwise `v`, `event`, `group` ("Masters"), `tab` (open this one first), `tabs` (`[series, speed, group]`), `series` (`name`, `own`, `partial`, `editions`) and `players`: the format of the files in `assets/data/past_winners/`. Ignore fields you do not know. Another `v`, null or an error is no answer: use the last good answer, then what the client has built in.
+- Otherwise `v`, `event`, `group` ("Masters"), `linked`, `tab` (open this one first), `tabs` (`[series, speed, group]`), `series` (`name`, `own`, `partial`, `editions`) and `players`: the format of the files in `assets/data/past_winners/`. Ignore fields you do not know. Another `v`, null or an error is no answer: use the last good answer, then what the client has built in.
+- Without `linked`, show nothing when all sections on the page are youth sections (U16, U18). The server checks the sections it has, but a calendar page can know more.
 - The client decides by date what an event may show: this year's winner only once that title is decided, a later year never. The server sends all years.
 
-The order on the server: the link of this event, then "youth sections only" (none), then the name rules.
+The order on the server: the link of this event, then "youth sections only" (none), then the names: each title in turn, exact names before patterns.
 
-**Writing.** The tables in `tool/past_winners/` stay the source, with their sources and second reading.
+**Writing.** Every change stores the complete content as the next version in `past_winners.publishes`; the other tables are only what the newest version unpacks to. Never write into them by hand. All three functions are a dry run unless `dry_run` is false, need the service role, and answer with the same report: `changes`, `removes`, `problems`.
 
-- `build.py publish` shows what would be added, changed and removed. `--apply` writes it. Removing a list, a rule or an edition needs `--allow-remove`. Both need `SUPABASE_SERVICE_ROLE_KEY` in the environment; never write it into a file.
-- A row changed by hand on the server is not overwritten: take the change into the tables first, or use `--overwrite`.
-- `build.py undo N` takes the newest publish back. `past_winners.revisions` keeps every earlier state.
-- **One wrongly named event** needs one row in `past_winners.links`: `event_key`, `event_slug` (null says "none"), `tab`, `reason`.
+| Function | Command | For |
+| --- | --- | --- |
+| `past_winners_publish(payload, base_version, note, dry_run, allow_remove)` | `build.py publish` | the tables of `tool/past_winners/` |
+| `past_winners_patch(patch, ...)` | `build.py correct FILE --note "..."` | one winner, one link, hiding a list |
+| `past_winners_restore(version, ...)` | `build.py restore N` | an earlier version once more, any number of steps back |
 
-An editor in the admin portal should write the same tables with the service role. The triggers count the revisions for it.
+- Each command shows the difference; `--apply` writes it. Losing a list, an edition, a winner, a tab or a name needs `--allow-remove`.
+- `base_version` is the version a change was made from. If another one came in between, the change is refused and the report names what came in between.
+- The key comes from `SUPABASE_SERVICE_ROLE_KEY` in the environment; never write it into a file. `--sql FILE` writes the call into a file for another connection instead.
+- The tables here stay the source, with their sources and second reading. After a correction on the server, enter it here too, then run `build.py publish`: when both agree it notes the version in `server_version.txt`. Until then a publish is refused.
+
+A patch names only what changes. `null` takes a row away, a field replaces that field, `players` are added:
+
+```json
+{"series": {"rapid": {
+   "put": [{"year": 2026, "end": "2026-12-28", "city": "Istanbul", "winners": [{"name": "...", "fed": "NOR"}]}],
+   "players": {"...": {"profile": "...", "fide": 1503014}}}},
+ "links": {"some_event_id": {"event": null, "reason": "Not the old series"}}}
+```
+
+- `put` adds an edition, or replaces the one of that year and label; `drop` takes one away (`[{"year": 2026}]`).
+- **One wrongly named event** needs one link: `event` (a rule id of `events.json`, or null for "shows none"), `tab` if another title should open first, and a `reason`. In the tables that is a row of `links.tsv`. The app's own lists do not know links.
+- **Hiding a list:** `{"series": {"rapid": {"hidden": true}}}`; in the tables its id in `"hidden": [...]` at the top of `events.json`.
+
+An editor in the admin portal calls the same functions from its server.
 
 ## Adding a winner
 
