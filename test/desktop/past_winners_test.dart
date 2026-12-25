@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever/desktop/events/past_winners_source.dart';
 import 'package:chessever/utils/past_winners.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -217,6 +220,132 @@ void main() {
         tata.tabFor(section).editions.first.winners.single.name;
     expect(first('Tata Steel Chess 2026 | Masters'), 'Nodirbek Abdusattorov');
     expect(first('Tata Steel Chess 2026 | Challengers'), 'Andy Woodward');
+  });
+
+  group('the server comes first', () {
+    Map<String, dynamic> answer(String winner) => {
+      'v': 1,
+      'event': 'club-open',
+      'tabs': [
+        ['club', null, null],
+      ],
+      'series': {
+        'club': {
+          'name': 'Club Open',
+          'editions': [
+            for (final year in [2026, 2025])
+              {
+                'year': year,
+                'winners': [
+                  {'name': winner},
+                ],
+              },
+          ],
+        },
+      },
+      'players': <String, dynamic>{},
+    };
+    PastWinnersAnswer read(String winner) =>
+        PastWinnersAnswer.parse(answer(winner))!;
+    String? shown(PastWinnersAnswer answer) =>
+        answer
+            .history(year: 2026, finished: true)
+            ?.tabs
+            .first
+            .editions
+            .first
+            .winners
+            .single
+            .name;
+    Future<PastWinnersAnswer> resolve({
+      required Future<Object?> Function() server,
+      Object? last,
+      List<Object>? kept,
+    }) => resolvePastWinners(
+      server: server,
+      lastAnswer: () async => last,
+      keep: (answer) async => kept?.add(answer),
+      builtIn: () async => read('Built in'),
+      patience: const Duration(milliseconds: 20),
+    );
+
+    test('its answer wins over the lists of the release', () async {
+      final kept = <Object>[];
+      final got = await resolve(
+        server: () async => answer('Server'),
+        kept: kept,
+      );
+      expect(shown(got), 'Server');
+      expect(kept, hasLength(1));
+    });
+
+    test('its explicit none hides what the release would show', () async {
+      final got = await resolve(server: () async => {'v': 1, 'none': true});
+      expect(shown(got), isNull);
+      expect(got.fromServer, isTrue);
+    });
+
+    test('without it the last good answer shows, then the release', () async {
+      Future<Object?> down() => Future.error(StateError('offline'));
+      expect(shown(await resolve(server: down, last: answer('Last'))), 'Last');
+      expect(shown(await resolve(server: down)), 'Built in');
+      expect(shown(await resolve(server: down, last: 'broken')), 'Built in');
+    });
+
+    test('an odd answer is no answer', () async {
+      for (final odd in [
+        null,
+        'text',
+        <String, dynamic>{},
+        {...answer('X'), 'v': 2},
+        {...answer('X'), 'tabs': <Object>[]},
+        {...answer('X'), 'series': <String, dynamic>{}},
+        {...answer('X')}..update(
+          'series',
+          (_) => {
+            'club': {
+              'name': 'Club Open',
+              'editions': [
+                {'year': 'last year'},
+              ],
+            },
+          },
+        ),
+      ]) {
+        final got = await resolve(server: () async => odd);
+        expect(shown(got), 'Built in', reason: '$odd');
+      }
+    });
+
+    test('a late answer is kept and does not change the open page', () async {
+      final late = Completer<Object?>();
+      final kept = <Object>[];
+      final got = await resolve(server: () => late.future, kept: kept);
+      expect(shown(got), 'Built in');
+      late.complete(answer('Late'));
+      await pumpEventQueue();
+      expect(kept, hasLength(1));
+    });
+
+    test('the kept answers stay small and drop the oldest first', () {
+      final now = DateTime(2026, 12, 25);
+      String? stored;
+      for (var i = 0; i < 20; i++) {
+        stored = PastWinnersCache.add(stored, 'event$i', {
+          'v': 1,
+          'text': 'x' * 8000,
+        }, now.add(Duration(minutes: i)));
+      }
+      final entries = jsonDecode(stored!) as Map<String, dynamic>;
+      expect(stored.length, lessThanOrEqualTo(64 * 1024));
+      expect(entries.keys, contains('event19'));
+      expect(entries.keys, isNot(contains('event0')));
+      final month = now.add(const Duration(days: 40));
+      expect(
+        jsonDecode(PastWinnersCache.add(stored, 'new', {'v': 1}, month)),
+        hasLength(1),
+      );
+    });
   });
 
   test('titles are counted from the first, shared ones for each winner', () {

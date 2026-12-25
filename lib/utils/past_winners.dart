@@ -49,12 +49,88 @@ class PastWinnersEvent {
   String get file => _rule.file;
 }
 
+/// What one event shows: its winners, or nothing.
+class PastWinnersAnswer {
+  const PastWinnersAnswer.none()
+    : fromServer = false,
+      tab = null,
+      _event = null,
+      _winners = null;
+
+  const PastWinnersAnswer.builtIn(
+    PastWinnersEvent this._event,
+    PastWinners this._winners,
+  ) : fromServer = false,
+      tab = null;
+
+  const PastWinnersAnswer._server(this._event, this._winners, this.tab)
+    : fromServer = true;
+
+  /// Reads the answer of `event_past_winners`. Null when it cannot be used:
+  /// another format, or a list that would not draw.
+  static PastWinnersAnswer? parse(Object? json) {
+    if (json is! Map || json['v'] != 1) return null;
+    if (json['none'] == true) {
+      return const PastWinnersAnswer._server(null, null, null);
+    }
+    try {
+      final data = json.cast<String, dynamic>();
+      final event = PastWinnersEvent._(
+        _EventRule({
+          'id': data['event'],
+          'file': '',
+          'group': data['group'],
+          'tabs': data['tabs'],
+        }),
+      );
+      if (event._rule.tabs.isEmpty) return null;
+      final winners = PastWinners._read(data);
+      // Read every row once, so that nothing can fail while drawing.
+      final all = winners.forEvent(event, year: 9999, finished: true);
+      if (all != null) {
+        for (final tab in all.tabs) {
+          tab
+            ..record
+            ..homeCity;
+        }
+      }
+      return PastWinnersAnswer._server(event, winners, data['tab'] as String?);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final bool fromServer;
+
+  /// The tab to open first, when somebody chose one for this event.
+  final String? tab;
+  final PastWinnersEvent? _event;
+  final PastWinners? _winners;
+
+  /// See [PastWinners.forEvent].
+  PastWinnersHistory? history({
+    required int year,
+    required bool finished,
+    DateTime? until,
+  }) => switch (_event) {
+    final event? => _winners?.forEvent(
+      event,
+      year: year,
+      finished: finished,
+      until: until,
+    ),
+    null => null,
+  };
+}
+
 /// The winners of the events in one file, year by year.
 class PastWinners {
   PastWinners._(this._series, this._players);
 
-  factory PastWinners.parse(String source) {
-    final data = jsonDecode(source) as Map<String, dynamic>;
+  factory PastWinners.parse(String source) =>
+      PastWinners._read(jsonDecode(source) as Map<String, dynamic>);
+
+  factory PastWinners._read(Map<String, dynamic> data) {
     return PastWinners._(
       (data['series'] as Map<String, dynamic>).map(
         (id, value) => MapEntry(id, value as Map<String, dynamic>),

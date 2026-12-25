@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show TransformOptions;
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import 'package:chessever/desktop/events/event_reading.dart';
+import 'package:chessever/desktop/events/past_winners_source.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -17,20 +17,6 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/past_winners.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
-
-const _folder = 'assets/data/past_winners';
-
-/// Read once, when an About page opens.
-final pastWinnersProvider = FutureProvider<PastWinnersIndex>(
-  (ref) async => PastWinnersIndex.parse(
-    await rootBundle.loadString('$_folder/index.json'),
-  ),
-);
-
-final _pastWinnersFileProvider = FutureProvider.family<PastWinners, String>(
-  (ref, file) async =>
-      PastWinners.parse(await rootBundle.loadString('$_folder/$file')),
-);
 
 /// A championship named after last year can be played in January.
 int _editionYear(String name, DateTime start) =>
@@ -45,34 +31,39 @@ int _editionYear(String name, DateTime start) =>
         ? start.year - 1
         : start.year;
 
-/// The history to show on an event's About, or null when it has none.
-PastWinnersHistory? watchPastWinners(
+/// The winners to show on an event's About, and the section to open first.
+/// Null when it has none.
+({PastWinnersHistory history, String? section})? watchPastWinners(
   WidgetRef ref, {
-  required Iterable<String> names,
+  required PastWinnersQuery query,
   required Iterable<String> sections,
+  required String? section,
   required DateTime? start,
   required DateTime? end,
   required bool finished,
 }) {
-  if (start == null || PastWinnersIndex.isYouthOnly(sections)) return null;
+  if (start == null) return null;
+  final answer = ref.watch(pastWinnersProvider(query)).valueOrNull;
+  // The server looks at the sections itself, and a link can overrule them.
+  if (answer == null ||
+      !answer.fromServer && PastWinnersIndex.isYouthOnly(sections)) {
+    return null;
+  }
   // A date without a time lasts until the end of that day.
   final over =
       end == null || end.hour + end.minute > 0
           ? end
           : end.add(const Duration(days: 1));
-  final event = ref.watch(pastWinnersProvider).valueOrNull?.eventFor(names);
-  if (event == null) return null;
-  return ref
-      .watch(_pastWinnersFileProvider(event.file))
-      .valueOrNull
-      ?.forEvent(
-        event,
-        year: _editionYear(names.first, start),
-        until: end,
-        // An event that still has days to play never shows its own winner,
-        // whatever its state says between two rounds.
-        finished: finished && (over == null || over.isBefore(DateTime.now())),
-      );
+  final history = answer.history(
+    year: _editionYear(query.title, start),
+    until: end,
+    // An event that still has days to play never shows its own winner,
+    // whatever its state says between two rounds.
+    finished: finished && (over == null || over.isBefore(DateTime.now())),
+  );
+  return history == null
+      ? null
+      : (history: history, section: answer.tab ?? section);
 }
 
 /// Who won this event before, newest first.

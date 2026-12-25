@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test the past winners migration on an isolated Unix-socket PostgreSQL.
 
-    python3 supabase/tests/run_past_winners_tests.py [events.json]
+    python3 supabase/tests/run_past_winners_tests.py [events.json [answers.json]]
 
 Never connects to a configured database. With a JSON list of real events
 ([{id, name, tours: [name]}]) it also checks every name against the rules the
@@ -166,6 +166,8 @@ def real(sql, read, events, folder):
     print(len(expected), 'real events;', sum(1 for v in got.values() if v), 'with winners; different from the app:', len(wrong), list(wrong.items())[:8])
     names = json.loads(sql('select jsonb_object_agg(name, past_winners.normalize(name)) from group_broadcasts'))
     print('names normalized differently from build.py:', [n for n, v in names.items() if build.normalize(n) != v][:8])
+    if len(sys.argv) > 2:  # every answer, to compare with what the app has built in
+        Path(sys.argv[2]).write_text(sql("select jsonb_object_agg(id, public.event_past_winners(id)) from group_broadcasts"), encoding='utf-8')
     some = next(id for id, v in got.items() if v == 'world-rapid-blitz')
     print(sql(f"explain (analyze, buffers, costs off) select public.event_past_winners({quoted(some)})"))
     print(sql("load 'auto_explain'; set auto_explain.log_min_duration = 0; set auto_explain.log_nested_statements = on; "
