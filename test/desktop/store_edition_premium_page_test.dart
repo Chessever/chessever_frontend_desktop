@@ -1,6 +1,7 @@
 import 'package:chessever/desktop/panes/settings_pane.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
@@ -245,6 +246,15 @@ void main() {
     ]) {
       expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
     }
+    // The website can sell beside any page, so none opens from here.
+    for (final link in [
+      'https://chessever.com',
+      'https://chessever.com/privacy-policy',
+      'https://app.chessever.com/news',
+    ]) {
+      expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
+    }
+    expect(settings.where((href) => href.contains('chessever.com/')), isEmpty);
     // A Google Play subscriber can still reach their own subscription.
     expect(
       isBlockedInStoreEdition(
@@ -266,5 +276,68 @@ void main() {
     expect(board3DUsesCamera, isFalse);
     debugIsMacAppStoreOverride = false;
     expect(board3DUsesCamera, isTrue);
+  });
+
+  testWidgets('Terms and Privacy open in the app from the purchase screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: MacAppStorePlans()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final (label, page) in const [
+      ('Terms of use', SitePage.terms),
+      ('Privacy policy', SitePage.privacy),
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final shown = tester.widget<SitePageView>(find.byType(SitePageView));
+      expect(shown.document.page, page);
+      Navigator.of(tester.element(find.byType(SitePageView))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SitePageView), findsNothing);
+      expect(find.byType(MacAppStorePlans), findsOneWidget);
+    }
+  });
+
+  test('the Inbox leaves out messages that sell on the website', () {
+    bool hidden(String title, String body, [String? url]) =>
+        InboxMessage(
+          id: 'id',
+          title: title,
+          body: body,
+          publishedAt: DateTime(2026),
+          actionLabel: url == null ? null : 'Open',
+          actionUrl: url,
+        ).hiddenInStoreEdition;
+    expect(hidden('New site', 'Hello', 'https://chessever.com/gift'), isTrue);
+    expect(hidden('News', '[See](https://chessever.com/premium).'), isTrue);
+    expect(hidden('Sale', 'Use Code: CYBER to get 40% off'), isTrue);
+    expect(hidden('Win a free year', 'Year-end referral contest'), isTrue);
+    expect(hidden('Update', 'Live on both iOS and Android'), isTrue);
+    expect(
+      hidden(
+        'World Rapid & Blitz',
+        'Round 1 starts today. The prize fund is shared equally.',
+        'https://chessever.com/events/fide-world-rapid-blitz-2026',
+      ),
+      isFalse,
+    );
   });
 }

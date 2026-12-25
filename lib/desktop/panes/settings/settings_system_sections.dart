@@ -24,13 +24,12 @@ import 'package:chessever/utils/host_platform.dart';
 
 /// Opens a Settings link the way the website footer does: a root-relative
 /// path stays in the app when the app has that page, otherwise it opens in
-/// the browser. The Mac App Store edition keeps Premium in the app, where
-/// Apple sells it.
+/// the browser. The Mac App Store edition keeps all of them in the app.
 bool _settingsLinkOpensInApp(String href) =>
     href.startsWith('/') &&
     (kIsWeb ||
-        SitePage.landingPages.any((page) => page.path == href) ||
-        (isMacAppStore && href == SitePage.premium.path));
+        isMacAppStore ||
+        SitePage.landingPages.any((page) => page.path == href));
 
 void openSettingsLink(BuildContext context, String href) {
   final inWebApp = href.startsWith('/');
@@ -448,7 +447,8 @@ class SettingsImportantLinks extends StatelessWidget {
     ),
   ];
 
-  /// The store edition sells no gifts and offers no other downloads.
+  /// The store edition sells no gifts, offers no other downloads and does not
+  /// open the website.
   static List<(String, List<(String, String)>)> get shownGroups =>
       kIsWeb || !isMacAppStore
           ? groups
@@ -460,7 +460,9 @@ class SettingsImportantLinks extends StatelessWidget {
                   [
                     for (final link in links)
                       if (link.$2 != SitePage.gift.path &&
-                          !storeEditionHidesHref(link.$2))
+                          !storeEditionHidesHref(link.$2) &&
+                          (link.$2.startsWith('/') ||
+                              !isBlockedInStoreEdition(Uri.parse(link.$2))))
                         link,
                   ],
                 ),

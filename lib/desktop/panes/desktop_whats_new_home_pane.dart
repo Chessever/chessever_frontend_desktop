@@ -175,7 +175,7 @@ class _PowerTipsList extends StatelessWidget {
     _PowerTipData(
       shortcut: 'Drag tab',
       text:
-          'Drag a game tab out to use it in a separate window — especially useful with two screens.',
+          'Drag a game tab out to use it in a separate window, especially useful with two screens.',
     ),
     _PowerTipData(
       shortcut: 'Ctrl/Cmd + click',

@@ -47,9 +47,11 @@ bool isOtherEditionDownload(Uri uri) =>
             }.contains(uri.host.toLowerCase()) &&
             !uri.path.startsWith('/store/account');
 
-/// Addresses the Mac App Store edition never opens.
+/// Addresses the Mac App Store edition never opens. Every chessever.com page
+/// can carry a sale of Premium at the website's prices (App Review 3.1.1), so
+/// the app shows its own copy of a page or leaves the link out.
 bool isBlockedInStoreEdition(Uri uri) =>
-    isWebsitePurchasePage(uri) || isOtherEditionDownload(uri);
+    isChesseverHost(uri.host) || isOtherEditionDownload(uri);
 
 /// Sealed files installed by the Mac App Store release lane.
 String macAppStoreBundledPath(String directory, String filename) =>
