@@ -15,7 +15,7 @@ A row needs two sources that do not copy each other. A row with one source stays
 - **Round 4:** World Junior, World Senior 50+ and 65+, World Team, European Team, Mitropa Cup, Women's Grand Prix, Global Chess League; the continental championships of the Americas, Asia and Africa; Qatar Masters, Dubai Open, Sharjah Masters, Abu Dhabi, Delhi, KIIT, Chennai Open, Bangkok, Agzamov Memorial, Oskemen; World Open, Chicago Open, Philadelphia International, Charlotte Open, SPICE Cup, U.S. Open, U.S. Masters; Doeberl Cup, Sydney International Open
 - **Round 8, leagues:** the German women's Bundesliga since 1991, the Swedish title since 1950 and the Damallsvenskan, the Slovak Extraliga, the Norwegian Eliteserien, the Icelandic and Croatian (men, women) team championships, both Swiss team championships (SMM since 1951, SGM since 1972)
 - **Round 8, rapid, blitz and opens:** the rapid and blitz championships of Russia, Poland and the Czech Republic, open and women; the Asian Nations Cup; the North American Open, the American Open and the Marshall Chess Club Championship
-- **On the server since 2026-12-25:** version 1 is the tables of round 4, version 2 the SPICE Cup 2025 (the first correction without a release), version 3 the flags from FIDE's transfer lists and the Charlotte Open 2025
+- **On the server since 2026-12-25:** version 1 is the tables of round 4, version 2 the SPICE Cup 2025 (the first correction without a release), version 3 the flags from FIDE's transfer lists and the Charlotte Open 2025, version 4 round 8
 
 ## Open
 
