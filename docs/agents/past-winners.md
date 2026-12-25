@@ -23,7 +23,7 @@ After a change run `python3 tool/past_winners/build.py`, then `flutter test test
 
 ## Matching
 
-A rule in `events.json` must match the whole name, without year and edition number, as `PastWinners.normalize` returns it. A wrong history is worse than none, so there is no partial match. Test a new rule against real names, including the ones that must not match: junior, team, qualifier and side events. The website's title and the broadcast's name often differ, so cover both.
+A rule in `events.json` must match the whole name, without year and edition number, as `PastWinners.normalize` returns it. A wrong history is worse than none, so there is no partial match. Test a new rule against real names, including the ones that must not match: junior, team, qualifier and side events. The website's title and the broadcast's name often differ, so cover both. A youth event can carry the plain name of the main one (Campeonato de España 2026, Austrian Championships 2025): look at the sections of every event a new rule matches. An event with youth sections only gets no history.
 
 ## What it does not say
 

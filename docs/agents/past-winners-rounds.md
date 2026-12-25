@@ -8,17 +8,20 @@ A row needs two sources that do not copy each other. A row with one source stays
 
 - **24.0.91:** World Rapid & Blitz, Olympiad, World Championship, World Cup, Grand Swiss, Candidates, Freestyle World Championship, Tata Steel Masters and India, Norway Chess, London, Sinquefield, U.S. and Russian championships, Biel, Hastings, Prague, American Cup, Cairns Cup, Chennai, Grand Chess Tour events, Esports World Cup, UzChess, Avagyan, Sigeman, Jerusalem, President Cup Tashkent, Gashimov, Capablanca, Rubinstein, León
 - **24.0.93:** Tata Steel Challengers, Speed Chess Championship open and women, Clutch Champions Showdown, GRENKE Classic, Open and Freestyle
-- **24.0.94:** European Individual open and women, European Club Cup open and women, Aeroflot, Bundesliga; and from our own final standings: Andranik Margaryan Memorial, Australasian Masters, Botswana Metropolitan, Budapest One Week, Charlotte Fall, El Campello, Gambit Closed, KazChess Masters, La Nucía, Lankaran, Maplewood, Mediterranean Flower, Menchik Memorial, NATO, Puebla, Saint Charbel, Salamanca, SixDays Budapest, Swiss Young Masters, Toronto Open, Tournament of Peace, Trusts Open, Wiener Advent Open, Wood Green
+- **24.0.94:** European Individual open and women, European Club Cup open and women, Aeroflot, Bundesliga; and from our own final standings: Andranik Margaryan Memorial, Australasian Masters, Botswana Metropolitan, Budapest One Week, Charlotte Fall, El Campello, Gambit Closed, KazChess Masters, La Nucía, Lankaran, Maplewood, Mediterranean Flower, Menchik Memorial, NATO, Puebla, Saint Charbel, Salamanca, SixDays Budapest, Swiss Young Masters, Toronto Open, Trusts Open, Wiener Advent Open, Wood Green
 
 - **Round 2:** Rilton Cup, Zurich Christmas Open, Staufer Open, Basel Christmas, Cracovia, Groningen, Sunway Sitges, Reykjavik, Czech Open, Teplice, Marienbad, Prague Open, Monselice, Andorra, Benidorm, Menorca, Baku Open, Serbia Open, Dortmund A-Open; Titled Tuesday and Freestyle Friday of 2026 from the official results; the leagues 4NCL, Dutch Meesterklasse, French Top 16, Czech Extraliga, Polish Ekstraliga and Austrian Bundesliga; the championships of Armenia, Azerbaijan, Britain, France, Germany (since 1991) and the Netherlands, open and women
+- **Round 3:** the championships of Austria, the Czech Republic, Denmark, Finland, India, Italy, Norway, Poland, Slovakia, Spain, Sweden and Switzerland, open and women where there is a list; Tournament of Peace since 2018
 
 ## Being checked
 
-- National championships of Norway, Poland, Spain, Italy, India, Sweden, Switzerland, Austria, Denmark, Finland, the Czech Republic and Slovakia
 - World Junior, World Senior, team and continental championships, opens in Asia, the Americas and Australia
 
 ## Open
 
+- One source only, not shown: many early women's championships (Denmark, Slovakia), India before 1990, Armenia before 1995
+- Swedish women's champions: no usable list found
+- ChessFocus and The Week in Chess have final tables of many small round robins: use them to fill the gaps of the events that rest on our own standings
 - Bullet Brawl has no event pages here; the three Thursday events each need their own list
 - One source only, not shown: 76 rows of the European opens, most of them Teplice, Marienbad, Prague Open and Monselice before 2020 and Zurich and Andorra before 2000
 - Basel New Year (until 2022), Basel Easter and the Groningen grandmaster group are in no table yet: we have no event for them

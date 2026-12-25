@@ -80,11 +80,32 @@ void main() {
       '5th IPCA European Individual Chess Championship 2025',
       'European Team Chess Championship 2025',
       'Aeroflot Open 2026 (Legends)',
+      'Campeonato de España 2026',
       '2026 U.S. Junior Championships',
     ];
     for (final name in events) {
       expect(index.eventFor([name])?.id, isNull, reason: name);
     }
+  });
+
+  test('a youth event under the name of the main one gets none', () {
+    expect(
+      PastWinnersIndex.isYouthOnly([
+        'Austrian Championships 2025 | U16-Girls',
+        'Austrian Championships 2025 | M U18',
+        'British Chess Championships 2023 | Under 16, 14, 12, 10, 8',
+      ]),
+      isTrue,
+    );
+    expect(
+      PastWinnersIndex.isYouthOnly(['Open', 'Women', 'U20 2024']),
+      isFalse,
+    );
+    expect(
+      PastWinnersIndex.isYouthOnly(['4NCL Division 1 2025-2026']),
+      isFalse,
+    );
+    expect(PastWinnersIndex.isYouthOnly([]), isFalse);
   });
 
   test("this year's winner waits until the event has finished", () {

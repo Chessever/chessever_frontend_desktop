@@ -83,6 +83,19 @@
     {"id": "german-championship", "match": ["german (women s )?chess championships?", "german championship masters", "german championships women s masters"], "tabs": [["ger", null, "Open"], ["gerw", null, "Women"]]},
     {"id": "dutch-championship", "match": ["dutch (women s )?championships?"], "tabs": [["ned", null, "Open"], ["nedw", null, "Women"]]},
     {"id": "azerbaijani-championship", "match": ["azerbaijani? (women s |men s )?(chess )?championship"], "tabs": [["aze", null, "Open"], ["azew", null, "Women"]]},
+    {"id": "tournament-of-peace", "match": ["(zagreb )?tournament of peace"], "tabs": [["peace", null, null]]},
+    {"id": "italian-championship", "match": ["italian (women )?championship", "campionato italiano( italian championship)?"], "tabs": [["ita", null, "Open"], ["itaw", null, "Women"]]},
+    {"id": "swedish-championship", "match": ["swedish championship champion class", "schack sm( mastarklassen)?"], "tabs": [["swe", null, null]]},
+    {"id": "swiss-championship", "match": ["swiss (individual )?championships?"], "tabs": [["sui", null, "Open"], ["suiw", null, "Women"]]},
+    {"id": "austrian-championship", "match": ["austrian championships?( classical)?( open section)?"], "tabs": [["aut", null, "Open"], ["autw", null, "Women"]]},
+    {"id": "danish-championship", "match": ["danish (women s |women )?(chess )?championship"], "tabs": [["den", null, "Open"], ["denw", null, "Women"]]},
+    {"id": "polish-championship", "match": ["(pgnig termika |pge )?polish (women s )?(chess )?championship"], "tabs": [["pol", null, "Open"], ["polw", null, "Women"]]},
+    {"id": "norwegian-championship", "match": ["norwegian championships?( elite)?"], "tabs": [["nor", null, "Open"], ["norw", null, "Women"]]},
+    {"id": "spanish-championship", "match": ["spanish championship", "campeonato de espana individual absoluto y femenino( spanish championships)?"], "tabs": [["esp", null, "Open"], ["espw", null, "Women"]]},
+    {"id": "czech-championship", "match": ["czech (individual )?championship"], "tabs": [["cze", null, "Open"], ["czew", null, "Women"]]},
+    {"id": "slovak-championship", "match": ["slovak championship", "majstrovstva slovenska"], "tabs": [["svk", null, "Open"], ["svkw", null, "Women"]]},
+    {"id": "finnish-championship", "match": ["finnish (women s )?championship"], "tabs": [["fin", null, "Open"], ["finw", null, "Women"]]},
+    {"id": "indian-championship", "match": ["(mpl )?(\\d+(st|nd|rd|th) )?indian (national )?(women (s )?)?(chess )?championships?"], "tabs": [["ind", null, "Open"], ["indw", null, "Women"]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]}
   ]
 }

@@ -49,11 +49,12 @@ int _editionYear(String name, DateTime start) =>
 PastWinnersHistory? watchPastWinners(
   WidgetRef ref, {
   required Iterable<String> names,
+  required Iterable<String> sections,
   required DateTime? start,
   required DateTime? end,
   required bool finished,
 }) {
-  if (start == null) return null;
+  if (start == null || PastWinnersIndex.isYouthOnly(sections)) return null;
   // A date without a time lasts until the end of that day.
   final over =
       end == null || end.hour + end.minute > 0
@@ -157,9 +158,9 @@ class _EventPastWinnersState extends State<EventPastWinners> {
         ].whereType<Widget>().toList();
     final summary = [
       [tab.name, if (tab.section case final part?) part].join(', '),
-      tab.fromBroadcasts
-          ? 'winners from our broadcasts since ${tab.since}'
-          : 'winners since ${tab.since}',
+      // Do not promise every year where some are unknown to us.
+      '${tab.hasGaps ? 'winners we know' : 'winners'} since ${tab.since}'
+          '${tab.fromBroadcasts ? ', from our broadcasts' : ''}',
       if (tab.record case final record?)
         'most titles: ${record.names.join(' and ')}, ${record.titles}'
             '${record.names.length > 1 ? ' each' : ''}',
@@ -301,7 +302,7 @@ class _EditionRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: narrow && edition.label == null ? 48 : 64,
+            width: edition.label != null ? 72 : (narrow ? 48 : 64),
             height: 48,
             child: Align(
               alignment: Alignment.centerLeft,

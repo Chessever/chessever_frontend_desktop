@@ -26,6 +26,16 @@ class PastWinnersIndex {
     return null;
   }
 
+  static final _youth = RegExp(
+    r'\b(u|under|sub)[- ]?\d{1,2}\b',
+    caseSensitive: false,
+  );
+
+  /// Whether an event has youth groups only. Such an event can carry the plain
+  /// name of the national championship.
+  static bool isYouthOnly(Iterable<String> sections) =>
+      sections.isNotEmpty && sections.every(_youth.hasMatch);
+
   Iterable<String> get ruleIds => _rules.map((rule) => rule.id);
 }
 
@@ -85,23 +95,25 @@ class PastWinners {
       for (final letter in letters.split('')) letter: plain,
   };
 
+  /// Lower case letters and numbers, one space between words.
+  static String _words(String text) =>
+      text
+          .toLowerCase()
+          .split('')
+          .map((letter) => _accents[letter] ?? letter)
+          .join()
+          .replaceAll(RegExp('[^a-z0-9]+'), ' ')
+          .trim();
+
   /// An event's name without what changes from year to year.
-  static String normalize(String name) {
-    final plain =
-        name
-            .toLowerCase()
-            .split('')
-            .map((letter) => _accents[letter] ?? letter)
-            .join()
-            .replaceAll(RegExp('[^a-z0-9]+'), ' ')
-            .replaceAll(RegExp(r'\b(19|20)\d\d\b'), ' ')
-            .replaceAll(RegExp(' +'), ' ')
-            .trim();
-    return plain.replaceFirst(
-      RegExp(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+'),
-      '',
-    );
-  }
+  static String normalize(String name) => _words(name)
+      .replaceAll(RegExp(r'\b(19|20)\d\d\b'), ' ')
+      .replaceAll(RegExp(' +'), ' ')
+      .trim()
+      .replaceFirst(
+        RegExp(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+'),
+        '',
+      );
 
   /// The history to show on an event that starts in [year].
   ///
@@ -122,7 +134,7 @@ class PastWinners {
     final today = (now ?? DateTime.now()).toUtc();
     bool decided(Map<String, dynamic> row) {
       // A weekly event goes by its day, whatever year its name says.
-      if (row['label'] != null) {
+      if (row['day'] == true) {
         final day = DateTime.parse('${row['end']}T00:00:00Z');
         final last = until ?? today;
         return day.isBefore(DateTime.utc(last.year, last.month, last.day)) ||
@@ -146,6 +158,7 @@ class PastWinners {
             _series[tab.series]!['name'] as String,
             rule.group,
             _series[tab.series]!['own'] == true,
+            _series[tab.series]!['partial'] == true,
             editions,
           ),
     ];
@@ -215,13 +228,13 @@ class PastWinnersHistory {
     // What follows the event's own name, when the two are told apart.
     final bar = name.indexOf('|');
     final words =
-        PastWinners.normalize(
+        PastWinners._words(
           bar < 0 ? name : name.substring(bar + 1),
         ).split(' ').toSet();
     final speeds = {
       for (final tab in tabs)
         if (tab.speed case final speed?
-            when words.contains(speed.toLowerCase()))
+            when words.contains(PastWinners._words(speed)))
           speed,
     };
     int fit(PastWinnersTab tab) =>
@@ -238,11 +251,13 @@ class PastWinnersTab {
     this.name,
     this.section,
     this.fromBroadcasts,
+    this._partial,
     this.editions,
   ) : speed = tab.speed,
       group = tab.group;
 
-  /// "Rapid" or "Blitz", where an event decides both.
+  /// "Rapid" or "Blitz", or the age groups "50+" and "65+", where an event
+  /// decides both.
   final String? speed;
 
   /// "Open" or "Women", where an event decides both.
@@ -256,6 +271,10 @@ class PastWinnersTab {
 
   /// Whether the winners come from our own final standings.
   final bool fromBroadcasts;
+  final bool _partial;
+
+  /// Whether editions may be missing between the ones shown.
+  bool get hasGaps => fromBroadcasts || _partial;
 
   /// Newest first.
   final List<PastEdition> editions;
@@ -314,7 +333,7 @@ class PastEdition {
 
   final int year;
 
-  /// The day, for an event held every week.
+  /// The season of a league ("2025/26"), or the day of a weekly event.
   final String? label;
 
   /// Several for a shared first place, none when no title was given.

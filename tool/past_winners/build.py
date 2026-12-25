@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 OUT = HERE.parents[1] / 'assets/data/past_winners'
 # Few files, because the site lists every asset it has when it starts.
-FILES = 12
+FILES = 20
 # The lists changed Romania's code; '---' is a player without a federation.
 CODES = {'ROM': 'ROU', '---': ''}
 TEAMS = {
@@ -34,8 +34,8 @@ TEAMS = {
 }
 # The month a series without exact dates is played in, for the winner's flag.
 MONTH = {'rapid': 12, 'wrapid': 12, 'blitz': 12, 'wblitz': 12, 'london': 12, 'hastings': 12, 'tata': 1}
-# Leagues that start in one year and end in the next.
-SEASONS = {'fncl', 'meester', 'extracz', 'buliat'}
+# Leagues that start in one year and end in the next: they go by the season.
+SEASONS = {'buli', 'fncl', 'meester', 'extracz', 'buliat'}
 # Notes that explain the data, not the result.
 DULL = re.compile(r"edition$|^City of|Sources differ|organiser's list")
 
@@ -105,8 +105,12 @@ def build():
         if row['note'] and not DULL.search(row['note']):
             item['note'] = row['note']
         if row['series'] in SEASONS:
-            season = f'Season {year}/{(year + 1) % 100:02}'
-            item['note'] = f"{season}. {item['note']}" if 'note' in item else season
+            item['label'] = f'{year}/{(year + 1) % 100:02}'
+            if own_words := re.match(r'Season (\d{4}/\d\d)[,.]? ?(.*)', item.get('note', '')):
+                item['label'], note = own_words.groups()
+                item['note'] = note[:1].upper() + note[1:]
+                if not note:
+                    del item['note']
         # Lets a title show before the rest of its event is over.
         if year >= 2026 and len(row['end']) == 10:
             item['end'] = row['end']
@@ -144,7 +148,7 @@ def build():
                             'memorial_id': '', 'memorial_route': '', 'photo': 'fide' if row['photo'] == 'fide' else ''}
         used.add(name)
         day = date.fromisoformat(row['date'])
-        item = {'year': day.year, 'label': f'{day:%b} {day.day}', 'end': row['date'],
+        item = {'year': day.year, 'label': f'{day:%b} {day.day}', 'day': True, 'end': row['date'],
                 'winners': [{'name': name, **({'fed': row['federation']} if row['federation'] else {})}]}
         if row['runner_up']:
             item['runnerUp'] = row['runner_up']
