@@ -274,19 +274,28 @@
         }).join('&');
         return kept !== '?' && safeQuery(p, kept) ? kept : '';
       }
-      // Google's script can read the address itself, so it must not run beside a
-      // sign-in code, token, e-mail address or typed text. Such a visit is not counted.
-      function privateQuery(q) {
-        try { q = decodeURIComponent(q); } catch (_) { return true; }
-        return q.includes('@') ||
-          /[?&;][^=&]*(token|secret|passw|email|error|session|auth|signature|jwt|otp|api_?key)[^=&]*=/i.test(q) ||
-          /[?&;](code|state|nonce|sig|key|ticket|q|query|s|search|keyword|text|name|user|fen|pgn|moves)=/i.test(q);
+      // Parameters that carry a choice in the app or a campaign tag: never a
+      // person, a code or typed text. Google's script can read the address
+      // itself, so any other name keeps it off the page, uncounted.
+      var harmless = new Set(('tour round team edition combined section scope list tab filter status view ' +
+        'interval src flip explorer editor page sort dir color result time ply board country ' +
+        'utm_source utm_medium utm_campaign utm_content utm_id gclid gbraid wbraid fbclid msclkid ttclid ' +
+        'twclid igshid srsltid googsrc').split(' '));
+      function harmlessQuery(p, q) {
+        return q.slice(1).split('&').every(function (part) {
+          var name = part.split('=')[0], value = part.slice(name.length + 1);
+          // No other encoding: it can hide an address or a second query.
+          if (!/^(?:[\w.~:,|+-]|%20)*$/.test(value)) return false;
+          return !part || harmless.has(name) ||
+            // An opening code on a player page; elsewhere it is typed text.
+            (name === 'eco' && p.startsWith('/player/') && /^[A-E]\d\d$/.test(value));
+        });
       }
       function allowed() {
         return location.origin === origin &&
           (!mounted || /^\/webapp(?:\/|$)/.test(location.pathname)) &&
           !/^\/(auth|oauth|callback|recovery|reset-password|checkout)(\/|$)/i.test(path()) &&
-          !location.hash && !privateQuery(location.search) &&
+          !location.hash && harmlessQuery(path(), location.search) &&
           navigator.globalPrivacyControl !== true &&
           navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
           window['ga-disable-' + id] !== true;

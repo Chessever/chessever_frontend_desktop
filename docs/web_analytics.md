@@ -50,11 +50,14 @@ Unknown paths map to `other`. Virtual locations use only the mount root and
 fixed page name. Titles are fixed, and the referrer is empty. Do not treat
 these virtual paths as share links.
 
-- Only explicitly listed navigation queries qualify. Examples include
-  `/?tab=current`, `/events?filter=fide` and `/analysis?explorer=1`. All
-  fragments and other parameters, including position, move number, search,
-  campaign, code and payment data, suppress tracking. This excludes some
-  game, calendar, event and checkout activity from reports.
+- Only explicitly listed parameter names qualify: choices made in the app
+  (`tab`, `tour`, `round`, `scope`, player-page filters) and campaign tags
+  (`utm_*`, `gclid`, `fbclid`). Their values stay local; only the fixed page
+  name is sent, and a value the page name does not need is dropped.
+- Any other name suppresses tracking, as do fragments and values with other
+  encoding than a space. That covers sign-in codes, claim ids (`friend`),
+  typed text (`q`, `event`, `player`, `fen`) and names nobody has listed yet.
+  Add a name only when it can never hold a person, a code or typed text.
 - A blocked arrival never loads the tag on that document, even if Flutter
   subsequently removes parameters. Eligibility applies to the URL delivered
   to the browser after server redirects. The Worker can already strip some
