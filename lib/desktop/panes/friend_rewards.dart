@@ -132,7 +132,7 @@ class RewardSummary extends HookConsumerWidget {
           SettingsGroup(
             children: [
               SettingsRow(
-                label: 'Gamification points',
+                label: 'ChessEver points',
                 leading: const Icon(Icons.emoji_events_outlined),
                 onTap: () => open(TabKind.points),
                 trailing: SettingsValueChevron(value: "${data['balance']}"),
@@ -324,7 +324,7 @@ class _History extends HookConsumerWidget {
           children: [
             PageHeader(
               inset: PageGrid.gutter,
-              title: points ? 'Gamification points' : 'Referrals',
+              title: points ? 'ChessEver points' : 'Referrals',
               stackTabsBelow: 0,
               actions: [
                 DesktopDialogIconButton(
@@ -365,7 +365,7 @@ class _History extends HookConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      points ? 'Gamification points' : 'Referrals',
+                      points ? 'ChessEver points' : 'Referrals',
                       style: TextStyle(
                         color: colors.foreground,
                         fontSize: 23,
