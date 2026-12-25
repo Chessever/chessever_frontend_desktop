@@ -127,7 +127,7 @@
     {"id": "doeberl", "match": ["(o2c )?doeberl cup( premier( divi(si)?son)?)?"], "tabs": [["doeberl", null, null]]},
     {"id": "sydney", "match": ["sydney international open( championships)?"], "tabs": [["sydney", null, null]]},
     {"id": "leon", "match": ["leon masters", "magistral de leon"], "tabs": [["leon", null, null]]},
-    {"id": "german-womens-bundesliga", "match": ["(german )?women s bundesliga( (24|2[6-9]|3\\d))?( 1 frauenbundesliga)?"], "tabs": [["frauenbl", null, null]]},
+    {"id": "german-womens-bundesliga", "match": ["(german )?women s bundesliga( (24|2[6-9]|3\\d))?( 1 frauenbundesliga)?", "frauen bundesliga 21 22"], "tabs": [["frauenbl", null, null]]},
     {"id": "swedish-elitserien", "match": ["elitserien( superettan)?( malmo)?( \\d\\d)?( last three rounds)?", "allsvenskan( \\d\\d){0,2}( swedish team championship)?", "swedish team championships?"], "tabs": [["swetl", null, null]]},
     {"id": "damallsvenskan", "match": ["damallsvenskan"], "tabs": [["damalls", null, null]]},
     {"id": "slovak-extraliga", "match": ["slovak extraliga", "tipos sachova extraliga", "slovenska sachova extraliga( slovak league)?"], "tabs": [["svktl", null, null]]},
