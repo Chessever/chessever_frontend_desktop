@@ -199,7 +199,7 @@ function addSchema(raw, schema) {
 }
 
 export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, shareUrl) {
-  const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
+  const content = { heading: '', description: '', blocks: [], schema: [], sources: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
   });
@@ -254,6 +254,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
     });
   };
+  const biography = /^\/player\/[^/]+\/[^/]+\/about$/.test(source.pathname);
   const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source, shareUrl);
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly && !metadataOnly) {
@@ -296,6 +297,12 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (!href || href.startsWith('#') || row) return;
       const target = URL.parse(href, source);
       const label = normalized(text);
+      if (label && biography && target?.protocol === 'https:' && target.origin !== SITE) {
+        // Only what stands under the biography's own "Sources" heading.
+        const heading = content.blocks.findLast(([tag]) => tag === 'h2')?.[1];
+        if (heading === 'Sources' && content.sources.length < 20) content.sources.push([target.href, label]);
+        return;
+      }
       if (!label || target?.origin !== SITE || target.pathname === source.pathname) return;
       const eco = target.searchParams.get('eco');
       if (/^[A-E]\d{2}$/.test(eco)) {
@@ -345,11 +352,17 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
 
 export function publicContent(upstream, omit = []) {
   const blocks = [];
-  const seen = new Set(omit);
+  const sources = upstream?.sources ?? [];
+  // A source is also read as plain text, without its link.
+  const seen = new Set([...omit, ...sources.map(([, label]) => label)]);
   for (const [tag, copy] of upstream?.blocks ?? []) {
     if (seen.has(copy)) continue;
     seen.add(copy);
     blocks.push(`<${tag}>${escape(copy)}</${tag}>`);
+    if (tag === 'h2' && copy === 'Sources' && sources.length) {
+      blocks.push('<ul>' + sources.map(([href, label]) =>
+        `<li><a href="${escape(href)}" rel="noopener">${escape(label)}</a></li>`).join('') + '</ul>');
+    }
   }
   const tables = (upstream?.tables ?? []).map(rows =>
     '<div class="scroll"><table>' + rows.map(cells =>

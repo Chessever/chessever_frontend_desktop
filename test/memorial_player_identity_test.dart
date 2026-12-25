@@ -98,6 +98,13 @@ void main() {
     expect(memorialAge('2008-01-17', '1943-03-09'), isNull);
   });
 
+  test('a Memorial peak opens the rankings of its month', () {
+    expect(memorialPeakMonth('July 1999'), '1999-07');
+    expect(memorialPeakMonth('Jan 2012'), '2012-01');
+    expect(memorialPeakMonth('1970'), isNull);
+    expect(memorialPeakMonth(null), isNull);
+  });
+
   group('Memorial player identity', () {
     test('opening-tree scope round-trips without pretending to be a UUID', () {
       const sourceIdentity = 'memorial:memorial-e03cdf6af47b368c';
@@ -306,6 +313,7 @@ void main() {
 
       expect(overview, isNotNull);
       expect(overview!.player.name, 'Fischer, Robert James');
+      expect(overview.about?.sources.first.url.host, 'en.wikipedia.org');
       expect(
         overview.about?.summary.join(' '),
         contains('eleventh World Chess Champion'),
