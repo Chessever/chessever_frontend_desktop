@@ -13,6 +13,7 @@ import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -380,6 +381,8 @@ String settingsSystemName(String os) => switch (os) {
 class SettingsImportantLinks extends StatelessWidget {
   const SettingsImportantLinks({super.key});
 
+  static const _downloadsTitle = 'Get the app';
+
   static final groups = <(String, List<(String, String)>)>[
     (
       'ChessEver',
@@ -408,7 +411,7 @@ class SettingsImportantLinks extends StatelessWidget {
       ],
     ),
     (
-      'Get the app',
+      _downloadsTitle,
       [
         ('iOS', mobileAppStoreUrl),
         ('Android', mobileGooglePlayUrl),
@@ -445,6 +448,24 @@ class SettingsImportantLinks extends StatelessWidget {
     ),
   ];
 
+  /// The store edition sells no gifts and offers no other downloads.
+  static List<(String, List<(String, String)>)> get shownGroups =>
+      kIsWeb || !isMacAppStore
+          ? groups
+          : [
+            for (final (title, links) in groups)
+              if (title != _downloadsTitle)
+                (
+                  title,
+                  [
+                    for (final link in links)
+                      if (link.$2 != SitePage.gift.path &&
+                          !storeEditionHidesHref(link.$2))
+                        link,
+                  ],
+                ),
+          ];
+
   @override
   Widget build(BuildContext context) {
     return SettingsGroup(
@@ -465,7 +486,7 @@ class SettingsImportantLinks extends StatelessWidget {
               spacing: gap,
               runSpacing: 18,
               children: [
-                for (final (title, links) in groups)
+                for (final (title, links) in shownGroups)
                   SizedBox(
                     width: width,
                     child: Column(
@@ -483,11 +504,7 @@ class SettingsImportantLinks extends StatelessWidget {
                           ),
                         ),
                         for (final (label, href) in links)
-                          // The store edition sells no gifts.
-                          if (kIsWeb ||
-                              !isMacAppStore ||
-                              href != SitePage.gift.path)
-                            _FooterLink(label: label, href: href),
+                          _FooterLink(label: label, href: href),
                       ],
                     ),
                   ),

@@ -19,6 +19,8 @@ the direct downloads, and never send the store edition down a website path.
 | Updates | `desktop_updater` and the Settings Updates card | The App Store; updater and its UI are off |
 | Engines | Bundled or downloaded into Application Support | Sealed helpers in `Contents/Helpers` only (`macAppStoreBundledPath`); nothing is extracted, downloaded or discovered elsewhere |
 | Files | Unsandboxed | App Sandbox; user-picked files kept via `MacSandboxFilePicker` bookmarks |
+| Other downloads | Settings, About and the marketing pages link every edition and phone store | None: `storeEditionHiddenPages`, `storeEditionDocument` and `isBlockedInStoreEdition` leave them out (guidelines 2.3.10, 2.4.5) |
+| 3D board camera | Depth View follows the reader's head | Off (`board3DUsesCamera`); no camera entitlement or usage text |
 | Signing | `Release.entitlements`, Developer ID | `AppStore.entitlements` (+ `AppStoreHelper.entitlements`), store profile |
 | Feedback, analytics | Screenshot on by default | Screenshot off, feedback needs a session, ad consent denied |
 

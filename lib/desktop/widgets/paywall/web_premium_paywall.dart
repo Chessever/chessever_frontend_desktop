@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -94,7 +96,8 @@ class WebPremiumPaywall extends StatelessWidget {
     final benefits = _benefits;
     final checks =
         [
-          'No ads',
+          // The store edition has none to remove.
+          if (kIsWeb || !isMacAppStore) 'No ads',
           for (final (benefit, label) in const [
             (PremiumBenefit.favorites, 'Unlimited favorites'),
             (PremiumBenefit.events, 'Every finished event'),

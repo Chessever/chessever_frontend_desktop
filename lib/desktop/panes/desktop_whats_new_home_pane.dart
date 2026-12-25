@@ -214,7 +214,10 @@ class _PowerTipsList extends StatelessWidget {
     // A browser tab cannot be dragged out into its own window.
     final tips = [
       for (final tip in _tips)
-        if (!kIsWeb || tip.shortcut != 'Drag tab') tip,
+        if ((!kIsWeb || tip.shortcut != 'Drag tab') &&
+            // The store edition explains only itself, not the phone browser.
+            (kIsWeb || !isMacAppStore || !tip.shortcut.startsWith('Phone ')))
+          tip,
     ];
     return Column(
       children: [
