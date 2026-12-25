@@ -46,6 +46,10 @@ void main() {
       '1. Bundesliga Austria 2026/2027': 'austrian-bundesliga',
       'European Chess Club Cup 2026 — Open and Women': 'european-club-cup',
       '25th European Women\'s Chess Championship 2026': 'european-women',
+      'FIDE World Senior Chess Championships 2026': 'world-senior',
+      'European Team Chess Championship 2025': 'european-team',
+      'XVII Campeonato Continental Femenino de Ajedrez de Las Américas 2026':
+          'american-continental-women',
     };
     for (final MapEntry(key: name, value: rule) in events.entries) {
       expect(index.eventFor([name])?.id, rule, reason: name);
@@ -78,7 +82,6 @@ void main() {
       '2. Bundesliga Nord',
       'Freestyle Friday Finals',
       '5th IPCA European Individual Chess Championship 2025',
-      'European Team Chess Championship 2025',
       'Aeroflot Open 2026 (Legends)',
       'Campeonato de España 2026',
       '2026 U.S. Junior Championships',
@@ -184,6 +187,33 @@ void main() {
     // Who won before our broadcasts is unknown, so no title is counted.
     expect(shown.editions.first.winners.single.titles, isNull);
     expect(shown.record, isNull);
+  });
+
+  test("last year's event played in January shows its own winner", () {
+    final event =
+        PastWinnersIndex.parse('''
+{"events":[{"id":"x","file":"x.json","names":["club open"],
+"tabs":[["x",null,null]]}]}''').eventFor(['Club Open 2025'])!;
+    final file = PastWinners.parse('''
+{"players":{},"series":{"x":{"name":"Club Open","editions":[
+{"year":2026,"end":"2026-01-09","winners":[{"name":"January"}]},
+{"year":2025,"winners":[{"name":"Older"}]},
+{"year":2024,"winners":[{"name":"Before"}]},
+{"year":2023,"winners":[{"name":"Before"}]}]}}}''');
+    String newest(DateTime until, {bool finished = true}) =>
+        file
+            .forEvent(event, year: 2025, finished: finished, until: until)!
+            .tabs
+            .single
+            .editions
+            .first
+            .winners
+            .single
+            .name;
+    expect(newest(DateTime.utc(2026, 1, 9, 15)), 'January');
+    expect(newest(DateTime.utc(2026, 1, 9, 15), finished: false), 'Before');
+    // Played in December: next January's winner stays out.
+    expect(newest(DateTime.utc(2025, 12, 28, 15)), 'Older');
   });
 
   test('World Rapid & Blitz keeps its four titles apart', () {

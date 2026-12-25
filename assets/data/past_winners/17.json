@@ -333,6 +333,15 @@
 {"year":2001,"city":"Warsaw","winners":[{"name":"Almira Skripchenko","fed":"MDA"}],"runnerUp":"Ekaterina Kovalevskaya","note":"Ekaterina Kovalevskaya and five others had the same points, Skripchenko won on tie-break"},
 {"year":2000,"city":"Batumi","winners":[{"name":"Natalia Zhukova","fed":"UKR"}],"runnerUp":"Ekaterina Kovalevskaya","note":"Knockout, Zhukova beat Kovalevskaya in the final"}
 ]},
+"wgpseries":{"name":"Women's Grand Prix, series winners","editions":[
+{"year":2024,"winners":[{"name":"Zhu Jiner","fed":"CHN"}],"note":"Series 2024-2025"},
+{"year":2022,"winners":[{"name":"Kateryna Lagno","fed":"RUS"}],"note":"Series 2022-2023"},
+{"year":2019,"winners":[{"name":"Aleksandra Goryachkina","fed":"RUS"}],"note":"Series 2019-2021"},
+{"year":2015,"winners":[{"name":"Ju Wenjun","fed":"CHN"}],"note":"Series 2015-2016"},
+{"year":2013,"winners":[{"name":"Hou Yifan","fed":"CHN"}],"note":"Series 2013-2014"},
+{"year":2011,"winners":[{"name":"Hou Yifan","fed":"CHN"}],"note":"Series 2011-2012"},
+{"year":2009,"winners":[{"name":"Hou Yifan","fed":"CHN"}],"note":"Series 2009-2011"}
+]},
 "wscc":{"name":"Women's Speed Chess Championship","editions":[
 {"year":2026,"winners":[{"name":"Alice Lee","fed":"USA"}],"runnerUp":"Hou Yifan","score":"11½-9½"},
 {"year":2025,"winners":[{"name":"Ju Wenjun","fed":"CHN"}],"runnerUp":"Hou Yifan","score":"11½-9½"},
@@ -351,6 +360,7 @@
 "Alberto David":{"profile":"David, Alberto","title":"GM","fide":4000013,"photo":"fide"},
 "Alberto Mario Giustolisi":{},
 "Aleksandar Inđić":{"profile":"Indjic, Aleksandar","title":"GM","fide":911925,"photo":"fide"},
+"Aleksandra Goryachkina":{"profile":"Goryachkina, Aleksandra","title":"GM","fide":4147103,"photo":"fide"},
 "Alessandra Riegler":{},
 "Alessia Santeramo":{"profile":"Santeramo, Alessia Carmen","title":"WFM","fide":850810,"photo":"fide"},
 "Alessio Valsecchi":{"profile":"Valsecchi, Alessio","title":"GM","fide":818860},
@@ -522,5 +532,6 @@
 "Wilhelm Steinitz":{},
 "Zdenko Kožul":{"profile":"Kozul, Zdenko","title":"GM","fide":14502879,"photo":"fide"},
 "Zhandos Agmanov":{"profile":"Agmanov, Zhandos","title":"GM","fide":13708309,"photo":"fide"},
+"Zhu Jiner":{"profile":"Zhu, Jiner","title":"GM","fide":8608059,"photo":"fide"},
 "Zurab Azmaiparashvili":{"profile":"Azmaiparashvili, Zurab","title":"GM","fide":13601326,"photo":"fide"}
 }}

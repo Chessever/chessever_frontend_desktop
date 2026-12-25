@@ -50,7 +50,7 @@
 {"year":2022,"city":"Ciutadella de Menorca","winners":[{"name":"Gukesh Dommaraju","fed":"IND"}],"runnerUp":"Aryan Chopra"}
 ]},
 "ownkazchess":{"name":"KazChess Masters","own":true,"editions":[
-{"year":2026,"end":"2026-03-29","winners":[{"name":"V Pranav","fed":"IND"}]},
+{"year":2026,"end":"2026-03-29","winners":[{"name":"Pranav V","fed":"IND"}]},
 {"year":2025,"end":"2025-11-29","winners":[{"name":"Alexey Sarana","fed":"SRB"}]}
 ]},
 "ownlanucia":{"name":"Magistral La Nucía","own":true,"editions":[
@@ -108,8 +108,8 @@
 "Lelys Stanley Martinez Duany":{"profile":"Martinez Duany, Lelys Stanley","title":"GM","fide":3504727,"photo":"fide"},
 "Maxime Vachier-Lagrave":{"profile":"Vachier-Lagrave, Maxime","title":"GM","fide":623539,"photo":"fide"},
 "Praggnanandhaa Rameshbabu":{"profile":"Praggnanandhaa R","title":"GM","fide":25059530,"photo":"fide"},
+"Pranav V":{"profile":"Pranav, V","title":"GM","fide":25060783,"photo":"fide"},
 "Shakhriyar Mamedyarov":{"profile":"Mamedyarov, Shakhriyar","title":"GM","fide":13401319,"photo":"fide"},
-"V Pranav":{"profile":"Pranav, V","title":"GM","fide":25060783,"photo":"fide"},
 "Vasyl Ivanchuk":{"profile":"Ivanchuk, Vasyl","title":"GM","fide":14100010,"photo":"fide"},
 "Vincent Keymer":{"profile":"Keymer, Vincent","title":"GM","fide":12940690,"photo":"fide"}
 }}

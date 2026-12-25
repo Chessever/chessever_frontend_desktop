@@ -140,8 +140,13 @@ class PastWinners {
         return day.isBefore(DateTime.utc(last.year, last.month, last.day)) ||
             finished && !day.isAfter(last);
       }
-      if (row['year'] != year) return (row['year'] as int) < year;
+      if ((row['year'] as int) < year) return true;
       final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
+      // An event named after last year and played in January: its own winner
+      // can stand under the year it was played in.
+      if (row['year'] != year) {
+        return finished && end != null && until != null && !end.isAfter(until);
+      }
       if (end == null) return finished;
       if (until != null && end.isAfter(until.add(const Duration(days: 1)))) {
         return false;
