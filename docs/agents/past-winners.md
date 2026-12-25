@@ -27,3 +27,5 @@ A rule in `events.json` must match the whole name, without year and edition numb
 - Winners that sources disagree about are left out.
 - World Championship matches carry no title count: a defended title is not a new one, and from 1993 to 2006 there were two champions.
 - A flag is the player's federation at the time, from FIDE's rating lists.
+
+Series done, open and left out: `docs/agents/past-winners-rounds.md`. Read it before collecting a new one.
