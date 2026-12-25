@@ -354,6 +354,29 @@ void main() {
     );
   });
 
+  test('Current shows pins once, newest first, ahead of live events', () {
+    final now = DateTime.utc(2026, 12, 25);
+    EventCardData card(String title, String state, {int? pinDay}) =>
+        EventCardData({
+          'title': title,
+          'slug': title,
+          'state': state,
+          if (pinDay != null)
+            'pinnedAt': DateTime.utc(2026, 12, pinDay).toIso8601String(),
+        });
+    final groups = currentEventGroups([
+      card('live', 'live'),
+      card('older', 'live', pinDay: 24),
+      card('World Rapid & Blitz', 'current', pinDay: 25),
+    ], now);
+    expect(groups.keys, ['Pinned', 'Live now']);
+    expect(groups['Pinned']!.map((c) => c.title), [
+      'World Rapid & Blitz',
+      'older',
+    ]);
+    expect(groups['Live now']!.single.title, 'live');
+  });
+
   test('round buckets use local midnight and include the entire next day', () {
     final now = DateTime(2026, 12, 31, 22);
     EventCardData event(String title, DateTime? next, {bool live = false}) =>
