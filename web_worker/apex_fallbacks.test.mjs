@@ -54,6 +54,16 @@ test('a cold Events API read that throws answers a retryable JSON 503', async ()
     { error: 'Events are temporarily unavailable', retryable: true });
 });
 
+test('the globe is switched off inside the Events list, and only there', async () => {
+  const list = 'https://chessever.com/api/events/directory?status=current';
+  const env = apexEnv(() => Response.json({ view: 'timeline', groups: [] }));
+  const read = async (url) => (await worker.fetch(new Request(url), env, ctx)).json();
+  assert.deepEqual(await read(list), { view: 'timeline', groups: [] });
+  env.EVENTS_GLOBE = 'off';
+  assert.deepEqual(await read(list), { globe: false, view: 'timeline', groups: [] });
+  assert.deepEqual(await read(DETAIL), { view: 'timeline', groups: [] });
+});
+
 test('a working Events API read is relayed unchanged', async () => {
   const env = apexEnv(() => Response.json({ ok: 1 }, {
     headers: { 'X-ChessEver-Event-Edge-TTL': '600' },

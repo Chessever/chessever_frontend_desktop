@@ -248,17 +248,27 @@ class DesktopEventsPane extends HookConsumerWidget {
       );
     }
 
-    final globe =
+    final globeOn =
         eventGlobeSupported &&
         !selection.leaderboard &&
         ref.watch(
-          eventGlobeByTabProvider.select((tabs) => tabs.contains(tabId)),
+          eventDirectoryPageProvider(
+            selection,
+          ).select((page) => page.valueOrNull?.globe ?? true),
         );
-    void toggleGlobe() => ref
-        .read(eventGlobeByTabProvider.notifier)
-        .update(
-          (tabs) => globe ? ({...tabs}..remove(tabId)) : {...tabs, tabId},
+    final globe =
+        globeOn &&
+        ref.watch(
+          eventGlobeByTabProvider.select((tabs) => tabs[tabId] ?? false),
         );
+    void toggleGlobe() {
+      // A page of its own for Back, like opening an event.
+      ref.read(desktopWebPushNextLocationProvider.notifier).state = kIsWeb;
+      ref
+          .read(eventGlobeByTabProvider.notifier)
+          .update((tabs) => {...tabs, tabId: !globe});
+    }
+
     final categories = _DirectoryCategories(
       selection: selection,
       compact: compact,
@@ -267,8 +277,7 @@ class DesktopEventsPane extends HookConsumerWidget {
       onMonth: selectMonth,
       onSeries: selectSeries,
       globe: globe,
-      onGlobe:
-          eventGlobeSupported && !selection.leaderboard ? toggleGlobe : null,
+      onGlobe: globeOn ? toggleGlobe : null,
     );
     final body =
         globe
@@ -351,7 +360,7 @@ class DesktopEventsPane extends HookConsumerWidget {
       ),
       liveFirst(),
       periodTabs(),
-      if (eventGlobeSupported)
+      if (globeOn)
         DesktopSegmentIconButton(
           key: const ValueKey('event-globe'),
           icon: FIcons.globe,
@@ -359,7 +368,7 @@ class DesktopEventsPane extends HookConsumerWidget {
           selected: globe,
           toggle: true,
           height: PageGrid.controlHeight,
-          onPress: selection.leaderboard ? null : toggleGlobe,
+          onPress: toggleGlobe,
         ),
       if (chesscom)
         _SeriesFilter(

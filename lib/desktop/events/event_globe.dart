@@ -13,14 +13,8 @@ import 'package:chessever/desktop/state/live_event_ids.dart';
 import 'package:chessever/desktop/widgets/board_3d/board_3d_frame.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-/// The one switch: false hides the globe's button everywhere.
-const _eventGlobeOn = bool.fromEnvironment('EVENT_GLOBE', defaultValue: true);
-
 bool get eventGlobeSupported =>
-    _eventGlobeOn && board3DFrameSupported && (kIsWeb || !isMacAppStore);
-
-/// Which Events tabs show the globe in place of their list.
-final eventGlobeByTabProvider = StateProvider<Set<String>>((ref) => const {});
+    board3DFrameSupported && (kIsWeb || !isMacAppStore);
 
 /// The place texts of events by their group id. Most cards carry none, and
 /// their tours do, so opening the globe reads that one column for them.
@@ -68,8 +62,20 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
   ({String name, Set<String> ids})? _place;
   bool _failed = false;
 
+  // A page that cannot load says nothing at all.
+  late final Timer _patience = Timer(const Duration(seconds: 15), () {
+    if (mounted) setState(() => _failed = true);
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _patience;
+  }
+
   @override
   void dispose() {
+    _patience.cancel();
     unawaited(_commands.close());
     super.dispose();
   }
@@ -80,6 +86,8 @@ class _EventGlobeState extends ConsumerState<EventGlobe> {
     if (!mounted) return;
     final message = jsonDecode(text) as Map<String, dynamic>;
     switch (message['type']) {
+      case 'ready':
+        _patience.cancel();
       case 'place':
         setState(
           () =>

@@ -403,6 +403,11 @@ EventLocation standingsPanel(EventLocation location) => (
 
 final eventDirectoryByTabProvider =
     StateProvider<Map<String, EventDirectorySelection>>((_) => const {});
+
+/// The Events tabs that show their list on the globe (`view=globe`).
+final eventGlobeByTabProvider = StateProvider<Map<String, bool>>(
+  (_) => const {},
+);
 final eventLocationByTabProvider = StateProvider<Map<String, EventLocation>>(
   (_) => const {},
 );
@@ -688,9 +693,14 @@ class EventDirectoryPage {
               EventCardData(card, timelineRenderedAt: timelineRenderedAt),
           ],
       },
-      nextPage = json['nextPage'] as int?;
+      nextPage = json['nextPage'] as int?,
+      globe = json['globe'] != false;
 
   final Map<String, List<EventCardData>> groups;
+
+  /// The globe's off switch: the site's Worker says so in the list itself, so
+  /// it needs no build and no request of its own (docs/agents/web.md).
+  final bool globe;
   final int? nextPage;
   final int? timelineRenderedAt;
 

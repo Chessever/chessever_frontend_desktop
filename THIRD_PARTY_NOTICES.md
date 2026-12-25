@@ -90,6 +90,14 @@ Flag, font, and image assets retained from the upstream Chessever app remain
 under their original licenses. Where an asset's license requires attribution,
 the attribution travels with the asset directory.
 
+### Map data of the Events globe
+
+`assets/events_globe/`: town names and positions are derived from GeoNames;
+coasts, lakes, rivers and borders are simplified from Natural Earth.
+
+- **GeoNames:** Creative Commons Attribution 4.0, https://www.geonames.org
+- **Natural Earth:** public domain, https://www.naturalearthdata.com
+
 ### Instrument Serif
 
 `assets/site_pages/InstrumentSerif-Regular.ttf` and
