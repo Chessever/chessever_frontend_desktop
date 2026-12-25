@@ -380,6 +380,26 @@ if html.count(board_marker) != 1:
 index.write_text(html.replace(board_marker,
                               f'<meta name="chessever-board-3d-root" content="{board_root}">'))
 
+# 8. The Events globe: its own files, fetched only when somebody opens it.
+globe_source = Path('assets/events_globe')
+globe_files = sorted(p for p in globe_source.iterdir()
+                     if p.is_file() and not p.name.startswith('.'))
+globe_hash = hashlib.sha256(b''.join(
+    p.name.encode() + b'\0' + hashlib.sha256(p.read_bytes()).digest()
+    for p in globe_files)).hexdigest()[:16]
+globe_root = f'events-globe/{globe_hash}/'
+(web / globe_root).mkdir(parents=True)
+for path in globe_files:
+    shutil.copy(path, web / globe_root / path.name)
+if (web / 'assets' / 'assets' / 'events_globe').exists():
+    raise SystemExit('The Events globe must stay out of the web asset list')
+globe_marker = '<!-- events-globe-root -->'
+html = index.read_text()
+if html.count(globe_marker) != 1:
+    raise SystemExit(f'{index} must contain {globe_marker} exactly once')
+index.write_text(html.replace(globe_marker,
+                              f'<meta name="chessever-events-globe-root" content="{globe_root}index.html">'))
+
 # Never install monthly history data on visits to unrelated pages.
 drop_entries(lambda url: url.startswith('rankings-history/'))
 precache['entries'].sort(key=lambda e: e['url'])
