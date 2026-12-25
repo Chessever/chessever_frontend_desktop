@@ -47,13 +47,14 @@
 {"year":1953,"city":"Zurich","winners":[{"name":"Vasily Smyslov","fed":"RUS"}]},
 {"year":1950,"city":"Budapest","winners":[{"name":"David Bronstein","fed":"RUS"}],"note":"Tied with Isaac Boleslavsky; Bronstein won the play-off in Moscow"}
 ]},
-"charlotte":{"name":"Charlotte Open","partial":true,"editions":[
+"charlotte":{"name":"Charlotte Open","editions":[
 {"year":2026,"city":"Charlotte","winners":[{"name":"Awonder Liang","fed":"USA"}],"end":"2026-01-19"},
+{"year":2025,"city":"Charlotte","winners":[{"name":"David Brodsky","fed":"USA"}]},
 {"year":2024,"city":"Charlotte","winners":[{"name":"David Brodsky","fed":"USA"}]},
 {"year":2023,"city":"Charlotte","winners":[{"name":"Olexandr Bortnyk","fed":"UKR"},{"name":"Razvan Preotu","fed":"CAN"}],"note":"Shared on points, the organiser lists both as champions; Olexandr Bortnyk had the better tie-break"},
 {"year":2021,"city":"Charlotte","winners":[{"name":"Cemil Can Ali Marandi","fed":"TUR"},{"name":"Christopher Yoo","fed":"USA"},{"name":"Titas Stremavičius","fed":"LTU"},{"name":"Tanguy Ringoir","fed":"BEL"},{"name":"Akshat Chandra","fed":"USA"},{"name":"Robby Kevlishvili","fed":"NED"}],"note":"Shared on points"},
 {"year":2020,"city":"Charlotte","winners":[{"name":"Brandon Jacobson","fed":"USA"}]},
-{"year":2018,"city":"Charlotte","winners":[{"name":"Elshan Moradiabadi","fed":"IRI"}]}
+{"year":2018,"city":"Charlotte","winners":[{"name":"Elshan Moradiabadi","fed":"USA"}]}
 ]},
 "fncl":{"name":"Four Nations Chess League (4NCL)","editions":[
 {"year":2025,"teams":[{"name":"Wood Green","fed":"ENG"}],"label":"2025/26"},

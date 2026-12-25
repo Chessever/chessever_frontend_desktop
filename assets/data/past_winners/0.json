@@ -45,7 +45,7 @@
 {"year":2015,"winners":[{"name":"Susanna Gaboyan","fed":"ARM"}]},
 {"year":2014,"winners":[{"name":"Shushanna Sargsyan","fed":"ARM"}],"note":"Maria Gevorgyan and Siranush Ghukasyan had the same points, Shushanna Sargsyan won on tie-break"},
 {"year":2013,"winners":[{"name":"Anna Hairapetian","fed":"ARM"}]},
-{"year":2012,"city":"Yerevan","winners":[{"name":"Maria Kursova","fed":"RUS"}]},
+{"year":2012,"city":"Yerevan","winners":[{"name":"Maria Kursova","fed":"ARM"}]},
 {"year":2011,"city":"Yerevan","winners":[{"name":"Siranush Andriasian","fed":"ARM"}]},
 {"year":2010,"city":"Yerevan","winners":[{"name":"Anahit Kharatyan","fed":"ARM"}]},
 {"year":2008,"city":"Yerevan","winners":[{"name":"Lilit Galojan","fed":"ARM"}],"note":"Siranush Andriasian had the same points, Lilit Galojan won on tie-break"},
@@ -132,7 +132,7 @@
 "esp":{"name":"Spanish Championship","editions":[
 {"year":2026,"city":"Linares","winners":[{"name":"Alan Pichot","fed":"ESP"}],"runnerUp":"Daniil Yuffa","end":"2026-08-25"},
 {"year":2025,"city":"Marbella","winners":[{"name":"David Antón Guijarro","fed":"ESP"}]},
-{"year":2024,"city":"Marbella","winners":[{"name":"Daniil Yuffa","fed":"RUS"}]},
+{"year":2024,"city":"Marbella","winners":[{"name":"Daniil Yuffa","fed":"ESP"}]},
 {"year":2023,"city":"Marbella","winners":[{"name":"Eduardo Iturrizaga","fed":"ESP"}],"runnerUp":"Alan Pichot","note":"Alan Pichot and Maksim Chigaev had the same points, Eduardo Iturrizaga won on tie-break"},
 {"year":2022,"city":"Linares","winners":[{"name":"Eduardo Iturrizaga","fed":"ESP"}]},
 {"year":2021,"city":"Linares","winners":[{"name":"Eduardo Iturrizaga","fed":"ESP"}]},
@@ -153,7 +153,7 @@
 {"year":2006,"city":"León","winners":[{"name":"Francisco Vallejo Pons","fed":"ESP"}],"runnerUp":"Salvador del Río de Angelis","note":"Won a final against Salvador del Río de Angelis 1.5-0.5"},
 {"year":2005,"city":"Lorca","winners":[{"name":"Miguel Illescas","fed":"ESP"}]},
 {"year":2004,"city":"Sevilla","winners":[{"name":"Miguel Illescas","fed":"ESP"}],"note":"The title was decided in matches; Jesús Barón won the separate open event"},
-{"year":2003,"city":"Burgos","winners":[{"name":"Oscar de la Riva Aguado","fed":"ESP"}],"runnerUp":"Miguel Illescas","note":"Won the final against Miguel Illescas 3-2; Manuel Pérez won the separate open event"},
+{"year":2003,"city":"Burgos","winners":[{"name":"Oscar de la Riva Aguado","fed":"AND"}],"runnerUp":"Miguel Illescas","note":"Won the final against Miguel Illescas 3-2; Manuel Pérez won the separate open event"},
 {"year":2002,"city":"Ayamonte","winners":[{"name":"Alexei Shirov","fed":"ESP"}],"runnerUp":"Francisco Vallejo Pons","note":"Won the final against Francisco Vallejo Pons 2-0; Juan Mario Gómez won the separate open event"},
 {"year":2001,"city":"Manacor","winners":[{"name":"Miguel Illescas","fed":"ESP"}],"runnerUp":"Lluís Comas Fabregó","note":"Won a play-off game against Lluís Comas Fabregó; José Luis Fernández won the separate open event"},
 {"year":2000,"city":"Manresa","winners":[{"name":"Ángel Martín González","fed":"ESP"}],"note":"Eight players had the same points, Ángel Martín González won on tie-break"},
@@ -300,7 +300,7 @@
 {"year":2020,"city":"Marianske Lazne","winners":[{"name":"Luis Ernesto Quesada Perez","fed":"CUB"}],"runnerUp":"Andrei Kovalev"},
 {"year":2018,"city":"Marianske Lazne","winners":[{"name":"Ilya Chekletsov","fed":"RUS"}],"runnerUp":"Konstantin Chernyshov","note":"Group A1. Konstantin Chernyshov had the same points, Ilya Chekletsov won on tie-break. Jiri Stocek won the second grandmaster group"},
 {"year":2016,"city":"Marianske Lazne","winners":[{"name":"Dmitry Kononenko","fed":"UKR"}],"runnerUp":"Ori Kobo"},
-{"year":2013,"city":"Marianske Lazne","winners":[{"name":"Arseny Kargin","fed":"FID"}],"runnerUp":"Sergei Matsenko","note":"Sergei Matsenko had the same points, Arseny Kargin won on tie-break"}
+{"year":2013,"city":"Marianske Lazne","winners":[{"name":"Arseny Kargin","fed":"RUS"}],"runnerUp":"Sergei Matsenko","note":"Sergei Matsenko had the same points, Arseny Kargin won on tie-break"}
 ]},
 "owncharbel":{"name":"Saint Charbel Chess Cup","own":true,"editions":[
 {"year":2026,"end":"2026-09-09","winners":[{"name":"Maksym Dubnevych","fed":"UKR"}]},
@@ -312,13 +312,13 @@
 ]},
 "sui":{"name":"Swiss Championship","editions":[
 {"year":2026,"city":"Grächen","winners":[{"name":"Teimur Toktomushev","fed":"SUI"}],"note":"Won after a play-off","end":"2026-07-19"},
-{"year":2025,"city":"Disentis","winners":[{"name":"Sebastian Bogner","fed":"GER"}]},
-{"year":2024,"city":"Flims","winners":[{"name":"Sebastian Bogner","fed":"GER"}],"runnerUp":"Theo Stijve","note":"Won a play-off against Theo Stijve 2-0"},
+{"year":2025,"city":"Disentis","winners":[{"name":"Sebastian Bogner","fed":"SUI"}]},
+{"year":2024,"city":"Flims","winners":[{"name":"Sebastian Bogner","fed":"SUI"}],"runnerUp":"Theo Stijve","note":"Won a play-off against Theo Stijve 2-0"},
 {"year":2023,"city":"Leukerbad","winners":[{"name":"Fabian Bänziger","fed":"SUI"}],"runnerUp":"Joe Gallagher","note":"Joe Gallagher had the same points; both play-off games were drawn and Fabian Bänziger won on tie-break"},
 {"year":2022,"city":"Samnaun","winners":[{"name":"Fabian Bänziger","fed":"SUI"}]},
 {"year":2021,"city":"Flims","winners":[{"name":"Joe Gallagher","fed":"SUI"}]},
 {"year":2019,"city":"Leukerbad","winners":[{"name":"Noel Studer","fed":"SUI"}]},
-{"year":2018,"city":"Lenzerheide","winners":[{"name":"Sebastian Bogner","fed":"GER"}]},
+{"year":2018,"city":"Lenzerheide","winners":[{"name":"Sebastian Bogner","fed":"SUI"}]},
 {"year":2017,"city":"Grächen","winners":[{"name":"Yannick Pelletier","fed":"SUI"}]},
 {"year":2016,"city":"Flims","winners":[{"name":"Noel Studer","fed":"SUI"}],"runnerUp":"Sebastian Bogner","note":"Sebastian Bogner had the same points, Noel Studer won on tie-break"},
 {"year":2015,"city":"Leukerbad","winners":[{"name":"Vadim Milov","fed":"SUI"}]},

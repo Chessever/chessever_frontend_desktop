@@ -134,8 +134,8 @@
 "den":{"name":"Danish Championship","partial":true,"editions":[
 {"year":2026,"city":"Svendborg","winners":[{"name":"Bjørn Møller Ochsner","fed":"DEN"}],"runnerUp":"Filip Boe Olsen","note":"Won after a play-off"},
 {"year":2025,"city":"Svendborg","winners":[{"name":"Jesper Søndergaard Thybo","fed":"DEN"}]},
-{"year":2024,"city":"Svendborg","winners":[{"name":"Boris Chatalbashev","fed":"BUL"}]},
-{"year":2023,"city":"Svendborg","winners":[{"name":"Boris Chatalbashev","fed":"BUL"}]},
+{"year":2024,"city":"Svendborg","winners":[{"name":"Boris Chatalbashev","fed":"DEN"}]},
+{"year":2023,"city":"Svendborg","winners":[{"name":"Boris Chatalbashev","fed":"DEN"}]},
 {"year":2022,"city":"Svendborg","winners":[{"name":"Martin Haubro","fed":"DEN"}],"runnerUp":"Jesper Søndergaard Thybo"},
 {"year":2021,"city":"Svendborg","winners":[{"name":"Allan Stig Rasmussen","fed":"DEN"}]},
 {"year":2020,"city":"Svendborg","winners":[{"name":"Mads Andersen","fed":"DEN"}]},
