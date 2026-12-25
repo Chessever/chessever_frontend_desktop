@@ -28,8 +28,8 @@ TextStyle signInProviderTitleStyle(double height) => TextStyle(
 
 /// The white surface of the Sign in with Apple and Google buttons.
 ///
-/// [SignInWithAppleButton] defines it (Apple's white style for dark
-/// backgrounds); [SignInWithGoogleButton] draws the same one, so the two
+/// [SignInWithAppleButton] defines it (Apple's white style on dark
+/// backgrounds and its white style with an outline on light ones); [SignInWithGoogleButton] draws the same one, so the two
 /// buttons always match: white fill, the provider's mark in a leading slot
 /// [markWidth] wide and as tall as the button, the title after it with 8% of
 /// the width clear on its trailing side (centred in that room when the
@@ -146,16 +146,20 @@ class _SignInProviderSurfaceState extends State<SignInProviderSurface> {
                       ),
                   ],
                 ),
-                foregroundDecoration:
-                    _focused
-                        ? BoxDecoration(
-                          borderRadius: radius,
-                          border: Border.all(
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: radius,
+                  border:
+                      _focused
+                          ? Border.all(
                             color: context.chessColors.accent,
                             width: 2,
-                          ),
-                        )
-                        : null,
+                          )
+                          // Apple's outline for light backgrounds, where the
+                          // white fill alone has no edge.
+                          : context.chessColors.isLight
+                          ? Border.all(color: Colors.black)
+                          : null,
+                ),
                 child: ClipRRect(
                   borderRadius: radius,
                   child: LayoutBuilder(

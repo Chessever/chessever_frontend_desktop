@@ -377,4 +377,33 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     },
   );
+
+  testWidgets('what Premium includes shows even without Apple’s prices', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: MacAppStorePlans()),
+          ),
+        ),
+      ),
+    );
+    // Nobody is signed in here, so the store answers with an error.
+    await tester.pumpAndSettle();
+    expect(find.text('Retry loading prices'), findsOneWidget);
+    expect(find.textContaining('monthly or annual'), findsOneWidget);
+    for (final benefit in kPremiumPlanBenefits) {
+      expect(find.text(benefit), findsOneWidget);
+    }
+  });
 }
