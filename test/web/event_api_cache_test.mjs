@@ -221,6 +221,39 @@ test('the head is stored only when complete and refreshed in the background', as
   assert.equal([...cache.entries.keys()].some(key => key.includes('/events/gone')), false);
 });
 
+test('a crawler reads an edited event at once, while a browser keeps the fast stored head', async () => {
+  const cache = new MemoryCache();
+  const source = new URL('https://chessever.com/events/calendar~fide-13798/about');
+  let copy = 'The festival includes two opens';
+  let status = 200;
+  const load = async () => status === 200 ? { head: `<meta name="description" content="${copy}">`, schema: [], markup: '' }
+    : status === 404 ? { head: '<title>ChessEver</title>', missing: true, gone: true } : { markup: '' };
+  const read = (current) => {
+    const ctx = context();
+    return cachedEventHead(source, load, ctx, cache, current ? undefined : { head: 'fallback' }, current)
+      .then(async result => { await ctx.settle(); return result.head; });
+  };
+  await read(true);
+  copy = 'Zeng Chongsheng won Classic Open A';
+  // Still fresh: neither asks the website again.
+  assert.match(await read(true), /festival includes/);
+  cache.age(3600);
+  assert.match(await read(true), /Zeng Chongsheng won/);
+
+  copy = 'Edited again';
+  cache.age(3600);
+  assert.match(await read(false), /Zeng Chongsheng won/);
+  assert.match(await read(false), /Edited again/);
+
+  // An outage keeps the last good head. A withdrawn event does not.
+  cache.age(3600);
+  status = 503;
+  assert.match(await read(true), /Edited again/);
+  status = 404;
+  assert.equal(await read(true), '<title>ChessEver</title>');
+  assert.equal(cache.entries.size, 0);
+});
+
 test('a browser Events document names its first read, and the page starts it before Flutter', async () => {
   const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
   const env = {

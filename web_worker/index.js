@@ -401,7 +401,7 @@ async function serveAppDocument(request, url, env, ctx) {
       : cachedPageHead('player', new URL(player.canonical),
         () => loadPlayerDocument(env.RANKINGS_SITE, player, true), ctx, globalThis.caches?.default, playerHead))
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
-      globalThis.caches?.default, browserHead)
+      globalThis.caches?.default, browserHead, crawler && event.endpoint.searchParams.has('slug'))
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)

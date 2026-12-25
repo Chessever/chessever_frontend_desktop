@@ -779,6 +779,10 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
         assert.ok(head.includes('property="og:title" content="' + title + '"'));
         assert.ok(head.includes('name="twitter:title" content="' + title + '"'));
         assert.equal(head.match(/name="description"/g).length, 1);
+        // About is the event page itself. It keeps the approved description everywhere.
+        for (const key of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
+          assert.equal(head.includes(key + ' content="Istanbul &quot;2026&quot; $&amp; &lt;script&gt;"'), tab === 'about', tab + key);
+        }
       } else {
         assert.ok(head.includes('<title>Rapid &amp; Blitz | ChessEver</title>'));
         assert.ok(head.includes('Istanbul &quot;2026&quot; $&amp; &lt;script&gt;'));

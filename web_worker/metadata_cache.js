@@ -72,8 +72,10 @@ function refresh(key, load, cache, lifetime, kind) {
 
 // A browser's Events document has no use for a head it must wait for: with
 // `fallback`, a cold entry answers with it at once and fills in behind.
-export function cachedEventHead(source, load, ctx, cache = globalThis.caches?.default, fallback) {
-  return cachedPageHead('event', source, load, ctx, cache, fallback);
+// `current` is for a crawler, which indexes what it is given and may not be
+// back for weeks: past FRESH_SECONDS it waits for the replacement.
+export function cachedEventHead(source, load, ctx, cache = globalThis.caches?.default, fallback, current) {
+  return cachedPageHead('event', source, load, ctx, cache, fallback, current);
 }
 
 /** The head of a Watch page: Streams, About, Creators and its languages. */
@@ -86,7 +88,7 @@ export function isAppEventsHeadPath(pathname) {
   return /^\/app\/events(?:\/(?:current|past|upcoming))?$/.test(pathname);
 }
 
-export async function cachedPageHead(kind, source, load, ctx, cache = globalThis.caches?.default, fallback) {
+export async function cachedPageHead(kind, source, load, ctx, cache = globalThis.caches?.default, fallback, current = false) {
   const key = `${KEY_PREFIXES[kind]}${source.pathname}${source.search}`;
   const country = kind === 'country';
   const lifetime = country ? COUNTRY_SECONDS : FRESH_SECONDS + STALE_SECONDS;
@@ -112,7 +114,13 @@ export async function cachedPageHead(kind, source, load, ctx, cache = globalThis
     return fallback;
   }
   if (!country && stored.age >= FRESH_SECONDS) {
-    ctx?.waitUntil?.(refresh(key, load, cache, lifetime, kind).catch(() => null));
+    const update = refresh(key, load, cache, lifetime, kind).catch(() => null);
+    ctx?.waitUntil?.(update);
+    if (current) {
+      const result = await update;
+      // A failed read keeps the stored head, as it does for a browser.
+      if (result?.gone || storable(result, kind)) return result;
+    }
   }
   return stored.value;
 }
