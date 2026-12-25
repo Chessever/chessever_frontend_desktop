@@ -120,6 +120,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 
 LiveGamesBatchKey _desktopForYouLiveBatchKey({
   required String eventId,
@@ -314,7 +315,7 @@ class TournamentsPane extends HookConsumerWidget {
         return;
       }
       ref.read(filterPopupProvider.notifier).setState(selectedFilterState);
-      showFDialog<void>(
+      showDesktopFDialog<void>(
         context: context,
         builder:
             (dialogContext, _, animation) => _DesktopEventFilterDialog(
@@ -438,7 +439,7 @@ class TournamentsPane extends HookConsumerWidget {
 
     void openExplore() {
       if (readOnlyPresentation) return;
-      showFDialog<void>(
+      showDesktopFDialog<void>(
         context: context,
         builder:
             (dialogContext, _, animation) => _CompactEventsExploreDialog(
@@ -744,7 +745,7 @@ class TournamentsPane extends HookConsumerWidget {
                 ),
               ));
       void openTodayOptions() {
-        showFDialog<void>(
+        showDesktopFDialog<void>(
           context: context,
           builder:
               (_, _, animation) => _CompactEventsExploreDialog(

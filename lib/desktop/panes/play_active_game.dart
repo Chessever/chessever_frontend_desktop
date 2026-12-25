@@ -77,6 +77,7 @@ import 'package:chessever/desktop/widgets/board_resize_handle.dart';
 import 'package:chessever/desktop/widgets/chessconnect_slot.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_user_profile_button.dart';
 import 'package:chessever/desktop/widgets/move_navigation_bar.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
@@ -3411,7 +3412,7 @@ Future<void> _confirmPlayAction(
   required String body,
   required VoidCallback onConfirm,
 }) async {
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(

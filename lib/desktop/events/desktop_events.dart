@@ -639,11 +639,16 @@ Map<String, List<EventCardData>> currentEventGroups(
   final local = now.toLocal();
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
   final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
+  final pinned = <EventCardData>[];
   final live = <EventCardData>[];
   final today = <EventCardData>[];
   final nextDay = <EventCardData>[];
   final rest = <EventCardData>[];
   for (final card in cards) {
+    if (card.pinnedAt != null) {
+      pinned.add(card);
+      continue;
+    }
     if (card.isLiveAmong(liveEventIds)) {
       live.add(card);
       continue;
@@ -657,8 +662,13 @@ Map<String, List<EventCardData>> currentEventGroups(
       nextDay.add(card);
     }
   }
+  pinned.sort((a, b) {
+    final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
+    return byPin != 0 ? byPin : a.slug.compareTo(b.slug);
+  });
   // The timeline already orders the next starts, including across UTC midnight.
   return {
+    if (pinned.isNotEmpty) 'Pinned': pinned,
     if (live.isNotEmpty) 'Live now': live,
     if (today.isNotEmpty) 'Playing later today': today,
     if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,

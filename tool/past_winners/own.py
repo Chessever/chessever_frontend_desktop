@@ -18,7 +18,6 @@ HERE = Path(__file__).parent
 # name in our data: (id, title, group shown, the group's name in our data)
 OWN = {
     'kazchess masters': ('ownkazchess', 'KazChess Masters', '', ''),
-    'tournament of peace': ('ownpeace', 'Tournament of Peace', '', ''),
     'maplewood invitational': ('ownmaplewood', 'Maplewood Invitational', '', ''),
     'festival salamanca cuna del ajedrez moderno': ('ownsalamanca', 'Festival Salamanca', '', ''),
     'charlotte fall norm invitational': ('owncharlottefall', 'Charlotte Fall Norm Invitational', 'GM A', 'GM'),
@@ -54,6 +53,7 @@ def main():
         with open(path, encoding='utf-8', newline='') as file:
             old = {row['event']: row for row in csv.DictReader(file, delimiter='\t', quoting=csv.QUOTE_NONE)}
     rows, names = [], []
+    ids = [id for id, *_ in OWN.values()]
     for series, (id, title, group, section) in OWN.items():
         for item in sorted((x for x in decided if x['series'] == series), key=lambda x: x['start']):
             if section and section.lower() not in item['section'].lower():
@@ -68,6 +68,12 @@ def main():
                          kept.get('photo', '?')])
         for editions in recurring[series].values():
             names += [[id, edition[1]] for edition in editions]
+    # Editions and names entered by hand stay.
+    decided_now = {row[12] for row in rows}
+    rows += [[row[column] for column in COLUMNS] for event, row in old.items() if event not in decided_now]
+    rows.sort(key=lambda row: (ids.index(row[0]), row[4]))
+    with open(HERE / 'own_names.tsv', encoding='utf-8', newline='') as file:
+        names += [[row['series'], row['name']] for row in csv.DictReader(file, delimiter='\t', quoting=csv.QUOTE_NONE)]
     path.write_text('\t'.join(COLUMNS) + '\n' + ''.join('\t'.join(map(str, row)) + '\n' for row in rows), encoding='utf-8')
     (HERE / 'own_names.tsv').write_text('series\tname\n' + ''.join(f'{id}\t{re.sub(chr(9), " ", name)}\n' for id, name in sorted(set(map(tuple, names)))), encoding='utf-8')
     print(len(rows), 'editions,', len({row[0] for row in rows}), 'series')

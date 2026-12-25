@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
@@ -676,7 +677,7 @@ class CreditedPlayerPortrait extends StatelessWidget {
 
   void _showCredit(BuildContext context) {
     unawaited(
-      showFDialog<void>(
+      showDesktopFDialog<void>(
         context: context,
         builder: (ctx, _, animation) {
           void open(String href) {

@@ -1,9 +1,8 @@
 series	name	group	year	start	end	profile_name	fide_id	federation	title	score	level	event	photo
 ownkazchess	KazChess Masters		2025	2025-11-21	2025-11-29	Sarana, Alexey	24133795	SRB	GM	6.5/9		kazchess_masters	fide
 ownkazchess	KazChess Masters		2026	2026-03-21	2026-03-29	Pranav, V	25060783	IND	GM	7.5/9		kazchess_masters_2026	fide
-ownpeace	Tournament of Peace		2022	2022-10-12	2022-10-20	Moussard, Jules	642908	FRA	GM	7/9		tournament_of_peace_2022	fide
-ownpeace	Tournament of Peace		2023	2023-11-22	2023-11-30	Niemann, Hans Moke	2093596	USA	GM	8/9		tournament_of_peace_2023	fide
-ownpeace	Tournament of Peace		2026	2026-11-11	2026-11-19	Subelj, Jan	14618583	SLO	GM	5.5/9	Celik, Hasan Huseyin	tournament_of_peace_2026	fide
+ownkazchess	KazChess Masters		2026	2026-06-30	2026-07-08	Sarana, Alexey	24133795	SRB	GM	6/9	Donchenko, Alexander	chessbase-2026-07-08	fide
+ownkazchess	KazChess Masters		2026	2026-10-26	2026-11-03	Lazavik, Denis	13515110	BLR	GM	6.5/9		kazchess_masters_almaty_2026	fide
 ownmaplewood	Maplewood Invitational		2022	2022-11-14	2022-11-19	Liang, Jason	30940303	USA	GM	7/9		2022_maplewood_invitational	fide
 ownmaplewood	Maplewood Invitational		2024	2024-07-20	2024-07-25	Van Foreest, Jorden	1039784	NED	GM	8/9		maplewood_invitational_2024	fide
 ownsalamanca	Festival Salamanca		2024	2024-05-22	2024-05-25	Ponomariov, Ruslan	14103320	UKR	GM	5.5/7		vii_festival_salamanca_cuna_del_ajedrez_moderno	fide

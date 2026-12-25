@@ -26,6 +26,16 @@ class PastWinnersIndex {
     return null;
   }
 
+  static final _youth = RegExp(
+    r'\b(u|under|sub)[- ]?\d{1,2}\b',
+    caseSensitive: false,
+  );
+
+  /// Whether an event has youth groups only. Such an event can carry the plain
+  /// name of the national championship.
+  static bool isYouthOnly(Iterable<String> sections) =>
+      sections.isNotEmpty && sections.every(_youth.hasMatch);
+
   Iterable<String> get ruleIds => _rules.map((rule) => rule.id);
 }
 
@@ -39,12 +49,103 @@ class PastWinnersEvent {
   String get file => _rule.file;
 }
 
+/// What one event shows: its winners, or nothing.
+class PastWinnersAnswer {
+  const PastWinnersAnswer.none()
+    : fromServer = false,
+      linked = false,
+      tab = null,
+      _event = null,
+      _winners = null;
+
+  const PastWinnersAnswer.builtIn(
+    PastWinnersEvent this._event,
+    PastWinners this._winners,
+  ) : fromServer = false,
+      linked = false,
+      tab = null;
+
+  const PastWinnersAnswer._server(
+    this._event,
+    this._winners, {
+    this.linked = false,
+    this.tab,
+  }) : fromServer = true;
+
+  /// Reads the answer of `event_past_winners`. Null when it cannot be used:
+  /// another format, or a list that would not draw.
+  static PastWinnersAnswer? parse(Object? json) {
+    if (json is! Map || json['v'] != 1) return null;
+    if (json['none'] == true) {
+      return const PastWinnersAnswer._server(null, null);
+    }
+    try {
+      final data = json.cast<String, dynamic>();
+      final event = PastWinnersEvent._(
+        _EventRule({
+          'id': data['event'],
+          'file': '',
+          'group': data['group'],
+          'tabs': data['tabs'],
+        }),
+      );
+      if (event._rule.tabs.isEmpty) return null;
+      final winners = PastWinners._read(data);
+      // Read every row once, so that nothing can fail while drawing.
+      final all = winners.forEvent(event, year: 9999, finished: true);
+      if (all != null) {
+        for (final tab in all.tabs) {
+          tab
+            ..record
+            ..homeCity;
+        }
+      }
+      return PastWinnersAnswer._server(
+        event,
+        winners,
+        linked: data['linked'] == true,
+        tab: data['tab'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final bool fromServer;
+
+  /// Somebody chose these winners for this very event, so no doubt about its
+  /// name or its sections counts.
+  final bool linked;
+
+  /// The tab to open first, when somebody chose one for this event.
+  final String? tab;
+  final PastWinnersEvent? _event;
+  final PastWinners? _winners;
+
+  /// See [PastWinners.forEvent].
+  PastWinnersHistory? history({
+    required int year,
+    required bool finished,
+    DateTime? until,
+  }) => switch (_event) {
+    final event? => _winners?.forEvent(
+      event,
+      year: year,
+      finished: finished,
+      until: until,
+    ),
+    null => null,
+  };
+}
+
 /// The winners of the events in one file, year by year.
 class PastWinners {
   PastWinners._(this._series, this._players);
 
-  factory PastWinners.parse(String source) {
-    final data = jsonDecode(source) as Map<String, dynamic>;
+  factory PastWinners.parse(String source) =>
+      PastWinners._read(jsonDecode(source) as Map<String, dynamic>);
+
+  factory PastWinners._read(Map<String, dynamic> data) {
     return PastWinners._(
       (data['series'] as Map<String, dynamic>).map(
         (id, value) => MapEntry(id, value as Map<String, dynamic>),
@@ -62,53 +163,50 @@ class PastWinners {
   /// from 1993 to 2006 there were two champions.
   static const _uncounted = {'wch', 'wwch'};
 
-  static const _accents = {
-    'á': 'a',
-    'à': 'a',
-    'â': 'a',
-    'ä': 'a',
-    'ã': 'a',
-    'å': 'a',
-    'é': 'e',
-    'è': 'e',
-    'ê': 'e',
-    'ë': 'e',
-    'í': 'i',
-    'ï': 'i',
-    'ó': 'o',
-    'ô': 'o',
-    'ö': 'o',
-    'õ': 'o',
-    'ø': 'o',
-    'ú': 'u',
-    'ü': 'u',
-    'ç': 'c',
-    'č': 'c',
-    'ñ': 'n',
-    'ń': 'n',
-    'š': 's',
-    'ș': 's',
-    'ž': 'z',
-    'ł': 'l',
+  static const _plain = {
+    'a': 'áàâäãåāăą',
+    'c': 'çčćĉ',
+    'd': 'ďđð',
+    'e': 'éèêëēėęě',
+    'g': 'ğģ',
+    'i': 'íìîïīįı',
+    'k': 'ķ',
+    'l': 'łļľ',
+    'n': 'ñńňņ',
+    'o': 'óòôöõøőō',
+    'r': 'řŕ',
+    's': 'šșşś',
+    't': 'țţť',
+    'u': 'úùûüūůűų',
+    'y': 'ýÿ',
+    'z': 'žżź',
+  };
+  static final _accents = {
+    for (final MapEntry(key: plain, value: letters) in _plain.entries)
+      for (final letter in letters.split('')) letter: plain,
   };
 
+  /// Lower case letters and numbers, one space between words.
+  static String _words(String text) =>
+      text
+          .toLowerCase()
+          // A lower case Turkish İ is an i and a separate dot.
+          .replaceAll('\u0307', '')
+          .split('')
+          .map((letter) => _accents[letter] ?? letter)
+          .join()
+          .replaceAll(RegExp('[^a-z0-9]+'), ' ')
+          .trim();
+
   /// An event's name without what changes from year to year.
-  static String normalize(String name) {
-    final plain =
-        name
-            .toLowerCase()
-            .split('')
-            .map((letter) => _accents[letter] ?? letter)
-            .join()
-            .replaceAll(RegExp('[^a-z0-9]+'), ' ')
-            .replaceAll(RegExp(r'\b(19|20)\d\d\b'), ' ')
-            .replaceAll(RegExp(' +'), ' ')
-            .trim();
-    return plain.replaceFirst(
-      RegExp(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+'),
-      '',
-    );
-  }
+  static String normalize(String name) => _words(name)
+      .replaceAll(RegExp(r'\b(19|20)\d\d\b'), ' ')
+      .replaceAll(RegExp(' +'), ' ')
+      .trim()
+      .replaceFirst(
+        RegExp(r'^((\d+(st|nd|rd|th)?|[ivxl]+|fide|gct|the) )+'),
+        '',
+      );
 
   /// The history to show on an event that starts in [year].
   ///
@@ -128,8 +226,20 @@ class PastWinners {
     final rule = event._rule;
     final today = (now ?? DateTime.now()).toUtc();
     bool decided(Map<String, dynamic> row) {
-      if (row['year'] != year) return (row['year'] as int) < year;
+      // A weekly event goes by its day, whatever year its name says.
+      if (row['day'] == true) {
+        final day = DateTime.parse('${row['end']}T00:00:00Z');
+        final last = until ?? today;
+        return day.isBefore(DateTime.utc(last.year, last.month, last.day)) ||
+            finished && !day.isAfter(last);
+      }
+      if ((row['year'] as int) < year) return true;
       final end = DateTime.tryParse('${row['end'] ?? ''}T00:00:00Z');
+      // An event named after last year and played in January: its own winner
+      // can stand under the year it was played in.
+      if (row['year'] != year) {
+        return finished && end != null && until != null && !end.isAfter(until);
+      }
       if (end == null) return finished;
       if (until != null && end.isAfter(until.add(const Duration(days: 1)))) {
         return false;
@@ -146,6 +256,7 @@ class PastWinners {
             _series[tab.series]!['name'] as String,
             rule.group,
             _series[tab.series]!['own'] == true,
+            _series[tab.series]!['partial'] == true,
             editions,
           ),
     ];
@@ -159,9 +270,12 @@ class PastWinners {
     bool Function(Map<String, dynamic> row) decided,
   ) {
     final counts = <String, int>{};
-    // Our broadcasts do not know who won before them.
+    // Titles count only when every edition is known: not from our broadcasts,
+    // and not while some winners still wait for a second source.
     final counted =
-        !_uncounted.contains(series) && _series[series]!['own'] != true;
+        !_uncounted.contains(series) &&
+        _series[series]!['own'] != true &&
+        _series[series]!['partial'] != true;
     final rows = (_series[series]!['editions'] as List)
         .cast<Map<String, dynamic>>()
         .where(decided);
@@ -170,6 +284,7 @@ class PastWinners {
       for (final row in rows.toList().reversed)
         PastEdition._(
           year: row['year'] as int,
+          label: row['label'] as String?,
           city: row['city'] as String?,
           runnerUp: row['runnerUp'] as String?,
           score: row['score'] as String?,
@@ -211,13 +326,13 @@ class PastWinnersHistory {
     // What follows the event's own name, when the two are told apart.
     final bar = name.indexOf('|');
     final words =
-        PastWinners.normalize(
+        PastWinners._words(
           bar < 0 ? name : name.substring(bar + 1),
         ).split(' ').toSet();
     final speeds = {
       for (final tab in tabs)
         if (tab.speed case final speed?
-            when words.contains(speed.toLowerCase()))
+            when words.contains(PastWinners._words(speed)))
           speed,
     };
     int fit(PastWinnersTab tab) =>
@@ -234,11 +349,13 @@ class PastWinnersTab {
     this.name,
     this.section,
     this.fromBroadcasts,
+    this._partial,
     this.editions,
   ) : speed = tab.speed,
       group = tab.group;
 
-  /// "Rapid" or "Blitz", where an event decides both.
+  /// "Rapid" or "Blitz", or the age groups "50+" and "65+", where an event
+  /// decides both.
   final String? speed;
 
   /// "Open" or "Women", where an event decides both.
@@ -252,6 +369,10 @@ class PastWinnersTab {
 
   /// Whether the winners come from our own final standings.
   final bool fromBroadcasts;
+  final bool _partial;
+
+  /// Whether editions may be missing between the ones shown.
+  bool get hasGaps => fromBroadcasts || _partial;
 
   /// Newest first.
   final List<PastEdition> editions;
@@ -301,6 +422,7 @@ class PastEdition {
   const PastEdition._({
     required this.year,
     required this.winners,
+    this.label,
     this.city,
     this.runnerUp,
     this.score,
@@ -308,6 +430,9 @@ class PastEdition {
   });
 
   final int year;
+
+  /// The season of a league ("2025/26"), or the day of a weekly event.
+  final String? label;
 
   /// Several for a shared first place, none when no title was given.
   final List<PastWinner> winners;

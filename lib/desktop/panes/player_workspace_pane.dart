@@ -87,6 +87,7 @@ import 'package:chessever/desktop/widgets/player_source_selector.dart';
 import 'package:chessever/desktop/widgets/player_stats_dashboard.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_overflow_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
@@ -5087,7 +5088,7 @@ Future<void> _confirmReinstallAccount(
   WidgetRef ref,
   PlayerWorkspaceAccount account,
 ) async {
-  final confirmed = await showFDialog<bool>(
+  final confirmed = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (context, _, animation) => _ConfirmReinstallAccountDialog(
@@ -5157,7 +5158,7 @@ Future<void> _confirmRemoveAccountEntry(
   WidgetRef ref,
   PlayerWorkspaceAccount account,
 ) async {
-  final confirmed = await showFDialog<bool>(
+  final confirmed = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (context, _, animation) => _ConfirmRemoveAccountDialog(
@@ -5184,7 +5185,7 @@ Future<void> _showRenamePlayerDialog(
   WidgetRef ref,
   PlayerWorkspacePlayer player,
 ) {
-  return showFDialog<void>(
+  return showDesktopFDialog<void>(
     context: context,
     builder:
         (context, _, animation) => _RenamePlayerDialog(
@@ -5203,7 +5204,7 @@ Future<void> _confirmRemovePlayer(
   WidgetRef ref,
   PlayerWorkspacePlayer player,
 ) async {
-  final confirmed = await showFDialog<bool>(
+  final confirmed = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (context, _, animation) =>
@@ -5224,7 +5225,7 @@ Future<void> _showAddAccountChoiceDialog(
   BuildContext context,
   WidgetRef ref,
 ) async {
-  final source = await showFDialog<PlayerWorkspaceSource>(
+  final source = await showDesktopFDialog<PlayerWorkspaceSource>(
     context: context,
     builder:
         (context, _, animation) =>
@@ -5288,7 +5289,7 @@ Future<void> _showConnectAccountsDialog(
       for (final account in player.accountsFor(source)) account.username,
   ];
   final repository = ref.read(playerWorkspaceRepositoryProvider);
-  return showFDialog<void>(
+  return showDesktopFDialog<void>(
     context: context,
     builder:
         (context, _, animation) => _ConnectAccountsDialog(
@@ -5321,7 +5322,7 @@ Future<void> _showEditAccountDialog(
       account.source != PlayerWorkspaceSource.chesscom) {
     return Future<void>.value();
   }
-  return showFDialog<void>(
+  return showDesktopFDialog<void>(
     context: context,
     builder:
         (context, _, animation) => _ConnectAccountDialog(
@@ -5341,7 +5342,7 @@ Future<void> _showEditAccountDialog(
 }
 
 Future<void> _showManualPgnDialog(BuildContext context, WidgetRef ref) {
-  return showFDialog<void>(
+  return showDesktopFDialog<void>(
     context: context,
     builder:
         (context, _, animation) => _ManualPgnDialog(
@@ -6873,7 +6874,7 @@ Future<void> showAttachOwnUsernamesFlow(
   }
   final picked =
       source ??
-      await showFDialog<PlayerWorkspaceSource>(
+      await showDesktopFDialog<PlayerWorkspaceSource>(
         context: context,
         builder:
             (context, _, animation) => _AddAccountChoiceDialog(
@@ -6886,7 +6887,7 @@ Future<void> showAttachOwnUsernamesFlow(
   if (picked == null || !context.mounted) return;
   final notifier = ref.read(playerWorkspaceProvider.notifier);
   if (picked == PlayerWorkspaceSource.chessever) {
-    final result = await showFDialog<_AddPlayerResult>(
+    final result = await showDesktopFDialog<_AddPlayerResult>(
       context: context,
       builder:
           (context, _, animation) => _AddPlayerDialog(
@@ -6908,7 +6909,7 @@ Future<void> showAttachOwnUsernamesFlow(
     return;
   }
   final repository = ref.read(playerWorkspaceRepositoryProvider);
-  await showFDialog<void>(
+  await showDesktopFDialog<void>(
     context: context,
     builder:
         (context, _, animation) => _ConnectAccountsDialog(
@@ -6968,7 +6969,7 @@ Future<void> _showAddPlayerDialog(
   )) {
     return;
   }
-  final result = await showFDialog<_AddPlayerResult>(
+  final result = await showDesktopFDialog<_AddPlayerResult>(
     context: context,
     builder:
         (context, _, animation) => _AddPlayerDialog(
@@ -7028,7 +7029,7 @@ Future<void> _showConnectChessEverDialog(BuildContext context, WidgetRef ref) {
   final lockedFideId = _normalizedDialogFideId(
     ref.read(playerWorkspaceProvider).selectedPlayer?.fideId,
   );
-  return showFDialog<void>(
+  return showDesktopFDialog<void>(
     context: context,
     builder:
         (context, _, animation) => _AddPlayerDialog(

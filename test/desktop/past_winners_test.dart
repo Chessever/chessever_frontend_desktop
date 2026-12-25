@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever/desktop/events/past_winners_source.dart';
 import 'package:chessever/utils/past_winners.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,6 +31,7 @@ void main() {
       'Tata Steel Chess 2026 – Challengers': 'tata-steel',
       'Speed Chess Championship 2026 (XI)': 'speed-chess',
       'Grenke Freestyle Chess Open 2026': 'grenke',
+      'Titled Tuesday Blitz, August 25 2026': 'titled-tuesday',
       'Tata Steel India Rapid & Blitz 2026': 'tata-steel-india',
       'Tata Steel Chess India 2027': 'tata-steel-india',
       'Norway Chess 2026': 'norway-chess',
@@ -42,7 +46,15 @@ void main() {
           'russian-championship',
       'President Cup 2026 · Tashkent': 'president-cup',
       'German Schachbundesliga 2026/27': 'german-bundesliga',
+      '1. Bundesliga Austria 2026/2027': 'austrian-bundesliga',
+      'European Chess Club Cup 2026 — Open and Women': 'european-club-cup',
       '25th European Women\'s Chess Championship 2026': 'european-women',
+      'FIDE World Senior Chess Championships 2026': 'world-senior',
+      'FIDE World Junior U20 Championships 2027': 'world-junior',
+      'Global Chess League Season 4': 'global-chess-league',
+      'European Team Chess Championship 2025': 'european-team',
+      'XVII Campeonato Continental Femenino de Ajedrez de Las Américas 2026':
+          'american-continental-women',
     };
     for (final MapEntry(key: name, value: rule) in events.entries) {
       expect(index.eventFor([name])?.id, rule, reason: name);
@@ -71,17 +83,37 @@ void main() {
       "2026 President's Cup: National College Chess Championship",
       'Vugar Gashimov Open 2026',
       'American Cup 2026 | Blitz',
-      '1. Bundesliga Austria 2026/2027',
       "German Women's Bundesliga 2026/27 (1. Frauenbundesliga)",
       '2. Bundesliga Nord',
+      'Freestyle Friday Finals',
       '5th IPCA European Individual Chess Championship 2025',
-      'European Team Chess Championship 2025',
       'Aeroflot Open 2026 (Legends)',
+      'Campeonato de España 2026',
       '2026 U.S. Junior Championships',
     ];
     for (final name in events) {
       expect(index.eventFor([name])?.id, isNull, reason: name);
     }
+  });
+
+  test('a youth event under the name of the main one gets none', () {
+    expect(
+      PastWinnersIndex.isYouthOnly([
+        'Austrian Championships 2025 | U16-Girls',
+        'Austrian Championships 2025 | M U18',
+        'British Chess Championships 2023 | Under 16, 14, 12, 10, 8',
+      ]),
+      isTrue,
+    );
+    expect(
+      PastWinnersIndex.isYouthOnly(['Open', 'Women', 'U20 2024']),
+      isFalse,
+    );
+    expect(
+      PastWinnersIndex.isYouthOnly(['4NCL Division 1 2025-2026']),
+      isFalse,
+    );
+    expect(PastWinnersIndex.isYouthOnly([]), isFalse);
   });
 
   test("this year's winner waits until the event has finished", () {
@@ -162,6 +194,33 @@ void main() {
     expect(shown.record, isNull);
   });
 
+  test("last year's event played in January shows its own winner", () {
+    final event =
+        PastWinnersIndex.parse('''
+{"events":[{"id":"x","file":"x.json","names":["club open"],
+"tabs":[["x",null,null]]}]}''').eventFor(['Club Open 2025'])!;
+    final file = PastWinners.parse('''
+{"players":{},"series":{"x":{"name":"Club Open","editions":[
+{"year":2026,"end":"2026-01-09","winners":[{"name":"January"}]},
+{"year":2025,"winners":[{"name":"Older"}]},
+{"year":2024,"winners":[{"name":"Before"}]},
+{"year":2023,"winners":[{"name":"Before"}]}]}}}''');
+    String newest(DateTime until, {bool finished = true}) =>
+        file
+            .forEvent(event, year: 2025, finished: finished, until: until)!
+            .tabs
+            .single
+            .editions
+            .first
+            .winners
+            .single
+            .name;
+    expect(newest(DateTime.utc(2026, 1, 9, 15)), 'January');
+    expect(newest(DateTime.utc(2026, 1, 9, 15), finished: false), 'Before');
+    // Played in December: next January's winner stays out.
+    expect(newest(DateTime.utc(2025, 12, 28, 15)), 'Older');
+  });
+
   test('World Rapid & Blitz keeps its four titles apart', () {
     final shown = history('World Rapid & World Blitz 2026')!;
     expect(
@@ -193,6 +252,139 @@ void main() {
         tata.tabFor(section).editions.first.winners.single.name;
     expect(first('Tata Steel Chess 2026 | Masters'), 'Nodirbek Abdusattorov');
     expect(first('Tata Steel Chess 2026 | Challengers'), 'Andy Woodward');
+  });
+
+  group('the server comes first', () {
+    Map<String, dynamic> answer(String winner) => {
+      'v': 1,
+      'event': 'club-open',
+      'tabs': [
+        ['club', null, null],
+      ],
+      'series': {
+        'club': {
+          'name': 'Club Open',
+          'editions': [
+            for (final year in [2026, 2025])
+              {
+                'year': year,
+                'winners': [
+                  {'name': winner},
+                ],
+              },
+          ],
+        },
+      },
+      'players': <String, dynamic>{},
+    };
+    PastWinnersAnswer read(String winner) =>
+        PastWinnersAnswer.parse(answer(winner))!;
+    String? shown(PastWinnersAnswer answer) =>
+        answer
+            .history(year: 2026, finished: true)
+            ?.tabs
+            .first
+            .editions
+            .first
+            .winners
+            .single
+            .name;
+    Future<PastWinnersAnswer> resolve({
+      required Future<Object?> Function() server,
+      Object? last,
+      List<Object>? kept,
+    }) => resolvePastWinners(
+      server: server,
+      lastAnswer: () async => last,
+      keep: (answer) async => kept?.add(answer),
+      builtIn: () async => read('Built in'),
+      patience: const Duration(milliseconds: 20),
+    );
+
+    test('its answer wins over the lists of the release', () async {
+      final kept = <Object>[];
+      final got = await resolve(
+        server: () async => answer('Server'),
+        kept: kept,
+      );
+      expect(shown(got), 'Server');
+      expect(kept, hasLength(1));
+    });
+
+    test('its explicit none hides what the release would show', () async {
+      final got = await resolve(server: () async => {'v': 1, 'none': true});
+      expect(shown(got), isNull);
+      expect(got.fromServer, isTrue);
+    });
+
+    test('a list chosen for the event says so', () async {
+      final chosen = {...answer('Chosen'), 'linked': true, 'tab': 'Women'};
+      final got = await resolve(server: () async => chosen);
+      expect((got.linked, got.tab), (true, 'Women'));
+      expect(read('By name').linked, isFalse);
+    });
+
+    test('without it the last good answer shows, then the release', () async {
+      Future<Object?> down() => Future.error(StateError('offline'));
+      expect(shown(await resolve(server: down, last: answer('Last'))), 'Last');
+      expect(shown(await resolve(server: down)), 'Built in');
+      expect(shown(await resolve(server: down, last: 'broken')), 'Built in');
+    });
+
+    test('an odd answer is no answer', () async {
+      for (final odd in [
+        null,
+        'text',
+        <String, dynamic>{},
+        {...answer('X'), 'v': 2},
+        {...answer('X'), 'tabs': <Object>[]},
+        {...answer('X'), 'series': <String, dynamic>{}},
+        {...answer('X')}..update(
+          'series',
+          (_) => {
+            'club': {
+              'name': 'Club Open',
+              'editions': [
+                {'year': 'last year'},
+              ],
+            },
+          },
+        ),
+      ]) {
+        final got = await resolve(server: () async => odd);
+        expect(shown(got), 'Built in', reason: '$odd');
+      }
+    });
+
+    test('a late answer is kept and does not change the open page', () async {
+      final late = Completer<Object?>();
+      final kept = <Object>[];
+      final got = await resolve(server: () => late.future, kept: kept);
+      expect(shown(got), 'Built in');
+      late.complete(answer('Late'));
+      await pumpEventQueue();
+      expect(kept, hasLength(1));
+    });
+
+    test('the kept answers stay small and drop the oldest first', () {
+      final now = DateTime(2026, 12, 25);
+      String? stored;
+      for (var i = 0; i < 20; i++) {
+        stored = PastWinnersCache.add(stored, 'event$i', {
+          'v': 1,
+          'text': 'x' * 8000,
+        }, now.add(Duration(minutes: i)));
+      }
+      final entries = jsonDecode(stored!) as Map<String, dynamic>;
+      expect(stored.length, lessThanOrEqualTo(64 * 1024));
+      expect(entries.keys, contains('event19'));
+      expect(entries.keys, isNot(contains('event0')));
+      final month = now.add(const Duration(days: 40));
+      expect(
+        jsonDecode(PastWinnersCache.add(stored, 'new', {'v': 1}, month)),
+        hasLength(1),
+      );
+    });
   });
 
   test('titles are counted from the first, shared ones for each winner', () {
