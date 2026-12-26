@@ -381,7 +381,7 @@ class _PlayerLine extends StatelessWidget {
     );
     const figures = [FontFeature.tabularFigures()];
     return SizedBox(
-      height: small ? 24 : 34,
+      height: small ? 24 : NewsBoardPanel.playerRow,
       child: Row(
         children: [
           FederationFlag(federation: player.fed, width: 20, height: 14),
@@ -468,7 +468,8 @@ class NewsBoardPanel extends ConsumerWidget {
   final double maxHeight;
   final NewsLinkHandler onLink;
 
-  static const double _around = 34 * 2 + 46 + 84;
+  static const double playerRow = 34;
+  static const double _around = playerRow * 2 + 46 + 84;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ListenableBuilder(

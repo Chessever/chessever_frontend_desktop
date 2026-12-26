@@ -76,6 +76,9 @@ class _NewsStoryViewState extends ConsumerState<NewsStoryView> {
   final _viewport = GlobalKey();
   final _bigBoard = GlobalKey();
   bool _mini = false;
+
+  /// The side of the board that stands in the text.
+  double _square = 0;
   bool _measuring = false;
 
   /// The section game the board last followed the reader to.
@@ -186,8 +189,7 @@ class _NewsStoryViewState extends ConsumerState<NewsStoryView> {
     // The small board steps in only when the big one is gone above, never
     // over a headline still on its way to it.
     final top = _top(_bigBoard);
-    final height = _bigBoard.currentContext?.size?.height ?? 0;
-    final mini = top != null && top + height < 120;
+    final mini = top != null && top + NewsBoardPanel.playerRow + _square < 120;
     if (mini != _mini) setState(() => _mini = mini);
 
     if (DateTime.now().difference(_used).inMilliseconds < 900) return;
@@ -241,6 +243,7 @@ class _NewsStoryViewState extends ConsumerState<NewsStoryView> {
         final gap = available >= 900 ? 48.0 : 28.0;
         final board = (available * 0.46).clamp(280.0, 540.0);
         final column = beside ? available - board - gap : available;
+        _square = math.min(column, 520);
         final text = widget.scaled(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -256,7 +259,7 @@ class _NewsStoryViewState extends ConsumerState<NewsStoryView> {
                     child: MediaQuery.withNoTextScaling(
                       child: NewsBoardPanel(
                         controller: _board,
-                        width: math.min(column, 520),
+                        width: _square,
                         onLink: widget.onLink,
                       ),
                     ),

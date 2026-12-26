@@ -483,11 +483,12 @@ String newsVerdict(double? pawns) {
 }
 
 /// `Sarana, Alexey` as people say it: the family name stays first where it
-/// is said first.
+/// is said first, and before a lone initial (`Charvi, A`).
 String newsPlayerName(String pgnName, [String fed = '']) {
   final parts = pgnName.split(',').map((part) => part.trim()).toList();
   if (parts.length != 2 || parts.any((part) => part.isEmpty)) return pgnName;
-  return const {'CHN', 'VIE', 'KOR', 'TPE'}.contains(fed)
+  return parts[1].length == 1 ||
+          const {'CHN', 'VIE', 'KOR', 'TPE'}.contains(fed)
       ? '${parts[0]} ${parts[1]}'
       : '${parts[1]} ${parts[0]}';
 }
