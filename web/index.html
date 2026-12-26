@@ -463,6 +463,8 @@
   <script>
     window.addEventListener('flutter-first-frame', function () {
       document.documentElement.classList.add('flutter-ready');
+      // A hidden iframe could keep playing behind Flutter's Watch panel.
+      document.getElementById('watch-preview')?.remove();
       document.getElementById('boot')?.remove();
     }, { once: true });
   </script>

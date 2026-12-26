@@ -32,6 +32,10 @@
   & .tabbar span { padding: 6px 14px; border-radius: 7px; background: var(--hover); font: 600 13px system-ui; max-width: 250px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   & .tabbar a { font-size: 18px; padding-block: 2px; }
   & .pane { padding: 16px 24px 48px; }
+  & #watch-preview {
+    display: block; width: min(100%, 1138px); aspect-ratio: 16 / 9;
+    height: auto; max-height: 75dvh; border: 0; margin: 12px auto;
+  }
   & h1 { margin: 4px 0; font-size: 22px; line-height: 1.25; letter-spacing: -.35px; }
   & h2 { font-size: 17px; margin: 18px 0 10px; }
   & h3 { font-size: 15px; margin: 14px 0 6px; }

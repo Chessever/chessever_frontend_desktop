@@ -49,8 +49,10 @@ function chesscomArchivePath(path) {
   return null;
 }
 
+export const WATCH_PLAYBACK = /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/;
+
 const MIGRATED_DETAILS = [
-  /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/,
+  WATCH_PLAYBACK,
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/auxnews\/[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,

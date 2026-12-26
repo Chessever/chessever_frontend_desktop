@@ -265,11 +265,11 @@ async function serveAppDocument(request, url, env, ctx) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // The browser and crawler share one head. Only crawlers need the
-  // rendered body, live ranking tables and bootstrap data.
+  // Single-video pages share their initial player with every visitor.
+  const renderPreview = crawler || Boolean(page?.watchEmbed);
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
-    : page?.source ? { ...page, metadataOnly: !crawler } : null;
+    : page?.source ? { ...page, metadataOnly: !renderPreview } : null;
   if (!crawler && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);
     if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
@@ -308,7 +308,7 @@ async function serveAppDocument(request, url, env, ctx) {
   const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
   const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
-      // A browser's Watch page needs only the head; crawlers still read the
+      // A browser's Watch directory needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)
         ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
@@ -330,7 +330,7 @@ async function serveAppDocument(request, url, env, ctx) {
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
     }
   }
-  if (!crawler) {
+  if (!renderPreview) {
     // Name this page's first Events read so index.html can start it while
     // Flutter loads, instead of after the app's first frame.
     if (event) {

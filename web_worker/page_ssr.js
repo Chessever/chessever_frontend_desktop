@@ -4,7 +4,7 @@ import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
-import { isApexAppPage } from './public_routes.js';
+import { isApexAppPage, WATCH_PLAYBACK } from './public_routes.js';
 
 const SITE = 'https://chessever.com';
 const PUBLIC = new Map([
@@ -25,7 +25,7 @@ const PUBLIC = new Map([
 const PUBLIC_DETAILS = [
   [/^\/events\/chesscom\/.+$/, 'Chess.com Events'],
   [/^\/watch\/creators\/language\/[a-z-]+$/, 'Chess Creators'],
-  [/^\/watch\/(?:group|tour|round)\//, 'Watch Chess Live'],
+  [WATCH_PLAYBACK, 'Watch Chess Live'],
   [/^\/chess-players\/.+$/, 'Chess players'],
   [/^\/player\/(?:[a-z\d][a-z\d-]*\/)?(?:[1-9]\d{0,15}(?:-reused)?|memorial-[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(?:\/(?:overview|about|games|events|news))?$/i, 'Chess player profile'],
   [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
@@ -135,6 +135,10 @@ export function pageDocument(request, url) {
   }
   return {
     path: logical, source, title,
+    // Match broadcastVideoEmbedPageUri. Only the curated player resolves a
+    // stream ID to a provider, including legacy IDs and channel aliases.
+    watchEmbed: WATCH_PLAYBACK.test(logical)
+      ? SITE + logical.replace('/watch/', '/embed/video/') + '?autoplay=0' : null,
     canonical: canonical.href,
     summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
   };
@@ -356,11 +360,15 @@ function preview(page, upstream, listing = '') {
       if (path.startsWith('/player/') || path.startsWith('/chess-players/country/')) upstream.links.delete(path);
     }
   }
+  const video = page.watchEmbed && upstream
+    ? `<iframe id="watch-preview" title="${escape(heading)}" src="${escape(page.watchEmbed)}" ` +
+      'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'
+    : '';
   const content = publicContent(upstream, [heading, description]);
   const reading = /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
   const tag = reading ? 'article' : 'section';
   return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
-    (description ? `<p>${escape(description)}</p>` : '') +
+    video + (description ? `<p>${escape(description)}</p>` : '') +
     listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`);
 }
 
@@ -451,8 +459,12 @@ export async function loadPageDocument(site, page) {
       const allowed = next?.origin === SITE && (events
         ? eventDocument(new Request(next), next) || pageDocument(new Request(next), next)?.source?.pathname.startsWith('/events/')
         : ['/broadcast', '/events'].includes(next.pathname) || pageDocument(new Request(next), next)?.source);
-      if (!allowed) {
-        return { markup: preview(page, null, await listing) };
+      if (!allowed) return { markup: preview(page, null, await listing) };
+      if (page.watchEmbed) {
+        // A legacy stream can redirect to a new ID or back to the directory.
+        const target = pageDocument(new Request(next), next);
+        if (!target?.watchEmbed) return { markup: preview(page) };
+        page = target;
       }
       response = await read(next);
     }
@@ -467,8 +479,18 @@ export async function loadPageDocument(site, page) {
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly);
     if (missing || content.seo?.missing) return missingPage();
+    if (page.watchEmbed) {
+      // Keep the publisher's dates, thumbnails and direct provider URLs.
+      // Do not invent metadata or pick a video from a list of alternatives.
+      const videos = content.schema.filter(node => node['@type'] === 'VideoObject');
+      if (videos.length === 1) {
+        videos[0].embedUrl ||= page.watchEmbed;
+        videos[0].mainEntityOfPage ||= content.seo.canonical || page.canonical;
+      }
+    }
     return {
       ...content.seo,
+      canonical: content.seo.canonical || (page.watchEmbed ? page.canonical : undefined),
       head: content.seo.head || collectionHead(page, content),
       schema: content.schema,
       markup: page.metadataOnly ? '' : preview(page, content, await listing),
