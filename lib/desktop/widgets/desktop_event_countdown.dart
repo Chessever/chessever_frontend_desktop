@@ -37,16 +37,13 @@ class DesktopEventCountdownLine extends ConsumerWidget {
 
     final now = presentation?.data?.capturedAt ?? DateTime.now();
     if (!nextRound.isNextAt(now)) return const SizedBox.shrink();
-    final remaining = nextRound.startsAt.difference(now);
 
     final ticking =
-        presentation == null &&
-        remaining < const Duration(hours: 24) &&
-        TickerMode.valuesOf(context).enabled;
+        presentation == null && TickerMode.valuesOf(context).enabled;
     // Ticking lines read the app's one 1 Hz clock (the live game clocks use it
     // too, so they redraw in the same frame) and rebuild only when their text
-    // changes: once a minute while more than an hour is left, every second in
-    // the last hour. Watching the raw tick drew a frame every second for a
+    // changes: at midnight while more than a day is left ("tomorrow"), then
+    // once a minute, every second in the last hour. Watching the raw tick drew a frame every second for a
     // label that read "3h 12m" for a minute at a time.
     final label =
         ticking

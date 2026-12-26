@@ -96,6 +96,7 @@ final eventNextRoundProvider = FutureProvider.autoDispose.family<
   final readAt = DateTime.now();
   final seldom = Duration(seconds: 600 + math.Random().nextInt(300));
   NextRoundInfo? next;
+  var unsure = false;
   // It may have been played while the app was away.
   ref.listen(liveGameStreamingLifecycleProvider, (_, awake) {
     final now = DateTime.now();
@@ -111,10 +112,11 @@ final eventNextRoundProvider = FutureProvider.autoDispose.family<
     final tourRepo = ref.read(tourRepositoryProvider);
     final roundRepo = ref.read(roundRepositoryProvider);
     final tours = await tourRepo.getTourByGroupId(eventId);
-    if (tours.isEmpty) return null;
+    if (tours.isEmpty || disposed) return null;
 
     final tourIds = tours.map((t) => t.id).toList(growable: false);
     final grouped = await roundRepo.getRoundsByTourIds(tourIds);
+    if (disposed) return null;
     final rounds = [for (final section in grouped.values) ...section];
 
     final now = DateTime.now();
@@ -131,6 +133,7 @@ final eventNextRoundProvider = FutureProvider.autoDispose.family<
         // Unknown: name no late round rather than one already played.
         debugPrint('[eventNextRoundProvider] $eventId begun rounds: $e');
         begun = overdue.toSet();
+        unsure = true;
       }
     }
     next = pickNextRound(rounds, begunRoundIds: begun, now: now);
@@ -139,21 +142,19 @@ final eventNextRoundProvider = FutureProvider.autoDispose.family<
     if (!disposed) recheck = Timer(seldom, ref.invalidateSelf);
     return null;
   }
-  if (next == null || disposed) return next;
-
-  // The words change by themselves at the planned start. The round is asked for
-  // again only now and then while it is late, in case its start was moved, and
-  // once a day before that. Spread out, because every open app reaches the
-  // start together.
-  final untilStart = next.startsAt.difference(readAt);
-  final untilGone =
-      untilStart +
-      lateRoundGrace +
-      Duration(seconds: 1 + math.Random().nextInt(60));
-  var wait = (untilStart.isNegative ? Duration.zero : untilStart) + seldom;
-  if (untilGone < wait) wait = untilGone;
-  // A browser fires a timer of more than 24 days at once.
-  const day = Duration(days: 1);
-  recheck = Timer(wait > day ? day + seldom : wait, ref.invalidateSelf);
+  // The words change by themselves at the planned start and at the end of the
+  // grace. The round is asked for again only now and then while it is late, in
+  // case its start was moved, and once a day before that: spread out, because
+  // every open app reaches those moments together.
+  if (disposed) return next;
+  if (unsure) {
+    recheck = Timer(seldom, ref.invalidateSelf);
+  } else if (next != null) {
+    final untilStart = next.startsAt.difference(readAt);
+    final wait = (untilStart.isNegative ? Duration.zero : untilStart) + seldom;
+    // A browser fires a timer of more than 24 days at once.
+    const day = Duration(days: 1);
+    recheck = Timer(wait > day ? day : wait, ref.invalidateSelf);
+  }
   return next;
 });

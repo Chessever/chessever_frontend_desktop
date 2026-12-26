@@ -1135,6 +1135,12 @@ class _NextRoundLine extends ConsumerWidget {
     // need per-second rebuilds.
     if (isCountdown && nextRound != null) {
       ref.watch(_eventCountdownTickProvider);
+    } else if (nextRound != null) {
+      // The words still change: "tomorrow", the countdown, the end of a late
+      // round.
+      ref.watch(
+        _eventCountdownTickProvider.select((tick) => tick.valueOrNull?.minute),
+      );
     }
 
     final label =
