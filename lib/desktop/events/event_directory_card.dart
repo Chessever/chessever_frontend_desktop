@@ -9,6 +9,8 @@ import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/event_dates.dart';
+import 'package:chessever/widgets/event_card/event_next_round_provider.dart'
+    show lateRoundLabel;
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 
@@ -591,7 +593,11 @@ String? _roundLine(EventCardData card, DateTime now) {
       card.nextRoundAt ?? (card.state == 'upcoming' ? card.startsAt : null);
   if (time == null) return null;
   final next = DateTime.tryParse(time);
-  if (next == null || !next.isAfter(now)) return null;
+  if (next == null) return null;
+  if (card.nextRoundAt != null && card.isLateAt(next, now)) {
+    return '${round.isEmpty ? 'Next round' : round} · $lateRoundLabel';
+  }
+  if (!next.isAfter(now)) return null;
   // A day without a time is a calendar day, never moved to local time.
   if (card.nextRoundDateOnly) {
     final day = DateFormat.MMMd('en_US').format(next.toUtc());

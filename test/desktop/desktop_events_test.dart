@@ -45,6 +45,8 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/widgets/desktop_event_countdown.dart';
+import 'package:chessever/widgets/event_card/event_next_round_provider.dart';
 
 http.Response directoryResponse(
   String title, {
@@ -377,6 +379,62 @@ void main() {
     expect(groups['Live now']!.single.title, 'live');
   });
 
+  test('a late round stays the next one until it begins or 6 hours pass', () {
+    // World Rapid 2026: Open round 5, planned 16:25Z, began at 17:31Z. The
+    // phone app has the same cases.
+    Round round(String id, String name, DateTime startsAt) => Round(
+      id: id,
+      slug: id,
+      tourId: id.split('-').first,
+      tourSlug: '',
+      name: name,
+      createdAt: DateTime.utc(2026, 12),
+      startsAt: startsAt,
+      url: '',
+    );
+    final planned = DateTime.utc(2026, 12, 26, 16, 25);
+    final rounds = [
+      round('open-4', 'Round 4', DateTime.utc(2026, 12, 26, 15, 5)),
+      round('open-6', 'Round 6', DateTime.utc(2026, 12, 27, 11, 5)),
+      round('open-5', 'Round 5', planned),
+      round('women-4', 'Round 4', DateTime.utc(2026, 12, 26, 15, 5)),
+      round('women-5', 'Round 5', DateTime.utc(2026, 12, 27, 11, 5)),
+    ];
+    const played = {'open-4', 'women-4'};
+    String? next(DateTime now, [Set<String> begun = const {}]) {
+      final info = pickNextRound(
+        rounds,
+        begunRoundIds: {...played, ...begun},
+        now: now,
+      );
+      return info == null
+          ? null
+          : desktopRoundStartLabel(
+            roundName: info.name,
+            startsAt: info.startsAt,
+            now: now,
+          );
+    }
+
+    expect(next(DateTime.utc(2026, 12, 26, 15, 25)), endsWith('in 1h 0m'));
+    expect(next(planned), 'Round 5 · starting soon');
+    expect(next(DateTime.utc(2026, 12, 26, 17, 20)), 'Round 5 · starting soon');
+    // Being played: not next. Two sections start together: the first one.
+    expect(
+      next(DateTime.utc(2026, 12, 26, 17, 40), {'open-5'}),
+      'Round 6 · starts in 17h 25m',
+    );
+    // Both sections late: the one that has not begun is still next.
+    expect(
+      next(DateTime.utc(2026, 12, 27, 11, 30), {'open-5', 'open-6'}),
+      'Round 5 · starting soon',
+    );
+    // Never played: gone after 6 hours, and nothing is left at the end.
+    expect(next(DateTime.utc(2026, 12, 26, 22, 25)), 'Round 5 · starting soon');
+    expect(next(DateTime.utc(2026, 12, 26, 22, 26)), startsWith('Round 6'));
+    expect(next(DateTime.utc(2026, 12, 27, 17, 6)), isNull);
+  });
+
   test('round buckets use local midnight and include the entire next day', () {
     final now = DateTime(2026, 12, 31, 22);
     EventCardData event(String title, DateTime? next, {bool live = false}) =>
@@ -388,10 +446,11 @@ void main() {
         });
     final groups = currentEventGroups([
       event('rest', null),
-      event('expired', now),
+      event('late', now.subtract(const Duration(hours: 1))),
+      event('never played', now.subtract(const Duration(hours: 7))),
       event('later', DateTime(2026, 12, 31, 23, 59)),
       event('new year', DateTime(2027, 1, 1)),
-      event('late', DateTime(2027, 1, 1, 23, 59)),
+      event('evening', DateTime(2027, 1, 1, 23, 59)),
       event('future', DateTime(2027, 1, 2)),
       event('live', null, live: true),
     ], now.toUtc());
@@ -401,10 +460,13 @@ void main() {
       'Playing tomorrow',
       'Between rounds',
     ]);
-    expect(groups['Playing later today']!.single.title, 'later');
+    expect(groups['Playing later today']!.map((c) => c.title), [
+      'late',
+      'later',
+    ]);
     expect(groups['Playing tomorrow']!.map((c) => c.title), [
       'new year',
-      'late',
+      'evening',
     ]);
     expect(groups['Between rounds']!.length, 3);
   });
