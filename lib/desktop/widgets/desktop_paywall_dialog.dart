@@ -449,7 +449,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ),
       'blocked' => (
         WebEvent.rewardAdBlocked,
-        'Allow ads for ChessEver in your ad blocker, then reload the page.',
+        'Disable your ad blocker for ChessEver and try again.',
       ),
       'offline' => (
         WebEvent.rewardAdOffline,
@@ -457,7 +457,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       ),
       'load_failed' => (
         WebEvent.rewardAdLoadFailed,
-        'Check your connection and whether your browser allows ads on ChessEver.',
+        'Check your connection. If you use an ad blocker, disable it for ChessEver and try again.',
       ),
       'timeout' => (
         WebEvent.rewardAdTimeout,
@@ -1194,6 +1194,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                       : 'Watch an ad for 10 free minutes'),
       busy: _requestingReward,
       message: _rewardMessage,
+      warning: _adWarningTitle != null,
       onPress: _requestingReward ? null : _watchAd,
     );
   }
