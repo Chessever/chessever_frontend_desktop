@@ -2263,6 +2263,23 @@ class _BoardPaneContent extends HookConsumerWidget {
       });
     }
 
+    final liveSound = useMemoized(LiveMoveSound.new, [
+      activeTabId,
+      activeGameId,
+    ]);
+    final boardFrame = useRef(0);
+    void recordTip(ChessGame game, int previousLength, bool followedTip) {
+      if (game.mainline.isEmpty) return;
+      final move = game.mainline.last;
+      liveSound.recordTip(
+        previousLength: previousLength,
+        length: game.mainline.length,
+        uci: move.uci,
+        fen: move.fen,
+        followedTip: followedTip && isForegroundSurface,
+      );
+    }
+
     void applyPgn(
       String pgn, {
       required String origin,
@@ -2634,17 +2651,7 @@ class _BoardPaneContent extends HookConsumerWidget {
 
       pointer.value = newPointer;
 
-      // SFX for the new move landed at the live tip — only fires when
-      // the mainline grew so identical PGN echoes don't double-trigger.
-      // Skip the very first apply (oldMainlineLen == 0) so opening a board
-      // with an existing PGN doesn't blast a move sound.
       final mainlineGrew = game.mainline.length > oldMainlineLen;
-      if (mainlineGrew && oldMainlineLen > 0) {
-        final landed = game.mainline.last.san;
-        if (_shouldPlaySounds(ref, activeTabId)) {
-          AudioPlayerService.instance.playSfxForSan(landed);
-        }
-      }
 
       // New-move indicator. If the live mainline grew and the user is not
       // sitting on the brand-new tip, raise the flag so the floating
@@ -2654,6 +2661,11 @@ class _BoardPaneContent extends HookConsumerWidget {
           newPointer.length == 1 &&
           game.mainline.isNotEmpty &&
           newPointer.first == game.mainline.length - 1;
+      recordTip(
+        game,
+        oldMainlineLen,
+        isCanonicalBroadcastSource && wasAtMainlineTip && landedOnTip,
+      );
       if (mainlineGrew && isLive && !landedOnTip) {
         hasUnseenMoves.value = true;
       } else if (landedOnTip) {
@@ -2825,13 +2837,10 @@ class _BoardPaneContent extends HookConsumerWidget {
                 : <int>[updatedGame.mainline.length - 1];
       }
 
-      if (_shouldPlaySounds(ref, activeTabId)) {
-        AudioPlayerService.instance.playSfxForSan(nextMove.san);
-      }
-
       final landedOnTip =
           pointer.value.length == 1 &&
           pointer.value.first == updatedGame.mainline.length - 1;
+      recordTip(updatedGame, oldMainlineLen, wasAtMainlineTip && landedOnTip);
       if (isLive && !landedOnTip) {
         hasUnseenMoves.value = true;
       } else if (landedOnTip) {
@@ -7778,11 +7787,33 @@ class _BoardPaneContent extends HookConsumerWidget {
                     builder: (context, previewStep, _) {
                       final view = boardViewAt(previewStep);
                       final boardPosition = view.position;
+                      final boardFen = boardPosition.fen;
+                      // Observe the board itself, including silent navigation
+                      // and previews. Feed arrivals only queue a possible cue.
+                      final frame = ++boardFrame.value;
+                      if (liveSound.needsFrame(boardFen)) {
+                        final move =
+                            isAtMainlineTip &&
+                                    identical(boardPosition, position)
+                                ? path.lastOrNull
+                                : null;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!context.mounted ||
+                              boardFrame.value != frame ||
+                              !liveSound.displayed(boardFen) ||
+                              move == null ||
+                              !isForegroundSurface ||
+                              !_shouldPlaySounds(ref, activeTabId)) {
+                            return;
+                          }
+                          AudioPlayerService.instance.playSfxForSan(move.san);
+                        });
+                      }
                       return _BoardArea(
                         tabId: activeTabId ?? 'board-default',
                         boardRenderKey: boardRenderKey,
                         shareCaptureKey: boardShareCaptureKey,
-                        fen: boardPosition.fen,
+                        fen: boardFen,
                         analysisFen: view.evalTarget.fen,
                         tobyPanel: tobyPanel,
                         tobyTarget: tobyTargetAt(previewStep),

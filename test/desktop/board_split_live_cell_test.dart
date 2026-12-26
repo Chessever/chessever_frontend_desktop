@@ -6,18 +6,22 @@ import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
+import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter/material.dart';
@@ -189,6 +193,7 @@ void main() {
   Future<_PollRepository> pumpLiveCell(
     WidgetTester tester, {
     required bool inSplit,
+    Stream<LiveStreamArrival<LiveGameUpdate?>> arrivals = const Stream.empty(),
   }) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.devicePixelRatio = 1;
@@ -196,7 +201,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
-    final repository = _PollRepository(_liveUpdate());
+    final repository = _PollRepository(inSplit ? _liveUpdate() : null);
     final game = _preStartGame();
     final tabs = DesktopTabsNotifier();
     final focused = tabs.open(TabKind.board, reuseExisting: false);
@@ -236,9 +241,7 @@ void main() {
           (ref) => Stream<DateTime>.value(DateTime.now()),
         ),
         gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
-        liveGameUpdateArrivalStreamProvider.overrideWith(
-          (ref, id) => const Stream<LiveStreamArrival<LiveGameUpdate?>>.empty(),
-        ),
+        liveGameUpdateArrivalStreamProvider.overrideWith((ref, id) => arrivals),
         gameUpdatesBatchStreamProvider.overrideWith(
           (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
         ),
@@ -249,8 +252,14 @@ void main() {
       container
           .read(boardSplitProvider.notifier)
           .watch(targetTabId: focused, incomingTabId: live);
+    } else {
+      tabs.activate(live);
+      container.read(boardAnalysisPreferencesProvider.notifier).setPaused(true);
     }
-    expect(container.read(desktopTabsProvider).activeId, focused);
+    expect(
+      container.read(desktopTabsProvider).activeId,
+      inSplit ? focused : live,
+    );
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -261,23 +270,119 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('No move played yet.'), findsOneWidget);
-
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump(const Duration(milliseconds: 200));
     return repository;
+  }
+
+  Future<void> closeBoard(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    // A closed board's channels would retry for ever without a server.
+    unawaited(Supabase.instance.client.removeAllChannels());
+    await tester.pump(const Duration(minutes: 1));
   }
 
   testWidgets('an unfocused split cell keeps its live game moving', (
     tester,
   ) async {
     final repository = await pumpLiveCell(tester, inSplit: true);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(repository.reads, greaterThan(0));
     expect(find.text('No move played yet.'), findsNothing);
     expect(find.text('02:56'), findsWidgets);
-    await tester.pumpWidget(const SizedBox());
-    // A closed board's channels would retry for ever without a server.
-    unawaited(Supabase.instance.client.removeAllChannels());
-    await tester.pump(const Duration(minutes: 1));
+    await closeBoard(tester);
+  });
+
+  testWidgets('live sound follows the displayed position once per frame', (
+    tester,
+  ) async {
+    final sounds = <String>[];
+    AudioPlayerService.debugOnPlaySfxForSan = sounds.add;
+    addTearDown(() => AudioPlayerService.debugOnPlaySfxForSan = null);
+    final input =
+        StreamController<LiveStreamArrival<LiveGameUpdate?>>.broadcast(
+          sync: true,
+        );
+    await pumpLiveCell(tester, inSplit: false, arrivals: input.stream);
+    String displayed() =>
+        tester
+            .widget<DesktopChessBoard>(find.byType(DesktopChessBoard).first)
+            .fen;
+
+    var sequence = 0;
+    Future<String> send(String moves) async {
+      final pgn = '[Result "*"]\n\n$moves *';
+      final game = ChessGame.fromPgn('', pgn);
+      final move = game.mainline.last;
+      input.add(
+        LiveStreamArrival(
+          sessionEpoch: 1,
+          sequence: ++sequence,
+          isFallback: false,
+          value: LiveGameUpdate(
+            gameId: 'live-seed',
+            pgn: pgn,
+            fen: move.fen,
+            lastMove: move.uci,
+            lastMoveTime:
+                DateTime.utc(
+                  2026,
+                  1,
+                  1,
+                  0,
+                  game.mainline.length,
+                ).toIso8601String(),
+            status: 'live',
+            isFullRow: true,
+          ),
+        ),
+      );
+      await tester.idle(); // Deliver the row without drawing a frame.
+      return move.fen;
+    }
+
+    Future<void> show(String moves) async {
+      final position = await send(moves);
+      await tester.pump();
+      expect(displayed(), position);
+    }
+
+    const seed = '1. Nf3 d5';
+    const line = '$seed 2. e3 Nf6';
+    await show(seed);
+    expect(sounds, isEmpty);
+    await show('$seed 2. e3');
+    await show(line);
+    expect(sounds, ['e3', 'Nf6']);
+    sounds.clear();
+
+    // Clock and move counters may change without moving any pieces on screen.
+    final pieces = displayed().split(' ').first;
+    const catchUp = '$line 3. Ng1 Ng8 4. Nf3 Nf6';
+    await show(line);
+    await show(catchUp);
+    final before = displayed();
+    expect(before.split(' ').first, pieces);
+    expect(sounds, isEmpty);
+
+    await send('$catchUp 5. d4');
+    final latest = await send('$catchUp 5. d4 e6');
+    expect(displayed(), before);
+    expect(sounds, isEmpty);
+    await tester.pump();
+    expect(displayed(), latest);
+    expect(sounds, ['e6']);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump(const Duration(milliseconds: 300));
+    final earlier = displayed();
+    expect(earlier, isNot(latest));
+    sounds.clear();
+    await send('$catchUp 5. d4 e6 6. Bd3');
+    await tester.pump();
+    expect(displayed(), earlier);
+    expect(sounds, isEmpty);
+    await input.close();
+    await closeBoard(tester);
   });
 }

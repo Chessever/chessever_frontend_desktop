@@ -20,15 +20,23 @@ class NewsIconButton extends StatelessWidget {
   Widget build(BuildContext context) => DesktopKeyboardAction(
     onPress: onPress,
     label: label,
-    child: SizedBox.square(
-      dimension: 36,
-      child: DesktopHeaderIconButton(
-        message: label,
-        icon: icon,
-        onPress: onPress,
-        unboxed: true,
-        selected: active,
-        disabled: onPress == null,
+    // The whole square answers a finger, the icon at its centre.
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onPress,
+      child: SizedBox.square(
+        dimension: 36,
+        child: Center(
+          child: DesktopHeaderIconButton(
+            message: label,
+            icon: icon,
+            onPress: onPress,
+            unboxed: true,
+            selected: active,
+            disabled: onPress == null,
+          ),
+        ),
       ),
     ),
   );

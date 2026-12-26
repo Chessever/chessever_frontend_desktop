@@ -860,7 +860,10 @@ void main() {
   group('a finished game opens free only while its event is running', () {
     // Speed Chess Championship XI: Past lists it between the quarterfinals and
     // the finals, and the archive knows it under another name.
-    final today = DateTime.now();
+    // Noon UTC: a game's day is a plain calendar day, an event's start a
+    // moment, and their days must not differ at night in another time zone.
+    final now = DateTime.now().toUtc();
+    final today = DateTime.utc(now.year, now.month, now.day, 12);
     final played = today.subtract(const Duration(days: 10));
     final started = today.subtract(const Duration(days: 40));
     GroupBroadcast championship({required DateTime? end, DateTime? start}) =>

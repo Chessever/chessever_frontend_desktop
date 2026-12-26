@@ -3,6 +3,29 @@ import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('live sound follows visible moves and ignores a restored tip', () {
+    final sound = LiveMoveSound();
+    bool update(int before, int after, String move, {bool follow = true}) {
+      sound.recordTip(
+        previousLength: before,
+        length: after,
+        uci: move,
+        fen: 'position$after w - - 0 1',
+        followedTip: follow,
+      );
+      return sound.displayed('position$after w - - 0 1');
+    }
+
+    expect(update(0, 96, 'c8e6'), isFalse);
+    expect(update(96, 97, 'g4g5'), isTrue);
+    expect(update(97, 97, 'g4g5'), isFalse);
+    expect(update(97, 96, 'c8e6'), isFalse);
+    expect(update(96, 97, 'g4g5'), isFalse);
+    expect(update(97, 98, 'e7d6', follow: false), isFalse);
+    expect(update(98, 100, 'd6c6', follow: false), isFalse);
+    expect(update(100, 101, 'g5g6'), isTrue);
+  });
+
   group('shouldPlayTabSound', () {
     test('plays for the tab the user is looking at', () {
       expect(
