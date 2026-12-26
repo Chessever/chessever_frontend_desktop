@@ -16,6 +16,8 @@ import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
+import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/premium_attribution.dart';
@@ -251,15 +253,34 @@ void main() {
       await t.pumpAndSettle();
       await shot(t, '390-${plan.key}-cta');
       await buy(t);
-      expect(find.text('Sign in to upgrade'), findsOneWidget);
-      expect(find.textContaining('the ${plan.value} plan'), findsOneWidget);
+      expect(find.byType(SignInWithGoogleButton), findsOneWidget);
+      expect(find.byType(SignInWithAppleButton), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('visitor-free-account-benefits')),
+        findsNothing,
+      );
       await shot(t, '390-${plan.key}-signin');
       await tap(t, 'Not now');
-      expect(find.text('Sign in to upgrade'), findsNothing);
+      expect(find.byType(SignInWithGoogleButton), findsNothing);
       expect(find.text(action).hitTestable(), findsOneWidget);
+      await buy(t);
+      expect(find.byType(SignInWithAppleButton), findsOneWidget);
+      await tap(t, 'Not now');
       expect(opened, isEmpty);
       expect(checkout.requests, isEmpty);
       expect(checkout.opened, isEmpty);
+
+      // Signing in elsewhere must not charge a dismissed purchase. Only
+      // another explicit press continues, with the plan still selected.
+      checkout.accountId = 'example-account';
+      await t.pumpAndSettle();
+      expect(checkout.requests, isEmpty);
+      await buy(t);
+      expect(
+        (jsonDecode(checkout.requests.single.body) as Map)['interval'],
+        plan.key,
+      );
+      expect(checkout.opened, hasLength(1));
     });
 
     testWidgets(
