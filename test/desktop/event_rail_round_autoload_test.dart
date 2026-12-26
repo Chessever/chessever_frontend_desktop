@@ -333,7 +333,7 @@ void main() {
         }
         await Future.wait(taps);
         for (final id in ['round-1', 'round-2', 'round-3']) {
-          expect(board.load(id), EventRailRoundLoad.answered, reason: reason);
+          expect(board.load(id), EventRailRoundLoad.loaded, reason: reason);
           expect(board.games(id), greaterThanOrEqualTo(64), reason: reason);
         }
       }
@@ -356,7 +356,7 @@ void main() {
     expect(early.load('round-5'), EventRailRoundLoad.failed);
     early.repo.fail = false;
     await early.rail.loadRoundGames(['round-5']);
-    expect(early.load('round-5'), EventRailRoundLoad.answered);
+    expect(early.load('round-5'), EventRailRoundLoad.empty);
     expect(early.games('round-5'), 0);
   });
 }

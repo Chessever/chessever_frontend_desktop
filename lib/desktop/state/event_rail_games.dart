@@ -89,8 +89,11 @@ enum EventRailRoundLoad {
   loading,
   failed,
 
-  /// The server has answered.
-  answered,
+  /// Its games are here.
+  loaded,
+
+  /// The server has answered that there are none.
+  empty,
 }
 
 @immutable
@@ -139,12 +142,11 @@ class EventRailGamesState {
     final ids = {for (final id in roundIds) id.trim()};
     if (ids.any(loadingRoundIds.contains)) return EventRailRoundLoad.loading;
     if (ids.any(failedRoundIds.contains)) return EventRailRoundLoad.failed;
-    return ids.every(
-          (id) =>
-              watchedEmptyRoundIds.contains(id) ||
-              games.any((game) => game.roundId.trim() == id),
-        )
-        ? EventRailRoundLoad.answered
+    if (games.any((game) => ids.contains(game.roundId.trim()))) {
+      return EventRailRoundLoad.loaded;
+    }
+    return ids.every(watchedEmptyRoundIds.contains)
+        ? EventRailRoundLoad.empty
         : EventRailRoundLoad.unasked;
   }
 
@@ -1178,21 +1180,35 @@ class EventRailGamesNotifier
     }
   }
 
-  /// The first page of each round. One request for all of them would share the
-  /// page, and a round cut off by the first one looks empty.
+  /// The first page of each round, in one request when it holds them all.
+  /// A full answer ends inside a round, and those after it look empty: these
+  /// are asked for on their own.
   Future<List<Games>> _loadRoundPages(
     GameRepository repository,
     List<String> roundIds,
   ) async {
-    final pages = await Future.wait([
-      for (final id in roundIds)
+    Future<List<Games>> page(List<String> ids) =>
         repository.getEventRailGamesByRoundIds(
-          [id],
+          ids,
           limit: kEventRailGamesPageSize,
           offset: 0,
-        ),
+        );
+    final rows = await page(roundIds);
+    if (roundIds.length == 1 || rows.length < kEventRailGamesPageSize) {
+      return rows;
+    }
+    final cutOff = rows.last.roundId.trim();
+    final whole = {for (final game in rows) game.roundId.trim()}
+      ..remove(cutOff);
+    final pages = await Future.wait([
+      for (final id in roundIds)
+        if (!whole.contains(id)) page([id]),
     ]);
-    return [for (final page in pages) ...page];
+    return [
+      for (final game in rows)
+        if (whole.contains(game.roundId.trim())) game,
+      for (final page in pages) ...page,
+    ];
   }
 
   Future<List<Games>> _loadRequestedEmptyRoundPages(

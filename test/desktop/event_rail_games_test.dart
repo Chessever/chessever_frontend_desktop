@@ -189,6 +189,127 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a round of a big open shows its games when it is opened', (
+    tester,
+  ) async {
+    // World Rapid 2026, 114 boards in every round. The list draws a part of
+    // the loaded games, and the closed rounds above used it all up.
+    final rounds = {
+      for (var round = 1; round <= 5; round++)
+        round: [
+          for (var board = 1; board <= 114; board++)
+            _game(
+              id: 'r$round-$board',
+              roundId: 'round-$round',
+              boardNumber: board,
+              roundName: 'Round $round',
+              roundStartsAt: DateTime.utc(2026, 12, 20 + round),
+              status: '1-0',
+            ),
+        ],
+    };
+    final tour = [for (var round = 5; round >= 1; round--) ...rounds[round]!];
+    final repository = _FakeGameRepository(
+      firstTourPage: tour.take(kEventRailGamesPageSize).toList(),
+      selectedRoundPage: rounds[4]!.take(kEventRailGamesPageSize).toList(),
+      selectedGame: rounds[4]!.first,
+      totalCount: tour.length,
+      allRoundGames: tour,
+      tourPagesByOffset: {
+        for (
+          var offset = kEventRailGamesPageSize;
+          offset < tour.length + kEventRailGamesPageSize;
+          offset += kEventRailGamesPageSize
+        )
+          offset: tour.skip(offset).take(kEventRailGamesPageSize).toList(),
+      },
+      roundCatalog: [
+        for (final round in rounds.keys)
+          EventRailRoundMetadata(
+            id: 'round-$round',
+            name: 'Round $round',
+            startsAt: DateTime.utc(2026, 12, 20 + round),
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+      ],
+    );
+    final selected = TournamentGameSummary.fromGame(rounds[4]!.first);
+    final args = BoardTabGameArgs(
+      gameId: selected.id,
+      pgn: '1. e4 e5 1-0',
+      label: 'Big open',
+      whiteName: selected.whitePlayer,
+      blackName: selected.blackPlayer,
+      tournamentTitle: 'Big open',
+      eventGames: [selected],
+      eventGamesKey: const BoardTabEventGamesKey(
+        tourId: 'tour-1',
+        selectedGameId: 'r4-1',
+        selectedRoundId: 'round-4',
+        selectedBoardNumber: 1,
+      ),
+      gameListSelectedId: selected.id,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(repository),
+          gamesTourProvider.overrideWith((ref, id) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => {'fixture-board': args},
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: EventGamesTable(tabId: 'fixture-board'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle();
+    expect(find.text('White r4-1'), findsOneWidget);
+    await tester.tap(find.text('Round 4'));
+    await settle();
+    expect(find.text('White r4-1'), findsNothing);
+    for (final round in [1, 2, 3]) {
+      await tester.tap(find.text('Round $round'));
+      await settle();
+      expect(
+        find.text('White r$round-1'),
+        findsOneWidget,
+        reason: 'round $round',
+      );
+      expect(find.text('No games published yet.'), findsNothing);
+      expect(find.text('Loading games…'), findsNothing);
+      await tester.tap(find.text('Round $round'));
+      await settle();
+    }
+    // The rest of a round follows by scrolling.
+    await tester.tap(find.text('Round 1'));
+    await settle();
+    for (var i = 0; i < 40; i++) {
+      await tester.drag(find.byType(EventGamesTable), const Offset(0, -900));
+      await settle();
+      if (find.text('White r1-114').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('White r1-114'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a selected Source rail does not start the Event session', (
     tester,
   ) async {

@@ -1034,11 +1034,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// Rows the rail is willing to build right now — a prefix of the ordered
   /// games that grows as the user scrolls, never a page the user has to click
   /// through. Every round above the limit is still reachable by scrolling, and
-  /// the window always stretches far enough to contain the selected game.
+  /// the window always stretches far enough to contain the selected game and
+  /// the first page of every open round: the closed rounds above it count too,
+  /// and a list too short to scroll would never reach it.
   _EventRailWindow _eventRailWindowFor({
     required String scope,
     required List<TournamentGameSummary> games,
     required String? selectedGameId,
+    required List<_EventRoundGroup> groups,
+    required Set<String> openRoundIds,
   }) {
     final normalizedSelectedId = selectedGameId?.trim();
     if (_eventRailPageScope != scope) {
@@ -1060,6 +1064,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ((selectedIndex + 1) / _eventRailRenderPageSize).ceil() *
             _eventRailRenderPageSize;
       }
+    }
+    var above = 0;
+    for (final group in groups) {
+      final count = group.games.length;
+      if (count > 0 && openRoundIds.contains(group.id)) {
+        final needed = above + math.min(count, _eventRailRenderPageSize);
+        if (needed > _eventRailVisibleLimit) {
+          _eventRailVisibleLimit =
+              (needed / _eventRailRenderPageSize).ceil() *
+              _eventRailRenderPageSize;
+        }
+      }
+      above += count;
     }
 
     final limit =
@@ -1087,30 +1104,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         _eventRailVisibleLimit + _eventRailRenderPageSize,
         math.max(_eventRailRenderPageSize, _eventRailWindowTotal),
       );
-    });
-  }
-
-  /// Opening a Combined header is explicit demand for that round's first
-  /// page, even when its rows sit beyond the retained prefix. Never require a
-  /// scroll gesture before a collapsed, already-known round can be opened.
-  void _revealCombinedRound(
-    String roundKey,
-    List<TournamentGameSummary> games,
-  ) {
-    if (!hasCombinedTournamentSources(games.map((game) => game.tourId))) return;
-    final keyFor = _roundKeyResolverFor(games, combinedSources: true);
-    final start = games.indexWhere((game) => keyFor(game) == roundKey);
-    if (start < 0) return;
-    var end = start;
-    while (end < games.length &&
-        end < start + _eventRailRenderPageSize &&
-        keyFor(games[end]) == roundKey) {
-      end++;
-    }
-    if (end <= _eventRailVisibleLimit) return;
-    setState(() {
-      _eventRailVisibleLimit =
-          (end / _eventRailRenderPageSize).ceil() * _eventRailRenderPageSize;
     });
   }
 
@@ -2799,6 +2792,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}',
               games: pageGames,
               selectedGameId: searchingGames ? null : activeSelectedGameId,
+              // A search draws its matches from every round.
+              groups: searchingGames ? const [] : allRoundGroups,
+              openRoundIds:
+                  ref.watch(
+                    _eventRailExpandedRoundsProvider(expandedRoundScope),
+                  ) ??
+                  const {},
             )
             : null;
     // A Board rail is intentionally page-bounded. Grouping every row and
@@ -3431,7 +3431,12 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           roundLoad:
                               (roundIds) =>
                                   eventRailValue?.roundLoad(roundIds) ??
-                                  EventRailRoundLoad.unasked,
+                                  // Without a rail of its own nothing more
+                                  // is on the way.
+                                  (eventRailAsync == null
+                                      ? EventRailRoundLoad.empty
+                                      : EventRailRoundLoad.unasked),
+                          onScreen: isForegroundTab,
                           onLoadRoundGames:
                               eventRailProviderKey != null &&
                                       _eventRailWasActivated
@@ -3682,6 +3687,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required _EventRailWindow? eventWindow,
     required bool hasEventRailPagination,
     required EventRailRoundLoad Function(List<String> roundIds) roundLoad,
+    required bool onScreen,
     required void Function(List<String> roundIds)? onLoadRoundGames,
     required bool isLoadingMoreContinuation,
     required bool continuationHasMore,
@@ -3804,7 +3810,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           } else {
                             nextExpandedRoundIds.add(group.id);
                             _userCollapsedRoundIds.remove(group.id);
-                            _revealCombinedRound(group.id, eventGames);
                             if (group.games.isEmpty &&
                                 group.catalogRoundIds.isNotEmpty) {
                               onLoadRoundGames?.call(group.catalogRoundIds);
@@ -3836,7 +3841,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           final roundIds = group.catalogRoundIds;
           final load = roundLoad(roundIds);
           // An open round is asked for however it came to be open or empty.
-          if (load == EventRailRoundLoad.unasked && streaming && !searching) {
+          if (load == EventRailRoundLoad.unasked && onScreen && !searching) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) onLoadRoundGames?.call(roundIds);
             });
@@ -3847,8 +3852,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                 () => _EmptyEventRoundStatusRow(
                   // Nothing is called empty before the server has said so.
                   loading:
-                      load == EventRailRoundLoad.loading ||
-                      load == EventRailRoundLoad.unasked,
+                      load != EventRailRoundLoad.empty &&
+                      load != EventRailRoundLoad.failed,
                   failed: load == EventRailRoundLoad.failed,
                   upcoming: group.status == RoundStatus.upcoming,
                   onRefresh:
