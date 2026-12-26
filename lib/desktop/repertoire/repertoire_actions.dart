@@ -12,9 +12,11 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
+import 'package:chessever/desktop/repertoire/repertoire_notation.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_add_dialogs.dart';
+import 'package:chessever/desktop/widgets/repertoire/repertoire_notation_dialog.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_opening_picker.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -270,13 +272,15 @@ RepertoirePosition? savedRepertoirePosition(WidgetRef ref, String fen) {
 /// Saves a position: [fen] and [moves] from a board, or played and typed in
 /// the dialog when null. With [name] false a board's position is saved at
 /// once under its opening's name, so the reader stays on the board and adds
-/// the next one. Resolves to the saved position's id, or null.
+/// the next one. The dialog goes on with [notation], which the page keeps, so
+/// closing it loses nothing. Resolves to the saved position's id, or null.
 Future<String?> addRepertoirePosition(
   BuildContext context,
   WidgetRef ref, {
   String? fen,
   List<String> moves = const [],
   bool name = true,
+  RepertoireNotation? notation,
   ValueChanged<String>? onSeeGames,
 }) async {
   final scope = repertoireScope(ref);
@@ -347,21 +351,25 @@ Future<String?> addRepertoirePosition(
     return false;
   }
 
-  final position =
-      fen != null && !name
-          ? boardRepertoirePosition(fen, moves)
-          : await showRepertoirePositionDialog(
-            context,
-            fen: fen,
-            moves: moves,
-            onSave: keepOpen ? save : null,
-            onUndo: undo,
-            isSaved:
-                (id) => container
-                    .read(repertoirePositionsProvider(scope))
-                    .any((position) => position.id == id),
-          );
-  if (position != null) await save(position);
+  if (fen == null) {
+    await showRepertoireNotationDialog(
+      context,
+      scope: scope,
+      notation: notation ?? RepertoireNotation(),
+      onSave: save,
+      onUndo: undo,
+    );
+  } else {
+    final position =
+        name
+            ? await showRepertoirePositionDialog(
+              context,
+              fen: fen,
+              moves: moves,
+            )
+            : boardRepertoirePosition(fen, moves);
+    if (position != null) await save(position);
+  }
   // Back on the page after a session of saves: one summary, with the way
   // to the last position's games when the page offers one.
   final id = added.lastOrNull;

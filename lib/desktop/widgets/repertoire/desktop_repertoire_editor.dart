@@ -121,7 +121,8 @@ class _DesktopRepertoireEditorState extends State<DesktopRepertoireEditor> {
                 child: Listener(
                   onPointerDown: (_) => _boardFocus.requestFocus(),
                   child: RepertoireLineBoard(
-                    line: line,
+                    position: line.position,
+                    lastMove: line.lastMove,
                     size: widget.size,
                     fixed: fixed,
                     pieceShiftMethod: PieceShiftMethod.either,

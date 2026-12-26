@@ -19,6 +19,7 @@ import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
+import 'package:chessever/desktop/repertoire/repertoire_notation.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync_status.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -92,6 +93,10 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
 
   _RepertoirePage _page = _RepertoirePage.games;
   final _pages = PageController(keepPage: false);
+
+  /// What Add Position was left with, for as long as this page is open. The
+  /// view is keyed by account, so another account never sees it.
+  final _notation = RepertoireNotation();
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: 'repertoire-search');
 
@@ -267,7 +272,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     if (choice == 0) {
       await addRepertoireOpening(context, ref);
     } else {
-      await addRepertoirePosition(context, ref);
+      await addRepertoirePosition(context, ref, notation: _notation);
     }
   }
 
@@ -356,6 +361,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
           selected: selected,
           subscribed: subscribed,
           unionOpen: unionOpen,
+          notation: _notation,
           onSelect: _select,
           onRemove: _remove,
           onRemoveMany: _removeMany,

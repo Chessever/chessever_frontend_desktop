@@ -10,11 +10,9 @@ import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart'
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
-import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/repertoire/desktop_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/repertoire/phone_repertoire_editor.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_ui.dart';
-import 'package:chessever/theme/app_theme.dart';
 
 /// What the reader typed into the position dialog, read either way.
 ({String? fen, List<String> moves, String? error}) readRepertoirePositionInput(
@@ -62,30 +60,18 @@ RepertoirePosition? boardRepertoirePosition(String fen, List<String> moves) {
   });
 }
 
-/// A position from an existing game stays fixed. From Repertoire the reader
-/// can play a line or paste moves or a FEN, then continue from that position.
-/// With [onSave] the dialog stays open for the next position: [isSaved] marks
-/// one that is in Repertoire already, and [onUndo] takes the last save back.
+/// Names a position from an existing game, which stays fixed. Resolves to the
+/// position to save. Repertoire's own Add Position is
+/// `showRepertoireNotationDialog`.
 Future<RepertoirePosition?> showRepertoirePositionDialog(
   BuildContext context, {
-  String? fen,
+  required String fen,
   List<String> moves = const [],
-  Future<bool> Function(RepertoirePosition)? onSave,
-  required Future<bool> Function(String id) onUndo,
-  required bool Function(String id) isSaved,
 }) {
   final compact = isCompactWebLayout(context);
   return showDesktopDialog<RepertoirePosition>(
     context,
-    builder:
-        (_) => _PositionDialog(
-          compact: compact,
-          fen: fen,
-          moves: moves,
-          onSave: onSave,
-          onUndo: onUndo,
-          isSaved: isSaved,
-        ),
+    builder: (_) => _PositionDialog(compact: compact, fen: fen, moves: moves),
   );
 }
 
@@ -94,117 +80,30 @@ class _PositionDialog extends HookWidget {
     required this.compact,
     required this.fen,
     required this.moves,
-    required this.onSave,
-    required this.onUndo,
-    required this.isSaved,
   });
 
   final bool compact;
-  final String? fen;
+  final String fen;
   final List<String> moves;
-  final Future<bool> Function(RepertoirePosition)? onSave;
-  final Future<bool> Function(String id) onUndo;
-  final bool Function(String id) isSaved;
 
   @override
   Widget build(BuildContext context) {
-    final fixed = fen != null;
     final line = useMemoized(
       () => PhoneRepertoireLine()..load(moves, fen: fen),
     );
-    final revision = useState(0);
     final title = useTextEditingController();
-    final input = useTextEditingController();
-    final entering = useState(false);
-    final error = useState<String?>(null);
     final opening = line.label;
     final label = opening?.hierarchyLabel;
-    final saving = useState(false);
-    final added = useState(false);
-    final id = repertoirePositionKey(line.position.fen);
-    final saved = isSaved(id);
-    final ready =
-        !saving.value &&
-        !added.value &&
-        !saved &&
-        error.value == null &&
-        (fixed || !line.atStart);
 
-    Future<void> save() async {
-      if (saving.value ||
-          added.value ||
-          !ready ||
-          ModalRoute.of(context)?.isCurrent == false) {
-        return;
-      }
+    void save() {
+      if (ModalRoute.of(context)?.isCurrent == false) return;
       final name = title.text.trim();
       final result = RepertoirePosition.fromJson({
-        'fen': fen ?? line.position.fen,
-        'moves': fixed ? moves : line.moves,
+        'fen': fen,
+        'moves': moves,
         'title': name.isEmpty ? label ?? 'Saved position' : name,
       });
-      if (result == null) return;
-      final persist = onSave;
-      if (persist == null) {
-        Navigator.of(context).pop(result);
-        return;
-      }
-      final draft = revision.value;
-      saving.value = true;
-      try {
-        final saved = await persist(result);
-        if (!context.mounted || !saved || draft != revision.value) return;
-        added.value = true;
-        title.clear();
-      } finally {
-        if (context.mounted) saving.value = false;
-      }
-    }
-
-    Future<void> undo() async {
-      if (saving.value) return;
-      saving.value = true;
-      try {
-        if (await onUndo(id) && context.mounted) added.value = false;
-      } finally {
-        if (context.mounted) saving.value = false;
-      }
-    }
-
-    final note =
-        added.value
-            ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Flexible(child: RepertoireAddedNote('Position added')),
-                const SizedBox(width: 8),
-                DesktopDialogButton(
-                  key: const ValueKey('repertoire-position-undo'),
-                  label: 'Undo',
-                  tone: DesktopDialogButtonTone.ghost,
-                  onPress: saving.value ? null : undo,
-                ),
-              ],
-            )
-            : saved && error.value == null
-            ? Text('In Repertoire', style: RepertoireType.count(context))
-            : null;
-
-    void changed() {
-      added.value = false;
-      error.value = null;
-      input.clear();
-      entering.value = false;
-      revision.value++;
-    }
-
-    void typed(String value) {
-      added.value = false;
-      final read = readRepertoirePositionInput(value);
-      error.value = read.error;
-      // Leave the last valid board visible while typing a partial move.
-      if (compact || read.error == null) line.load(read.moves, fen: read.fen);
-      revision.value++;
+      if (result != null) Navigator.of(context).pop(result);
     }
 
     if (!compact) {
@@ -218,16 +117,13 @@ class _PositionDialog extends HookWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            label ??
-                (line.atStart && !fixed ? 'Play a line' : 'Custom position'),
+            label ?? 'Custom position',
             style: RepertoireType.heading(context),
           ),
           const SizedBox(height: 6),
           Text(
             details.isNotEmpty
                 ? details
-                : line.atStart && !fixed
-                ? 'Drag a piece or click two squares to make a move.'
                 : 'Games that reach this position will appear in your repertoire.',
             style: RepertoireType.note(context),
           ),
@@ -237,46 +133,20 @@ class _PositionDialog extends HookWidget {
           RepertoireField(
             key: const ValueKey('repertoire-position-title'),
             controller: title,
-            autofocus: fixed,
+            autofocus: true,
             hint: label ?? 'Optional',
             onSubmitted: (_) => save(),
           ),
-          if (!fixed) ...[
-            const SizedBox(height: 20),
-            Text('Paste FEN or moves', style: RepertoireType.body(context)),
-            const SizedBox(height: 8),
-            RepertoireField(
-              key: const ValueKey('repertoire-position-fen'),
-              controller: input,
-              monospace: true,
-              maxLines: 4,
-              hint: '1.e4 c5 2.Nf3 d6',
-              onChanged: typed,
-            ),
-            const SizedBox(height: 8),
-            if (error.value case final problem?)
-              Text(
-                problem,
-                style: RepertoireType.meta(
-                  context,
-                ).copyWith(color: context.chessColors.error),
-              )
-            else
-              Text(
-                'You can keep playing from the pasted position.',
-                style: RepertoireType.meta(context),
-              ),
-          ],
         ],
       );
       return RepertoireDialogFrame(
-        width: fixed ? 660 : 840,
+        width: 660,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              fixed ? 'Save position to Repertoire' : 'Add a position',
+              'Save position to Repertoire',
               style: RepertoireType.title(context),
             ),
             const SizedBox(height: 18),
@@ -287,7 +157,7 @@ class _PositionDialog extends HookWidget {
                   final available =
                       stacked ? bounds.maxWidth : bounds.maxWidth - 294;
                   final size = math.min(
-                    math.min(available, fixed ? 256.0 : 416.0),
+                    math.min(available, 256.0),
                     math.max(
                       232.0,
                       bounds.maxHeight - DesktopRepertoireEditor.controlsHeight,
@@ -296,8 +166,8 @@ class _PositionDialog extends HookWidget {
                   final editor = DesktopRepertoireEditor(
                     line: line,
                     size: size,
-                    fixed: fixed,
-                    onChanged: changed,
+                    fixed: true,
+                    onChanged: () {},
                   );
                   return SingleChildScrollView(
                     child:
@@ -323,21 +193,18 @@ class _PositionDialog extends HookWidget {
             ),
             const SizedBox(height: 18),
             Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Expanded(
-                  child: Align(alignment: Alignment.centerLeft, child: note),
-                ),
                 DesktopDialogButton(
-                  label: onSave == null ? 'Cancel' : 'Done',
-                  onPress:
-                      saving.value ? null : () => Navigator.of(context).pop(),
+                  label: 'Cancel',
+                  onPress: () => Navigator.of(context).pop(),
                 ),
                 const SizedBox(width: 8),
                 DesktopDialogButton(
                   key: const ValueKey('repertoire-save-position'),
                   label: 'Save position',
                   tone: DesktopDialogButtonTone.primary,
-                  onPress: ready ? save : null,
+                  onPress: save,
                 ),
               ],
             ),
@@ -351,18 +218,15 @@ class _PositionDialog extends HookWidget {
       saveLabel: 'Add Position',
       saveKey: 'repertoire-save-position',
       line: line,
-      fixed: fixed,
+      fixed: true,
       position: true,
-      onSave: ready ? save : null,
-      onChanged: changed,
-      note:
-          note != null
-              ? Center(child: note)
-              : Text(
-                'Games that reach it show up, live ones too.',
-                textAlign: TextAlign.center,
-                style: RepertoireType.note(context),
-              ),
+      onSave: save,
+      onChanged: () {},
+      note: Text(
+        'Games that reach it show up, live ones too.',
+        textAlign: TextAlign.center,
+        style: RepertoireType.note(context),
+      ),
       children: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -370,71 +234,16 @@ class _PositionDialog extends HookWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (ready) ...[
-                  if (label != null) ...[
-                    Text(label, style: RepertoireType.heading(context)),
-                    const SizedBox(height: 8),
-                  ],
-                  RepertoireField(
-                    key: const ValueKey('repertoire-position-title'),
-                    controller: title,
-                    hint: 'Position name (optional)',
-                    onSubmitted: (_) => save(),
-                  ),
+                if (label != null) ...[
+                  Text(label, style: RepertoireType.heading(context)),
+                  const SizedBox(height: 8),
                 ],
-                if (!fixed) ...[
-                  DesktopTappable(
-                    key: const ValueKey('repertoire-position-input'),
-                    onPress: () {
-                      if (entering.value && error.value != null) {
-                        input.clear();
-                        error.value = null;
-                      }
-                      entering.value = !entering.value;
-                    },
-                    child: SizedBox(
-                      height: 44,
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.content_paste_rounded,
-                            color: context.chessColors.secondary,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Paste FEN or moves',
-                              style: RepertoireType.body(context),
-                            ),
-                          ),
-                          Icon(
-                            entering.value
-                                ? Icons.expand_less
-                                : Icons.expand_more,
-                            color: context.chessColors.secondary,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (entering.value)
-                    RepertoireField(
-                      key: const ValueKey('repertoire-position-fen'),
-                      autofocus: true,
-                      controller: input,
-                      maxLines: 4,
-                      hint: 'FEN, or moves: 1.e4 c5 2.Nf3 d6',
-                      onChanged: typed,
-                    ),
-                  if (error.value case final problem?)
-                    Text(
-                      problem,
-                      style: RepertoireType.note(
-                        context,
-                      ).copyWith(color: context.chessColors.error),
-                    ),
-                ],
+                RepertoireField(
+                  key: const ValueKey('repertoire-position-title'),
+                  controller: title,
+                  hint: 'Position name (optional)',
+                  onSubmitted: (_) => save(),
+                ),
               ],
             ),
           ),
