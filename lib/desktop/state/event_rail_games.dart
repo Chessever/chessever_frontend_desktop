@@ -19,6 +19,9 @@ const int kEventRailGamesPageSize = 64;
 /// A page when a whole round is read. Its rows carry no moves.
 const int _wholeRoundPageSize = 250;
 
+/// An opened round without an answer after this long offers Retry.
+const Duration _roundAnswerTimeout = Duration(seconds: 15);
+
 /// Whole-round read for a match-play knockout round (one pairing with several
 /// games in the round, e.g. Speed Chess Championship's ~200-board stage). A
 /// match's score, its side A and focus-follow need every game of the match,
@@ -1146,7 +1149,10 @@ class EventRailGamesNotifier
 
     try {
       final repository = ref.read(gameRepositoryProvider);
-      final rows = await _loadRoundPages(repository, pendingIds);
+      final rows = await _loadRoundPages(
+        repository,
+        pendingIds,
+      ).timeout(_roundAnswerTimeout);
       if (gone()) return false;
       final latest = state.valueOrNull;
       if (latest == null) return false;
@@ -1280,11 +1286,13 @@ class EventRailGamesNotifier
       Future<List<Games>> whole(String id) async {
         final rows = <Games>[];
         while (true) {
-          final page = await repository.getEventRailGamesByRoundIds(
-            [id],
-            limit: _wholeRoundPageSize,
-            offset: rows.length,
-          );
+          final page = await repository
+              .getEventRailGamesByRoundIds(
+                [id],
+                limit: _wholeRoundPageSize,
+                offset: rows.length,
+              )
+              .timeout(_roundAnswerTimeout);
           rows.addAll(page);
           if (page.length < _wholeRoundPageSize) return rows;
         }
