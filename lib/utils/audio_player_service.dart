@@ -165,8 +165,17 @@ class AudioPlayerService with WidgetsBindingObserver {
     unawaited(_playWithRecovery(type));
   }
 
+  @visibleForTesting
+  static void Function(String san)? debugOnPlaySfxForSan;
+
   /// Convenience: determine sound from SAN notation and play it.
-  void playSfxForSan(String san) => playSound(sfxTypeForSan(san));
+  void playSfxForSan(String san) {
+    if (kDebugMode && debugOnPlaySfxForSan != null) {
+      debugOnPlaySfxForSan!(san);
+      return;
+    }
+    playSound(sfxTypeForSan(san));
+  }
 
   Future<void> _playWithRecovery(SfxType type) async {
     if (kIsWeb) return _playWeb(type);

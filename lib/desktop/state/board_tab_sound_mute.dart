@@ -1,5 +1,45 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+/// One live board. Several accepted rows may arrive before it paints once.
+class LiveMoveSound {
+  (int, String, String)? _lastTip;
+  String? _pendingFen;
+  String? _displayedFen;
+
+  void recordTip({
+    required int previousLength,
+    required int length,
+    required String uci,
+    required String fen,
+    required bool followedTip,
+  }) {
+    // An echo must not cancel a move waiting for its first frame.
+    final tip = (length, uci, fen);
+    if (tip == _lastTip && length == previousLength) return;
+    _pendingFen = null;
+    // Remember the tip over a takeback so restoring it stays silent.
+    if (length <= previousLength) return;
+    if (previousLength > 0 && followedTip && tip != _lastTip) {
+      _pendingFen = fen;
+    }
+    _lastTip = tip;
+  }
+
+  bool needsFrame(String fen) => fen != _displayedFen || _pendingFen != null;
+
+  /// Only the piece placement is visible. The turn, castling rights and
+  /// move counters can differ after a catch-up that ends on the same squares.
+  bool displayed(String fen) {
+    final previous = _displayedFen;
+    _displayedFen = fen;
+    final pending = _pendingFen;
+    _pendingFen = null;
+    return pending == fen &&
+        previous != null &&
+        previous.split(' ').first != fen.split(' ').first;
+  }
+}
+
 /// Per-desktop-tab sound mute state for Board tabs.
 ///
 /// This intentionally lives outside board settings: board settings control the
