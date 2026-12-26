@@ -11,7 +11,6 @@ library;
 import 'package:chessever/desktop/state/collections_covers.dart';
 import 'package:chessever/desktop/widgets/collections/collection_cover_card.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
-import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 
 import 'dart:async';
@@ -1550,7 +1549,7 @@ class _CollectionGames extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final slug = collection.slug;
     if (awaitingVerdict) return const CollectionLoading();
-    if (_collectionPageLocked(context, ref, collection)) {
+    if (watchCollectionLocked(ref, collection)) {
       return CollectionLockedContents(collection: collection);
     }
     final searching = query.isActive;
@@ -1801,22 +1800,6 @@ class _AuthorAbout extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // An opened collection
 
-// Only the client-side membership guess can be waived. The server decides
-// which games it can return, and a paid purchase still needs its verdict.
-bool _collectionPageLocked(
-  BuildContext context,
-  WidgetRef ref,
-  Collection collection,
-) {
-  final link = DirectScreenScope.watch(context, ref)?.link;
-  if (link?.pathSegments.lastOrNull == collection.slug &&
-      collection.mode.premiumReads &&
-      collection.contentLocked == null) {
-    return false;
-  }
-  return watchCollectionLocked(ref, collection);
-}
-
 /// One collection in its own tab: the Library's database workspace header and
 /// toolbar over About, Games and Players.
 class CollectionWorkspacePane extends HookConsumerWidget {
@@ -1945,7 +1928,7 @@ class _CollectionWorkspace extends HookConsumerWidget {
       );
     }
 
-    final locked = _collectionPageLocked(context, ref, detail);
+    final locked = watchCollectionLocked(ref, detail);
     // A locked collection opens on what it can show; an open one on its games.
     final shownTab =
         tab ??
