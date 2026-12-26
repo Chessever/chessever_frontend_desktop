@@ -240,6 +240,12 @@
   <!-- flutter-entry-preloads -->
 
   <script id="chessever-web-analytics">
+    // Share the release's federation lookup with the rankings preloader.
+    // It must also work on origins and visits where analytics is disabled.
+    (function () {
+      var codes = {/* ranking-federation-codes */};
+      window.chessEverRankingCodes = Object.freeze(codes);
+    })();
     // Browser-only GA4 for the Flutter document. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
     (function () {
@@ -390,7 +396,10 @@
           case 'books': case 'folders': case 'databases': return 'database';
           case 'watch': return parts[2] === 'creators' ? 'creators' : 'stream';
           case 'rankings': case 'chess-players':
-            if (parts[2] === 'country') return parts[4] === 'news' ? 'country_news' : 'country';
+            if (parts[2] === 'country') {
+              if (parts[4] === 'games') return 'country_games';
+              return parts[4] === 'news' ? 'country_news' : 'country';
+            }
             return parts[2] === 'countries' ? 'federations' : 'ranking_category';
           case 'players': case 'favorites': case 'countrymen': case 'calendar': return parts[1] + '_detail';
           case 'app': if (['reports','likes','inbox'].includes(parts[2])) return parts[2] + '_detail';
@@ -411,6 +420,14 @@
       var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
         'collection promotion site shell').split(' '));
       var current, identity, activeCollection, ready = false;
+      // Only public federation codes in this release may cross the bridge.
+      // Never send the path, an account country, or an arbitrary event map.
+      var federationCodes = new Set(Object.values(window.chessEverRankingCodes));
+      function rankingFields(code) {
+        var fields = {entry_source: 'country_rankings'};
+        if (federationCodes.has(code)) fields.federation_code = code;
+        return fields;
+      }
       function emit(event, fields) {
         applyAccount();
         var compact = window.innerWidth < 700 || (window.innerWidth < 1000 && window.innerHeight < 500);
@@ -435,18 +452,28 @@
         identity = key;
         current = next;
         if (mode === 'sync' || !changed || !allowed()) return;
-        emit('page_view', previous ? {source_page: previous} : {});
+        var fields = previous ? {source_page: previous} : {};
+        if (next === 'country' || next === 'country_news' || next === 'country_games') {
+          Object.assign(fields, rankingFields(window.chessEverRankingCodes[p.split('/')[3]]));
+        }
+        emit('page_view', fields);
         if (next === 'article') emit('article_open');
         if (next === 'opening_explorer') emit('explorer_open');
         if (openedCollection) emit('collection_open');
       }
       view('initial');
-      window.chesseverWebEvent = function (event, placement) {
+      window.chesseverWebEvent = function (event, placement, federation) {
         if (event === 'page_view' && ['sync','new','navigate'].includes(placement)) {
           view(placement);
           return;
         }
-        if (!allowed() || !events.has(event) || !placements.has(placement)) return;
+        if (!allowed() || !events.has(event)) return;
+        if (placement === 'countryRankings') {
+          if (!['tab_select', 'game_select', 'paywall_view', 'begin_checkout'].includes(event)) return;
+          emit(event, Object.assign({placement: 'country_rankings'}, rankingFields(federation)));
+          return;
+        }
+        if (!placements.has(placement)) return;
         if (event === 'web_app_ready') {
           if (ready) return;
           ready = true;
@@ -1046,7 +1073,7 @@
 
         var params = new URL(location.href).searchParams;
         var all = params.get("scope") === "all";
-        var country = /^\/chess-players\/country\/([a-z0-9-]+)(\/news)?$/.exec(path);
+        var country = /^\/chess-players\/country\/([a-z0-9-]+)(?:\/(news|games))?$/.exec(path);
         var category = /^\/chess-players\/((?:classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)|(?:women-)?grandmaster-leaders|federation-leaders)$/.exec(path);
         if (path === "/rankings") {
           if (Object.keys(releaseCards).some(hasSnapshot)) start("publication");
@@ -1063,14 +1090,15 @@
         } else if (country) {
           // Inlined at build time. New slugs still resolve in Flutter through
           // the directory. Only matching URLs can claim speculative reads.
-          var codes = {/* ranking-federation-codes */};
-          var code = codes[country[1]];
+          var code = window.chessEverRankingCodes[country[1]];
           startDirectory(code ? "low" : "high");
           if (/^[A-Z]{3}$/.test(code)) {
             var resource = "country/" + code;
             if (country[2]) {
-              var page = params.get("page");
-              start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              if (country[2] === "news") {
+                var page = params.get("page");
+                start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              }
               start(resource + "/overview");
             } else {
               var list = params.get("list");

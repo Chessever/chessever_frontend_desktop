@@ -23,6 +23,7 @@ import 'package:chessever/desktop/widgets/paywall/premium_welcome.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -336,6 +337,38 @@ void main() {
       expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
     });
   });
+
+  testWidgets(
+    'a ranking checkout retains the clicked federation without sending game data',
+    (tester) async {
+      final checkout = _BrowserCheckout();
+      final events = <WebEvent>[];
+      WebEvent.debugSink = (event, placement) {
+        if (placement == WebPlacement.countryRankings) events.add(event);
+      };
+      addTearDown(() => WebEvent.debugSink = null);
+      await mount(
+        tester,
+        browser: true,
+        accessContext: _countrymen.copyWith(
+          rankingGame: (federation: 'SCO', gameId: 'ranked-game'),
+        ),
+        checkout: checkout,
+      );
+      expect(
+        tester
+            .widget<WebPremiumPaywall>(find.byType(WebPremiumPaywall))
+            .country,
+        'SCO',
+      );
+      await tester.tap(find.byType(WebPremiumCheckoutButton));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(events, [WebEvent.paywallView, WebEvent.beginCheckout]);
+      expect(checkout.requests.single.body, isNot(contains('ranked-game')));
+      expect(checkout.opened, hasLength(1));
+    },
+  );
 
   testWidgets('a signed-in browser reader buys from the paywall itself', (
     tester,

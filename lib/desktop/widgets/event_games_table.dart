@@ -1968,7 +1968,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           error: state.error,
         );
       case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.watch(countrymenCombinedGamesProvider);
+        final state = ref.watch(
+          countrymenGamesFor(continuation.argument as String?),
+        );
         return snapshot(
           providerGames: _summariesFromGameModels(state.filteredGames),
           isLoading: state.isLoading,
@@ -5104,7 +5106,9 @@ List<TournamentGameSummary> _readContinuationProviderGames(
           const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.countrymen => _summariesFromGameModels(
-      read(countrymenCombinedGamesProvider)?.filteredGames ??
+      read(
+            countrymenGamesFor(continuation.argument as String?),
+          )?.filteredGames ??
           const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.playerProfile => () {
@@ -5154,7 +5158,7 @@ bool _canLoadMoreContinuation(
       final state = read(favoritesCombinedGamesProvider);
       return state != null && state.hasMore && !state.isLoading;
     case BoardTabGamesContinuationKind.countrymen:
-      final state = read(countrymenCombinedGamesProvider);
+      final state = read(countrymenGamesFor(continuation.argument as String?));
       return state != null && state.hasMore && !state.isLoading;
     case BoardTabGamesContinuationKind.playerProfile:
       final argument = continuation.argument;
@@ -5195,7 +5199,9 @@ bool _continuationHasMoreForPeek(
       final state = readCached(favoritesCombinedGamesProvider);
       return state == null || state.hasMore;
     case BoardTabGamesContinuationKind.countrymen:
-      final state = readCached(countrymenCombinedGamesProvider);
+      final state = readCached(
+        countrymenGamesFor(continuation.argument as String?),
+      );
       return state == null || state.hasMore;
     case BoardTabGamesContinuationKind.playerProfile:
       final argument = continuation.argument;
@@ -5234,8 +5240,9 @@ Future<void> _loadMoreContinuation(
         await notifier.loadMoreGames();
       }
     case BoardTabGamesContinuationKind.countrymen:
-      final state = ref.read(countrymenCombinedGamesProvider);
-      final notifier = ref.read(countrymenCombinedGamesProvider.notifier);
+      final provider = countrymenGamesFor(continuation.argument as String?);
+      final state = ref.read(provider);
+      final notifier = ref.read(provider.notifier);
       if (state.isSearching) {
         await notifier.loadMoreSearchResults();
       } else {

@@ -260,13 +260,25 @@ class _FlagCloth extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      CountryFlag.fromCountryCode(
-        country,
-        theme: const ImageTheme(
-          width: double.infinity,
-          height: double.infinity,
+      if (country.length == 3)
+        // FIDE codes distinguish England, Scotland and Wales, all ISO GB.
+        LayoutBuilder(
+          builder:
+              (context, box) => FederationFlag(
+                federation: country,
+                width: box.maxWidth,
+                height: box.maxHeight,
+                borderRadius: BorderRadius.zero,
+              ),
+        )
+      else
+        CountryFlag.fromCountryCode(
+          country,
+          theme: const ImageTheme(
+            width: double.infinity,
+            height: double.infinity,
+          ),
         ),
-      ),
       for (final (angle, colors) in const [
         (
           .42,
@@ -318,7 +330,7 @@ class PaywallPicture extends StatelessWidget {
 
   final PaywallScene scene;
 
-  /// ISO code of the flag.
+  /// ISO country or FIDE federation code of the flag.
   final String? country;
   final List<FavoritePlayer> players;
 

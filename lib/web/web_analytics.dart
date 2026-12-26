@@ -103,12 +103,12 @@ enum WebEvent {
   @visibleForTesting
   static void Function(WebEvent, WebPlacement)? debugSink;
 
-  void track(WebPlacement placement) {
+  void track(WebPlacement placement, {String? federation}) {
     assert(() {
       debugSink?.call(this, placement);
       return true;
     }());
-    transport.sendWebEvent(label, placement.name);
+    transport.sendWebEvent(label, placement.name, federation: federation);
   }
 }
 
@@ -120,6 +120,7 @@ enum WebPlacement {
   board,
   event,
   player,
+  countryRankings,
   library,
   play,
   news,

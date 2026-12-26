@@ -103,6 +103,23 @@ test('valid public shares and filtered games stay indexable for all crawlers', a
   }
 });
 
+test('country Games keeps the ranking document, canonical and readable crawler content', async () => {
+  const country = '/chess-players/country/uzbekistan';
+  const games = country + '/games?list=rapid&page=2';
+  assert.equal(route(games).canonical, site + country);
+  assert.equal(route(country + '/games/extra'), null);
+  for (const ua of ['Mozilla/5.0', 'Googlebot']) {
+    const { headers, html, url } = await render(games, {
+      title: 'Uzbekistan rankings', heading: 'Top players in Uzbekistan', canonical: country, fields: [],
+    }, ua);
+    assert.equal(url, site + country);
+    assert.equal(headers.get('Link'), '<' + url + '>; rel="canonical"');
+    assert.equal(headers.get('X-Robots-Tag'), null);
+    assert.ok(html.includes('<link rel="canonical" href="' + url + '"'));
+    if (ua === 'Googlebot') assert.match(html, /<h1>Top players in Uzbekistan<\/h1>/);
+  }
+});
+
 test('country ranking variants keep their canonical, analysis shares forward only positions', () => {
   const country = '/chess-players/country/india?list=rapid&scope=all';
   assert.equal(route(country + '&other=ignored').canonical, site + country);

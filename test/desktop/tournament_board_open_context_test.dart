@@ -1,10 +1,19 @@
 import 'dart:async';
 
 import 'support/current_broadcast_games.dart';
+import 'support/collections_fakes.dart'
+    show FakeSubscription, freeSubscription, premiumSubscription;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/rankings/ranking_game_return.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/web/web_analytics.dart';
 
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
@@ -17,6 +26,53 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+
+class _ReturningGame implements GameRepository {
+  final opened = <String>[];
+
+  @override
+  Future<Games> getEventRailGameById(String gameId) async {
+    opened.add(gameId);
+    return Games(
+      id: gameId,
+      tourId: 'open',
+      tourSlug: 'open',
+      roundId: 'r1',
+      roundSlug: 'r1',
+      status: '1-0',
+      lastMove: 'e7e5',
+      pgn: '1. e4 e5 1-0',
+      players: [
+        for (final fed in ['SCO', 'IND'])
+          Player(
+            name: fed,
+            title: '',
+            rating: 2200,
+            fideId: 0,
+            fed: fed,
+            clock: 0,
+            team: '',
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<Games> getGameWithPGN(String gameId) async =>
+      throw StateError('offline');
+
+  @override
+  Future<List<DateTime>> getDistinctDatesForCountry({
+    required String countryCode,
+    int minElo = 2000,
+    int limit = 30,
+    int offset = 0,
+    DateTime? before,
+  }) async => [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _DelayedGameRepository implements GameRepository {
   final Completer<Games> hydration = Completer<Games>();
@@ -77,6 +133,132 @@ class _OrderedHydrationGameRepository implements GameRepository {
 }
 
 void main() {
+  testWidgets(
+    'returning to a mounted country tab waits for membership and opens the chosen game once',
+    (tester) async {
+      final repository = _ReturningGame();
+      final subscription = FakeSubscription(freeSubscription);
+      final container = ProviderContainer(
+        overrides: [
+          currentBroadcastGames,
+          subscriptionProvider.overrideWith((_) => subscription),
+          desktopEntitlementProvider.overrideWithValue(
+            const DesktopEntitlementSnapshot(accountId: 'buyer'),
+          ),
+          gameRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+      final tabs = container.read(desktopTabsProvider.notifier);
+      final rankings = tabs.open(TabKind.rankings);
+      final page = Uri.parse('/chess-players/country/scotland/games');
+      setRankingsLocation(container, rankings, parseRankingsLocation(page)!);
+      tabs.open(TabKind.sitePage);
+      var pending = true;
+      final events = <WebEvent>[];
+      WebEvent.debugSink = (event, _) => events.add(event);
+      addTearDown(() => WebEvent.debugSink = null);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: DesktopTabScope(
+            tabId: rankings,
+            child: HookConsumer(
+              builder: (context, ref, _) {
+                useRankingGameReturn(
+                  ref,
+                  federation: 'SCO',
+                  routeTitle: 'Scotland games',
+                  takeReturn: (code, {activePage}) {
+                    if (!pending || code != 'SCO' || activePage != page) {
+                      return null;
+                    }
+                    pending = false;
+                    return (
+                      game: (gameId: 'selected-game', federation: code),
+                      account: 'buyer',
+                    );
+                  },
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(pending, isTrue);
+      tabs.activate(rankings);
+      await tester.pump();
+      expect(repository.opened, isEmpty);
+      subscription.set(premiumSubscription);
+      await tester.pumpAndSettle();
+      expect(repository.opened, ['selected-game']);
+      final id = container.read(desktopTabsProvider).activeId;
+      final args = container.read(boardTabGameArgsByTabIdProvider)[id];
+      expect(args?.gameId, 'selected-game');
+      expect(args?.routeGamesContinuation?.argument, 'SCO');
+      expect(events, isNot(contains(WebEvent.gameSelect)));
+      tabs.activate(rankings);
+      await tester.pumpAndSettle();
+      expect(repository.opened, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('a delayed board cannot take over a different country ranking', (
+    tester,
+  ) async {
+    final repository = _DelayedGameRepository();
+    final container = ProviderContainer(
+      overrides: [
+        currentBroadcastGames,
+        subscriptionProvider.overrideWith(
+          (_) => FakeSubscription(premiumSubscription),
+        ),
+        desktopEntitlementProvider.overrideWithValue(
+          const DesktopEntitlementSnapshot(accountId: 'member'),
+        ),
+        gameRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+    final id = container
+        .read(desktopTabsProvider.notifier)
+        .open(TabKind.rankings);
+    void show(String slug) => setRankingsLocation(
+      container,
+      id,
+      rankingsLocation(RankingsPage.countryGames, slug: slug),
+    );
+    show('united-states');
+    late WidgetRef current;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (_, ref, _) {
+            current = ref;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final open = openTournamentGameTab(
+      current,
+      _tournamentGame('game-1', 'open'),
+      'Open',
+      viewSource: ChessboardView.countryman,
+      routeGamesContinuation: const BoardTabGamesContinuation.countrymen('USA'),
+    );
+    await tester.pump();
+    show('india');
+    repository.hydration.completeError(StateError('offline'));
+    await open;
+    await tester.pump();
+    expect(container.read(desktopTabsProvider).activeId, id);
+    expect(container.read(boardTabGameArgsByTabIdProvider), isEmpty);
+  });
+
   testWidgets(
     'For You Board open keeps parent event context on every tab path',
     (tester) async {

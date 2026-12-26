@@ -326,6 +326,12 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
 }
 
 class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
+  RankingGameTarget? get _rankingGame =>
+      widget.accessContext?.origin == DesktopDiscoveryOrigin.countrymen
+          ? widget.accessContext?.rankingGame
+          : null;
+  bool _trackedRankingOffer = false;
+
   String _interval = 'year';
   _PaywallPhase _phase = _PaywallPhase.idle;
   bool _needsSignIn = false;
@@ -349,7 +355,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   @override
   void initState() {
     super.initState();
-    WebEvent.paywallView.track(WebPlacement.premium);
+    if (_rankingGame == null) WebEvent.paywallView.track(WebPlacement.premium);
     _needsSignIn = widget.decision.outcome == DesktopAccess.accountRequired;
     _returns = PremiumCheckoutReturns.instance.stream.listen(_onReturn);
     // The browser's Back button can restore this page as it was left.
@@ -615,7 +621,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   Future<void> _signIn() async {
-    final signedIn = await debugDesktopPaywallSignIn(context);
+    // A same-tab OAuth handoff destroys this dialog. With an in-place
+    // sign-in the original admission future continues and owns the open.
+    final game = _rankingGame;
+    if (game != null) rememberPremiumReturn(rankingGame: game);
+    final bool signedIn;
+    try {
+      signedIn = await debugDesktopPaywallSignIn(context);
+    } finally {
+      if (game != null) clearRankingGameReturn(game);
+    }
     if (!mounted) return;
     final entitlement = ref.read(desktopEntitlementProvider);
     if (signedIn || entitlement.hasPermanentAccount) {
@@ -641,12 +656,13 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       surface: widget.surface,
       interval: _interval,
     );
-    rememberPremiumReturn();
+    rememberPremiumReturn(rankingGame: _rankingGame);
     var leaving = false;
     try {
       leaving = await openSitePremiumCheckout(
         checkout: checkout,
         account: account,
+        rankingGame: _rankingGame,
         interval: _interval,
         prices: ref.read(sitePremiumPricesProvider).valueOrNull,
         now: ref.read(sitePremiumClockProvider)(),
@@ -676,6 +692,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 : PremiumCheckoutProblem.unavailable.message;
       }
     } finally {
+      final game = _rankingGame;
+      if (!leaving && game != null) clearRankingGameReturn(game);
       if (mounted && leaving) {
         // This tab is loading Stripe. A live button would start another
         // checkout; it only comes back if the page does not leave.
@@ -695,7 +713,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   void _openPlansInApp() {
-    rememberPremiumReturn();
+    rememberPremiumReturn(rankingGame: _rankingGame);
     WebEvent.premiumClick.track(WebPlacement.premium);
     DesktopAccessAnalytics.upgradeStarted(
       widget.decision,
@@ -998,12 +1016,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
 
     if (shown.outcome == DesktopAccess.premiumRequired ||
         shown.outcome == DesktopAccess.quotaExceeded) {
+      final federation = _rankingGame?.federation;
+      if (federation != null && !_trackedRankingOffer) {
+        _trackedRankingOffer = true;
+        WebEvent.paywallView.track(
+          WebPlacement.countryRankings,
+          federation: federation,
+        );
+      }
       final general =
           copy.planTitle == null && copy.title == 'Choose your plan';
       final scene = PaywallScene.of(
         shown.reason,
         widget.accessContext,
-        ownCountry: ref.watch(temporaryCountryProvider) == null,
+        ownCountry:
+            federation == null && ref.watch(temporaryCountryProvider) == null,
       );
       final (headline, emphasis) =
           scene.title ??
@@ -1017,7 +1044,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         scene: scene,
         country:
             scene.subject == PaywallSubject.flag
-                ? ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
+                ? federation ??
+                    ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
                 : null,
         players:
             scene.subject == PaywallSubject.lineup
