@@ -45,10 +45,37 @@ TextStyle _smallStyle(BuildContext context) => TextStyle(
 
 /// One run of article prose, rendered as markdown at reading size.
 class NewsMarkdown extends StatelessWidget {
-  const NewsMarkdown({super.key, required this.markdown, required this.onLink});
+  const NewsMarkdown({
+    super.key,
+    required this.markdown,
+    required NewsLinkHandler this.onLink,
+  }) : onMove = null,
+       _lead = false;
+
+  /// Prose told over a board: its moves (`newsMovesMarkdown`) stand out from
+  /// the names, and a tap passes on what the link says as well.
+  const NewsMarkdown.story({
+    super.key,
+    required this.markdown,
+    required void Function(Uri uri, String text) this.onMove,
+  }) : onLink = null,
+       _lead = false;
+
+  /// The quieter line under a story's headline.
+  const NewsMarkdown.lead({
+    super.key,
+    required this.markdown,
+    required NewsLinkHandler this.onLink,
+  }) : onMove = null,
+       _lead = true;
 
   final String markdown;
-  final NewsLinkHandler onLink;
+  final NewsLinkHandler? onLink;
+  final void Function(Uri uri, String text)? onMove;
+  final bool _lead;
+
+  void _open(Uri uri, [String text = '']) =>
+      onMove == null ? onLink!(uri) : onMove!(uri, text);
 
   static MarkdownStyleSheet _styleSheet(BuildContext context) {
     final body =
@@ -141,12 +168,57 @@ class NewsMarkdown extends StatelessWidget {
     softLineBreak: true,
     onTapLink: (text, href, title) {
       final uri = resolveNewsHref(href);
-      if (uri != null) onLink(uri);
+      if (uri != null) _open(uri, text);
     },
     imageBuilder:
-        (uri, title, alt) => _MarkdownImage(uri: uri, alt: alt, onLink: onLink),
-    styleSheet: _styleSheet(context),
+        (uri, title, alt) => _MarkdownImage(uri: uri, alt: alt, onLink: _open),
+    styleSheet:
+        onMove == null && !_lead
+            ? _styleSheet(context)
+            : _storySheet(context, _styleSheet(context)),
   );
+
+  MarkdownStyleSheet _storySheet(
+    BuildContext context,
+    MarkdownStyleSheet sheet,
+  ) {
+    final colors = context.chessColors;
+    final body = sheet.p!.copyWith(
+      fontSize: 17,
+      color: _lead ? colors.secondary : null,
+      height: _lead ? 1.5 : null,
+    );
+    final figures = body.copyWith(
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return sheet.copyWith(
+      p: body,
+      a: body.copyWith(
+        color:
+            _lead
+                ? colors.foreground
+                : colors.isLight
+                ? colors.active
+                : colors.accent,
+        decoration: TextDecoration.none,
+      ),
+      strong: figures.copyWith(
+        color: colors.foreground,
+        decoration: TextDecoration.underline,
+        decorationColor: colors.accent.withValues(alpha: 0.6),
+      ),
+      code: figures.copyWith(
+        color: colors.isLight ? Colors.white : const Color(0xFF0C0C0E),
+        backgroundColor: colors.isLight ? colors.active : colors.accent,
+        decoration: TextDecoration.none,
+        // Named, or the package's own monospace shows through.
+        fontFamily:
+            body.fontFamily ??
+            Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      ),
+    );
+  }
 }
 
 /// Whether an inline picture at [uri] may load on its own: the desktop's

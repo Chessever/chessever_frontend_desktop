@@ -16,6 +16,9 @@ import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart';
+import 'package:chessever/desktop/news/news_story.dart';
+import 'package:chessever/desktop/news/news_story_board.dart';
+import 'package:chessever/desktop/news/news_story_view.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -197,8 +200,30 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
         final column = math.min(kNewsReadingWidth, available);
         // The text keeps its measure and starts where the page does.
         final start = margin.left;
-        final end = math.max(0.0, constraints.maxWidth - start - column);
-        final items = _items(news, document, column);
+        final story =
+            news.publisher == NewsPublisher.chessever &&
+            isNewsStory(document.blocks);
+        final end = math.max(
+          0.0,
+          constraints.maxWidth -
+              start -
+              (story ? math.min(kNewsStoryWidth, available) : column),
+        );
+        final tabs =
+            newsDayLabel(news.title) == null
+                ? null
+                : NewsDayTabs(news: news, onOpen: widget.onOpenArticle);
+        final items =
+            story
+                ? const <Widget Function()>[]
+                : [
+                  if (tabs != null)
+                    () => Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: tabs,
+                    ),
+                  ..._items(news, document, column),
+                ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -264,47 +289,121 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                 ),
               ),
             Expanded(
-              child: SelectionArea(
-                child: CustomScrollView(
-                  key: ValueKey('news_reader_${news.key}'),
-                  controller: widget.controller,
-                  physics: const DesktopScrollPhysics(),
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        start,
-                        PageGrid.space2,
-                        end,
-                        // Leave the last control above the shell's 56px chat
-                        // launcher, its 24px bottom inset and a 16px gap.
-                        96,
-                      ),
-                      sliver: SliverList.builder(
-                        itemCount: items.length,
-                        itemBuilder: (context, index) {
-                          final child = items[index]();
-                          if (size == 0) return child;
-                          final media = MediaQuery.of(context);
-                          final sizePx = kNewsBodyStyle.fontSize!;
-                          final scale = media.textScaler.scale(sizePx) / sizePx;
-                          return MediaQuery(
-                            data: media.copyWith(
-                              textScaler: TextScaler.linear(
-                                scale * (1 + size / 10),
+              child:
+                  story
+                      ? NewsStoryView(
+                        key: ValueKey('news_reader_${news.key}'),
+                        blocks: document.blocks,
+                        controller: widget.controller,
+                        margin: margin,
+                        onLink: _openLink,
+                        block: _block,
+                        scaled: (child) => _scaled(context, size, child),
+                        tabs: tabs,
+                        head: (column) => _storyHead(news, document, column),
+                        foot: [
+                          for (final item in _foot(news, document)) item(),
+                        ],
+                      )
+                      : SelectionArea(
+                        child: CustomScrollView(
+                          key: ValueKey('news_reader_${news.key}'),
+                          controller: widget.controller,
+                          physics: const DesktopScrollPhysics(),
+                          slivers: [
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                start,
+                                PageGrid.space2,
+                                end,
+                                // Leave the last control above the shell's
+                                // 56px chat launcher, its 24px bottom inset
+                                // and a 16px gap.
+                                96,
+                              ),
+                              sliver: SliverList.builder(
+                                itemCount: items.length,
+                                itemBuilder:
+                                    (context, index) =>
+                                        _scaled(context, size, items[index]()),
                               ),
                             ),
-                            child: child,
-                          );
-                        },
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _scaled(BuildContext context, int size, Widget child) {
+    if (size == 0) return child;
+    final media = MediaQuery.of(context);
+    final sizePx = kNewsBodyStyle.fontSize!;
+    final scale = media.textScaler.scale(sizePx) / sizePx;
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: TextScaler.linear(scale * (1 + size / 10)),
+      ),
+      child: child,
+    );
+  }
+
+  /// A story opens on its headline and lead: the event and the round stand
+  /// in the line above, and the board takes the place of the photo.
+  Widget _storyHead(FeedNews news, NewsReaderDocument document, double column) {
+    final title = newsStoryTitle(news.title);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title.event case final event?)
+          Wrap(
+            spacing: 14,
+            runSpacing: 2,
+            children: [
+              Text(
+                event,
+                style: TextStyle(
+                  color: context.chessColors.accent,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                formatNewsDate(news.publishedAt),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          )
+        else
+          _PublisherLine(news: news),
+        const SizedBox(height: 12),
+        Semantics(
+          header: true,
+          child: Text(
+            title.headline,
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: (column * 0.075).clamp(28.0, 40.0),
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (document.showLead)
+          NewsMarkdown.lead(
+            markdown: newsLinkedNames(news.summary, document.blocks),
+            onLink: _openLink,
+          ),
+        const SizedBox(height: 20),
+      ],
     );
   }
 
@@ -403,6 +502,13 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           ),
         ),
       for (final block in document.blocks) () => gap(22, _block(block, column)),
+      ..._foot(news, document),
+    ];
+  }
+
+  /// What closes every article: its events, sources and neighbours.
+  List<Widget Function()> _foot(FeedNews news, NewsReaderDocument document) {
+    return [
       if (news.publisher == NewsPublisher.chessever)
         () => ArticleEventLinks(
           key: ValueKey('article_events_${news.key}'),
