@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'dart:async';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/desktop/widgets/desktop_drag_strip.dart';
@@ -80,6 +81,7 @@ class FavoritesPane extends HookConsumerWidget {
     final favoritePlayersQuery = useValueNotifier<String>('');
 
     void selectMode(FavoritesScreenMode mode) {
+      if (mode != selectedMode) DirectScreenScope.leave(context, ref);
       if (mode == FavoritesScreenMode.favorites &&
           selectedMode != FavoritesScreenMode.favorites) {
         favoritePlayersQuery.value = '';

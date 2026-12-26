@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/friend_attribution.dart';
 
@@ -86,7 +87,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar
 /// command-line arguments and app_links can deliver the same launch.
 final desktopAttachmentDeliveryProvider = Provider<DesktopAttachmentDelivery>(
   (ref) => DesktopAttachmentDelivery(
-    (uri) => openDesktopAttachment(uri, ref.container),
+    (uri) => openDesktopAttachment(uri, ref.container, directEntry: true),
   ),
 );
 
@@ -125,6 +126,7 @@ class DesktopAttachmentDelivery {
 Future<bool> openDesktopWebLocation(
   Uri current,
   ProviderContainer container, {
+  bool directEntry = false,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   // Mirror the Worker for in-app history and restored browser links.
@@ -156,9 +158,20 @@ Future<bool> openDesktopWebLocation(
     ),
   );
   if (attachment != null) {
-    return _openLocation(attachment, container, true, openWebsite);
+    return _openLocation(
+      attachment,
+      container,
+      true,
+      openWebsite,
+      directEntry: directEntry,
+    );
   }
-  return _openWorkspaceLocation(current, container, browserNavigation: true);
+  return _openWorkspaceLocation(
+    current,
+    container,
+    browserNavigation: true,
+    directEntry: directEntry,
+  );
 }
 
 /// Single entry point for OS delivery, launch arguments and Inbox attachments.
@@ -166,19 +179,27 @@ Future<bool> openDesktopAttachment(
   Uri uri,
   ProviderContainer container, {
   bool browserNavigation = false,
+  bool directEntry = false,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   final link = desktopAttachmentLocation(uri);
   if (link == null) return false;
-  return _openLocation(link, container, browserNavigation, openWebsite);
+  return _openLocation(
+    link,
+    container,
+    browserNavigation,
+    openWebsite,
+    directEntry: directEntry,
+  );
 }
 
 Future<bool> _openLocation(
   DesktopAttachment link,
   ProviderContainer container,
   bool browserNavigation,
-  Future<bool> Function(Uri) openWebsite,
-) async {
+  Future<bool> Function(Uri) openWebsite, {
+  required bool directEntry,
+}) async {
   try {
     final opened =
         link.website
@@ -187,6 +208,7 @@ Future<bool> _openLocation(
               link.location,
               container,
               browserNavigation: browserNavigation,
+              directEntry: directEntry,
             );
     if (opened) return true;
   } on Exception {
@@ -269,6 +291,25 @@ Future<bool> _openChesscomRecord(
 Future<bool> _openWorkspaceLocation(
   Uri current,
   ProviderContainer container, {
+  bool directEntry = false,
+  required bool browserNavigation,
+}) async {
+  final opened = await _dispatchWorkspaceLocation(
+    current,
+    container,
+    directEntry: directEntry,
+    browserNavigation: browserNavigation,
+  );
+  if (opened) {
+    updateScreenPreview(container, current, directEntry: directEntry);
+  }
+  return opened;
+}
+
+Future<bool> _dispatchWorkspaceLocation(
+  Uri current,
+  ProviderContainer container, {
+  required bool directEntry,
   required bool browserNavigation,
 }) async {
   if (!browserNavigation && FriendAttribution.capture(current)) {
@@ -280,7 +321,8 @@ Future<bool> _openWorkspaceLocation(
     openRankingsLocation(container, rankings);
     return true;
   }
-  final filters = browserNavigation ? webEventFilters(current) : null;
+  final filters =
+      browserNavigation || directEntry ? webEventFilters(current) : null;
   if (filters != null) {
     final tab = container
         .read(desktopTabsProvider.notifier)
@@ -292,7 +334,7 @@ Future<bool> _openWorkspaceLocation(
       'upcoming' => GroupEventCategory.upcoming,
       _ => GroupEventCategory.current,
     };
-    if (container.read(webVisitorProvider)) {
+    if (!directEntry && container.read(webVisitorProvider)) {
       final context = desktopRootNavigatorKey.currentState?.overlay?.context;
       if (context == null ||
           !await requestVisitorGate(context, VisitorGateAction.filterEvents) ||
@@ -952,6 +994,7 @@ Future<bool> _openWorkspaceLocation(
     website,
     container,
     browserNavigation: browserNavigation,
+    directEntry: directEntry,
     onContentOpened: (tabId) => openedTabId = tabId,
   );
   if (opened && segments.length == 2 && segments.first == 'collections') {

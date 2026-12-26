@@ -110,6 +110,10 @@ class _DesktopBoardAccessGateState
       }
     }
 
+    if (ref.watch(directGamePreviewProvider) == (tabId: tabId, key: key)) {
+      return widget.child;
+    }
+
     var accessContext = args.admissionContext;
     final admitted = _admittedKey == key || latched;
     final immediateAccess =

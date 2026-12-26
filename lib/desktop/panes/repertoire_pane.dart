@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -151,10 +152,11 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
               .firstOrNull
               ?.id;
     }
-    if (found != null) _select(found);
+    if (found != null) _select(found, fromLink: true);
   }
 
-  void _select(String? id) {
+  void _select(String? id, {bool fromLink = false}) {
+    if (!fromLink && id != _selected) DirectScreenScope.leave(context, ref);
     setState(() {
       _searchFocus.unfocus();
       _search.clear();
@@ -346,7 +348,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         if (mounted && _selected == missing) setState(() => _selected = null);
       });
     }
-    final openingAccess = ref.watch(repertoireOpeningAccessProvider);
+    final openingAccess =
+        DirectScreenScope.watch(context, ref) != null ||
+        ref.watch(repertoireOpeningAccessProvider);
     final unionOpen = repertoireUnionGamesOpen(subscribed: openingAccess);
     // The PageView starts on Games when it is mounted again.
     final compact = isCompactWebLayout(context);

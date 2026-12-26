@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
@@ -1748,6 +1749,13 @@ Widget resolveDesktopTabContent(
               ref,
               accessCheck:
                   (state, advance) =>
+                      (advance == 0 &&
+                          state.filters.playerIds.isEmpty &&
+                          previewExplorerPosition(
+                            ref.read(directScreenPreviewProvider),
+                            tab.id,
+                            state.currentFen,
+                          )) ||
                       desktopExplorerFetchAllowed(ref.read, state, advance),
             ),
           ),

@@ -791,6 +791,24 @@ final boardTabGameArgsByTabIdProvider =
       (_) => const <String, BoardTabGameArgs>{},
     );
 
+/// A direct link previews only the current visit. Changing tabs, navigating
+/// in place or replacing the game resets this state, even on Back. PGN and
+/// position updates keep the same key. Never serialize or latch this grant.
+final directGamePreviewProvider = StateProvider<({String tabId, String key})?>((
+  ref,
+) {
+  final active = ref.watch(
+    desktopTabsProvider.select((tabs) => (tabs.activeId, tabs.active?.kind)),
+  );
+  ref.watch(
+    boardTabGameArgsByTabIdProvider.select((games) {
+      final args = games[active.$1];
+      return args == null ? null : boardAdmissionKey(args);
+    }),
+  );
+  return null;
+});
+
 /// Sticky board admission: tab id -> [boardAdmissionKey] of the game that was
 /// admitted in it. Once a game is admitted its board stays mounted for that
 /// game's lifetime, so an entitlement poll, a routine refresh or an expiry
@@ -834,6 +852,9 @@ enum DesktopBoardAdmission {
   /// Boot, restore or a hand-off from another window. The tab always opens;
   /// the board admits it, or shows a locked surface, without a paywall.
   deferred,
+
+  /// External game link on browser arrival or OS delivery.
+  directLink,
 }
 
 /// Mutable save identity attached after a scratch/detached Board tab saves
@@ -1150,7 +1171,14 @@ String openBoardGameTabFromContainer(
     focus: focus,
     replaceActive: replaceActive,
   );
-  if (decision.isAllowed && tabId.isNotEmpty) {
+  if (admission == DesktopBoardAdmission.directLink &&
+      focus &&
+      tabId.isNotEmpty) {
+    container.read(directGamePreviewProvider.notifier).state = (
+      tabId: tabId,
+      key: boardAdmissionKey(args),
+    );
+  } else if (decision.isAllowed && tabId.isNotEmpty) {
     _latchBoardAdmission(container, tabId, args);
   }
   return tabId;

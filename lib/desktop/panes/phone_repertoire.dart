@@ -322,7 +322,9 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             entry: detail,
             filters: widget.filters,
             open: repertoireEntryGamesOpen(
-              subscribed: ref.watch(repertoireOpeningAccessProvider),
+              subscribed:
+                  DirectScreenScope.watch(context, ref) != null ||
+                  ref.watch(repertoireOpeningAccessProvider),
             ),
             onRemove: () => widget.onRemove(detail, ask: true),
           ),

@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
@@ -413,6 +414,7 @@ final myLikesRowsProvider = FutureProvider.autoDispose<List<SavedAnalysis>>((
 
 /// Tag -> number of likes carrying it, across the whole collection.
 final myLikesTagCountsProvider = Provider.autoDispose<Map<String, int>>((ref) {
+  if (ref.watch(webVisitorProvider)) return const {};
   final likes = ref.watch(likedGamesProvider).valueOrNull;
   final counts = <String, int>{};
   for (final analysis in likes ?? const <SavedAnalysis>[]) {
@@ -430,6 +432,19 @@ final myLikesTagCountsProvider = Provider.autoDispose<Map<String, int>>((ref) {
 final myLikesViewProvider = Provider.autoDispose<AsyncValue<MyLikesData>>((
   ref,
 ) {
+  // A direct visitor has no personal rows. Even reading the normal folder
+  // provider can create a cloud folder, so render the empty view locally.
+  if (ref.watch(webVisitorProvider)) {
+    return const AsyncData(
+      MyLikesData(
+        sections: [],
+        openableAnalyses: [],
+        totalLiked: 0,
+        visibleCount: 0,
+        lockedCount: 0,
+      ),
+    );
+  }
   final rows = ref.watch(myLikesRowsProvider);
   final query = ref.watch(myLikesQueryProvider);
   final subscription = ref.watch(subscriptionProvider);

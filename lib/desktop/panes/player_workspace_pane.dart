@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'dart:async';
 
 import 'package:chessever/desktop/events/phone_event_header.dart';
@@ -409,6 +410,7 @@ class PlayerWorkspacePane extends HookConsumerWidget {
     );
     final compact = isCompactWebLayout(context);
     PrepareTab initialProfileTab() {
+      if (_previewPrep(context, ref)) return PrepareTab.overview;
       final canOpen =
           compact
               ? ref
@@ -3265,6 +3267,7 @@ class _PlayerWorkspaceMain extends HookConsumerWidget {
             : null;
     final contentLocked =
         selectedTab != PrepareTab.accounts &&
+        !_previewPrep(context, ref) &&
         decision != null &&
         !decision.isAllowed;
     Future<void> select(PrepareTab next) async {
@@ -7652,4 +7655,11 @@ String _initials(String name) {
   }
   return '${parts.first.characters.first}${parts.last.characters.first}'
       .toUpperCase();
+}
+
+bool _previewPrep(BuildContext context, WidgetRef ref) {
+  final link = DirectScreenScope.watch(context, ref)?.link;
+  return link != null &&
+      (link.pathSegments.firstOrNull == 'my-prep' ||
+          parsePrepareLocation(link) != null);
 }
