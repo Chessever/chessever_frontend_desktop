@@ -16,6 +16,9 @@ import 'package:chessever/repository/supabase/round/round_repository.dart';
 /// chunk while still covering substantially more rows than fit on screen.
 const int kEventRailGamesPageSize = 64;
 
+/// A page when a whole round is read. Its rows carry no moves.
+const int _wholeRoundPageSize = 250;
+
 /// Whole-round read for a match-play knockout round (one pairing with several
 /// games in the round, e.g. Speed Chess Championship's ~200-board stage). A
 /// match's score, its side A and focus-follow need every game of the match,
@@ -265,6 +268,10 @@ class EventRailGamesNotifier
   Games? _selectedGameSeed;
   bool _selectedRoundBaselineInitialized = false;
   final Set<String> _requestedRoundIds = <String>{};
+
+  /// Rounds whose every game has been read, and those being read to the end.
+  final Set<String> _wholeRoundIds = <String>{};
+  final Set<String> _finishingRoundIds = <String>{};
   final Set<String> _inFlightRoundLoads = <String>{};
 
   bool get _isActive => _tabForeground && _lifecycleAllowsStreaming;
@@ -295,6 +302,8 @@ class EventRailGamesNotifier
     _selectedRoundBaselineInitialized = false;
     _selectedContextHydratedSelectionEpoch = null;
     _requestedRoundIds.clear();
+    _wholeRoundIds.clear();
+    _finishingRoundIds.clear();
     _inFlightRoundLoads.clear();
     ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
       _setLifecycleAllowsStreaming(next);
@@ -1229,6 +1238,81 @@ class EventRailGamesNotifier
         if (whole.contains(game.roundId.trim())) game,
       for (final page in pages) ...page,
     ];
+  }
+
+  /// A heading made of [roundIds] was opened: its first games at once, the
+  /// rest right behind them.
+  Future<void> openRound(Iterable<String> roundIds) async {
+    final games = state.valueOrNull?.games ?? const <TournamentGameSummary>[];
+    final here = {for (final game in games) game.roundId.trim()};
+    final missing = [
+      for (final id in roundIds)
+        if (!here.contains(id.trim())) id,
+    ];
+    if (missing.isNotEmpty) await loadRoundGames(missing);
+    await loadRestOfRounds(roundIds);
+  }
+
+  /// Reads the open rounds in [roundIds] to their last board. True when that
+  /// brought games.
+  ///
+  /// [loadMore] goes through the event in the server's order, in which the
+  /// open round can come last. The pages before it fill closed rounds: the
+  /// list grows by nothing, and a wheel at its end moves nothing either.
+  Future<bool> loadRestOfRounds(Iterable<String> roundIds) async {
+    final before = state.valueOrNull;
+    if (_disposed || before == null || !before.hasMore) return false;
+    final ids = <String>{
+      for (final raw in roundIds)
+        if (raw.trim() case final id
+            when id.isNotEmpty &&
+                !_wholeRoundIds.contains(id) &&
+                !_finishingRoundIds.contains(id) &&
+                before.games.any((game) => game.roundId.trim() == id))
+          id,
+    };
+    if (ids.isEmpty) return false;
+    final buildEpoch = _buildEpoch;
+    _requestedRoundIds.addAll(ids);
+    _finishingRoundIds.addAll(ids);
+    try {
+      final repository = ref.read(gameRepositoryProvider);
+      Future<List<Games>> whole(String id) async {
+        final rows = <Games>[];
+        while (true) {
+          final page = await repository.getEventRailGamesByRoundIds(
+            [id],
+            limit: _wholeRoundPageSize,
+            offset: rows.length,
+          );
+          rows.addAll(page);
+          if (page.length < _wholeRoundPageSize) return rows;
+        }
+      }
+
+      final rows = [
+        for (final round in await Future.wait(ids.map(whole))) ...round,
+      ];
+      final latest = state.valueOrNull;
+      if (_disposed || buildEpoch != _buildEpoch || latest == null) {
+        return false;
+      }
+      _wholeRoundIds.addAll(ids);
+      final games = _mergeMetadataPages(
+        rows,
+        const <Games>[],
+        existing: latest.games,
+      );
+      if (!_eventRailGameListsEqual(latest.games, games)) {
+        state = AsyncData(latest.copyWith(games: games));
+      }
+      return games.length > latest.games.length;
+    } catch (_) {
+      // The next scroll near the end asks again.
+      return false;
+    } finally {
+      if (buildEpoch == _buildEpoch) _finishingRoundIds.removeAll(ids);
+    }
   }
 
   Future<List<Games>> _loadRequestedEmptyRoundPages(

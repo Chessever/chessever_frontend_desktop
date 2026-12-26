@@ -20,6 +20,7 @@ import 'package:chessever/screens/premium_games/providers/premium_games_provider
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/desktop_premium_test_overrides.dart';
@@ -205,7 +206,10 @@ void main() {
             ),
         ],
     };
-    final tour = [for (var round = 5; round >= 1; round--) ...rounds[round]!];
+    // The server lists rounds by their ids, in no order a reader would see.
+    final tour = [
+      for (final round in [2, 3, 5, 4, 1]) ...rounds[round]!,
+    ];
     final repository = _FakeGameRepository(
       firstTourPage: tour.take(kEventRailGamesPageSize).toList(),
       selectedRoundPage: rounds[4]!.take(kEventRailGamesPageSize).toList(),
@@ -304,15 +308,36 @@ void main() {
       await tester.tap(find.text('Round $round'));
       await settle();
     }
-    // The rest of a round follows by scrolling.
-    await tester.tap(find.text('Round 1'));
-    await settle();
-    for (var i = 0; i < 40; i++) {
-      await tester.drag(find.byType(EventGamesTable), const Offset(0, -900));
+    // The rest follows by scrolling down with the wheel. At the end of the
+    // list the wheel moves nothing, unlike a drag, which bounces.
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(tester.getCenter(find.byType(EventGamesTable)));
+    Future<void> scroll(double by) async {
+      await tester.sendEventToBinding(wheel.scroll(Offset(0, by)));
       await settle();
-      if (find.text('White r1-114').evaluate().isNotEmpty) break;
     }
-    expect(find.text('White r1-114'), findsOneWidget);
+
+    for (final round in [1, 3]) {
+      await tester.tap(find.text('Round $round'));
+      await settle();
+      for (var i = 0; i < 40; i++) {
+        await scroll(500);
+        if (find.text('White r$round-114').evaluate().isNotEmpty) break;
+      }
+      expect(
+        find.text('White r$round-114'),
+        findsOneWidget,
+        reason: 'round $round',
+      );
+      for (var i = 0; i < 40; i++) {
+        if (find.text('Round $round').hitTestable().evaluate().isNotEmpty) {
+          break;
+        }
+        await scroll(-900);
+      }
+      await tester.tap(find.text('Round $round'));
+      await settle();
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

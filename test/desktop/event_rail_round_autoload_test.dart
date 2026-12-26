@@ -360,6 +360,21 @@ void main() {
     expect(early.load('round-5'), EventRailRoundLoad.empty);
     expect(early.games('round-5'), 0);
 
+    // Opened by the reader: to its last board, also a round that is here in
+    // part, and only once.
+    final whole = open();
+    await whole.ready;
+    await whole.rail.loadRoundGames(['round-3']);
+    expect(whole.games('round-3'), 64);
+    await Future.wait([
+      for (final id in ['round-3', 'round-2']) whole.rail.openRound([id]),
+    ]);
+    expect(whole.games('round-3'), 114);
+    expect(whole.games('round-2'), 114);
+    whole.repo.fail = true;
+    await whole.rail.openRound(['round-3']);
+    expect(whole.load('round-3'), EventRailRoundLoad.loaded);
+
     // Published after the pages were counted: the last page keeps it, and
     // clears the error of a round it brings itself.
     final late = open();
