@@ -34,6 +34,102 @@ class _SearchCacheEntry {
   bool get isFresh => DateTime.now().difference(cachedAt) < _searchCacheTtl;
 }
 
+/// Words that tell no event from another: "chess" and "FIDE", but not the
+/// brand "Chess.com", and "and" however it is written.
+final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)|\band\b|&');
+
+/// The edition a title opens with: "41st European Club Cup", "2023 FIDE World
+/// Rapid Championship".
+final _leadingEdition = RegExp(r'^(?:\d+(?:st|nd|rd|th)|(?:19|20)\d\d)\s+');
+
+final _eventWord = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+/// An event that began this recently is the current edition of its series.
+const _currentEdition = Duration(days: 548);
+
+String _withoutFillerWords(String lowerName) =>
+    lowerName
+        .replaceAll(_fillerEventWord, ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+Iterable<String> _eventWords(String lowerName) =>
+    _eventWord.allMatches(lowerName).map((match) => match[0]!);
+
+/// Orders [events] for [query], each group newest first:
+///
+/// 1. named by it (the title starts with it), of the last 18 months or ahead
+/// 2. running now, with every typed word in the title
+/// 3. named by it, but older
+/// 4. titles that contain it
+/// 5. the rest
+///
+/// Readers type "world championship" for the "FIDE World Chess Championship",
+/// so filler words do not count, unless the query has no other. Nor does the
+/// edition a title opens with, unless the query opens with a number itself.
+/// The phone app orders by the same rule.
+@visibleForTesting
+void sortEventsForSearch(
+  List<GroupBroadcast> events,
+  String query, {
+  required DateTime now,
+}) {
+  final typed = query.toLowerCase().trim();
+  final typedKey = _withoutFillerWords(typed);
+  final wanted = typedKey.isEmpty ? typed : typedKey;
+  final wantedWords = _eventWords(wanted).toList();
+  final typedNumber = wanted.startsWith(RegExp(r'\d'));
+  DateTime? dayOf(DateTime? time) {
+    final utc = time?.toUtc();
+    return utc == null ? null : DateTime.utc(utc.year, utc.month, utc.day);
+  }
+
+  final today = dayOf(now)!;
+  final currentSince = today.subtract(_currentEdition);
+
+  int groupOf(GroupBroadcast event) {
+    final lower = event.name.toLowerCase().trim();
+    var name = typedKey.isEmpty ? lower : _withoutFillerWords(lower);
+    if (!typedNumber) name = name.replaceFirst(_leadingEdition, '');
+    final start = dayOf(event.dateStart);
+    final end = dayOf(event.dateEnd);
+
+    final named = name.startsWith(wanted);
+    if (named && start != null && !start.isBefore(currentSince)) return 1;
+    if (start != null &&
+        end != null &&
+        !start.isAfter(today) &&
+        !end.isBefore(today)) {
+      final words = _eventWords(name).toList();
+      if (wantedWords.every(
+        (wanted) => words.any((word) => word.startsWith(wanted)),
+      )) {
+        return 2;
+      }
+    }
+    if (named) return 3;
+    return name.contains(wanted) ? 4 : 5;
+  }
+
+  final groups = {for (final event in events) event.id: groupOf(event)};
+  events.sort((a, b) {
+    final byGroup = groups[a.id]!.compareTo(groups[b.id]!);
+    if (byGroup != 0) return byGroup;
+
+    final aDate = a.dateStart;
+    final bDate = b.dateStart;
+    if (aDate != null && bDate != null) {
+      final byDate = bDate.compareTo(aDate);
+      if (byDate != 0) return byDate;
+    } else if (aDate != null) {
+      return -1;
+    } else if (bDate != null) {
+      return 1;
+    }
+    return (b.maxAvgElo ?? 0).compareTo(a.maxAvgElo ?? 0);
+  });
+}
+
 final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
   EnhancedSearchResult,
   String
@@ -132,46 +228,7 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     '[Search] Query: "$trimmedQuery", results: ${broadcasts.length} events, ${directPlayerResults.length} players',
   );
 
-  String key(String s) => s.toLowerCase().trim();
-
-  broadcasts.sort((a, b) {
-    final keyA = key(a.name);
-    final keyB = key(b.name);
-    final qLower = trimmedQuery.toLowerCase();
-
-    /* 1. exact match first */
-    final aExact = keyA == qLower;
-    final bExact = keyB == qLower;
-    if (aExact && !bExact) return -1;
-    if (!aExact && bExact) return 1;
-
-    /* 2. starts-with beats contains */
-    final aStart = keyA.startsWith(qLower);
-    final bStart = keyB.startsWith(qLower);
-    if (aStart && !bStart) return -1;
-    if (!aStart && bStart) return 1;
-
-    /* 3. contains beats no match */
-    final aContain = keyA.contains(qLower);
-    final bContain = keyB.contains(qLower);
-    if (aContain && !bContain) return -1;
-    if (!aContain && bContain) return 1;
-
-    /* 4. most recent first (by start date descending) */
-    final aDate = a.dateStart;
-    final bDate = b.dateStart;
-    if (aDate != null && bDate != null) {
-      final dateCompare = bDate.compareTo(aDate); // descending: newer first
-      if (dateCompare != 0) return dateCompare;
-    } else if (aDate != null) {
-      return -1; // a has date, b doesn't -> a comes first
-    } else if (bDate != null) {
-      return 1; // b has date, a doesn't -> b comes first
-    }
-
-    /* 5. max avg elo as tiebreaker */
-    return (b.maxAvgElo ?? 0).compareTo(a.maxAvgElo ?? 0);
-  });
+  sortEventsForSearch(broadcasts, trimmedQuery, now: DateTime.now());
 
   final tournamentResults = <SearchResult>[];
   final playerResults = <SearchResult>[];

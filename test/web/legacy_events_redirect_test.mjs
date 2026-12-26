@@ -159,12 +159,16 @@ test('renamed sections and the empty twin of the event move at any time, without
     ['/events/fide_world_rapid_blitz_championship_2026', EVENT],
     ['/events/fide_world_rapid_blitz_championships_2026/standings', `${EVENT}/standings`],
     ['/broadcast/event/fide_world_rapid_blitz_championship_2026', `${EVENT}/games`],
+    ['/broadcast/event/fide_world_championship_2026', '/events/fide-world-championship-match-2026'],
+    ['/events/fide-world-championship-2026', '/events/fide-world-championship-match-2026'],
+    ['/events/fide-world-championship-2026/games', '/events/fide-world-championship-match-2026/games'],
   ]) {
     const { status, location, asked } = await openApex(path, found);
     assert.deepEqual([status, location, asked], [308, target, []], path);
   }
   // The sections that stay, and the event itself, are left alone.
-  for (const path of [EVENT, `${EVENT}/games?tour=wUgQa6Qd&round=NlCPBXB4`, `${EVENT}/standings?tour=ZgU5O7qM`]) {
+  for (const path of [EVENT, `${EVENT}/games?tour=wUgQa6Qd&round=NlCPBXB4`, `${EVENT}/standings?tour=ZgU5O7qM`,
+    '/events/fide-world-championship-match-2026/games']) {
     assert.deepEqual((await openApex(path, found)).location, null, path);
   }
 });
