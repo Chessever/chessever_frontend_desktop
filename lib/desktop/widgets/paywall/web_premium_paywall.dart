@@ -544,12 +544,14 @@ class WebPremiumAdOffer extends StatelessWidget {
     required this.onPress,
     this.busy = false,
     this.message,
+    this.warning = false,
   });
 
   final String label;
   final VoidCallback? onPress;
   final bool busy;
   final String? message;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
@@ -607,14 +609,56 @@ class WebPremiumAdOffer extends StatelessWidget {
           ),
           Semantics(
             liveRegion: true,
-            child: Text(
-              message ?? 'Ends if you reload the page.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: tone.quiet, fontSize: 12.5, height: 1.4),
-            ),
+            child:
+                warning && message != null
+                    ? _AdWarning(message!)
+                    : Text(
+                      message ?? 'Ends if you reload the page.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: tone.quiet,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AdWarning extends StatelessWidget {
+  const _AdWarning(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final banner = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFB4232D),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+      ),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return banner;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: .78, end: 1.0),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutBack,
+      builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+      child: banner,
     );
   }
 }
