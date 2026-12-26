@@ -8,6 +8,7 @@ import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
+import 'package:chessever/desktop/news/news_story.dart';
 
 /// A `news_daily_feed` row as the server returns it (shape copied from the
 /// live view: same columns, same value types).
@@ -178,6 +179,51 @@ void main() {
         expect(document.blocks.single, const NewsMarkdownBlock('Story.'));
         expect(document.sourceLabel, 'Open Source');
       }
+    });
+
+    test('a story reads its moves, standings and games from the article', () {
+      List<NewsBlock> read(String content) {
+        final row = ownRow(1, publishedAt: '2026-12-26T18:44:36Z');
+        return newsReaderDocument(
+          normalizeNewsRow({...row, 'content': content})!,
+        ).blocks;
+      }
+
+      final blocks = read(
+        '[Levon Aronian](/player/levon-aronian/13300474) lost to '
+        '[30.Ne2](/games/NlCPBXB4-nsh9kc?ply=59), because of '
+        '[31.Nxe4 Qxe3+](/games/NlCPBXB4-nsh9kc?ply=60&line=g5e4,b6e3).\n\n'
+        '<!-- news-section: Standings -->\n\n'
+        '- 4½: [Ansat](/player/ansat/13715658/overview), '
+        '[Livaić](/player/livaic/14531534/overview), and two others\n'
+        '- 4: [Carlsen](/player/carlsen/1503014/overview)\n\n'
+        '- R1: [Lodici beat Aronian](/games/NlCPBXB4-nsh9kc): Equal until 30.Ne2',
+      );
+      expect(isNewsStory(blocks), isTrue);
+      final text = (blocks.first as NewsMarkdownBlock).markdown;
+      expect(firstNewsMove(text), const NewsMoveLink('NlCPBXB4-nsh9kc', 59));
+      // The line keeps its moves on the way through the sanitizer.
+      expect(
+        newsMovesMarkdown(
+          text,
+          const NewsMoveLink('NlCPBXB4-nsh9kc', 60, ['g5e4', 'b6e3']),
+        ),
+        allOf(contains('[**30.Ne2**]'), contains('[`31.Nxe4 Qxe3+`]')),
+      );
+      final parts = newsStoryParts((blocks.last as NewsMarkdownBlock).markdown);
+      final table = parts.first as NewsStoryTable;
+      expect(table.isPlayers, isFalse);
+      expect(table.rows.first.players.map((p) => p.fideId), [
+        13715658,
+        14531534,
+      ]);
+      expect(table.rows.first.rest, 'and two others');
+      expect(
+        (parts.last as NewsStoryGames).rows.single.gameId,
+        'NlCPBXB4-nsh9kc',
+      );
+      // A plain game link does not turn an article into a story.
+      expect(isNewsStory(read('See [the game](/games/abcd1234).')), isFalse);
     });
 
     test('leave ordinary text and mid-story credits in place', () {
