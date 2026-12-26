@@ -15,6 +15,8 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/utils/event_liveness.dart';
+import 'package:chessever/widgets/event_card/event_next_round_provider.dart'
+    show isLateStart;
 
 enum EventDirectoryFilter {
   // Keep shared URLs compatible with existing /events links.
@@ -615,6 +617,11 @@ class EventCardData {
   /// Who won a finished edition, when its result is recorded.
   final ({String name, String? title, String? federation})? winner;
 
+  /// Whether the next round's planned start, [next], has passed and the round
+  /// is still to come. A day without a time is never late.
+  bool isLateAt(DateTime next, DateTime now) =>
+      state == 'current' && !nextRoundDateOnly && isLateStart(next, now);
+
   /// The shared Live rule ([isEventLive]) for this card: the server's
   /// `live`, or one of its groups among [liveEventIds]. The server reads
   /// only the settings ledger, which misses events our own broadcasting
@@ -654,7 +661,11 @@ Map<String, List<EventCardData>> currentEventGroups(
       continue;
     }
     final next = DateTime.tryParse(card.nextRoundAt ?? '');
-    if (next == null || !next.isAfter(now) || !next.isBefore(afterTomorrow)) {
+    if (next != null && card.isLateAt(next, now)) {
+      today.add(card);
+    } else if (next == null ||
+        !next.isAfter(now) ||
+        !next.isBefore(afterTomorrow)) {
       rest.add(card);
     } else if (next.isBefore(tomorrow)) {
       today.add(card);

@@ -1034,11 +1034,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// Rows the rail is willing to build right now — a prefix of the ordered
   /// games that grows as the user scrolls, never a page the user has to click
   /// through. Every round above the limit is still reachable by scrolling, and
-  /// the window always stretches far enough to contain the selected game.
+  /// the window always stretches far enough to contain the selected game and
+  /// the first page of every open round: the closed rounds above it count too,
+  /// and a list too short to scroll would never reach it.
   _EventRailWindow _eventRailWindowFor({
     required String scope,
     required List<TournamentGameSummary> games,
     required String? selectedGameId,
+    required List<_EventRoundGroup> groups,
+    required Set<String> openRoundIds,
   }) {
     final normalizedSelectedId = selectedGameId?.trim();
     if (_eventRailPageScope != scope) {
@@ -1060,6 +1064,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ((selectedIndex + 1) / _eventRailRenderPageSize).ceil() *
             _eventRailRenderPageSize;
       }
+    }
+    var above = 0;
+    for (final group in groups) {
+      final count = group.games.length;
+      if (count > 0 && openRoundIds.contains(group.id)) {
+        final needed = above + math.min(count, _eventRailRenderPageSize);
+        if (needed > _eventRailVisibleLimit) {
+          _eventRailVisibleLimit =
+              (needed / _eventRailRenderPageSize).ceil() *
+              _eventRailRenderPageSize;
+        }
+      }
+      above += count;
     }
 
     final limit =
@@ -1087,30 +1104,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         _eventRailVisibleLimit + _eventRailRenderPageSize,
         math.max(_eventRailRenderPageSize, _eventRailWindowTotal),
       );
-    });
-  }
-
-  /// Opening a Combined header is explicit demand for that round's first
-  /// page, even when its rows sit beyond the retained prefix. Never require a
-  /// scroll gesture before a collapsed, already-known round can be opened.
-  void _revealCombinedRound(
-    String roundKey,
-    List<TournamentGameSummary> games,
-  ) {
-    if (!hasCombinedTournamentSources(games.map((game) => game.tourId))) return;
-    final keyFor = _roundKeyResolverFor(games, combinedSources: true);
-    final start = games.indexWhere((game) => keyFor(game) == roundKey);
-    if (start < 0) return;
-    var end = start;
-    while (end < games.length &&
-        end < start + _eventRailRenderPageSize &&
-        keyFor(games[end]) == roundKey) {
-      end++;
-    }
-    if (end <= _eventRailVisibleLimit) return;
-    setState(() {
-      _eventRailVisibleLimit =
-          (end / _eventRailRenderPageSize).ceil() * _eventRailRenderPageSize;
     });
   }
 
@@ -2792,6 +2785,37 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                 )
                 .toList(growable: false)
             : allOrderedGames;
+    // Use the complete loaded round for its indicator. An event page or a
+    // player search can contain only the finished boards of a live round.
+    final liveRoundIds = <String>{
+      if (isEventRail)
+        for (final group in allRoundGroups)
+          if (group.status == RoundStatus.live) group.id,
+    };
+    final storedExpandedRoundIds =
+        isEventRail
+            ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
+            : null;
+    // Without a choice of the reader the selected game's round is open, or
+    // else the live one.
+    Set<String> expandedRoundIdsOf(
+      List<_EventRoundGroup> groups,
+    ) => _resolveExpandedEventRoundIds(
+      stored: storedExpandedRoundIds,
+      initialRoundId:
+          groups
+              .where(
+                (group) =>
+                    group.games.any((game) => game.id == activeSelectedGameId),
+              )
+              .firstOrNull
+              ?.id ??
+          groups
+              .where((g) => g.games.isNotEmpty && liveRoundIds.contains(g.id))
+              .firstOrNull
+              ?.id,
+      orderedRoundIds: <String>[for (final group in groups) group.id],
+    );
     final eventPage =
         resolved.kind == _GameListKind.event
             ? _eventRailWindowFor(
@@ -2799,6 +2823,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}',
               games: pageGames,
               selectedGameId: searchingGames ? null : activeSelectedGameId,
+              // A search draws its matches from every round.
+              groups: searchingGames ? const [] : allRoundGroups,
+              openRoundIds: expandedRoundIdsOf(allRoundGroups),
             )
             : null;
     // A Board rail is intentionally page-bounded. Grouping every row and
@@ -2883,42 +2910,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         defaultExpandedByMatchupId: defaultExpandedByMatchupId,
       );
     }
-    final storedExpandedRoundIds =
-        isEventRail
-            ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
-            : null;
-    // Use the complete loaded round for its indicator. An event page or a
-    // player search can contain only the finished boards of a live round.
-    final liveRoundIds = <String>{
-      if (isEventRail)
-        for (final group in allRoundGroups)
-          if (group.status == RoundStatus.live) group.id,
-    };
     final expandedRoundIds =
-        isEventRail
-            ? _resolveExpandedEventRoundIds(
-              stored: storedExpandedRoundIds,
-              initialRoundId:
-                  roundGroups
-                      .where(
-                        (group) => group.games.any(
-                          (game) => game.id == activeSelectedGameId,
-                        ),
-                      )
-                      .firstOrNull
-                      ?.id ??
-                  roundGroups
-                      .where(
-                        (g) =>
-                            g.games.isNotEmpty && liveRoundIds.contains(g.id),
-                      )
-                      .firstOrNull
-                      ?.id,
-              orderedRoundIds: <String>[
-                for (final group in roundGroups) group.id,
-              ],
-            )
-            : const <String>{};
+        isEventRail ? expandedRoundIdsOf(roundGroups) : const <String>{};
     if (isEventRail && !searchingGames && isForegroundTab) {
       _autoExpandLiveRounds(
         scope: expandedRoundScope,
@@ -3428,12 +3421,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           hasEventRailPagination:
                               resolved.kind == _GameListKind.event &&
                               eventRailSnapshot != null,
-                          loadingRoundIds:
-                              eventRailValue?.loadingRoundIds ??
-                              const <String>{},
-                          failedRoundIds:
-                              eventRailValue?.failedRoundIds ??
-                              const <String>{},
+                          roundLoad:
+                              (roundIds) =>
+                                  eventRailValue?.roundLoad(roundIds) ??
+                                  // Without a rail of its own nothing more
+                                  // is on the way.
+                                  (eventRailAsync == null
+                                      ? EventRailRoundLoad.empty
+                                      : EventRailRoundLoad.unasked),
+                          onScreen: isForegroundTab,
                           onLoadRoundGames:
                               eventRailProviderKey != null &&
                                       _eventRailWasActivated
@@ -3683,8 +3679,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required Map<String, bool> defaultExpandedByMatchupId,
     required _EventRailWindow? eventWindow,
     required bool hasEventRailPagination,
-    required Set<String> loadingRoundIds,
-    required Set<String> failedRoundIds,
+    required EventRailRoundLoad Function(List<String> roundIds) roundLoad,
+    required bool onScreen,
     required void Function(List<String> roundIds)? onLoadRoundGames,
     required bool isLoadingMoreContinuation,
     required bool continuationHasMore,
@@ -3807,7 +3803,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           } else {
                             nextExpandedRoundIds.add(group.id);
                             _userCollapsedRoundIds.remove(group.id);
-                            _revealCombinedRound(group.id, eventGames);
                             if (group.games.isEmpty &&
                                 group.catalogRoundIds.isNotEmpty) {
                               onLoadRoundGames?.call(group.catalogRoundIds);
@@ -3835,17 +3830,27 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ),
       );
       if (expanded) {
-        if (isEventRail && group.games.isEmpty) {
-          final roundIds = group.catalogRoundIds;
-          final isLoadingRound = roundIds.any(loadingRoundIds.contains);
-          final hasRoundError =
-              !isLoadingRound && roundIds.any(failedRoundIds.contains);
+        final roundIds = group.catalogRoundIds;
+        final load =
+            isEventRail && group.games.isEmpty
+                ? roundLoad(roundIds)
+                : EventRailRoundLoad.loaded;
+        if (load != EventRailRoundLoad.loaded) {
+          // An open round is asked for however it came to be open or empty.
+          if (load == EventRailRoundLoad.unasked && onScreen && !searching) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) onLoadRoundGames?.call(roundIds);
+            });
+          }
           entry(
             id: 'rail-empty-${group.id}',
             build:
                 () => _EmptyEventRoundStatusRow(
-                  loading: isLoadingRound,
-                  failed: hasRoundError,
+                  // Nothing is called empty before the server has said so.
+                  loading:
+                      load == EventRailRoundLoad.loading ||
+                      load == EventRailRoundLoad.unasked,
+                  failed: load == EventRailRoundLoad.failed,
                   upcoming: group.status == RoundStatus.upcoming,
                   onRefresh:
                       roundIds.isNotEmpty && onLoadRoundGames != null
