@@ -3428,12 +3428,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           hasEventRailPagination:
                               resolved.kind == _GameListKind.event &&
                               eventRailSnapshot != null,
-                          loadingRoundIds:
-                              eventRailValue?.loadingRoundIds ??
-                              const <String>{},
-                          failedRoundIds:
-                              eventRailValue?.failedRoundIds ??
-                              const <String>{},
+                          roundLoad:
+                              (roundIds) =>
+                                  eventRailValue?.roundLoad(roundIds) ??
+                                  EventRailRoundLoad.unasked,
                           onLoadRoundGames:
                               eventRailProviderKey != null &&
                                       _eventRailWasActivated
@@ -3683,8 +3681,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required Map<String, bool> defaultExpandedByMatchupId,
     required _EventRailWindow? eventWindow,
     required bool hasEventRailPagination,
-    required Set<String> loadingRoundIds,
-    required Set<String> failedRoundIds,
+    required EventRailRoundLoad Function(List<String> roundIds) roundLoad,
     required void Function(List<String> roundIds)? onLoadRoundGames,
     required bool isLoadingMoreContinuation,
     required bool continuationHasMore,
@@ -3837,15 +3834,22 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       if (expanded) {
         if (isEventRail && group.games.isEmpty) {
           final roundIds = group.catalogRoundIds;
-          final isLoadingRound = roundIds.any(loadingRoundIds.contains);
-          final hasRoundError =
-              !isLoadingRound && roundIds.any(failedRoundIds.contains);
+          final load = roundLoad(roundIds);
+          // An open round is asked for however it came to be open or empty.
+          if (load == EventRailRoundLoad.unasked && streaming && !searching) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) onLoadRoundGames?.call(roundIds);
+            });
+          }
           entry(
             id: 'rail-empty-${group.id}',
             build:
                 () => _EmptyEventRoundStatusRow(
-                  loading: isLoadingRound,
-                  failed: hasRoundError,
+                  // Nothing is called empty before the server has said so.
+                  loading:
+                      load == EventRailRoundLoad.loading ||
+                      load == EventRailRoundLoad.unasked,
+                  failed: load == EventRailRoundLoad.failed,
                   upcoming: group.status == RoundStatus.upcoming,
                   onRefresh:
                       roundIds.isNotEmpty && onLoadRoundGames != null
