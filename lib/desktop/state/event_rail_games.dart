@@ -139,12 +139,15 @@ class EventRailGamesState {
 
   /// How far the games of the round made of [roundIds] are.
   EventRailRoundLoad roundLoad(Iterable<String> roundIds) {
-    final ids = {for (final id in roundIds) id.trim()};
-    if (ids.any(loadingRoundIds.contains)) return EventRailRoundLoad.loading;
-    if (ids.any(failedRoundIds.contains)) return EventRailRoundLoad.failed;
+    final ids = {
+      for (final id in roundIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
     if (games.any((game) => ids.contains(game.roundId.trim()))) {
       return EventRailRoundLoad.loaded;
     }
+    if (ids.any(loadingRoundIds.contains)) return EventRailRoundLoad.loading;
+    if (ids.any(failedRoundIds.contains)) return EventRailRoundLoad.failed;
     return ids.every(watchedEmptyRoundIds.contains)
         ? EventRailRoundLoad.empty
         : EventRailRoundLoad.unasked;
@@ -238,6 +241,10 @@ class EventRailGamesNotifier
   Completer<bool>? _refreshCompletion;
   Completer<bool>? _navigationHydrationCompletion;
   bool _disposed = false;
+
+  /// Counts the builds: a rail loaded anew is the same object, and an answer
+  /// to a question from before must not reach it.
+  int _buildEpoch = 0;
   bool _tabForeground = true;
   bool _lifecycleAllowsStreaming = true;
   bool _refreshRequested = false;
@@ -265,6 +272,7 @@ class EventRailGamesNotifier
   @override
   Future<EventRailGamesState> build(EventRailGamesProviderKey arg) async {
     _disposed = false;
+    _buildEpoch++;
     _tabForeground = true;
     _lifecycleAllowsStreaming = ref.read(liveGameStreamingLifecycleProvider);
     _refreshRequested = false;
@@ -1038,6 +1046,10 @@ class EventRailGamesNotifier
         );
         games = _retainAuthoritativeCompletedCursorRows(games);
       }
+      final populatedRoundIds = <String>{
+        for (final game in games)
+          if (game.roundId.trim().isNotEmpty) game.roundId.trim(),
+      };
       // Everything else is carried forward. Dropping the round catalog here
       // made the rail fall back to headings derived from loaded rows: rounds
       // vanished and the order reshuffled mid-scroll.
@@ -1048,6 +1060,10 @@ class EventRailGamesNotifier
           hasMore: hasMore,
           isLoadingMore: false,
           clearLoadMoreError: true,
+          failedRoundIds: latest.failedRoundIds.difference(populatedRoundIds),
+          watchedEmptyRoundIds: latest.watchedEmptyRoundIds.difference(
+            populatedRoundIds,
+          ),
         ),
       );
       result = true;
@@ -1089,6 +1105,8 @@ class EventRailGamesNotifier
     ];
     if (pendingIds.isEmpty) return false;
 
+    final buildEpoch = _buildEpoch;
+    bool gone() => _disposed || buildEpoch != _buildEpoch;
     _requestedRoundIds.addAll(pendingIds);
     _inFlightRoundLoads.addAll(pendingIds);
     if (state.valueOrNull == null) {
@@ -1099,7 +1117,8 @@ class EventRailGamesNotifier
         // The rail says itself that it could not load.
       }
     }
-    final current = _disposed ? null : state.valueOrNull;
+    if (gone()) return false;
+    final current = state.valueOrNull;
     if (current == null) {
       _inFlightRoundLoads.removeAll(pendingIds);
       return false;
@@ -1119,7 +1138,7 @@ class EventRailGamesNotifier
     try {
       final repository = ref.read(gameRepositoryProvider);
       final rows = await _loadRoundPages(repository, pendingIds);
-      if (_disposed) return false;
+      if (gone()) return false;
       final latest = state.valueOrNull;
       if (latest == null) return false;
 
@@ -1161,7 +1180,7 @@ class EventRailGamesNotifier
       }
       return rows.isNotEmpty;
     } catch (_) {
-      if (_disposed) return false;
+      if (gone()) return false;
       final latest = state.valueOrNull;
       if (latest != null) {
         final nextLoading = <String>{...latest.loadingRoundIds}
@@ -1176,7 +1195,7 @@ class EventRailGamesNotifier
       }
       return false;
     } finally {
-      _inFlightRoundLoads.removeAll(pendingIds);
+      if (!gone()) _inFlightRoundLoads.removeAll(pendingIds);
     }
   }
 
@@ -1198,8 +1217,9 @@ class EventRailGamesNotifier
       return rows;
     }
     final cutOff = rows.last.roundId.trim();
-    final whole = {for (final game in rows) game.roundId.trim()}
-      ..remove(cutOff);
+    final whole = {for (final game in rows) game.roundId.trim()};
+    // Alone in the answer it has its full page already.
+    if (whole.length > 1) whole.remove(cutOff);
     final pages = await Future.wait([
       for (final id in roundIds)
         if (!whole.contains(id)) page([id]),
@@ -1222,7 +1242,9 @@ class EventRailGamesNotifier
     };
     final emptyRequested = <String>[
       for (final id in _requestedRoundIds)
-        if (!loadedRoundIds.contains(id)) id,
+        // One being opened right now is on its way.
+        if (!loadedRoundIds.contains(id) && !_inFlightRoundLoads.contains(id))
+          id,
     ];
     if (emptyRequested.isEmpty) return const <Games>[];
     try {
@@ -1585,6 +1607,11 @@ class EventRailGamesNotifier
       canonicalIds: canonicalIds,
       selectedRoundIds: _selectedRoundPageIds.toSet(),
       selectedGameId: _eventKey.selectedGameId.trim(),
+      // A round published after these pages were counted.
+      preservedIds: {
+        for (final game in games)
+          if (_requestedRoundIds.contains(game.roundId.trim())) game.id.trim(),
+      },
     );
   }
 

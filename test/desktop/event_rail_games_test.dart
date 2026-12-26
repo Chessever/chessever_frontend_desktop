@@ -189,15 +189,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a round of a big open shows its games when it is opened', (
-    tester,
-  ) async {
-    // World Rapid 2026, 114 boards in every round. The list draws a part of
-    // the loaded games, and the closed rounds above used it all up.
+  /// Five played rounds of [boards] games each, beside board 1 of round 4.
+  Future<void> pumpOpen(WidgetTester tester, {required int boards}) async {
     final rounds = {
       for (var round = 1; round <= 5; round++)
         round: [
-          for (var board = 1; board <= 114; board++)
+          for (var board = 1; board <= boards; board++)
             _game(
               id: 'r$round-$board',
               roundId: 'round-$round',
@@ -274,12 +271,21 @@ void main() {
         ),
       ),
     );
-    Future<void> settle() async {
-      for (var i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
+  }
 
+  Future<void> settleRail(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a round of a big open shows its games when it is opened', (
+    tester,
+  ) async {
+    // World Rapid 2026, 114 boards in every round. The list draws a part of
+    // the loaded games, and the closed rounds above used it all up.
+    await pumpOpen(tester, boards: 114);
+    Future<void> settle() => settleRail(tester);
     await settle();
     expect(find.text('White r4-1'), findsOneWidget);
     await tester.tap(find.text('Round 4'));
@@ -307,6 +313,18 @@ void main() {
       if (find.text('White r1-114').evaluate().isNotEmpty) break;
     }
     expect(find.text('White r1-114'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the round open from the start is not cut off either', (
+    tester,
+  ) async {
+    // 60 games of the closed round 5 left room for four of round 4, in a list
+    // too short to scroll.
+    await pumpOpen(tester, boards: 60);
+    await settleRail(tester);
+    expect(find.text('White r4-1'), findsOneWidget);
+    expect(find.text('White r4-6'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

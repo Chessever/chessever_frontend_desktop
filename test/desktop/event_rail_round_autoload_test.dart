@@ -150,6 +150,7 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
   Completer<void>? tourGate;
   Completer<void>? roundGate;
   bool fail = false;
+  int total = 4 * 114;
 
   List<Games> _round(String id) => [
     if (id != 'round-5')
@@ -166,7 +167,7 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
       games.skip(offset).take(limit).toList();
 
   @override
-  Future<int> countGamesByTourId(String tourId) async => 4 * 114;
+  Future<int> countGamesByTourId(String tourId) async => total;
 
   @override
   Future<int> countEventRailGamesByRoundIds(List<String> roundIds) async =>
@@ -358,5 +359,18 @@ void main() {
     await early.rail.loadRoundGames(['round-5']);
     expect(early.load('round-5'), EventRailRoundLoad.empty);
     expect(early.games('round-5'), 0);
+
+    // Published after the pages were counted: the last page keeps it, and
+    // clears the error of a round it brings itself.
+    final late = open();
+    late.repo.total = 128;
+    await late.ready;
+    await late.rail.loadRoundGames(['round-1']);
+    late.repo.fail = true;
+    await late.rail.loadRoundGames(['round-3']);
+    expect(late.load('round-3'), EventRailRoundLoad.failed);
+    await late.rail.loadMore();
+    expect(late.games('round-1'), 64);
+    expect(late.load('round-3'), EventRailRoundLoad.loaded);
   });
 }
