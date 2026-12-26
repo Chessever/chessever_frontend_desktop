@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/friend_attribution.dart';
 
@@ -294,24 +293,6 @@ Future<bool> _openWorkspaceLocation(
   bool directEntry = false,
   required bool browserNavigation,
 }) async {
-  final opened = await _dispatchWorkspaceLocation(
-    current,
-    container,
-    directEntry: directEntry,
-    browserNavigation: browserNavigation,
-  );
-  if (opened) {
-    updateScreenPreview(container, current, directEntry: directEntry);
-  }
-  return opened;
-}
-
-Future<bool> _dispatchWorkspaceLocation(
-  Uri current,
-  ProviderContainer container, {
-  required bool directEntry,
-  required bool browserNavigation,
-}) async {
   if (!browserNavigation && FriendAttribution.capture(current)) {
     container.read(desktopTabsProvider.notifier).open(TabKind.userProfile);
     return true;
@@ -321,8 +302,7 @@ Future<bool> _dispatchWorkspaceLocation(
     openRankingsLocation(container, rankings);
     return true;
   }
-  final filters =
-      browserNavigation || directEntry ? webEventFilters(current) : null;
+  final filters = browserNavigation ? webEventFilters(current) : null;
   if (filters != null) {
     final tab = container
         .read(desktopTabsProvider.notifier)
@@ -334,7 +314,7 @@ Future<bool> _dispatchWorkspaceLocation(
       'upcoming' => GroupEventCategory.upcoming,
       _ => GroupEventCategory.current,
     };
-    if (!directEntry && container.read(webVisitorProvider)) {
+    if (container.read(webVisitorProvider)) {
       final context = desktopRootNavigatorKey.currentState?.overlay?.context;
       if (context == null ||
           !await requestVisitorGate(context, VisitorGateAction.filterEvents) ||

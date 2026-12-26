@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -192,8 +191,7 @@ class _WebAccountSignInPaneState extends ConsumerState<WebAccountSignInPane> {
 
   @override
   Widget build(BuildContext context) {
-    if (!ref.watch(webVisitorProvider) ||
-        DirectScreenScope.watch(context, ref) != null) {
+    if (!ref.watch(webVisitorProvider)) {
       _viewTracked = false;
       return widget.child;
     }

@@ -2,12 +2,8 @@ import 'package:chessever/desktop/state/tab_stream_sound.dart'
     show DesktopTabScope;
 import 'package:chessever/desktop/setup/account_visitor_pages.dart'
     show InboxVisitorPage;
-import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/web_game_view.dart';
-import 'package:chessever/desktop/state/direct_screen_preview.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
-import 'package:chessever/desktop/state/my_likes_provider.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart'
     show resolveDesktopTabContent;
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
@@ -1440,18 +1436,16 @@ void _directScreenTests() {
     addTearDown(container.dispose);
   });
 
-  Future<bool> open(String path, {bool direct = false}) =>
-      openDesktopWebLocation(
-        Uri.parse('https://chessever.com$path'),
-        container,
-        directEntry: direct,
-      );
+  Future<bool> openDirect(String path) => openDesktopWebLocation(
+    Uri.parse('https://chessever.com$path'),
+    container,
+    directEntry: true,
+  );
 
-  testWidgets('the next locked screen shows its existing sign-in pane', (
+  testWidgets('a direct Inbox link still shows the sign-in pane', (
     tester,
   ) async {
-    await open('/favorites', direct: true);
-    await open('/app/inbox');
+    await openDirect('/app/inbox');
     await tester.pump(Duration.zero);
     final tab = container.read(desktopTabsProvider).active!;
     await tester.pumpWidget(
@@ -1468,115 +1462,13 @@ void _directScreenTests() {
     expect(find.byType(InboxVisitorPage), findsOneWidget);
   });
 
-  test(
-    'a visitor sees empty My Likes without creating a cloud folder',
-    () async {
-      await open('/my-likes', direct: true);
-      expect(container.read(myLikesViewProvider).requireValue.isEmpty, isTrue);
-      expect(container.read(myLikesTagCountsProvider), isEmpty);
-      expect(container.exists(myLikesRowsProvider), isFalse);
-      await open('/databases');
-      expect(container.read(directScreenPreviewProvider), isNull);
-    },
-  );
-
-  test('overlays and failed links never preview the existing tab', () async {
-    await open('/favorites');
-    await open('/search', direct: true);
-    expect(container.read(directScreenPreviewProvider), isNull);
-    expect(await open('/positions?fen=invalid', direct: true), isFalse);
-    expect(container.read(directScreenPreviewProvider), isNull);
+  test('a direct event filter still requires sign-in', () async {
+    await openDirect('/?format=blitz');
+    expect(
+      container.read(currentPastAppliedFilterProvider).formatsAndStates,
+      isNot(contains('blitz')),
+    );
   });
-
-  for (final path in [
-    '/app/inbox',
-    '/favorites/list',
-    '/app/repertoire',
-    '/databases',
-    '/my-likes',
-    '/app/profile',
-    '/games/search?collection=favorites',
-  ]) {
-    testWidgets('only the linked screen is visible for a visitor at $path', (
-      tester,
-    ) async {
-      expect(await open(path, direct: true), isTrue);
-      final id = container.read(desktopTabsProvider).activeId!;
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: DesktopTabScope(
-              tabId: id,
-              child: const WebAccountSignInPane(
-                gate: VisitorGateAction.viewFavorites,
-                child: Text('Linked page'),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.text('Linked page'), findsOneWidget);
-      expect(container.read(webVisitorProvider), isTrue);
-      expect(
-        await open(path == '/app/inbox' ? '/favorites' : '/app/inbox'),
-        isTrue,
-      );
-      container.read(desktopTabsProvider.notifier).activate(id);
-      await tester.pump();
-      expect(find.text('Linked page'), findsNothing);
-      expect(find.text(VisitorGateAction.viewFavorites.title), findsOneWidget);
-    });
-  }
-
-  test(
-    'internal navigation to a new collection in the same tab ends preview',
-    () async {
-      await open('/games/search?collection=favorites', direct: true);
-      final id = container.read(desktopTabsProvider).activeId;
-      expect(container.read(directScreenPreviewProvider)?.tabId, id);
-      await open('/games/search?collection=live');
-      expect(container.read(desktopTabsProvider).activeId, id);
-      expect(container.read(directScreenPreviewProvider), isNull);
-      await open('/games/search?collection=favorites');
-      expect(container.read(directScreenPreviewProvider), isNull);
-    },
-  );
-
-  test(
-    'external position preview stays on the linked position and tab',
-    () async {
-      final delivery = container.read(desktopAttachmentDeliveryProvider)
-        ..ready();
-      await delivery.deliver(
-        Uri.parse('https://chessever.com/explorer?moves=e4'),
-      );
-      final id = container.read(desktopTabsProvider).activeId!;
-      final fen = container.read(openingExplorerSeedProvider)!.fen;
-      final visit = container.read(directScreenPreviewProvider);
-      expect(previewExplorerPosition(visit, id, fen), isTrue);
-      expect(previewExplorerPosition(visit, id, 'different'), isFalse);
-      expect(previewExplorerPosition(visit, 'another', fen), isFalse);
-      container.read(desktopTabsProvider.notifier).showHome();
-      expect(container.read(directScreenPreviewProvider), isNull);
-    },
-  );
-
-  test(
-    'an event filter in the arrival link works without signing in',
-    () async {
-      await open('/?format=blitz', direct: true);
-      expect(
-        container.read(currentPastAppliedFilterProvider).formatsAndStates,
-        contains('blitz'),
-      );
-      await open('/?format=rapid');
-      expect(
-        container.read(currentPastAppliedFilterProvider).formatsAndStates,
-        isNot(contains('rapid')),
-      );
-    },
-  );
 
   testWidgets('the visitor viewing limit resumes on the next game', (
     tester,

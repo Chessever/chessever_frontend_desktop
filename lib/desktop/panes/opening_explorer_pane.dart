@@ -1,4 +1,3 @@
-import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart'
@@ -172,16 +171,6 @@ class OpeningExplorerPane extends HookConsumerWidget {
 
     final currentPly = history.value[cursor.value];
     final position = currentPly.position;
-    final visit = DirectScreenScope.watch(context, ref);
-    final previewPosition = visit?.fen == position.fen;
-    ref.listen(gamebaseExplorerProvider.select((s) => s.currentFen), (
-      before,
-      after,
-    ) {
-      if (before == visit?.fen && before != after) {
-        DirectScreenScope.leave(context, ref);
-      }
-    });
     final lastMove = currentPly.move;
     final explorerFilters = ref.watch(
       gamebaseExplorerProvider.select((s) => s.filters),
@@ -443,7 +432,6 @@ class OpeningExplorerPane extends HookConsumerWidget {
             moves: lineUcis,
             uci: pinnedGamesUci.value,
             exactFenSearch: exactFenSearch.value,
-            previewPosition: previewPosition && pinnedGamesUci.value == null,
           ),
         ),
         ExplorerFilterBar(compact: true, scopedPlayer: effectiveScopedPlayer),
