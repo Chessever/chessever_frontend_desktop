@@ -106,6 +106,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('visitor-free-account-benefits')),
+        findsOneWidget,
+      );
       expect(find.text('Continue with Google'), findsOneWidget);
       expect(profiles, isEmpty);
 

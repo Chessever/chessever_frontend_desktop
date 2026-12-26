@@ -4,6 +4,7 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/billing/premium_trial.dart';
@@ -393,12 +394,14 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       if (_signingIn) {
         rememberPendingPremiumPlan(interval);
         try {
-          final signedIn = await showDesktopAccountSignIn(
+          final signedIn = await showVisitorGateSheet(
             context,
-            surface: 'premium_checkout',
-            title: 'Sign in to upgrade',
+            VisitorGateAction.upgrade,
+            title: 'Sign in for ${_plan.title} Premium',
             message:
-                'Sign in to continue with the ${_plan.title} plan. You’ll review the price before paying.',
+                _plan.period.recurring
+                    ? 'You’ll review your first payment and renewal before\u00a0confirming.'
+                    : 'Pay once for lifetime access. No recurring charges.',
           );
           if (!signedIn || !_stillHere() || _returnToGameIfMember()) return;
           setState(() => _signingIn = false);
