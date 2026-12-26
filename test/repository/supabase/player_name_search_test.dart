@@ -360,58 +360,76 @@ void main() {
     },
   );
 
-  test('the World Championship leads a search for it', () {
-    // Typed without "Chess", it was fifth, behind the Freestyle, the Rapid &
-    // Blitz and a youth event.
+  test('a search leads with the event a reader means', () {
+    // Every event below is as the catalog had it on this day.
+    final now = DateTime.utc(2026, 12, 26, 12);
     List<String> search(String query, Map<String, String> events) {
       final found = [
-        for (final MapEntry(key: name, value: date) in events.entries)
+        for (final MapEntry(key: name, value: days) in events.entries)
           GroupBroadcast(
             id: name,
             createdAt: DateTime.utc(2026),
             name: name,
             search: const [],
-            dateStart: DateTime.parse(date),
+            dateStart: DateTime.parse('${days.split('/').first}T00:00:00Z'),
+            dateEnd: DateTime.parse('${days.split('/').last}T00:00:00Z'),
           ),
       ];
-      sortEventsForSearch(found, query);
+      sortEventsForSearch(found, query, now: now);
       return [for (final event in found) event.name];
     }
 
+    const rapidBlitz = 'FIDE World Rapid & Blitz Championships 2026';
+    const youth = 'FIDE World Rapid and Blitz U7-U17 Chess Championships 2026';
+    const match = 'FIDE World Chess Championship 2026';
     const world = {
-      'FIDE World Rapid & Blitz Championships 2026': '2026-12-26',
-      'FIDE World Rapid and Blitz U7-U17 Chess Championships 2026':
-          '2026-12-09',
-      'FIDE Freestyle Chess World Championship 2027 - Qualifiers': '2026-11-30',
-      'FIDE World Chess Championship 2026': '2026-11-24',
-      'FIDE Freestyle Chess World Championship 2026': '2026-02-13',
-      'FIDE World Championship 2024': '2024-11-25',
+      '2023 FIDE World Rapid Championship': '2023-12-26/2023-12-28',
+      '2023 FIDE World Blitz Championship': '2023-12-29/2023-12-30',
+      'FIDE World Rapid Championship': '2023-06-06/2023-06-08',
+      rapidBlitz: '2026-12-26/2026-12-30',
+      youth: '2026-12-09/2026-12-14',
+      'FIDE Freestyle Chess World Championship 2027 - Qualifiers':
+          '2026-11-30/2026-12-18',
+      match: '2026-11-24/2026-12-10',
+      'FIDE World Championship 2024': '2024-11-25/2024-12-12',
     };
-    expect(search('world championship 2026', world).take(2), [
-      'FIDE World Chess Championship 2026',
-      'FIDE Freestyle Chess World Championship 2026',
-    ]);
-    expect(search('World Championship', world).take(2), [
-      'FIDE World Chess Championship 2026',
+    // Running now, although older events carry the very words.
+    for (final query in ['world rapid championship', 'world blitz']) {
+      expect(search(query, world).first, rapidBlitz, reason: query);
+    }
+    for (final query in ['World Rapid', 'world rapid and blitz']) {
+      expect(search(query, world).take(2), [rapidBlitz, youth], reason: query);
+    }
+    // Its name comes before what is running; the older edition after that.
+    expect(search('world championship 2026', world).first, match);
+    expect(search('World Championship', world).take(3), [
+      match,
+      rapidBlitz,
       'FIDE World Championship 2024',
     ]);
+    // A typed year is meant.
+    expect(
+      search('2023 world rapid', world).first,
+      '2023 FIDE World Rapid Championship',
+    );
+
+    const clubCup = {
+      'European Chess Club Cup': '2024-10-20/2024-10-26',
+      '41st European Chess Club Cup 2026': '2026-10-17/2026-10-23',
+    };
+    for (final query in ['european club cup', '41st european club cup']) {
+      expect(search(query, clubCup).first, '41st European Chess Club Cup 2026');
+    }
 
     const speed = {
-      'Speed Chess Championship XI (2026–27)': '2026-11-16',
-      "Women's Speed Chess Championship 2026": '2026-07-06',
-      'Chess.com Speed Chess Championship 2025': '2026-02-07',
+      'Speed Chess Championship XI (2026–27)': '2026-11-16/2027-02-07',
+      "Women's Speed Chess Championship 2026": '2026-07-06/2026-08-07',
+      'Chess.com Speed Chess Championship 2025': '2026-02-07/2026-02-08',
     };
     expect(
       search('speed chess championship', speed).first,
       'Speed Chess Championship XI (2026–27)',
     );
-    const clubCup = {
-      'European Chess Club Cup 2024': '2024-10-19',
-      '41st European Chess Club Cup 2026': '2026-10-10',
-    };
-    for (final query in ['european club cup', '41st european club cup']) {
-      expect(search(query, clubCup).first, '41st European Chess Club Cup 2026');
-    }
     // The brand is not the word "chess".
     expect(
       search('chess.com', speed).first,
@@ -419,8 +437,8 @@ void main() {
     );
     expect(
       search('chess', const {
-        'Norway Open': '2026-06-02',
-        'Norway Chess': '2026-05-25',
+        'Norway Open': '2026-06-02/2026-06-08',
+        'Norway Chess': '2026-05-25/2026-06-05',
       }).first,
       'Norway Chess',
     );

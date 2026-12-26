@@ -34,11 +34,18 @@ class _SearchCacheEntry {
   bool get isFresh => DateTime.now().difference(cachedAt) < _searchCacheTtl;
 }
 
-/// "chess" and "FIDE" as whole words, but not the brand "Chess.com".
-final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)');
+/// Words that tell no event from another: "chess" and "FIDE", but not the
+/// brand "Chess.com", and "and" however it is written.
+final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)|\band\b|&');
 
-/// The edition a title opens with, as in "41st European Chess Club Cup 2026".
-final _leadingOrdinal = RegExp(r'^\d+(?:st|nd|rd|th)\s+');
+/// The edition a title opens with: "41st European Club Cup", "2023 FIDE World
+/// Rapid Championship".
+final _leadingEdition = RegExp(r'^(?:\d+(?:st|nd|rd|th)|(?:19|20)\d\d)\s+');
+
+final _eventWord = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+/// An event that began this recently is the current edition of its series.
+const _currentEdition = Duration(days: 548);
 
 String _withoutFillerWords(String lowerName) =>
     lowerName
@@ -46,38 +53,68 @@ String _withoutFillerWords(String lowerName) =>
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
-/// Orders [events] for [query]: the exact name, names that start with it,
-/// names that contain it, then the rest, each newest first.
+Iterable<String> _eventWords(String lowerName) =>
+    _eventWord.allMatches(lowerName).map((match) => match[0]!);
+
+/// Orders [events] for [query], each group newest first:
+///
+/// 1. named by it (the title starts with it), of the last 18 months or ahead
+/// 2. running now, with every typed word in the title
+/// 3. named by it, but older
+/// 4. titles that contain it
+/// 5. the rest
 ///
 /// Readers type "world championship" for the "FIDE World Chess Championship",
-/// so words most chess events share do not count, unless the query has no
-/// other. Nor does the edition a title opens with, unless the query opens with
-/// a number itself: the "41st European Chess Club Cup 2026" is as much a
-/// "european club cup" as the one of 2024.
+/// so filler words do not count, unless the query has no other. Nor does the
+/// edition a title opens with, unless the query opens with a number itself.
+/// The phone app orders by the same rule.
 @visibleForTesting
-void sortEventsForSearch(List<GroupBroadcast> events, String query) {
+void sortEventsForSearch(
+  List<GroupBroadcast> events,
+  String query, {
+  required DateTime now,
+}) {
   final typed = query.toLowerCase().trim();
   final typedKey = _withoutFillerWords(typed);
   final wanted = typedKey.isEmpty ? typed : typedKey;
+  final wantedWords = _eventWords(wanted).toList();
   final typedNumber = wanted.startsWith(RegExp(r'\d'));
-  String nameKey(String name) {
-    final lower = name.toLowerCase().trim();
-    final key = typedKey.isEmpty ? lower : _withoutFillerWords(lower);
-    return typedNumber ? key : key.replaceFirst(_leadingOrdinal, '');
+  DateTime? dayOf(DateTime? time) {
+    final utc = time?.toUtc();
+    return utc == null ? null : DateTime.utc(utc.year, utc.month, utc.day);
   }
 
-  final ranks = <String, int>{
-    for (final event in events)
-      event.id: switch (nameKey(event.name)) {
-        final name when name == wanted => 0,
-        final name when name.startsWith(wanted) => 1,
-        final name when name.contains(wanted) => 2,
-        _ => 3,
-      },
-  };
+  final today = dayOf(now)!;
+  final currentSince = today.subtract(_currentEdition);
+
+  int groupOf(GroupBroadcast event) {
+    final lower = event.name.toLowerCase().trim();
+    var name = typedKey.isEmpty ? lower : _withoutFillerWords(lower);
+    if (!typedNumber) name = name.replaceFirst(_leadingEdition, '');
+    final start = dayOf(event.dateStart);
+    final end = dayOf(event.dateEnd);
+
+    final named = name.startsWith(wanted);
+    if (named && start != null && !start.isBefore(currentSince)) return 1;
+    if (start != null &&
+        end != null &&
+        !start.isAfter(today) &&
+        !end.isBefore(today)) {
+      final words = _eventWords(name).toList();
+      if (wantedWords.every(
+        (wanted) => words.any((word) => word.startsWith(wanted)),
+      )) {
+        return 2;
+      }
+    }
+    if (named) return 3;
+    return name.contains(wanted) ? 4 : 5;
+  }
+
+  final groups = {for (final event in events) event.id: groupOf(event)};
   events.sort((a, b) {
-    final byRank = ranks[a.id]!.compareTo(ranks[b.id]!);
-    if (byRank != 0) return byRank;
+    final byGroup = groups[a.id]!.compareTo(groups[b.id]!);
+    if (byGroup != 0) return byGroup;
 
     final aDate = a.dateStart;
     final bDate = b.dateStart;
@@ -191,7 +228,7 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     '[Search] Query: "$trimmedQuery", results: ${broadcasts.length} events, ${directPlayerResults.length} players',
   );
 
-  sortEventsForSearch(broadcasts, trimmedQuery);
+  sortEventsForSearch(broadcasts, trimmedQuery, now: DateTime.now());
 
   final tournamentResults = <SearchResult>[];
   final playerResults = <SearchResult>[];
