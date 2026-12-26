@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { watchRewarded } from '../web/rewarded_web.js';
 
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
 test('try video first, fall back only on empty and grant once for the visible slot', async () => {
   const mixed = '/23394476328/chessever_rewarded_web_10min';
   const video = mixed + '/chessever_rewarded_video_10min';
@@ -38,7 +40,6 @@ test('try video first, fall back only on empty and grant once for the visible sl
   assert.equal(await watchRewarded(() => true, () => grants++), 'unavailable');
   assert.equal(await watchRewarded(() => false, () => grants++, prepare), 'unavailable');
   assert.equal(window.googletag, undefined);
-  const tick = () => new Promise(resolve => setImmediate(resolve));
   const ready = () => handlers.get('rewardedSlotReady')({slot, makeRewardedVisible() { displays++; }});
   const present = async () => {
     ready();
@@ -108,7 +109,7 @@ test('try video first, fall back only on empty and grant once for the visible sl
   noFill();
   await tick();
   noFill();
-  assert.equal(await neither, 'unavailable');
+  assert.equal(await neither, 'no_fill');
   assert.deepEqual(paths.splice(0), [video, mixed]);
 
   const hidden = start();
@@ -116,7 +117,7 @@ test('try video first, fall back only on empty and grant once for the visible sl
   document.hidden = true;
   noFill();
   assert.equal(await hidden, 'closed');
-  assert.deepEqual(paths, [video]);
+  assert.deepEqual(paths.splice(0), [video]);
   assert.equal(grants, 3);
   assert.equal(handlers.size, 0);
   assert.equal(destroyed, 9);
@@ -139,14 +140,28 @@ test('try video first, fall back only on empty and grant once for the visible sl
   handlers.get('rewardedSlotGranted')({slot});
   close();
   assert.equal(await verified, 'earned');
+  assert.deepEqual(paths.splice(0), [video, mixed]);
 
   const before = displays;
-  const denied = watchRewarded(() => true, () => {}, async () => { throw Error('disabled'); });
-  await tick();
-  ready();
-  assert.equal(await denied, 'unavailable');
+  for (const denied of [async () => { throw Error('disabled'); }, async () => '']) {
+    const failed = watchRewarded(() => true, () => grants++, denied);
+    await tick();
+    ready();
+    noFill(); // A late empty notification during prepare must not start a second ad.
+    await tick();
+    assert.deepEqual(paths.splice(0), [video]);
+    assert.equal(await failed, 'prepare_failed');
+  }
   assert.equal(displays, before);
-  assert.equal(handlers.size, 0);
+  for (const makeRewardedVisible of [() => false, () => { throw Error('cannot show'); }]) {
+    const failed = start();
+    await tick();
+    handlers.get('rewardedSlotReady')({slot, makeRewardedVisible});
+    assert.equal(await failed, 'show_failed');
+    assert.deepEqual(paths.splice(0), [video]);
+    assert.equal(handlers.size, 0);
+  }
+  assert.equal(grants, 3);
 
   let signedIn = true;
   const changed = watchRewarded(() => signedIn, () => grants++, async () => {
@@ -187,6 +202,82 @@ test('try video first, fall back only on empty and grant once for the visible sl
   close();
   assert.equal(await local, 'earned');
   assert.equal(grants, 4);
+});
+
+test('a stalled tag is retried on the next click and both slots share one deadline', async t => {
+  const {watchRewarded: watch} = await import('../web/rewarded_web.js?stalled');
+  t.mock.timers.enable({apis: ['Date', 'setTimeout']});
+  const scripts = [], slots = [], handlers = new Map();
+  let attempts = 0, grants = 0;
+  globalThis.window = {};
+  globalThis.document = {
+    createElement: () => ({remove() {}}),
+    head: {append(script) { scripts.push(script); }},
+  };
+  const run = () => watch(() => true, () => grants++, async () => ++attempts);
+  const stalled = run();
+  await tick();
+  assert.equal(scripts.length, 1);
+  t.mock.timers.tick(15000);
+  assert.equal(await stalled, 'timeout');
+
+  const retry = run();
+  await tick();
+  assert.equal(scripts.length, 2);
+  assert.notEqual(scripts[0], scripts[1]);
+  const tag = window.googletag;
+  const ads = {
+    setPrivacySettings() {},
+    addEventListener(name, fn) { handlers.set(name, fn); },
+    removeEventListener(name) { handlers.delete(name); },
+  };
+  Object.assign(tag, {
+    enums: {OutOfPageFormat: {REWARDED: 'rewarded'}},
+    defineOutOfPageSlot() { return {addService() {}}; },
+    pubads: () => ads,
+    enableServices() { tag.pubadsReady = true; },
+    display(slot) { slots.push(slot); },
+    destroySlots() {},
+  });
+  tag.cmd.forEach(fn => fn());
+  await tick();
+  assert.equal(slots.length, 1); // The expired request cannot display anything.
+  t.mock.timers.tick(14000);
+  handlers.get('slotRenderEnded')({slot: slots[0], isEmpty: true});
+  await tick();
+  assert.equal(slots.length, 2);
+  t.mock.timers.tick(1000);
+  assert.equal(await retry, 'timeout');
+  assert.deepEqual([handlers.size, attempts, grants], [0, 0, 0]);
+});
+
+test('a late-ready tag can serve the next click, but a foreign tag cannot', async t => {
+  const {watchRewarded: watch} = await import('../web/rewarded_web.js?late');
+  t.mock.timers.enable({apis: ['Date', 'setTimeout']});
+  let scripts = 0, slots = 0;
+  globalThis.window = {};
+  globalThis.document = {
+    createElement: () => ({remove() {}}),
+    head: {append() { scripts++; }},
+  };
+  const run = () => watch(() => true, assert.fail, assert.fail);
+  const stalled = run();
+  await tick();
+  const tag = window.googletag;
+  const late = tag.cmd[0];
+  t.mock.timers.tick(15000);
+  assert.equal(await stalled, 'timeout');
+  Object.assign(tag, {
+    apiReady: true,
+    enums: {OutOfPageFormat: {REWARDED: 'rewarded'}},
+    defineOutOfPageSlot() { slots++; return null; },
+  });
+  late();
+  assert.equal(slots, 0);
+  assert.equal(await run(), 'unsupported');
+  window.googletag = {...tag};
+  assert.equal(await run(), 'load_failed');
+  assert.deepEqual([scripts, slots], [1, 1]);
 });
 
 test('failed tag load distinguishes filtering, network errors and offline without granting', async () => {
@@ -247,9 +338,9 @@ test('delayed cosmetic blocking stops the request before loading GPT and is rech
   assert.deepEqual([scripts, probes, attempts, grants], [1, 0, 0, 0]);
 });
 
-test('rechecks filtering when a replacement ad script returns no slot', async () => {
+test('a missing slot distinguishes unsupported pages from ad filtering', async () => {
   const {watchRewarded: watch} = await import('../web/rewarded_web.js?stub-tag');
-  let hidden = false, attempts = 0, grants = 0;
+  let hidden = false, requests = 0, attempts = 0, grants = 0;
   globalThis.window = {
     getComputedStyle: () => ({visibility: hidden ? 'hidden' : 'visible'}),
   };
@@ -260,12 +351,14 @@ test('rechecks filtering when a replacement ad script returns no slot', async ()
       const tag = window.googletag;
       tag.enums = {OutOfPageFormat: {REWARDED: 'rewarded'}};
       tag.defineOutOfPageSlot = () => {
-        hidden = true;
+        hidden = ++requests === 2;
         return null;
       };
       tag.cmd.forEach(fn => fn());
     }},
   };
-  assert.equal(await watch(() => true, () => grants++, async () => attempts++), 'blocked');
-  assert.deepEqual([attempts, grants], [0, 0]);
+  const run = () => watch(() => true, () => grants++, async () => attempts++);
+  assert.equal(await run(), 'unsupported');
+  assert.equal(await run(), 'blocked');
+  assert.deepEqual([requests, attempts, grants], [2, 0, 0]);
 });

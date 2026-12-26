@@ -88,10 +88,37 @@ these virtual paths as share links.
 | Visitor nudge | The soft "create a free account" card a signed-out visitor sees over the board after watching three distinct games (`lib/desktop/auth/visitor_nudge.dart`), at most once a day and never again after three closes. `visitor_nudge_view` is the card shown, `visitor_nudge_click` is its Create free account button, which opens the visitor sheet (then `visitor_gate_*` as above). `placement` is always `board`. Closes are not reported. |
 | Setup | The website's country and favorite players popup (`lib/desktop/setup/`): `setup_view` is the popup opened, by itself after a sign-up or from the card on Home, `setup_complete` is its picks saved to an account and `setup_dismiss` is the popup closed early. A sign-in from it sends `visitor_signup_start` too. `placement` is always `account`. No country or player is sent. |
 | Revenue | `premium_click` includes pricing handoffs, `paywall_view` is a paywall presentation, `plan_select` is a choice, `begin_checkout` is an app checkout attempt and `checkout_error` indicates checkout failure. Premium website checkout is outside this stream. No purchase or revenue is inferred. |
+| Rewarded ads | `reward_ad_start` counts a new attempt from the web paywall. See [ad delivery](#ad-delivery) for failure events. |
 | Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
 | Reliability | `web_app_ready` fires once after URL initialization and carries the bucketed boot timings below. `feature_error` indicates a guarded web app error and carries no error text. |
 | Event loading | `event_first_board` records the first painted game card following an Events selection. `event_board_failed` records an initial event detail failure or timeout. |
 | Event request timing | `event_detail_slow` records public detail fetches lasting at least three seconds. `event_detail_wait` flags shorter requests with a long wait outside the event service. |
+
+## Ad delivery
+
+In GA4 Explore, filter Event name to `reward_ad_` and break down Event count
+by Browser and Placement (`premium` or `collection`). Checking a pending
+reward does not count as another start. A single start can request a video
+and then a fallback ad. The reward service first sees a request when an ad
+is ready, so failures before that point have no matching server attempt.
+
+| Event | Meaning |
+| --- | --- |
+| `reward_ad_session_missing` | The paywall could not confirm a signed-in session before loading an ad. |
+| `reward_ad_module_failed` | The ChessEver ad player failed to load. |
+| `reward_ad_blocked` | A hidden test element suggests ad filtering. |
+| `reward_ad_offline` | The browser reported it was offline. |
+| `reward_ad_load_failed` | The ad service failed to load or start a request. A network error and filtering can look alike. |
+| `reward_ad_timeout` | The shared 15-second deadline passed while waiting for the ad service or an ad. |
+| `reward_ad_unsupported` | Google Publisher Tag returned no rewarded slot for this page. |
+| `reward_ad_no_fill` | Both the video and fallback slots reported empty. |
+| `reward_ad_prepare_failed` | An ad was ready but ChessEver could not prepare the reward in time. |
+| `reward_ad_show_failed` | The player could not open the prepared ad. |
+| `reward_ad_unavailable` | No more specific failure was available. |
+
+These events follow the existing analytics privacy checks. A browser that
+blocks ads may also block GA4. Use the on-screen message in those cases.
+Use the reward service's verified grants to count unlocks.
 
 ## Boot timings
 

@@ -387,6 +387,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       _rewardMessage = null;
       _adWarningTitle = null;
     });
+    final collection =
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead;
+    final placement =
+        collection ? WebPlacement.collection : WebPlacement.premium;
     var result = 'unavailable';
     try {
       final flow = container.read(collectionRewardFlowProvider);
@@ -397,16 +401,20 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
           ModalRoute.of(context)?.isCurrent == true &&
           sameViewer() &&
           flow?.hasSignedInSession == true;
-      if (flow != null && flow.hasSignedInSession) {
+      if (flow == null || !flow.hasSignedInSession) {
+        result = 'session_missing';
+      } else {
         result = await flow.unlock(
           current: sameViewer,
           grantLocalTool:
-              widget.decision.reason ==
-                      DesktopAccessReason.premiumCollectionRead
+              collection
                   ? null
                   : () => container.read(webRewardProvider.notifier).grant(),
-          present:
-              (prepare) => watchWebReward(eligible, () {}, prepare: prepare),
+          present: (prepare) {
+            // Checking a pending reward doesn't request another ad.
+            WebEvent.rewardAdStart.track(placement);
+            return watchWebReward(eligible, () {}, prepare: prepare);
+          },
           onPending: () {
             if (mounted) {
               setState(() => _rewardMessage = 'Confirming your reward…');
@@ -422,6 +430,63 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     } catch (_) {
       // Blocked scripts and unsupported browsers must leave checkout usable.
     }
+    // Send only fixed categories, even if the user dismissed the paywall.
+    // Never forward the attempt, account, ad unit or an exception.
+    final (failure, message) = switch (result) {
+      'session_missing' => (
+        WebEvent.rewardAdSessionMissing,
+        'We couldn’t confirm your sign-in. Reload ChessEver and sign in again.',
+      ),
+      'module_failed' => (
+        WebEvent.rewardAdModuleFailed,
+        'The ad player couldn’t load. Reload ChessEver and try again.',
+      ),
+      'blocked' => (
+        WebEvent.rewardAdBlocked,
+        'Allow ads for ChessEver in your ad blocker, then reload the page.',
+      ),
+      'offline' => (
+        WebEvent.rewardAdOffline,
+        'You’re offline. Reconnect and try again.',
+      ),
+      'load_failed' => (
+        WebEvent.rewardAdLoadFailed,
+        'Check your connection and whether your browser allows ads on ChessEver.',
+      ),
+      'timeout' => (
+        WebEvent.rewardAdTimeout,
+        'The ad took too long to load. Check your connection and try again.',
+      ),
+      'unsupported' => (
+        WebEvent.rewardAdUnsupported,
+        'This page can’t show a rewarded ad. Try opening ChessEver in another browser.',
+      ),
+      'no_fill' => (
+        WebEvent.rewardAdNoFill,
+        'No ads are available right now. Please try again later.',
+      ),
+      'prepare_failed' => (
+        WebEvent.rewardAdPrepareFailed,
+        'ChessEver couldn’t set up your reward. Please try again.',
+      ),
+      'show_failed' => (
+        WebEvent.rewardAdShowFailed,
+        'The ad loaded but couldn’t open. Reload the page and try again.',
+      ),
+      'pending' => (
+        null,
+        'Waiting for confirmation. Check again without watching another ad.',
+      ),
+      'expired' => (null, 'This reward has expired.'),
+      'unconfirmed' => (null, 'The ad closed without a confirmed reward.'),
+      'closed' => (null, 'Ad closed. No reward earned.'),
+      'earned' => (null, null),
+      _ => (
+        WebEvent.rewardAdUnavailable,
+        'The ad couldn’t start. Please try again.',
+      ),
+    };
+    failure?.track(placement);
     if (!mounted) return;
     setState(() {
       _requestingReward = false;
@@ -430,21 +495,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         'load_failed' => 'The ad couldn’t load',
         _ => null,
       };
-      _rewardMessage = switch (result) {
-        'blocked' =>
-          'Disable your ad blocker for ChessEver, then reload to watch the ad.',
-        'load_failed' =>
-          'Check your connection. If you use an ad blocker, disable it for ChessEver and reload.',
-        'offline' => 'You’re offline. Reconnect and try again.',
-        'pending' =>
-          'Waiting for confirmation. Check again without watching another ad.',
-        'expired' => 'This reward has expired.',
-        'unconfirmed' => 'The ad closed without a confirmed reward.',
-        'closed' => 'Ad closed. No reward earned.',
-        'earned' => null,
-        _ =>
-          'No ad available. If you use an ad blocker, disable it for ChessEver and reload.',
-      };
+      _rewardMessage = message;
     });
   }
 

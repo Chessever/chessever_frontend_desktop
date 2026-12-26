@@ -4,7 +4,7 @@ const source = 'https://pagead2.googlesyndication.com/tag/js/gpt.js';
 const mixedUnit = '/23394476328/chessever_rewarded_web_10min';
 // Ad Manager protection 28804241 blocks display ads only on this child.
 const videoUnit = mixedUnit + '/chessever_rewarded_video_10min';
-let loading;
+let loader;
 let active = false;
 
 // A script error alone cannot distinguish filtering from connection trouble.
@@ -32,23 +32,39 @@ async function adFailure(fallback = 'load_failed') {
 }
 
 function loadTag() {
-  if (loading) return loading;
-  if (window.googletag?.apiReady) throw new Error('Unexpected GPT configuration');
   const tag = window.googletag ??= {cmd: []};
-  loading = new Promise((resolve, reject) => {
+  // GPT can finish initializing after the deadline. Reuse only the tag
+  // we loaded in limited-ads mode, never another script's configuration.
+  if (loader?.tag === tag && (loader.ready || tag.apiReady)) return tag;
+  if (tag.apiReady) throw new Error('Unexpected GPT configuration');
+  const load = {tag, ready: false};
+  loader = load;
+  return new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.async = true;
     script.crossOrigin = 'anonymous';
     script.src = source;
-    script.onerror = () => {
-      loading = undefined;
+    const ready = () => {
+      if (!load.cancel) return;
+      load.cancel = script.onerror = null;
+      load.ready = true;
+      resolve(tag);
+    };
+    // If GPT never runs its command queue, a new click must be able to
+    // start a fresh load. A late callback must not touch the new request.
+    load.cancel = script.onerror = () => {
+      if (!load.cancel) return;
+      load.cancel = script.onerror = null;
+      if (Array.isArray(tag.cmd)) {
+        const index = tag.cmd.indexOf(ready);
+        if (index !== -1) tag.cmd.splice(index, 1);
+      }
       script.remove();
       reject(new Error('Ad service unavailable'));
     };
-    tag.cmd.push(() => resolve(tag));
+    tag.cmd.push(ready);
     document.head.append(script);
   });
-  return loading;
 }
 
 export async function watchRewarded(stillEligible, grant, prepare) {
@@ -63,9 +79,9 @@ export async function watchRewarded(stillEligible, grant, prepare) {
     // Never show another ad after a dismissal, presentation error or timeout.
     if (video !== 'empty') return video;
     if (!stillEligible() || document.hidden) return 'closed';
-    if (Date.now() >= deadline) return 'unavailable';
+    if (Date.now() >= deadline) return 'timeout';
     const result = await requestSlot(mixedUnit, stillEligible, grant, deadline, prepare);
-    return result === 'empty' ? await adFailure('unavailable') : result;
+    return result === 'empty' ? await adFailure('no_fill') : result;
   } finally {
     active = false;
   }
@@ -89,7 +105,8 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
       if (slot) tag.destroySlots([slot]);
     };
     const timeout = setTimeout(() => {
-      finish(preparing ? 'unavailable' : adFailure());
+      if (!tag) loader?.cancel?.();
+      finish(preparing ? 'prepare_failed' : adFailure('timeout'));
     }, Math.max(0, deadline - Date.now()));
     function listen(name, fn) {
       handlers[name] = event => {
@@ -101,12 +118,12 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
       if (done || !stillEligible()) return finish('closed');
       tag = api;
       slot = tag.defineOutOfPageSlot(unit, tag.enums.OutOfPageFormat.REWARDED);
-      if (!slot) return finish(adFailure('unavailable'));
+      if (!slot) return finish(adFailure('unsupported'));
       ads = tag.pubads();
       ads.setPrivacySettings({limitedAds: true});
       slot.addService(ads);
       listen('slotRenderEnded', event => {
-        if (event.isEmpty && !showing) finish('empty');
+        if (event.isEmpty && !preparing && !showing) finish('empty');
       });
       listen('rewardedSlotReady', async event => {
         if (showing || preparing) return;
@@ -118,16 +135,16 @@ function requestSlot(unit, stillEligible, grant, deadline, prepare) {
           const id = await prepare(unit);
           if (done) return;
           if (!stillEligible() || document.hidden) return finish('closed');
-          if (!id) return finish('unavailable');
+          if (!id) return finish('prepare_failed');
           showing = true;
           verifying = Boolean(id && id !== 'local-tool');
           const visible = verifying
             ? event.makeRewardedVisible({userId: id, customData: id})
             : event.makeRewardedVisible();
-          if (visible === false) return finish('unavailable');
+          if (visible === false) return finish('show_failed');
           clearTimeout(timeout);
         } catch {
-          finish('unavailable');
+          finish(showing ? 'show_failed' : 'prepare_failed');
         }
       });
       listen('rewardedSlotGranted', () => {
