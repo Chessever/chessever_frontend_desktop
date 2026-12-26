@@ -215,7 +215,6 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.moves = const <String>[],
     this.uci,
     this.exactFenSearch = false,
-    this.previewPosition = false,
     this.openOnSingleTap = false,
     this.useFixedRowAlignment = false,
     this.externalScrollController,
@@ -313,7 +312,6 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
   final String fen;
   final List<String> moves;
   final bool exactFenSearch;
-  final bool previewPosition;
 
   /// Phone Repertoire has no attached board to preview a selected row.
   /// Explorer and desktop tables keep single-click selection by default.
@@ -504,9 +502,7 @@ class _DesktopPositionGamesTableState
     final fenChanged = _positionKey(old.fen) != _positionKey(widget.fen);
     final movesChanged = !listEquals(old.moves, widget.moves);
     final uciChanged = (old.uci ?? '').trim() != (widget.uci ?? '').trim();
-    final modeChanged =
-        old.exactFenSearch != widget.exactFenSearch ||
-        old.previewPosition != widget.previewPosition;
+    final modeChanged = old.exactFenSearch != widget.exactFenSearch;
     final localTreeChanged =
         old.localOpeningTreeIndex != widget.localOpeningTreeIndex ||
         old.localOpeningTreeTitle != widget.localOpeningTreeTitle;
@@ -925,7 +921,6 @@ class _DesktopPositionGamesTableState
       _scopedTreePlayerId(ref.read(gamebaseExplorerProvider).filters) == null;
 
   bool get _positionQueryAllowed =>
-      (widget.previewPosition && !_positionQueryContext.playerScoped) ||
       readDesktopAccess(ref.read, _positionQueryContext).isAllowed;
 
   /// Rows from a ChessEver database position carry gamebase provenance.
