@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -87,6 +88,8 @@ class PlayerBiographyView extends ConsumerWidget {
                         detail: fact.detail,
                         last: index == facts.length - 1,
                       ),
+                    const SizedBox(height: 12),
+                    PeakRankingsLink(month: peakClassical?.month),
                   ],
                 ),
               ),
@@ -96,7 +99,7 @@ class PlayerBiographyView extends ConsumerWidget {
         footer:
             biography.sources.isEmpty
                 ? null
-                : _BiographySources(biography.sources),
+                : BiographySources(biography.sources),
       ),
       record:
           hasGames || (analytics == null && stats.isLoading)
@@ -107,7 +110,7 @@ class PlayerBiographyView extends ConsumerWidget {
 
   List<({String label, String value, String? detail})> _facts() {
     final born = biography.birthDate ?? birthday?.trim();
-    final titleName = _titleNames[title?.trim().toUpperCase()];
+    final titleName = chessTitleName(title);
     return [
       if (born != null && born.isNotEmpty)
         (
@@ -148,8 +151,34 @@ const _titleNames = {
   'WCM': 'Woman Candidate Master',
 };
 
-class _BiographySources extends StatelessWidget {
-  const _BiographySources(this.sources);
+String? chessTitleName(String? title) =>
+    _titleNames[title?.trim().toUpperCase()];
+
+/// Opens the world rankings of the month a player peaked, under "At a glance".
+class PeakRankingsLink extends StatelessWidget {
+  const PeakRankingsLink({super.key, required this.month});
+
+  /// As `YYYY-MM`; without one the link opens the Time Machine itself.
+  final String? month;
+
+  @override
+  Widget build(BuildContext context) {
+    final history = playerPeakRankings(month);
+    return _EditorialAction(
+      history.anchor == null
+          ? 'Rankings Time Machine'
+          : 'World rankings at peak',
+      () => openRankingsLocation(
+        ProviderScope.containerOf(context, listen: false),
+        history,
+      ),
+    );
+  }
+}
+
+/// Where a biography's facts come from, at its foot.
+class BiographySources extends StatelessWidget {
+  const BiographySources(this.sources, {super.key});
 
   final List<({String label, Uri url})> sources;
 

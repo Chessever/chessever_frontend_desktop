@@ -4,6 +4,7 @@ import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/authentication/model/app_user.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
@@ -210,7 +211,15 @@ void main() {
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.text('Position added'), findsOneWidget);
-    expect(find.text('1.e4'), findsWidgets);
+    // The notation stays as it was, its last move marked as saved.
+    final notation = tester.widget<NotationLadderView>(
+      find.byType(NotationLadderView),
+    );
+    expect(notation.game.mainline.map((move) => move.san), ['e4', 'c5']);
+    expect(
+      notation.repertoireKeys,
+      contains(repertoirePositionKey(notation.game.mainline.last.fen)),
+    );
     expect(find.text('My first position'), findsNothing);
     await tester.enterText(field('fen'), '1.e4 c5 2.Nf3');
     await tester.pumpAndSettle();

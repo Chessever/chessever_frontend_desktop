@@ -114,13 +114,17 @@ begin
     values(a,'first@example.invalid',now(),false,'{"full_name":"Zoë Knight"}'),
           (b,'second@example.invalid',now(),false,'{"name":"Zoë Knight"}'),
           (guest,'third@example.invalid',null,true,'{"name":"third@example.invalid"}');
-  assert (select handle='zoeknight' from friend_rewards.usernames where owner=a);
-  assert (select handle like 'zoeknight_%' from friend_rewards.usernames where owner=b);
+  assert (select handle='zoek' from friend_rewards.usernames where owner=a);
+  assert (select handle='zoek1' from friend_rewards.usernames where owner=b);
+  assert friend_rewards.username_stem('Zoë Mary Knight')='zoek';
+  assert friend_rewards.username_candidate(repeat('a',30)||'b',12)=repeat('a',21)||'b12';
+  assert friend_rewards.username_stem('Mina')='mina';
+  assert friend_rewards.username_stem('Admin User')='player';
   assert not exists(select from friend_rewards.usernames where owner=guest);
   update auth.users set is_anonymous=false,email_confirmed_at=now() where id=guest;
-  assert (select handle like 'player_%' from friend_rewards.usernames where owner=guest);
-  assert public.chess_public_profile('ZoEKnight')=
-    jsonb_build_object('username','zoeknight','displayName','Zoë Knight');
+  assert (select handle ~ '^player[1-9][0-9]*$' from friend_rewards.usernames where owner=guest);
+  assert public.chess_public_profile('ZoEK')=
+    jsonb_build_object('username','zoek','displayName','Zoë Knight');
   perform set_config('request.jwt.claim.sub',a::text,true);
   insert into friend_rewards.links(owner,code,legacy_code) values(a,'k7m2pz94',repeat('b',32));
   prior:=public.my_chess_username()->>'username';
@@ -142,13 +146,13 @@ begin
   update friend_rewards.switches set awarding=true;
   assert public.friend_dashboard()->>'code'='zoe_42';
   perform set_config('request.jwt.claim.sub',b::text,true);
-  foreach prior in array array['zoe_42','zoeknight'] loop
+  foreach prior in array array['zoe_42','zoek'] loop
     begin
       perform public.my_chess_username(upper(prior),b);
       raise exception 'Another account claimed a current or former username';
     exception when unique_violation then null; end;
   end loop;
-  foreach prior in array array['zoe_42','zoeknight','k7m2pz94',repeat('b',32)] loop
+  foreach prior in array array['zoe_42','zoek','k7m2pz94',repeat('b',32)] loop
     token:=public.friend_click(prior);
     assert (select owner=a from friend_rewards.clicks where id=token);
   end loop;

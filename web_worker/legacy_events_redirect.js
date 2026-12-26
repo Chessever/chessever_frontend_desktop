@@ -7,10 +7,10 @@ const DIRECTORY_ALIASES = new Map([
 const BROADCAST = /^\/broadcast\/([a-z\d_~.-]+)(?:\/([a-z\d_~.-]+)(?:\/round\/([a-z\d_~.-]+))?)?$/i;
 const CALENDAR = /^\/calendar\/[a-z\d_~-]+\/[a-z\d_~-]+$/i;
 const EVENT = /^\/events\/[a-z\d_~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/i;
-// Empty copies left by a rename, by event id or page, and the real event's page.
+// Empty copies left by a rename, by event id or page name, and the real event's page.
 const RENAMED_EVENTS = new Map([
   ['fide_world_championship_2026', '/events/fide-world-championship-match-2026'],
-  ['/events/fide-world-championship-2026', '/events/fide-world-championship-match-2026'],
+  ['fide-world-championship-2026', '/events/fide-world-championship-match-2026'],
 ]);
 const GAME_VIEWS = new Set(['games', 'bracket', 'board-prizes', 'standings', 'player-standings']);
 
@@ -95,8 +95,9 @@ export async function legacyEventsRedirect(request, url, site, { apex = false } 
   if (moved && (!moved.until || known?.status === 404)) return movedRedirect(moved);
 
   const broadcast = BROADCAST.exec(path);
-  const renamed = RENAMED_EVENTS.get(broadcast?.[2] ?? path);
-  if (renamed) return movedRedirect({ location: renamed, permanent: true });
+  const [, , page, tab] = EVENT.test(path) ? path.split('/') : [];
+  const renamed = RENAMED_EVENTS.get(broadcast?.[2] ?? page);
+  if (renamed) return movedRedirect({ location: tab ? `${renamed}/${tab}` : renamed, permanent: true });
   if (!broadcast && !CALENDAR.test(path)) return null;
   const [, slug, id, round] = broadcast ?? [];
   if (id === 'teams' || (slug && slug.endsWith('.png')) || (id && id.endsWith('.png'))) return null;

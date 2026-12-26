@@ -137,6 +137,7 @@ class SquareNight extends StatefulWidget {
     required this.top,
     required this.fireworks,
     required this.words,
+    this.square = true,
   });
 
   final double scale;
@@ -146,6 +147,10 @@ class SquareNight extends StatefulWidget {
 
   /// Where the title is written, kept clear of flakes.
   final Rect words;
+
+  /// Whether the picture below is the square. Without it only the air moves:
+  /// snow and fireworks.
+  final bool square;
 
   @override
   State<SquareNight> createState() => _SquareNightState();
@@ -254,6 +259,7 @@ class _SquareNightState extends State<SquareNight> with WidgetsBindingObserver {
             _launched,
             fireworks: widget.fireworks,
             words: widget.words,
+            square: widget.square,
           ),
         ),
       ),
@@ -399,6 +405,7 @@ class _NightPainter extends CustomPainter {
     this.launched, {
     required this.fireworks,
     required this.words,
+    required this.square,
   }) : super(repaint: step);
 
   final _Frame frame;
@@ -406,6 +413,7 @@ class _NightPainter extends CustomPainter {
   final List<_Shell> launched;
   final bool fireworks;
   final Rect words;
+  final bool square;
 
   Offset _at(num x, num y) => Offset(
     frame.left + (x.floor() + .5) * frame.scale,
@@ -417,16 +425,18 @@ class _NightPainter extends CustomPainter {
     final now = step.value;
     final s = frame.scale;
 
-    final dim = <Offset>[];
-    for (final (i, (x, y)) in _bulbs.indexed) {
-      if ((now ~/ 9 + i * 3) % 5 == 0) dim.add(_at(x, y));
-    }
-    _dots(canvas, dim, const Color(0xB31A2126), s * 4);
+    if (square) {
+      final dim = <Offset>[];
+      for (final (i, (x, y)) in _bulbs.indexed) {
+        if ((now ~/ 9 + i * 3) % 5 == 0) dim.add(_at(x, y));
+      }
+      _dots(canvas, dim, const Color(0xB31A2126), s * 4);
 
-    for (final (i, (x, y)) in _treeLights.indexed) {
-      final lit = (now ~/ 7 + i) % 3;
-      if (lit == 0) continue;
-      _dots(canvas, [_at(x, y)], lit == 1 ? _gold : _red, s);
+      for (final (i, (x, y)) in _treeLights.indexed) {
+        final lit = (now ~/ 7 + i) % 3;
+        if (lit == 0) continue;
+        _dots(canvas, [_at(x, y)], lit == 1 ? _gold : _red, s);
+      }
     }
 
     if (fireworks) {
@@ -469,7 +479,7 @@ class _NightPainter extends CustomPainter {
     final fade = t < .6 ? 1.0 : 1 - (t - .6) / .4;
 
     // The snow catches the first light of a burst.
-    if (t < .3) {
+    if (square && t < .3) {
       canvas.drawRect(
         Rect.fromLTRB(0, frame.top + 138 * s, size.width, size.height - 9 * s),
         Paint()..color = shell.color.withValues(alpha: .09 * (1 - t / .3)),

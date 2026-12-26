@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/site_pages/content/about.dart';
 import 'package:chessever/desktop/site_pages/content/faq.dart';
 import 'package:chessever/desktop/site_pages/content/privacy.dart';
@@ -14,8 +18,14 @@ import 'package:chessever/desktop/site_pages/content/gift.dart';
 import 'package:chessever/desktop/site_pages/content/landing_guides.dart';
 import 'package:chessever/desktop/site_pages/content/landing_pages.dart';
 
+/// The page's copy as this edition shows it.
+SitePageDocument sitePageDocument(SitePage page) {
+  if (kIsWeb || !isMacAppStore) return _websitePage(page);
+  return storeEditionDocument(_websitePage(storeEditionPage(page)));
+}
+
 /// Every carried website page's copy.
-SitePageDocument sitePageDocument(SitePage page) => switch (page) {
+SitePageDocument _websitePage(SitePage page) => switch (page) {
   SitePage.about => kAboutPage,
   SitePage.faq => kFaqPage,
   SitePage.privacy => kPrivacyPage,

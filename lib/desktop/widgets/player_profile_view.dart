@@ -5382,7 +5382,10 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
       return _ErrorState(message: state.error!);
     }
     if (state.allGames.isEmpty) {
-      return const _EmptyGames();
+      return _EmptyGames(
+        memorial:
+            widget.activeKey.memorialSourceIdentity?.trim().isNotEmpty == true,
+      );
     }
 
     final games = state.filteredGames;
@@ -7540,7 +7543,10 @@ void _openContextPlayerProfile(WidgetRef ref, PlayerCard player) {
 }
 
 class _EmptyGames extends StatelessWidget {
-  const _EmptyGames();
+  const _EmptyGames({required this.memorial});
+
+  /// The player has died, so no new games are coming.
+  final bool memorial;
 
   @override
   Widget build(BuildContext context) {
@@ -7557,7 +7563,9 @@ class _EmptyGames extends StatelessWidget {
             ),
             SizedBox(height: 12),
             Text(
-              'No games to relive — yet',
+              memorial
+                  ? 'We don’t have this player’s games yet'
+                  : 'No games to relive — yet',
               style: TextStyle(
                 color: context.chessColors.secondary,
                 fontSize: 13,
@@ -7565,7 +7573,9 @@ class _EmptyGames extends StatelessWidget {
             ),
             SizedBox(height: 6),
             Text(
-              'As soon as this player sits down at the board, their games will appear here.',
+              memorial
+                  ? 'When we add them, they will appear here.'
+                  : 'As soon as this player sits down at the board, their games will appear here.',
               textAlign: TextAlign.center,
               style: TextStyle(color: context.chessColors.muted, fontSize: 11),
             ),

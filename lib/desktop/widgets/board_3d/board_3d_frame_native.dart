@@ -12,6 +12,8 @@ import 'package:webview_all_wkwebview/webview_all_wkwebview.dart';
 // ignore_for_file: deprecated_member_use
 import 'package:chessever/web/shims/window_manager.dart';
 
+import 'framed_page.dart';
+
 bool get board3DFrameSupported =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
@@ -54,8 +56,10 @@ class Board3DFrame extends StatefulWidget {
     required this.commands,
     required this.onMessage,
     required this.interactive,
+    this.page = FramedPage.board,
   });
 
+  final FramedPage page;
   final String stateMessage;
   final Stream<String> commands;
   final ValueChanged<String> onMessage;
@@ -140,7 +144,7 @@ class _Board3DFrameState extends State<Board3DFrame> {
         ),
       );
       await controller.addJavaScriptChannel(
-        'Board3D',
+        widget.page.channel,
         onMessageReceived: (event) {
           if (!mounted) return;
           if (event.message == '{"type":"ready"}') {
@@ -175,6 +179,9 @@ class _Board3DFrameState extends State<Board3DFrame> {
     'mjs': 'text/javascript',
     'wasm': 'application/wasm',
     'css': 'text/css',
+    'json': 'application/json',
+    'webp': 'image/webp',
+    'bin': 'application/octet-stream',
     'glb': 'model/gltf-binary',
     'task': 'application/octet-stream',
   };
@@ -199,7 +206,9 @@ class _Board3DFrameState extends State<Board3DFrame> {
         response.statusCode = HttpStatus.notFound;
         return;
       }
-      final bytes = await rootBundle.load('assets/board_3d/$relative');
+      final bytes = await rootBundle.load(
+        'assets/${widget.page.folder}/$relative',
+      );
       response.headers.set(HttpHeaders.contentTypeHeader, type);
       response.headers.set('X-Content-Type-Options', 'nosniff');
       response.headers.set('Cross-Origin-Resource-Policy', 'same-origin');
@@ -217,7 +226,7 @@ class _Board3DFrameState extends State<Board3DFrame> {
     if (!_ready) return;
     try {
       await _controller?.runJavaScript(
-        'window.receiveBoard3D(${jsonEncode(message)})',
+        'window.receive${widget.page.channel}(${jsonEncode(message)})',
       );
     } catch (_) {
       if (mounted) widget.onMessage('{"type":"error"}');
@@ -244,7 +253,7 @@ class _Board3DFrameState extends State<Board3DFrame> {
   Future<void> _closeFrame(WebViewController controller) async {
     try {
       await controller.runJavaScript(
-        'window.receiveBoard3D?.(\'{"type":"stopCamera"}\')',
+        'window.receive${widget.page.channel}?.(\'{"type":"stopCamera"}\')',
       );
     } catch (_) {
       // Native view teardown also releases any remaining media tracks.

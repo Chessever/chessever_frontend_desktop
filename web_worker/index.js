@@ -163,7 +163,15 @@ async function serveApex(request, url, env, ctx) {
       console.error('event api read failed', path, error?.message ?? error);
       return eventsUnavailable();
     }
-    const response = new Response(upstream.body, upstream);
+    // Off switch for the globe on the Events page (docs/agents/web.md): said in
+    // the list the apps read anyway, so nobody pays a request for it.
+    let body = upstream.body;
+    if (env.EVENTS_GLOBE === 'off' && path === '/api/events/directory' && upstream.ok) {
+      const text = await upstream.text();
+      body = text.startsWith('{"') ? '{"globe":false,' + text.slice(1) : text;
+    }
+    const response = new Response(body, upstream);
+    if (body !== upstream.body) response.headers.delete('Content-Length');
     // Keep the site's cache hit/miss and measure time to upstream headers.
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
     return response;
@@ -401,7 +409,7 @@ async function serveAppDocument(request, url, env, ctx) {
       : cachedPageHead('player', new URL(player.canonical),
         () => loadPlayerDocument(env.RANKINGS_SITE, player, true), ctx, globalThis.caches?.default, playerHead))
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
-      globalThis.caches?.default, browserHead)
+      globalThis.caches?.default, browserHead, crawler && event.endpoint.searchParams.has('slug'))
       // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)

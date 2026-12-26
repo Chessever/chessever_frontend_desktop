@@ -1,6 +1,23 @@
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'dart:convert';
+import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/tournament_games_view.dart';
+import 'package:chessever/providers/board_settings_provider_new.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart'
+    show shouldStreamProvider;
+import 'package:country_picker/country_picker.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/news/news_content.dart';
@@ -53,6 +70,7 @@ import 'package:http/testing.dart';
 import '../inbox_fakes.dart';
 import 'settings_page_test_support.dart';
 import 'support/collections_fakes.dart';
+import 'support/current_broadcast_games.dart';
 import 'support/phone_screenshots.dart';
 import 'support/watch_library_fixture.dart';
 
@@ -105,6 +123,123 @@ void main() {
       }, () => _siteClient);
     });
   }
+
+  testWidgets(
+    'country tabs defer games, preserve the ranking and gate the chosen board',
+    (tester) async {
+      for (final size in const [Size(1280, 820), Size(375, 760)]) {
+        final games = _CountryGames();
+        final subscription = FakeSubscription(freeSubscription);
+        final account = StateProvider((_) => DesktopEntitlementSnapshot.guest);
+        const path = '/chess-players/country/uzbekistan?list=rapid&scope=all';
+        final container = await _mountRankings(
+          tester,
+          size,
+          path,
+          overrides: [
+            currentBroadcastGames,
+            gameRepositoryProvider.overrideWithValue(games),
+            shouldStreamProvider.overrideWith((_) => false),
+            boardSettingsProviderNew.overrideWith(
+              () => RecordingBoardSettings(
+                const BoardSettingsNew(showEvaluationBar: false),
+              ),
+            ),
+            engineSettingsProviderNew.overrideWith(
+              () => RecordingEngineSettings(
+                const EngineSettings(showEngineGauge: false),
+              ),
+            ),
+            subscriptionProvider.overrideWith((_) => subscription),
+            desktopEntitlementProvider.overrideWith(
+              (ref) => ref.watch(account),
+            ),
+            effectiveCountryProvider.overrideWithValue(
+              AsyncData(CountryService().findByCode('AZ')!),
+            ),
+          ],
+        );
+        final id = container.read(desktopTabsProvider).active!.id;
+        RankingsLocation current() =>
+            container.read(rankingsLocationByTabProvider)[id]!;
+        final gates = <DesktopAccessContext?>[];
+        addTearDown(
+          registerDesktopPaywallPresenter(container, (
+            decision, {
+            context,
+            resume,
+            required surface,
+          }) async {
+            gates.add(context);
+            return false;
+          }),
+        );
+        Future<void> select(int index) async {
+          final tabs =
+              size.width < 700
+                  ? find.byType(DesktopRankingsTab)
+                  : find.descendant(
+                    of: find.byType(DesktopSegmentedTabs<RankingsPage>),
+                    matching: find.byType(FButton),
+                  );
+          await tester.tap(tabs.at(index));
+          await tester.pumpAndSettle();
+        }
+
+        expect(current().page, RankingsPage.country);
+        await select(1);
+        expect(current().page, RankingsPage.countryNews);
+        expect(games.reads, isEmpty);
+        await select(2);
+        expect(current().page, RankingsPage.countryGames);
+        expect(games.reads, ['UZB']);
+        final card = find.byType(LiveDesktopGameCard).first;
+        expect(gates, isEmpty);
+        for (final signedIn in [false, true]) {
+          if (signedIn) {
+            container
+                .read(account.notifier)
+                .state = const DesktopEntitlementSnapshot(accountId: 'member');
+            await tester.pump();
+          }
+          await tester.tap(card);
+          await tester.pumpAndSettle();
+          expect(container.read(desktopTabsProvider).active!.id, id);
+          expect(gates.last?.origin, DesktopDiscoveryOrigin.countrymen);
+          expect(gates.last?.rankingGame, (federation: 'UZB', gameId: 'UZB-1'));
+        }
+        expect(gates, hasLength(2));
+        expect(games.hydrated, isEmpty);
+        subscription.set(premiumSubscription);
+        await tester.pump();
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        final board = container.read(desktopTabsProvider).active!;
+        expect(games.hydrated, contains('UZB-1'));
+        expect(
+          container.read(boardTabGameArgsByTabIdProvider)[board.id]?.gameId,
+          'UZB-1',
+        );
+        expect(gates, hasLength(2));
+        container.read(desktopTabsProvider.notifier).goBack();
+        await tester.pumpAndSettle();
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.rankings,
+        );
+        expect(current().page, RankingsPage.countryGames);
+        await select(0);
+        expect(rankingsUri(current()).toString(), path);
+        expect(container.read(temporaryCountryProvider), isNull);
+        expect(
+          container.read(effectiveCountryProvider).requireValue.countryCode,
+          'AZ',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      }
+    },
+  );
 
   group('unsaved input survives switching tabs:', () {
     testWidgets(
@@ -883,11 +1018,75 @@ class _FreshBundle extends CachingAssetBundle {
   Future<ByteData> load(String key) => rootBundle.load(key);
 }
 
+class _CountryGames implements GameRepository {
+  final reads = <String>[];
+  final hydrated = <String>[];
+
+  @override
+  Future<Games> getGameWithPGN(String gameId) async {
+    hydrated.add(gameId);
+    final rows = await getGamesByCountryAndDate(
+      countryCode: gameId.split('-').first,
+      date: DateTime(2026, 12, 18),
+    );
+    return rows.single;
+  }
+
+  @override
+  Future<List<DateTime>> getDistinctDatesForCountry({
+    required String countryCode,
+    int minElo = 2000,
+    int limit = 30,
+    int offset = 0,
+    DateTime? before,
+  }) async {
+    reads.add(countryCode);
+    return [DateTime(2026, 12, 18)];
+  }
+
+  @override
+  Future<List<Games>> getGamesByCountryAndDate({
+    required String countryCode,
+    required DateTime date,
+    int minElo = 2000,
+    String? eco,
+  }) async => [
+    Games(
+      id: '$countryCode-1',
+      roundId: 'r1',
+      roundSlug: 'round-1',
+      tourId: 'tour-1',
+      tourSlug: 'Open',
+      status: '1-0',
+      lastMove: 'Qxf7#',
+      gameDay: date,
+      lastMoveTime: date,
+      pgn: '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0',
+      players: [
+        for (final (i, code) in [countryCode, 'FRA'].indexed)
+          Player(
+            name: 'Player $i',
+            title: 'GM',
+            rating: 2600,
+            fideId: i + 1,
+            fed: code,
+            clock: 0,
+            team: '',
+          ),
+      ],
+    ),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Future<ProviderContainer> _mountRankings(
   WidgetTester tester,
   Size size,
-  String path,
-) async {
+  String path, {
+  List<Override> overrides = const [],
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
@@ -896,6 +1095,7 @@ Future<ProviderContainer> _mountRankings(
       rankingsReaderProvider.overrideWithValue(
         RankingsReader(_rankingsClient(), rankingsApiBase(inBrowser: false)),
       ),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);

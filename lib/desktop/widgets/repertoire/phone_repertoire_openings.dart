@@ -32,13 +32,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
             : _saveLabel;
     void save() {
       if (auto != null) _selected[_repId(auto)] = auto;
-      if (_editable) {
-        unawaited(_submit());
-      } else {
-        Navigator.of(
-          context,
-        ).pop([for (final item in _selected.values) item.selection]);
-      }
+      unawaited(_submit());
     }
 
     final hint =
@@ -74,7 +68,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                 : const <OpeningSearchSuggestion>[])
             : [
               for (var i = 0; i < matches!.length; i++)
-                if (_canTick(matches[i]) && !_ticked(matches[i])) matches[i],
+                if (!_ticked(matches[i])) matches[i],
             ];
     final cursor = _cursorIndex;
     return Focus(
@@ -82,7 +76,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
       skipTraversal: true,
       onKeyEvent: catalog && hint == null ? _onKey : null,
       child: PhoneRepertoireEditor(
-        title: _editable && _saved.isNotEmpty ? 'Edit Openings' : 'Add Opening',
+        title: _saved.isNotEmpty ? 'Edit Openings' : 'Add Opening',
         line: _phoneLine,
         controller: _scroll,
         saveKey: 'repertoire-save-opening',
@@ -105,7 +99,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                     onChanged: _onQueryChanged,
                     onEditingComplete: () {
                       _fieldFocus.unfocus();
-                      if (searching && _searching && widget.room != 0) {
+                      if (searching && _searching && (_pending || _fits)) {
                         _submit();
                       }
                     },
@@ -258,13 +252,12 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
               child: DesktopTappable(
                 key: ValueKey('repertoire-opening-${item.id}'),
                 semanticsLabel: '${item.fullTitle}, ${item.codeLabel}',
-                onPress: _canTick(item) ? () => _toggleSelected(item) : null,
+                onPress: () => _toggleSelected(item),
                 child: Row(
                   children: [
                     FCheckbox(
                       key: ValueKey('repertoire-opening-check-${item.id}'),
                       value: ticked,
-                      enabled: _canTick(item),
                       onChange: (_) => _toggleSelected(item),
                       style:
                           (style) => style.copyWith(
@@ -281,7 +274,6 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                           _label(
                             title,
                             lead: !_searching || row.matched,
-                            saved: saved && !_editable,
                             struck: removing,
                           ),
                           if (detail != null)
@@ -330,14 +322,13 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
     ValueChanged<OpeningSearchSuggestion> choose,
   ) {
     final board = repertoireLineBoard(moves: item.movePath);
-    final saved = _isSaved(item);
     final ticked = _ticked(item);
     final status = _rowStatus(item);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DesktopTappable(
         key: ValueKey('repertoire-match-${item.id}'),
-        onPress: _canTick(item) ? () => choose(item) : null,
+        onPress: () => choose(item),
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
@@ -376,7 +367,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
                   ],
                 ),
               ),
-              if (ticked && (!saved || _editable))
+              if (ticked)
                 Icon(
                   Icons.check_rounded,
                   semanticLabel: 'Selected',
@@ -393,18 +384,7 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
   /// Above the save button: the last save's result with its Undo, the free
   /// plan's limit, or what is ticked.
   Widget? _phoneNote(bool over) {
-    final error = _error;
-    if (error != null) {
-      return Text(
-        error,
-        key: const ValueKey('repertoire-opening-error'),
-        textAlign: TextAlign.center,
-        style: RepertoireType.note(
-          context,
-        ).copyWith(color: context.chessColors.error),
-      );
-    }
-    if (_roomFull || over) {
+    if (_error == null && (_roomFull || over)) {
       return Text(
         'The free plan keeps $freeRepertoireEntries entries. Premium keeps any number.',
         textAlign: TextAlign.center,
@@ -413,25 +393,24 @@ extension _PhoneOpeningView on _RepertoireOpeningPickerState {
         ).copyWith(color: context.chessColors.error),
       );
     }
-    final note = _note;
-    if (note != null) {
+    if (_result case final result?) {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Flexible(child: RepertoireAddedNote(note)),
-          if (_lastRemoved.isNotEmpty) ...[
+          Flexible(child: result),
+          if (_canUndo) ...[
             const SizedBox(width: 8),
             DesktopDialogButton(
               key: const ValueKey('repertoire-opening-undo'),
               label: 'Undo',
               tone: DesktopDialogButtonTone.ghost,
-              onPress: _saving ? null : _undoRemove,
+              onPress: _saving ? null : _undo,
             ),
           ],
         ],
       );
     }
-    if (_editable && _pending) {
+    if (_pending) {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [

@@ -210,46 +210,40 @@ void main() {
       );
     });
 
-    test('names the first payment, its date and what follows', () {
-      final now = DateTime(2026, 12, 23, 12);
-      const mine = PremiumTrial(monthlyDays: 3, annualDays: 7, confirmed: true);
-      const visitor = PremiumTrial(
-        monthlyDays: 3,
-        annualDays: 7,
-        confirmed: false,
-      );
-      expect(mine.action('year', plan: 'Annual'), 'Start 7-day free trial');
-      expect(
-        mine.terms('year', first: 'A', regular: 'A', now: now),
-        'Pay nothing today. Your card is charged A on December 30, then every '
-        'year. Cancel in your account before December 30 and you pay nothing.',
-      );
-      expect(
-        mine.terms('month', first: 'A', regular: 'B', now: now),
-        contains('charged A on December 26, then B/month.'),
-      );
-      // A code left to type is never quoted as if it were applied.
-      expect(
-        mine.terms(
-          'month',
-          first: 'A',
-          regular: 'B',
-          now: now,
-          codeToEnter: 'SALE',
-        ),
-        contains('charged A with the code SALE (B without it) on December 26'),
-      );
-      // The buyer's first trial is not "already used" because of a card.
-      for (final reason in ['card_used', 'card_unreadable']) {
-        expect(premiumTrialDeclinedMessage(reason), contains('card'));
-      }
-      expect(visitor.action('year', plan: 'Annual'), 'Continue with Annual');
-      expect(visitor.lead('year'), contains('for new subscribers'));
-      expect(
-        visitor.terms('year', first: 'A', regular: 'A', now: now),
-        isNot(contains('December')),
-      );
-    });
+    test(
+      'trial deadlines follow the selected plan and confirmed eligibility',
+      () {
+        final now = DateTime(2026, 12, 23, 12);
+        const mine = PremiumTrial(
+          monthlyDays: 3,
+          annualDays: 7,
+          confirmed: true,
+        );
+        const visitor = PremiumTrial(
+          monthlyDays: 3,
+          annualDays: 7,
+          confirmed: false,
+        );
+        for (final (interval, days, end) in [
+          ('year', 7, 30),
+          ('month', 3, 26),
+        ]) {
+          expect(visitor.action(interval), mine.action(interval));
+          expect(mine.action(interval), contains('$days-day'));
+          final terms = mine.terms(interval, regular: 'A', now: now);
+          expect(terms, contains('December $end'));
+          expect(terms, contains('A/$interval'));
+          expect(
+            visitor.terms(interval, regular: 'A', now: now),
+            isNot(contains('December')),
+          );
+        }
+        // The buyer's first trial is not "already used" because of a card.
+        for (final reason in ['card_used', 'card_unreadable']) {
+          expect(premiumTrialDeclinedMessage(reason), contains('card'));
+        }
+      },
+    );
   });
 
   test('a changed price fails checkout without retrying', () async {

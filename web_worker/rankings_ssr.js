@@ -1,6 +1,7 @@
 import { relayRankings, validRankingSummary } from './rankings_relay.js';
 import { appShell, boundedJson, escape } from './app_shell.js';
 import historyPages from './rankings_history.json' with { type: 'json' };
+import { historyProfile } from '../web/rankings-history/profile-links.js';
 
 export function rankingHistoryPage(path, site) {
   const history = historyPages[path];
@@ -21,8 +22,13 @@ export function rankingHistoryDocument(page) {
       .join('')).join('');
   const game = page.path === '/rankings/game';
   const link = game ? '' : '<p><a href="rankings/game">Play the game</a></p>';
-  return { head, markup: page.metadataOnly ? '' : appShell(page.path,
-    game ? 'Rankings game' : 'Time Machine', rankingNav(page.path) + '<section>' + html + link + '</section>') };
+  if (page.metadataOnly) return { head, markup: '' };
+  const body = game ? html : html.replace(/<td>([^<]+)<\/td>/g, (cell, name) => {
+    const path = historyProfile(name);
+    return path ? `<td><a href="${escape(path.slice(1))}">${escape(name)}</a></td>` : cell;
+  });
+  return { head, markup: appShell(page.path,
+    game ? 'Rankings game' : 'Time Machine', rankingNav(page.path) + '<section>' + body + link + '</section>') };
 }
 
 export function rankingNav(path) {

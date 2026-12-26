@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -191,7 +192,8 @@ class _WebAccountSignInPaneState extends ConsumerState<WebAccountSignInPane> {
 
   @override
   Widget build(BuildContext context) {
-    if (!ref.watch(webVisitorProvider)) {
+    if (!ref.watch(webVisitorProvider) ||
+        DirectScreenScope.watch(context, ref) != null) {
       _viewTracked = false;
       return widget.child;
     }
@@ -437,11 +439,11 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
     (_, true) => 'Finish signing in with Apple.',
   };
 
-  /// The visitor gate layout: feature icon in a soft accent circle, title,
-  /// value line, "free account gets you" bullets, the provider buttons, Not
-  /// now and the trust line.
+  /// The free-account benefits and footer always go together. A visitor
+  /// signing in to buy Premium sees only the plan details and controls.
   Widget _buildGate(BuildContext context, VisitorGateAction gate, bool busy) {
     final large = widget.large;
+    final showFreeAccountInfo = gate.bullets.isNotEmpty;
     final iconSize = large ? 72.0 : 56.0;
     return Padding(
       padding:
@@ -495,57 +497,60 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
               height: 1.45,
             ),
           ),
-          const SizedBox(height: 18),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.chessColors.hover.withValues(alpha: 0.55),
-              border: Border.all(color: context.chessColors.divider),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'A free account gets you',
-                    style: TextStyle(
-                      color: context.chessColors.hint,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+          if (showFreeAccountInfo) ...[
+            const SizedBox(height: 18),
+            DecoratedBox(
+              key: const ValueKey('visitor-free-account-benefits'),
+              decoration: BoxDecoration(
+                color: context.chessColors.hover.withValues(alpha: 0.55),
+                border: Border.all(color: context.chessColors.divider),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'A free account gets you',
+                      style: TextStyle(
+                        color: context.chessColors.hint,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  for (final bullet in gate.bullets) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.only(top: 1),
-                          child: Icon(
-                            Icons.check_rounded,
-                            size: 16,
-                            color: context.chessColors.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            bullet,
-                            style: TextStyle(
-                              color: context.chessColors.foreground,
-                              fontSize: 13,
-                              height: 1.35,
+                    for (final bullet in gate.bullets) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: context.chessColors.accent,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              bullet,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
+                                fontSize: 13,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
+          ],
           const SizedBox(height: 20),
           if (widget.actionLine != null) ...[
             Text(
@@ -605,12 +610,14 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
               onPress: () => _complete(false),
             ),
           ],
-          const SizedBox(height: 10),
-          Text(
-            kVisitorGateTrustLine,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: context.chessColors.hint, fontSize: 11.5),
-          ),
+          if (showFreeAccountInfo) ...[
+            const SizedBox(height: 10),
+            Text(
+              kVisitorGateTrustLine,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.chessColors.hint, fontSize: 11.5),
+            ),
+          ],
         ],
       ),
     );
@@ -818,14 +825,11 @@ Future<bool> showVisitorGateSheet(
 
   final bool? signedIn;
   if (isCompactWebViewport(MediaQuery.sizeOf(context))) {
-    signedIn = await showFSheet<bool>(
+    signedIn = await showDesktopBottomSheet<bool>(
       context: context,
       useRootNavigator: true,
-      side: FLayout.btt,
       mainAxisMaxRatio: 0.92,
-      useSafeArea: true,
       barrierLabel: heading,
-      style: (_) => context.chessColors.forui.modalSheetStyle,
       builder:
           (sheetContext) => FTheme(
             data: sheetContext.chessColors.forui,

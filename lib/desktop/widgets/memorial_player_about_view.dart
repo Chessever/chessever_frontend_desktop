@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/widgets/player_about_layout.dart';
+import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart'
+    show BiographySources, PeakRankingsLink, chessTitleName;
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/gamebase/memorial_player_about.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
@@ -88,6 +90,8 @@ class _MemorialAboutContent extends StatelessWidget {
               ),
             ];
     final achievements = about?.achievements ?? const [];
+    final sources = about?.sources ?? const [];
+    final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
     final highlights = achievements
         .where((item) => !_isPeakRatingAchievement(item.label))
         .toList(growable: false);
@@ -102,9 +106,10 @@ class _MemorialAboutContent extends StatelessWidget {
         highlights: [
           for (final item in highlights) (year: item.year, label: item.label),
         ],
+        footer: sources.isEmpty ? null : BiographySources(sources),
       ),
       record:
-          analytics != null || analyticsLoading
+          hasGames || (analytics == null && analyticsLoading)
               ? PlayerAboutRecord(analytics: analytics)
               : null,
     );
@@ -125,6 +130,8 @@ class _LifePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final age = memorialAge(player.birthDate, player.deathDate);
+    final titleName = chessTitleName(player.title);
+    final peakMonth = memorialPeakMonth(peakDate);
     return PlayerAboutPanel(
       title: 'At a glance',
       child: Column(
@@ -142,15 +149,26 @@ class _LifePanel extends StatelessWidget {
               if (age != null) 'Aged $age',
               if (about?.deathPlace case final place?) place,
             ].join(' · '),
-            last: player.ratingClassical <= 0,
+            last: titleName == null && player.ratingClassical <= 0,
           ),
+          if (titleName != null)
+            PlayerAboutFact(
+              label: 'Chess title',
+              value: titleName,
+              last: player.ratingClassical <= 0,
+            ),
           if (player.ratingClassical > 0)
             PlayerAboutFact(
               label: 'Peak classical',
               value: player.ratingClassical.toString(),
-              detail: peakDate,
+              detail:
+                  peakMonth == null
+                      ? peakDate
+                      : formatMemorialProfileDate(peakMonth),
               last: true,
             ),
+          const SizedBox(height: 12),
+          PeakRankingsLink(month: peakMonth),
         ],
       ),
     );
@@ -249,6 +267,20 @@ String? memorialPeakDate(List<MemorialPlayerAchievement> achievements) {
     return match?[0] ?? date.firstMatch(item.year)?[0];
   }
   return null;
+}
+
+/// [memorialPeakDate] as `YYYY-MM`, or null when it names no month.
+@visibleForTesting
+String? memorialPeakMonth(String? peakDate) {
+  final match = RegExp(
+    r'^([A-Z][a-z]{2})[a-z]* (\d{4})$',
+  ).firstMatch(peakDate ?? '');
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final month = match == null ? 0 : months.indexOf(match[1]!) + 1;
+  return month == 0 ? null : '${match![2]}-${'$month'.padLeft(2, '0')}';
 }
 
 String _naturalName(String value) {

@@ -30,6 +30,10 @@ final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
     if (location?.page == RankingsPage.game) {
       return 'Rankings Game: Test Your Chess History';
     }
+    if (location?.page == RankingsPage.countryGames) {
+      final name = federationIdentities[location?.slug]?.$2;
+      return name == null ? tab.title : '$name Chess Games';
+    }
     if (location == null || location.page != RankingsPage.country) {
       return tab.title;
     }

@@ -252,7 +252,17 @@ function list(glide){const ms=glide===true?320:glide,was=glide&&!still()?new Map
  if(was)for(const l of $('list').children){const y=was.get(l.firstChild.dataset.p),d=(y??0)-l.offsetTop;if(y==null)l.animate([{opacity:0},{opacity:1}],{duration:240});else if(d){l.style.zIndex=d>0?2:1;l.animate([{transform:`translateY(${d}px)`},{transform:'none'}],{duration:ms,easing:'cubic-bezier(.3,.7,.3,1)'})}}
  const h=S.born?.list==L[i][0]&&R[0]&&S.tc=='standard'?bornText(R[0],L[i][0]):'';$('hint').classList.toggle('mine',!!h);if(h)$('hint').textContent=h;else if(!$('hint').firstElementChild)hint();face();
  $('more').hidden=R.length<=20;$('more').textContent=S.all?'Show top 20':'Show all '+R.length}
+let profileFor;
+function linkProfile(){
+ const p=P?.[S.sel[0]],path=p&&!land()&&profileFor?.(p[0],p);
+ if(!path)return;
+ const a=document.createElement('a');a.href=path;a.target='_top';a.textContent='Biography';
+ $('pi').append($('pi').textContent?' · ':'',a)
+}
+// Optional links must never hold up the lists or the standalone archive.
+if(window.ONSITE)import('./profile-links.js').then(m=>{profileFor=m.historyProfile;linkProfile()}).catch(()=>{});
 function panel(){const p=P[S.sel[0]];if(!p)return;$('pn').innerHTML=(!land()&&LAND[p[1]]?.[2]?`<button class="fb" data-f="${esc(p[1])}" aria-label="Open ${esc(country(p[1]))}">${flag(p[1])}</button>`:flag(p[1]))+esc(p[0]);$('ax').hidden=land();if(!land())$('pi').innerHTML=[p[2]?'born '+p[2]:'',p[3]?'died '+p[3]:''].filter(Boolean).join(', ');
+ linkProfile();
  $('pf').innerHTML=(land()?[[p[5]||'–','best average'],[p[6]?shortDate(p[6]):'–','best list'],[p[7]<999?'#'+p[7]:'–','best rank'],[p[12],S.cat=='w'?'most in women’s top 100':'most in the top 100']]:[[p[5]??'–','peak rating'],[p[6]?shortDate(p[6]):'–','peak list'],[p[7]?'#'+p[7]:'–','best world rank'],[p[9]&&p[10]?'#'+p[10]:p[8]?shortDate(p[8]):'–',p[9]?'best women’s rank':'first at that rank']]).map(x=>`<div><b>${esc(x[0])}</b><span>${x[1]}</span></div>`).join('');
  press('ax',S.ax);$('chips').innerHTML=S.sel.map((s,k)=>`<button style="--c:${COL[k]}" data-x="${s}" aria-label="Remove ${esc(P[s][0])}"><i></i>${flag(P[s][1])}${esc(P[s][0])}${S.sel.length>1?' ×':''}</button>`).join('');chart();team()}
 // The ten players behind a country's number on the chosen date. A player with a page of his own opens it.

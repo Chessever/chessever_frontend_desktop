@@ -37,6 +37,9 @@ class _SearchCacheEntry {
 /// "chess" and "FIDE" as whole words, but not the brand "Chess.com".
 final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)');
 
+/// The edition a title opens with, as in "41st European Chess Club Cup 2026".
+final _leadingOrdinal = RegExp(r'^\d+(?:st|nd|rd|th)\s+');
+
 String _withoutFillerWords(String lowerName) =>
     lowerName
         .replaceAll(_fillerEventWord, ' ')
@@ -48,15 +51,19 @@ String _withoutFillerWords(String lowerName) =>
 ///
 /// Readers type "world championship" for the "FIDE World Chess Championship",
 /// so words most chess events share do not count, unless the query has no
-/// other.
+/// other. Nor does the edition a title opens with, unless the query opens with
+/// a number itself: the "41st European Chess Club Cup 2026" is as much a
+/// "european club cup" as the one of 2024.
 @visibleForTesting
 void sortEventsForSearch(List<GroupBroadcast> events, String query) {
   final typed = query.toLowerCase().trim();
   final typedKey = _withoutFillerWords(typed);
   final wanted = typedKey.isEmpty ? typed : typedKey;
+  final typedNumber = wanted.startsWith(RegExp(r'\d'));
   String nameKey(String name) {
     final lower = name.toLowerCase().trim();
-    return typedKey.isEmpty ? lower : _withoutFillerWords(lower);
+    final key = typedKey.isEmpty ? lower : _withoutFillerWords(lower);
+    return typedNumber ? key : key.replaceFirst(_leadingOrdinal, '');
   }
 
   final ranks = <String, int>{

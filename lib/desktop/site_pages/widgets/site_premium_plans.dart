@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/billing/premium_trial.dart';
@@ -148,6 +152,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   /// knows.
   bool _leftCheckout = false;
   ({String path, String? title})? _cameFrom;
+  RankingGameTarget? _rankingGame;
   Timer? _leaving;
   PremiumAttribution _attribution = readPremiumAttribution();
   Timer? _cutoff;
@@ -163,6 +168,14 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
     final pending = takePendingPremiumPlan();
     _leftCheckout = takePremiumCheckout() != null || widget.canceled;
     _cameFrom = readPremiumReturn();
+    if (pending != null || _leftCheckout) {
+      _rankingGame = readRankingGameReturn()?.game;
+    }
+    ref.listenManual(desktopPremiumAccessProvider, (_, access) {
+      if (_rankingGame != null && access == DesktopAccess.allowed) {
+        scheduleMicrotask(_returnToGameIfMember);
+      }
+    });
     for (final plan in _Plan.values) {
       if (plan.interval == (widget.initialInterval ?? pending)) {
         _plan = plan;
@@ -191,6 +204,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       if (ref.read(requestedPremiumPlanProvider) case final interval?) {
         _selectRequested(interval);
       }
+      _returnToGameIfMember();
       _retryPrices();
       _retrySeats();
     });
@@ -198,6 +212,8 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
 
   /// Shows the plan picked in the paywall, also on a page already open.
   void _selectRequested(String interval) {
+    _cameFrom = readPremiumReturn();
+    _rankingGame = readRankingGameReturn()?.game;
     clearPendingPremiumPlan();
     // The request may arrive while another widget builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -215,6 +231,35 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
         _problem = null;
       });
     }
+  }
+
+  // A guest may sign in with an existing Premium account. This also runs
+  // after a full-page OAuth redirect. Never start checkout from a hint.
+  bool _returnToGameIfMember() {
+    final path = _cameFrom?.path;
+    if (_rankingGame == null ||
+        path == null ||
+        !mounted ||
+        !_stillHere() ||
+        ref.read(desktopPremiumAccessProvider) != DesktopAccess.allowed) {
+      return false;
+    }
+    final saved = readRankingGameReturn();
+    final account = ref.read(desktopEntitlementProvider);
+    if (saved == null ||
+        saved.game != _rankingGame ||
+        !account.hasPermanentAccount ||
+        (saved.account != null && saved.account != account.accountId)) {
+      return false;
+    }
+    _rankingGame = null;
+    unawaited(
+      openDesktopWebLocation(
+        Uri.parse(path),
+        ProviderScope.containerOf(context, listen: false),
+      ),
+    );
+    return true;
   }
 
   void _refresh() {
@@ -349,14 +394,16 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       if (_signingIn) {
         rememberPendingPremiumPlan(interval);
         try {
-          final signedIn = await showDesktopAccountSignIn(
+          final signedIn = await showVisitorGateSheet(
             context,
-            surface: 'premium_checkout',
-            title: 'Sign in to upgrade',
+            VisitorGateAction.upgrade,
+            title: 'Sign in for ${_plan.title} Premium',
             message:
-                'Sign in to continue with the ${_plan.title} plan. You’ll review the price before paying.',
+                _plan.period.recurring
+                    ? 'You’ll review your first payment and renewal before\u00a0confirming.'
+                    : 'Pay once for lifetime access. No recurring charges.',
           );
-          if (!signedIn || !_stillHere()) return;
+          if (!signedIn || !_stillHere() || _returnToGameIfMember()) return;
           setState(() => _signingIn = false);
         } finally {
           clearPendingPremiumPlan();
@@ -375,6 +422,8 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
       if (!await openSitePremiumCheckout(
         checkout: checkout,
         account: account,
+        rankingGame:
+            _rankingGame == readRankingGameReturn()?.game ? _rankingGame : null,
         interval: interval,
         prices: _checkoutPrices(),
         now: ref.read(sitePremiumClockProvider)(),

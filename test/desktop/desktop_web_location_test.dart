@@ -49,6 +49,10 @@ void main() {
     () {
       const lists = '/rankings/time-machine#players-1972-07';
       const game = '/rankings/game#higher-open-48213-6';
+      expect(rankingsUri(playerPeakRankings('1972-07')).toString(), lists);
+      for (final month in [null, '1971-06', '2000-00', '2024-13', '9999-01']) {
+        expect(playerPeakRankings(month).anchor, isNull);
+      }
       for (final path in [
         lists,
         game,
@@ -81,6 +85,42 @@ void main() {
   );
 
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'country Games links open the requested federation in Rankings',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final country in [
+        'uzbekistan',
+        'india',
+        'azerbaijan',
+        'mongolia',
+        'philippines',
+        'england',
+        'scotland',
+        'wales',
+        'andorra',
+      ]) {
+        final path = '/chess-players/country/$country/games';
+        final link = Uri.https('chessever.com', path);
+        expect(await openDesktopAttachment(link, container), isTrue);
+        final tab = container.read(desktopTabsProvider).active!;
+        expect(tab.kind, TabKind.rankings);
+        expect(
+          container.read(rankingsLocationByTabProvider)[tab.id],
+          rankingsLocation(RankingsPage.countryGames, slug: country),
+        );
+        expect(container.read(desktopWebLocationProvider), path);
+      }
+      expect(
+        parseRankingsLocation(
+          Uri.parse('/chess-players/country/india/games/x'),
+        ),
+        isNull,
+      );
+    },
+  );
+
   test('referral identity comes only from a trusted invitation path', () {
     String? code(String url) => FriendAttribution.referralCode(Uri.parse(url));
     expect(code('https://chessever.com/r/Knight_23/?code=spoof'), 'knight_23');

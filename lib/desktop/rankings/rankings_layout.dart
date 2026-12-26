@@ -21,7 +21,8 @@ class _PhoneRankingBar extends StatelessWidget {
     final parent = switch (page) {
       RankingsPage.category => ('Players', RankingsPage.players),
       RankingsPage.country ||
-      RankingsPage.countryNews => ('Countries', RankingsPage.federations),
+      RankingsPage.countryNews ||
+      RankingsPage.countryGames => ('Countries', RankingsPage.federations),
       _ => null,
     };
     return SizedBox(

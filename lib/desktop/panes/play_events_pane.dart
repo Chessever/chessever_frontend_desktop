@@ -9,6 +9,7 @@ import 'package:chessever/desktop/widgets/desktop_friendly_state.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/services/play/play_tournament_history_repository.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_models.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
 import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -288,7 +289,7 @@ Future<void> _showEventDetails(
     PlayedTournamentStatus.aborted => context.chessColors.error,
     PlayedTournamentStatus.completed => context.chessColors.secondary,
   };
-  return showFDialog<void>(
+  return showDesktopFDialog<void>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(

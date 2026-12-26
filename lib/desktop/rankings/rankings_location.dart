@@ -10,6 +10,7 @@ enum RankingsPage {
   federations,
   country,
   countryNews,
+  countryGames,
   timeMachine,
   game,
   memorial;
@@ -126,6 +127,21 @@ RankingsLocation rankingsLocation(
 );
 
 final rankingsHome = rankingsLocation(RankingsPage.hub);
+
+RankingsLocation playerPeakRankings(String? month) {
+  final dated =
+      month != null &&
+      RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month) &&
+      month.compareTo('1971-07') >= 0 &&
+      month.compareTo(
+            DateTime.now().toUtc().toIso8601String().substring(0, 7),
+          ) <=
+          0;
+  return rankingsLocation(
+    RankingsPage.timeMachine,
+    anchor: dated ? 'players-$month' : null,
+  );
+}
 
 // Scope phone focus to the mounted page. A hidden game in a different
 // workspace must never hide the active workspace's navigation.
@@ -245,6 +261,10 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
       slug: slug.toLowerCase(),
       newsPage: _parseNewsPage(uri.queryParameters['page']),
     ),
+    ['chess-players', 'country', final slug, 'games'] => rankingsLocation(
+      RankingsPage.countryGames,
+      slug: slug.toLowerCase(),
+    ),
     ['chess-players', 'country', final slug] => rankingsLocation(
       RankingsPage.country,
       slug: slug.toLowerCase(),
@@ -271,13 +291,15 @@ Uri rankingsUri(RankingsLocation location) {
     RankingsPage.players => ['', 'chess-players'],
     RankingsPage.category => ['', 'chess-players', location.slug!],
     RankingsPage.federations => ['', 'chess-players', 'countries'],
-    RankingsPage.country => ['', 'chess-players', 'country', location.slug!],
-    RankingsPage.countryNews => [
+    RankingsPage.country ||
+    RankingsPage.countryNews ||
+    RankingsPage.countryGames => [
       '',
       'chess-players',
       'country',
       location.slug!,
-      'news',
+      if (location.page == RankingsPage.countryNews) 'news',
+      if (location.page == RankingsPage.countryGames) 'games',
     ],
   };
   final query = {

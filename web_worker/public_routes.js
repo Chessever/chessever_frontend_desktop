@@ -57,7 +57,7 @@ const MIGRATED_DETAILS = [
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
-  /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
+  /^\/chess-players\/country\/[a-z0-9-]+(?:\/(?:news|games))?$/,
   /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(?:overview|about|games|events|news))?$/i,
   /^\/player\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/,
   /^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/,

@@ -11,6 +11,7 @@ import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 const _account = 'user-1';
 
@@ -63,6 +64,12 @@ class _FakeServer implements RepertoireSyncRemote {
   RepertoireSyncSettings? settings;
   bool unsupported = false;
   bool offline = false;
+
+  /// A row this server never takes; a request with it fails as a whole.
+  String? refusedKey;
+
+  /// Runs once a push has landed, before the device hears of it.
+  void Function()? onLanded;
   int pulls = 0;
   int pushes = 0;
   final _changes = StreamController<void>.broadcast();
@@ -94,7 +101,13 @@ class _FakeServer implements RepertoireSyncRemote {
   Future<void> pushEntries(List<RepertoireSyncEntry> rows) async {
     _check();
     pushes++;
+    if (rows.any((row) => row.entryKey == refusedKey)) {
+      throw const PostgrestException(message: 'refused', code: '23514');
+    }
     rows.forEach(store);
+    final landed = onLanded;
+    onLanded = null;
+    landed?.call();
   }
 
   @override
@@ -280,6 +293,196 @@ void main() {
       device.readOpenings(_account).openings.map((opening) => opening.id),
       [_london.id],
     );
+  });
+
+  test('one row the server refuses holds back neither the others nor the '
+      'pull', () async {
+    device.save(_account, RepertoireState());
+    final sync = controller();
+    await sync.sync();
+
+    server.refusedKey = _french.id;
+    // Another device saved a line meanwhile.
+    server.store(
+      RepertoireSyncEntry.fromOpening(_london, now: clock, sortOrder: 0),
+    );
+    final added = [_najdorf, _french, _caro];
+    device.save(_account, RepertoireState(openings: added));
+    added.forEach(sync.openingSaved);
+    await sync.sync();
+
+    expect(
+      server.liveKeys(RepertoireEntryKind.opening),
+      unorderedEquals([_london.id, _najdorf.id, _caro.id]),
+    );
+    // Nothing is lost here, and the refused line is still to be sent.
+    expect(
+      device.readOpenings(_account).openings.map((opening) => opening.id),
+      unorderedEquals([_london.id, _najdorf.id, _french.id, _caro.id]),
+    );
+    expect(sync.ledger.dirtyEntries.single.entryKey, _french.id);
+
+    // The reader is told, and it is not sent again on every tick.
+    expect(device.statuses.last, 'One change is on this device only');
+    final pushes = server.pushes;
+    await sync.sync();
+    expect(server.pushes, pushes);
+    expect(device.statuses.last, 'One change is on this device only');
+    // A new start of the app tries once more.
+    server.refusedKey = null;
+    final later = controller();
+    await later.sync();
+    expect(server.liveKeys(RepertoireEntryKind.opening), contains(_french.id));
+    expect(device.statuses.last, 'Synced with your account');
+  });
+
+  test('one refused add alone is told and not sent again', () async {
+    device.save(_account, RepertoireState());
+    final sync = controller();
+    await sync.sync();
+    server.refusedKey = _french.id;
+    device.save(_account, RepertoireState(openings: [_french]));
+    sync.openingSaved(_french);
+    await sync.sync();
+    final pushes = server.pushes;
+    await sync.sync();
+    expect(server.pushes, pushes);
+    expect(device.statuses.last, 'One change is on this device only');
+  });
+
+  test('a replaced line stays on the account while its replacement is '
+      'refused', () async {
+    device.save(_account, RepertoireState(openings: [_najdorf]));
+    final sync = controller();
+    await sync.sync();
+
+    server.refusedKey = _french.id;
+    device.save(_account, RepertoireState(openings: [_french]));
+    sync.openingSaved(_french, replacedId: _najdorf.id);
+    await sync.sync();
+    expect(server.liveKeys(RepertoireEntryKind.opening), [_najdorf.id]);
+    expect(device.readOpenings(_account).openings.single.id, _french.id);
+    // Also after a new start, when both are sent again.
+    await controller().sync();
+    expect(server.liveKeys(RepertoireEntryKind.opening), [_najdorf.id]);
+
+    server.refusedKey = null;
+    await controller().sync();
+    expect(server.liveKeys(RepertoireEntryKind.opening), [_french.id]);
+  });
+
+  group('Undo of an add', () {
+    late RepertoireSyncController sync;
+    // The phone saved this position under a name of the reader's own; this
+    // device has not heard of it.
+    final phones = RepertoirePosition(
+      fen: _iqp.fen,
+      title: 'My phone name',
+      moves: _iqp.moves,
+    );
+
+    setUp(() async {
+      device.save(_account, RepertoireState(), const []);
+      sync = controller();
+      await sync.sync();
+    });
+
+    void savedOnPhone() => server.store(
+      RepertoireSyncEntry.fromPosition(
+        phones,
+        now: clock.subtract(const Duration(days: 1)),
+        sortOrder: 1,
+      ),
+    );
+    void add() {
+      device.positions[_account] = [_iqp];
+      sync.positionSaved(_iqp);
+    }
+
+    void undo() {
+      device.positions[_account] = [];
+      sync.positionRemoved(_iqp, undoesAdd: true);
+    }
+
+    void phoneStillHasIt() {
+      final row = server.rows['position|${_iqp.id}']!;
+      expect(row.isLive, isTrue);
+      expect(row.data['title'], 'My phone name');
+      expect(device.readPositions(_account).single.title, 'My phone name');
+    }
+
+    test('removes an entry that is only this add', () async {
+      add();
+      await sync.sync();
+      expect(server.liveKeys(RepertoireEntryKind.position), [_iqp.id]);
+      undo();
+      await sync.sync();
+      expect(server.liveKeys(RepertoireEntryKind.position), isEmpty);
+      expect(device.readPositions(_account), isEmpty);
+    });
+
+    test('keeps the entry another device had saved, name and all', () async {
+      savedOnPhone();
+      add();
+      await sync.sync();
+      phoneStillHasIt();
+      undo();
+      await sync.sync();
+      phoneStillHasIt();
+    });
+
+    test('keeps it when both happened offline', () async {
+      savedOnPhone();
+      server.offline = true;
+      add();
+      await sync.sync();
+      undo();
+      await sync.sync();
+      server.offline = false;
+      await sync.sync();
+      phoneStillHasIt();
+    });
+
+    test('takes back an add that was on its way', () async {
+      server.onLanded = undo;
+      add();
+      await sync.sync();
+      expect(server.liveKeys(RepertoireEntryKind.position), isEmpty);
+      expect(device.readPositions(_account), isEmpty);
+    });
+
+    test('takes it back once when the clock was set back meanwhile', () async {
+      server.onLanded = () {
+        clock = clock.subtract(const Duration(minutes: 4));
+        undo();
+      };
+      final before = server.pulls;
+      add();
+      await sync.sync();
+      // One read before the push, one after, one for the removal.
+      expect(server.pulls - before, lessThanOrEqualTo(4));
+      expect(server.liveKeys(RepertoireEntryKind.position), isEmpty);
+      expect(device.readPositions(_account), isEmpty);
+    });
+
+    test('keeps an entry saved here before the first sync', () async {
+      savedOnPhone();
+      await prefs.clear();
+      sync = controller();
+      add();
+      await sync.sync();
+      undo();
+      await sync.sync();
+      phoneStillHasIt();
+    });
+
+    test('a removal the reader meant still removes everywhere', () async {
+      savedOnPhone();
+      await sync.sync();
+      sync.positionRemoved(phones);
+      await sync.sync();
+      expect(server.liveKeys(RepertoireEntryKind.position), isEmpty);
+    });
   });
 
   test(

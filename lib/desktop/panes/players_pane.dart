@@ -7,6 +7,7 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -66,7 +67,9 @@ class RankingsPane extends ConsumerWidget {
         rankingsHome;
     final container = ProviderScope.containerOf(context, listen: false);
     void navigate(RankingsLocation next) {
-      if (next != location) WebEvent.rankingFilter.track(WebPlacement.player);
+      if (next != location && next.page != RankingsPage.countryGames) {
+        WebEvent.rankingFilter.track(WebPlacement.player);
+      }
       setRankingsLocation(container, tabId, next);
     }
 
@@ -93,10 +96,10 @@ class RankingsPane extends ConsumerWidget {
         },
       ),
       RankingsPage.memorial => _MemorialPage(navigate: navigate),
-      RankingsPage.country || RankingsPage.countryNews => _CountryPage(
-        location: location,
-        navigate: navigate,
-      ),
+      RankingsPage.country ||
+      RankingsPage.countryNews ||
+      RankingsPage
+          .countryGames => _CountryPage(location: location, navigate: navigate),
     };
     return ColoredBox(
       color: context.chessColors.background,
@@ -1094,7 +1097,7 @@ class _CountryPage extends ConsumerWidget {
           final overview = ref.watch(federationOverviewProvider(query));
           final details = overview.valueOrNull;
           final showingNews = location.page == RankingsPage.countryNews;
-          final useSummary = !showingNews;
+          final useSummary = location.page == RankingsPage.country;
           final description =
               useSummary
                   ? 'Explore FIDE ${location.list.name} ratings for '
@@ -1127,12 +1130,37 @@ class _CountryPage extends ConsumerWidget {
             'News',
             news?.valueOrNull?.totalCount ?? details?.newsCount,
           );
-          void showPlayers() {
-            if (showingNews) select(location.list, location.all);
-          }
+          final tabs = [
+            DesktopSegmentedTab(
+              value: RankingsPage.country,
+              label: playersLabel,
+            ),
+            DesktopSegmentedTab(
+              value: RankingsPage.countryNews,
+              label: newsLabel,
+            ),
+            const DesktopSegmentedTab(
+              value: RankingsPage.countryGames,
+              label: 'Games',
+            ),
+          ];
 
-          void showNews() {
-            if (!showingNews) selectNews(1);
+          void showTab(RankingsPage page) {
+            if (page == location.page) return;
+            if (page == RankingsPage.countryGames) {
+              WebEvent.tabSelect.track(
+                WebPlacement.countryRankings,
+                federation: country.code,
+              );
+            }
+            navigate(
+              rankingsLocation(
+                page,
+                slug: country.slug,
+                list: location.list,
+                all: location.all,
+              ),
+            );
           }
 
           final _RankingHeader header = (
@@ -1147,16 +1175,11 @@ class _CountryPage extends ConsumerWidget {
               'Federation rankings',
               RankingsPage.federations,
             )),
-            // The country's players and its news, as the app's tabs.
             tabs:
-                (_) => DesktopSegmentedTabs<String>(
-                  tabs: [
-                    DesktopSegmentedTab(value: 'players', label: playersLabel),
-                    DesktopSegmentedTab(value: 'news', label: newsLabel),
-                  ],
-                  selected: showingNews ? 'news' : 'players',
-                  onChanged:
-                      (value) => value == 'news' ? showNews() : showPlayers(),
+                (_) => DesktopSegmentedTabs<RankingsPage>(
+                  tabs: tabs,
+                  selected: location.page,
+                  onChanged: showTab,
                 ),
           );
           List<Widget> heading([_RankingRows? rows]) => [
@@ -1183,16 +1206,51 @@ class _CountryPage extends ConsumerWidget {
             ),
             if (phone) ...[
               _FederationTabs(
-                showingNews: showingNews,
-                playersLabel: playersLabel,
-                newsLabel: newsLabel,
-                onPlayers: showPlayers,
-                onNews: showNews,
+                tabs: tabs,
+                selected: location.page,
+                onChanged: showTab,
               ),
               const SizedBox(height: 8),
             ] else
               const SizedBox(height: PageGrid.space5),
           ];
+
+          if (location.page == RankingsPage.countryGames) {
+            final games = RankingCountryGames(
+              key: ValueKey(country.code),
+              federation: country.code,
+              countryName: country.name,
+            );
+            return _RankingPageFrame(
+              header: header,
+              child:
+                  !phone
+                      ? games
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) => Column(
+                              children: [
+                                // The phone's expandable facts can be taller than the
+                                // viewport. Keep the game list usable while they are open.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: constraints.maxHeight * .45,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    padding: _pageInsets(context),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: heading(),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(child: games),
+                              ],
+                            ),
+                      ),
+            );
+          }
 
           if (news != null) {
             return _FederationNewsPage(

@@ -12,6 +12,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/desktop/widgets/commentary_symbol_shortcuts.dart';
@@ -83,6 +84,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   const _NotationPositionMarkers({
     required this.phone,
     required this.positionArrowKeys,
+    required this.repertoireKeys,
     required this.timings,
     required this.transpositions,
     required this.onJump,
@@ -90,6 +92,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   });
 
   final Set<String> positionArrowKeys;
+  final Set<String> repertoireKeys;
   final bool phone;
   final NotationMoveTimingIndex timings;
   final _TranspositionIndex transpositions;
@@ -109,6 +112,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
     return phone != oldWidget.phone ||
         timings != oldWidget.timings ||
         !setEquals(positionArrowKeys, oldWidget.positionArrowKeys) ||
+        !setEquals(repertoireKeys, oldWidget.repertoireKeys) ||
         transpositions != oldWidget.transpositions ||
         onJump != oldWidget.onJump;
   }
@@ -128,6 +132,8 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
           before?.isRecorded != after?.isRecorded ||
           oldWidget.positionArrowKeys.contains(aspect.position) !=
               positionArrowKeys.contains(aspect.position) ||
+          oldWidget.repertoireKeys.contains(aspect.position) !=
+              repertoireKeys.contains(aspect.position) ||
           !notationPointerListsEqual(
             oldWidget.transpositions[aspect.position] ?? const [],
             transpositions[aspect.position] ?? const [],
@@ -356,6 +362,8 @@ class NotationLadderView extends StatefulWidget {
     this.liveGameId,
     this.liveSourceGame,
     this.positionArrowKeys = const <String>{},
+    this.repertoireKeys = const <String>{},
+    this.movesOnly = false,
     this.footer,
   });
 
@@ -387,6 +395,14 @@ class NotationLadderView extends StatefulWidget {
 
   /// Normalized position keys that have user-drawn arrows/circles.
   final Set<String> positionArrowKeys;
+
+  /// Keys (`repertoirePositionKey`) of positions saved in the Repertoire:
+  /// every move that reaches one carries a small mark.
+  final Set<String> repertoireKeys;
+
+  /// For a host that edits lines but keeps no comments or symbols and binds
+  /// none of the Board's editing keys: the move menu leaves those out.
+  final bool movesOnly;
 
   /// Shown inside the moves' scroll, right after the last move, so it
   /// scrolls with them. The board supplies Report, plus Like on phones.
@@ -619,6 +635,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       collapseAll: _collapseAllVariations,
       expandAll: _expandAllVariations,
     );
+    // Opened again with the notation it was left with.
+    if (widget.movesOnly && widget.activePointer.isNotEmpty) {
+      _scrollActiveIntoView();
+    }
   }
 
   @override
@@ -1050,6 +1070,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     return _NotationPositionMarkers(
       phone: widget.phoneLayout,
       positionArrowKeys: widget.positionArrowKeys,
+      repertoireKeys: widget.repertoireKeys,
       timings: _cachedTimings!,
       transpositions: transpositions,
       // Stable, so a host's fresh closure does not notify every move chip.
@@ -4503,6 +4524,7 @@ class _LadderChipState extends State<_LadderChip>
     final canAnnotate = canQualityAnnotate || canClearQuality;
     final canClearAllCommentary =
         notationState?.widget.onClearAllCommentary != null;
+    final movesOnly = notationState?.widget.movesOnly ?? false;
 
     final selected = await showDesktopContextMenu<Object>(
       context: context,
@@ -4548,7 +4570,7 @@ class _LadderChipState extends State<_LadderChip>
                 value: _LadderAction.deleteVariation,
                 icon: Icons.account_tree_outlined,
                 label: 'Delete Variation',
-                shortcut: 'Ctrl+Y',
+                shortcut: movesOnly ? null : 'Ctrl+Y',
                 enabled: canDeleteVariation,
                 destructive: true,
               ),
@@ -4556,34 +4578,36 @@ class _LadderChipState extends State<_LadderChip>
                 value: _LadderAction.deleteRemainingMoves,
                 icon: Icons.content_cut_rounded,
                 label: 'Delete Remaining Moves',
-                shortcut: ']',
+                shortcut: movesOnly ? null : ']',
                 enabled: canTrim,
                 destructive: true,
               ),
-              DesktopContextMenuItem<Object>(
-                value: _LadderAction.deletePreviousMoves,
-                icon: Icons.keyboard_tab_rounded,
-                label: 'Delete Previous Moves',
-                shortcut: notationState?.widget.cutPreviousMovesShortcutLabel,
-                enabled: canCutPrevious,
-                destructive: true,
-              ),
-              const DesktopContextMenuDivider<Object>(),
-              DesktopContextMenuItem<Object>(
-                value: _LadderAction.deleteAllCommentary,
-                icon: Icons.comments_disabled_outlined,
-                label: 'Delete All Commentary',
-                shortcut: 'Shift+Ctrl+Y',
-                enabled: canClearAllCommentary || canComment || canAnnotate,
-                destructive: true,
-              ),
-              DesktopContextMenuItem<Object>(
-                value: _LadderAction.deleteTextCommentary,
-                icon: Icons.subject_rounded,
-                label: 'Delete Text Commentary',
-                enabled: canComment || clearTextComments != null,
-                destructive: true,
-              ),
+              if (!movesOnly) ...[
+                DesktopContextMenuItem<Object>(
+                  value: _LadderAction.deletePreviousMoves,
+                  icon: Icons.keyboard_tab_rounded,
+                  label: 'Delete Previous Moves',
+                  shortcut: notationState?.widget.cutPreviousMovesShortcutLabel,
+                  enabled: canCutPrevious,
+                  destructive: true,
+                ),
+                const DesktopContextMenuDivider<Object>(),
+                DesktopContextMenuItem<Object>(
+                  value: _LadderAction.deleteAllCommentary,
+                  icon: Icons.comments_disabled_outlined,
+                  label: 'Delete All Commentary',
+                  shortcut: 'Shift+Ctrl+Y',
+                  enabled: canClearAllCommentary || canComment || canAnnotate,
+                  destructive: true,
+                ),
+                DesktopContextMenuItem<Object>(
+                  value: _LadderAction.deleteTextCommentary,
+                  icon: Icons.subject_rounded,
+                  label: 'Delete Text Commentary',
+                  enabled: canComment || clearTextComments != null,
+                  destructive: true,
+                ),
+              ],
             ],
           ),
         ],
@@ -4871,6 +4895,7 @@ class _LadderChipState extends State<_LadderChip>
 
     final hasPositionArrows =
         markers?.positionArrowKeys.contains(positionKey) ?? false;
+    final inRepertoire = markers?.repertoireKeys.contains(positionKey) ?? false;
     final transpositionPointers = markers?.transpositions[positionKey];
     final transpositionTarget = _nextTranspositionPointer(
       transpositionPointers,
@@ -4971,7 +4996,13 @@ class _LadderChipState extends State<_LadderChip>
                       fit: BoxFit.scaleDown,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
-                        children: children,
+                        children: [
+                          ...children,
+                          if (inRepertoire) ...[
+                            const SizedBox(width: 5),
+                            _RepertoireMark(selected: widget.selected),
+                          ],
+                        ],
                       ),
                     ),
                   ),
@@ -5036,6 +5067,30 @@ class _LadderChipState extends State<_LadderChip>
       ),
     );
 
+    // In running text the mark sits in the chip's own corner, so adding or
+    // removing one never moves the moves after it.
+    if (inRepertoire && widget.compact) {
+      // Larger on a phone, reaching into the space over the move, except in
+      // the highlight, whose edge would cut it.
+      final larger = phone && !widget.selected;
+      chip = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          chip,
+          Positioned(
+            top: larger ? -2 : 0,
+            right: larger ? -1 : 0,
+            child: IgnorePointer(
+              child: _RepertoireMark(
+                selected: widget.selected,
+                size: larger ? 11 : 9,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     // One Tab stop follows the selected move. Arrow keys can then continue
     // from there without tabbing through every half-move in a long game.
     if (!phone && widget.selected) {
@@ -5052,6 +5107,10 @@ class _LadderChipState extends State<_LadderChip>
     final comment = annotationsHidden ? null : widget.annotationComment;
     if (comment != null && comment.trim().isNotEmpty) {
       return DesktopTooltip(message: comment, child: chip);
+    }
+    // On a phone the long press opens the move menu.
+    if (inRepertoire && !phone) {
+      return DesktopTooltip(message: 'In Repertoire', child: chip);
     }
     return chip;
   }
@@ -5212,6 +5271,22 @@ class _BoardMarksBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The position after this move is saved in the Repertoire.
+class _RepertoireMark extends StatelessWidget {
+  const _RepertoireMark({required this.selected, this.size = 11});
+
+  final bool selected;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    DesktopNavIcons.repertoireMark,
+    size: size,
+    color: selected ? context.chessColors.background : _notationLink(context),
+    semanticLabel: 'In Repertoire',
+  );
 }
 
 class _TranspositionBadge extends StatelessWidget {

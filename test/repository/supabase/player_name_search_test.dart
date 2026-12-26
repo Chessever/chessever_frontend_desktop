@@ -405,6 +405,13 @@ void main() {
       search('speed chess championship', speed).first,
       'Speed Chess Championship XI (2026–27)',
     );
+    const clubCup = {
+      'European Chess Club Cup 2024': '2024-10-19',
+      '41st European Chess Club Cup 2026': '2026-10-10',
+    };
+    for (final query in ['european club cup', '41st european club cup']) {
+      expect(search(query, clubCup).first, '41st European Chess Club Cup 2026');
+    }
     // The brand is not the word "chess".
     expect(
       search('chess.com', speed).first,

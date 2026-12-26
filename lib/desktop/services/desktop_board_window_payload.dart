@@ -546,6 +546,9 @@ Map<String, Object?>? _continuationToJson(
   if (continuation == null) return null;
   return <String, Object?>{
     'kind': continuation.kind.name,
+    if (continuation.kind == BoardTabGamesContinuationKind.countrymen &&
+        continuation.argument != null)
+      'federation': continuation.argument,
     if (continuation.argument is LocalBoardGamesSource)
       'localPgnSource':
           (continuation.argument! as LocalBoardGamesSource).toJson(),
@@ -592,7 +595,9 @@ BoardTabGamesContinuation? _continuationFromJson(Object? value) {
     case BoardTabGamesContinuationKind.favorites:
       return const BoardTabGamesContinuation.favorites();
     case BoardTabGamesContinuationKind.countrymen:
-      return const BoardTabGamesContinuation.countrymen();
+      return BoardTabGamesContinuation.countrymen(
+        json['federation'] as String?,
+      );
     case BoardTabGamesContinuationKind.twicDatabase:
       return const BoardTabGamesContinuation.twicDatabase();
     case BoardTabGamesContinuationKind.localPgn:

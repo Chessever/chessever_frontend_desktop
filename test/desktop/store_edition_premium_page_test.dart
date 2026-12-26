@@ -1,19 +1,26 @@
 import 'package:chessever/desktop/panes/settings_pane.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/editorial/editorial_links.dart';
+import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
-import 'package:chessever/desktop/site_pages/content/premium.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart' show FTheme, FThemes, FToaster;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -70,7 +77,7 @@ void main() {
           child: MaterialApp(
             home: Scaffold(
               body: SitePageView(
-                document: kPremiumPage,
+                document: sitePageDocument(SitePage.premium),
                 onOpenLink: (_, uri) async => opened.add(uri),
               ),
             ),
@@ -99,7 +106,17 @@ void main() {
       }
       final page = shown.join('\n');
       expect(page, contains('Questions about Premium'));
-      for (final banned in [r'$', 'gift', 'Lifetime', 'checkout', '27%']) {
+      for (final banned in [
+        r'$',
+        'gift',
+        'Lifetime',
+        'checkout',
+        '27%',
+        'Android',
+        'an ad',
+        'No ads',
+        'Ad-free',
+      ]) {
         expect(
           page.toLowerCase(),
           isNot(contains(banned.toLowerCase())),
@@ -190,6 +207,203 @@ void main() {
       'https://example.com/premium',
     ]) {
       expect(isWebsitePurchasePage(Uri.parse(link)), isFalse, reason: link);
+    }
+  });
+
+  test('no page, Settings link or address offers another edition', () async {
+    Iterable<String> hrefs(SitePageDocument document) sync* {
+      for (final block in document.blocks) {
+        switch (block) {
+          case SiteCallToAction(:final href):
+            yield href;
+          case SiteLinks(:final items):
+            yield* items.map((link) => link.href);
+          case SiteParagraph(:final spans):
+            yield* spans.map((span) => span.href).nonNulls;
+          case SiteFaqs(:final items):
+            for (final faq in items) {
+              yield* faq.answer.map((span) => span.href).nonNulls;
+            }
+          default:
+        }
+      }
+    }
+
+    for (final page in [SitePage.about, SitePage.faq]) {
+      final document = sitePageDocument(page);
+      expect(identical(document, sitePageDocument(page)), isTrue);
+      expect(hrefs(document).where(storeEditionHidesHref), isEmpty);
+    }
+    for (final page in storeEditionHiddenPages) {
+      expect(sitePageDocument(page).page, SitePage.about, reason: page.path);
+    }
+    final settings = [
+      for (final (_, links) in SettingsImportantLinks.shownGroups)
+        for (final (_, href) in links) href,
+    ];
+    expect(settings, contains('/premium'));
+    expect(settings.where(storeEditionHidesHref), isEmpty);
+    for (final link in [
+      'https://chessever.com/updates/desktop/downloads/Chessever.dmg',
+      'https://play.google.com/store/apps/details?id=com.chessEver.app',
+    ]) {
+      expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
+    }
+    // The website can sell beside any page, so none opens from here.
+    for (final link in [
+      'https://chessever.com',
+      'https://chessever.com/privacy-policy',
+      'https://app.chessever.com/news',
+    ]) {
+      expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
+    }
+    expect(settings.where((href) => href.contains('chessever.com/')), isEmpty);
+    // A Google Play subscriber can still reach their own subscription.
+    expect(
+      isBlockedInStoreEdition(
+        Uri.parse('https://play.google.com/store/account/subscriptions'),
+      ),
+      isFalse,
+    );
+
+    // The website downloads keep all of it.
+    debugIsMacAppStoreOverride = false;
+    expect(sitePageDocument(SitePage.apps).page, SitePage.apps);
+    expect(
+      SettingsImportantLinks.shownGroups,
+      same(SettingsImportantLinks.groups),
+    );
+  });
+
+  test('the 3D board uses the camera only outside the store edition', () {
+    expect(board3DUsesCamera, isFalse);
+    debugIsMacAppStoreOverride = false;
+    expect(board3DUsesCamera, isTrue);
+  });
+
+  testWidgets('Terms and Privacy open in the app from the purchase screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: MacAppStorePlans()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final (label, page) in const [
+      ('Terms of use', SitePage.terms),
+      ('Privacy policy', SitePage.privacy),
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final shown = tester.widget<SitePageView>(find.byType(SitePageView));
+      expect(shown.document.page, page);
+      Navigator.of(tester.element(find.byType(SitePageView))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SitePageView), findsNothing);
+      expect(find.byType(MacAppStorePlans), findsOneWidget);
+    }
+  });
+
+  test('the Inbox leaves out messages that sell on the website', () {
+    bool hidden(String title, String body, [String? url]) =>
+        InboxMessage(
+          id: 'id',
+          title: title,
+          body: body,
+          publishedAt: DateTime(2026),
+          actionLabel: url == null ? null : 'Open',
+          actionUrl: url,
+        ).hiddenInStoreEdition;
+    expect(hidden('New site', 'Hello', 'https://chessever.com/gift'), isTrue);
+    expect(hidden('News', '[See](https://chessever.com/premium).'), isTrue);
+    expect(hidden('Sale', 'Use Code: CYBER to get 40% off'), isTrue);
+    expect(hidden('Win a free year', 'Year-end referral contest'), isTrue);
+    expect(hidden('Update', 'Live on both iOS and Android'), isTrue);
+    expect(
+      hidden(
+        'World Rapid & Blitz',
+        'Round 1 starts today. The prize fund is shared equally.',
+        'https://chessever.com/events/fide-world-rapid-blitz-2026',
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets(
+    'a link to a website-only page says so instead of doing nothing',
+    (tester) async {
+      late BuildContext context;
+      late WidgetRef ref;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: FTheme(
+              data: FThemes.zinc.dark,
+              child: FToaster(
+                child: Consumer(
+                  builder: (c, r, _) {
+                    context = c;
+                    ref = r;
+                    return const Scaffold();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await ref.read(desktopEditorialNavigationProvider)(
+        context,
+        Uri.parse('https://chessever.com/no-such-page'),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(kStoreEditionNoPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
+
+  testWidgets('what Premium includes shows even without Apple’s prices', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionProvider.overrideWith(
+            (_) => SubscriptionNotifier.stub(SubscriptionState()),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: MacAppStorePlans()),
+          ),
+        ),
+      ),
+    );
+    // Nobody is signed in here, so the store answers with an error.
+    await tester.pumpAndSettle();
+    expect(find.text('Retry loading prices'), findsOneWidget);
+    expect(find.textContaining('monthly or annual'), findsOneWidget);
+    for (final benefit in kPremiumPlanBenefits) {
+      expect(find.text(benefit), findsOneWidget);
     }
   });
 }

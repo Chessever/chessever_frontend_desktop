@@ -1,4 +1,23 @@
+import 'package:chessever/desktop/state/tab_stream_sound.dart'
+    show DesktopTabScope;
+import 'package:chessever/desktop/setup/account_visitor_pages.dart'
+    show InboxVisitorPage;
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/auth/web_game_view.dart';
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
+import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/state/my_likes_provider.dart';
+import 'package:chessever/desktop/shell/desktop_shell.dart'
+    show resolveDesktopTabContent;
+import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/web/game_view_storage.dart';
 import 'dart:async';
+
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/screens/gamebase/models/gamebase_game.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +50,25 @@ import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+
+class _LinkedGames implements GamebaseRepository {
+  final fetched = <String>[];
+
+  @override
+  Future<GamebaseGameWithPgn?> getGameWithPgn(String id) async {
+    fetched.add(id);
+    return GamebaseGameWithPgn(
+      id: id,
+      date: DateTime(2025),
+      result: GameResult.draw,
+      timeControl: TimeControl.classical,
+      pgn: '1. e4 e5 *',
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _Lookup implements DesktopEventAccessLookup {
   bool? past = false;
@@ -86,6 +124,7 @@ class _IdleGames extends StateNotifier<AsyncValue<List<Games>>>
 }
 
 void main() {
+  group('direct screens', _directScreenTests);
   TestWidgetsFlutterBinding.ensureInitialized();
   final now = DateTime(2026, 11, 5, 12);
   DesktopEventAccessKey event({
@@ -219,8 +258,10 @@ void main() {
     _Lookup lookup, {
     _Subscription? subscription,
     bool enabled = true,
+    _LinkedGames? games,
   }) => ProviderContainer(
     overrides: [
+      if (games != null) gamebaseRepositoryProvider.overrideWithValue(games),
       desktopPastEventAccessEnabledProvider.overrideWithValue(enabled),
       desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(enabled),
       desktopEventAccessLookupProvider.overrideWithValue(lookup),
@@ -375,6 +416,117 @@ void main() {
     expect(find.text('Broadcast board'), findsNothing);
     expect(find.text('Opening archived games is Premium'), findsOneWidget);
   });
+
+  testWidgets('replacing an archived game ends its preview in the same tab', (
+    tester,
+  ) async {
+    final container = containerFor(_Lookup());
+    addTearDown(container.dispose);
+    const args = BoardTabGameArgs(
+      gameId: 'linked',
+      pgn: '1. e4 *',
+      label: 'Archived game',
+      whiteName: 'White',
+      blackName: 'Black',
+      accessContext: desktopPastEventOpenContext,
+    );
+    final id = openBoardGameTabFromContainer(
+      container,
+      args,
+      admission: DesktopBoardAdmission.directLink,
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: DesktopBoardAccessGate(
+            tabId: id,
+            child: const Text('Linked archive'),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Linked archive'), findsOneWidget);
+    for (final game in [args.copyWith(gameId: 'other'), args]) {
+      container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+        id: game,
+      };
+      await tester.pumpAndSettle();
+      expect(find.text('Opening archived games is Premium'), findsOneWidget);
+      expect(find.text('Linked archive'), findsNothing);
+    }
+  });
+
+  for (final web in [true, false]) {
+    testWidgets(
+      'direct game opens once on ${web ? "web" : "desktop"} and navigation restores the lock',
+      (tester) async {
+        final games = _LinkedGames();
+        final container = containerFor(_Lookup(), games: games, enabled: web);
+        addTearDown(container.dispose);
+        final presented = <DesktopAccess>[];
+        addTearDown(
+          registerDesktopPaywallPresenter(container, (
+            decision, {
+            context,
+            resume,
+            required surface,
+          }) async {
+            presented.add(decision.outcome);
+            return false;
+          }),
+        );
+        Uri link(String id) =>
+            Uri.parse('https://chessever.com/games/$id?src=gamebase');
+        if (web) {
+          await openDesktopWebLocation(
+            link('first'),
+            container,
+            directEntry: true,
+          );
+        } else {
+          final delivery = container.read(desktopAttachmentDeliveryProvider)
+            ..ready();
+          await delivery.deliver(link('first'));
+        }
+        expect(games.fetched, ['first']);
+        expect(presented, isEmpty);
+        final id = container.read(desktopTabsProvider).activeId!;
+        final args = container.read(boardTabGameArgsByTabIdProvider)[id]!;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: DesktopBoardAccessGate(
+                tabId: id,
+                child: const Text('Preview'),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('Preview'), findsOneWidget);
+        container.read(boardTabGameArgsByTabIdProvider.notifier).state = {
+          id: args.copyWith(pgn: '1. e4 e5 2. Nf3 *'),
+        };
+        await tester.pump();
+        expect(find.text('Preview'), findsOneWidget);
+        expect(container.read(boardTabAdmissionByTabIdProvider), isEmpty);
+        if (web) {
+          await openDesktopWebLocation(link('next'), container);
+        } else {
+          await openDesktopAttachment(link('next'), container);
+        }
+        expect(games.fetched, ['first']);
+        expect(presented, [DesktopAccess.premiumRequired]);
+        container.read(desktopTabsProvider.notifier)
+          ..showHome()
+          ..activate(id);
+        await tester.pumpAndSettle();
+        expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+        expect(find.text('Preview'), findsNothing);
+      },
+    );
+  }
 
   for (final settled in ['premium', 'free', 'error']) {
     test(
@@ -1023,3 +1175,191 @@ GamesTourModel _game() => GamesTourModel(
   roundId: 'round',
   tourId: 'tour',
 );
+
+class _Spent extends GameViewAllowance {
+  @override
+  bool canOpen() => false;
+}
+
+void _directScreenTests() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ProviderContainer container;
+  setUp(() {
+    container = ProviderContainer(
+      overrides: [
+        webVisitorProvider.overrideWithValue(true),
+        gameViewAllowanceProvider.overrideWithValue(_Spent()),
+      ],
+    );
+    addTearDown(container.dispose);
+  });
+
+  Future<bool> open(String path, {bool direct = false}) =>
+      openDesktopWebLocation(
+        Uri.parse('https://chessever.com$path'),
+        container,
+        directEntry: direct,
+      );
+
+  testWidgets('the next locked screen shows its existing sign-in pane', (
+    tester,
+  ) async {
+    await open('/favorites', direct: true);
+    await open('/app/inbox');
+    await tester.pump(Duration.zero);
+    final tab = container.read(desktopTabsProvider).active!;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: DesktopTabScope(
+            tabId: tab.id,
+            child: resolveDesktopTabContent(tab),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(InboxVisitorPage), findsOneWidget);
+  });
+
+  test(
+    'a visitor sees empty My Likes without creating a cloud folder',
+    () async {
+      await open('/my-likes', direct: true);
+      expect(container.read(myLikesViewProvider).requireValue.isEmpty, isTrue);
+      expect(container.read(myLikesTagCountsProvider), isEmpty);
+      expect(container.exists(myLikesRowsProvider), isFalse);
+      await open('/databases');
+      expect(container.read(directScreenPreviewProvider), isNull);
+    },
+  );
+
+  test('overlays and failed links never preview the existing tab', () async {
+    await open('/favorites');
+    await open('/search', direct: true);
+    expect(container.read(directScreenPreviewProvider), isNull);
+    expect(await open('/positions?fen=invalid', direct: true), isFalse);
+    expect(container.read(directScreenPreviewProvider), isNull);
+  });
+
+  for (final path in [
+    '/app/inbox',
+    '/favorites/list',
+    '/app/repertoire',
+    '/databases',
+    '/my-likes',
+    '/app/profile',
+    '/games/search?collection=favorites',
+  ]) {
+    testWidgets('only the linked screen is visible for a visitor at $path', (
+      tester,
+    ) async {
+      expect(await open(path, direct: true), isTrue);
+      final id = container.read(desktopTabsProvider).activeId!;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: DesktopTabScope(
+              tabId: id,
+              child: const WebAccountSignInPane(
+                gate: VisitorGateAction.viewFavorites,
+                child: Text('Linked page'),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Linked page'), findsOneWidget);
+      expect(container.read(webVisitorProvider), isTrue);
+      expect(
+        await open(path == '/app/inbox' ? '/favorites' : '/app/inbox'),
+        isTrue,
+      );
+      container.read(desktopTabsProvider.notifier).activate(id);
+      await tester.pump();
+      expect(find.text('Linked page'), findsNothing);
+      expect(find.text(VisitorGateAction.viewFavorites.title), findsOneWidget);
+    });
+  }
+
+  test(
+    'internal navigation to a new collection in the same tab ends preview',
+    () async {
+      await open('/games/search?collection=favorites', direct: true);
+      final id = container.read(desktopTabsProvider).activeId;
+      expect(container.read(directScreenPreviewProvider)?.tabId, id);
+      await open('/games/search?collection=live');
+      expect(container.read(desktopTabsProvider).activeId, id);
+      expect(container.read(directScreenPreviewProvider), isNull);
+      await open('/games/search?collection=favorites');
+      expect(container.read(directScreenPreviewProvider), isNull);
+    },
+  );
+
+  test(
+    'external position preview stays on the linked position and tab',
+    () async {
+      final delivery = container.read(desktopAttachmentDeliveryProvider)
+        ..ready();
+      await delivery.deliver(
+        Uri.parse('https://chessever.com/explorer?moves=e4'),
+      );
+      final id = container.read(desktopTabsProvider).activeId!;
+      final fen = container.read(openingExplorerSeedProvider)!.fen;
+      final visit = container.read(directScreenPreviewProvider);
+      expect(previewExplorerPosition(visit, id, fen), isTrue);
+      expect(previewExplorerPosition(visit, id, 'different'), isFalse);
+      expect(previewExplorerPosition(visit, 'another', fen), isFalse);
+      container.read(desktopTabsProvider.notifier).showHome();
+      expect(container.read(directScreenPreviewProvider), isNull);
+    },
+  );
+
+  test(
+    'an event filter in the arrival link works without signing in',
+    () async {
+      await open('/?format=blitz', direct: true);
+      expect(
+        container.read(currentPastAppliedFilterProvider).formatsAndStates,
+        contains('blitz'),
+      );
+      await open('/?format=rapid');
+      expect(
+        container.read(currentPastAppliedFilterProvider).formatsAndStates,
+        isNot(contains('rapid')),
+      );
+    },
+  );
+
+  testWidgets('the visitor viewing limit resumes on the next game', (
+    tester,
+  ) async {
+    const args = BoardTabGameArgs(
+      gameId: 'first',
+      label: 'First',
+      whiteName: 'A',
+      blackName: 'B',
+      pgn: '1. e4 *',
+    );
+    final id = container.read(desktopTabsProvider.notifier).open(TabKind.board);
+    final boards = container.read(boardTabGameArgsByTabIdProvider.notifier);
+    boards.state = {id: args};
+    container.read(directGamePreviewProvider.notifier).state = (
+      tabId: id,
+      key: boardAdmissionKey(args),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: WebGameView(tabId: id, child: const Text('Linked board')),
+        ),
+      ),
+    );
+    expect(find.text('Linked board'), findsOneWidget);
+    boards.state = {id: args.copyWith(gameId: 'next')};
+    await tester.pump();
+    expect(find.byType(WatchMoreGamesWall), findsOneWidget);
+  });
+}

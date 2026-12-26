@@ -14,6 +14,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  test(
+    'the Events globe has an address of its own, and Back leaves it',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      String shown() => container.read(desktopWebLocationProvider);
+      const list = '/events?filter=all&status=upcoming';
+      await openDesktopWebLocation(Uri.parse(list), container);
+      expect(shown(), list);
+      final back = captureDesktopWebPage(container);
+      await openDesktopWebLocation(Uri.parse('$list&view=globe'), container);
+      expect(shown(), '$list&view=globe');
+      back();
+      expect(shown(), list);
+    },
+  );
+
+  test('the server can switch the globe off', () {
+    expect(EventDirectoryPage({'groups': const []}).globe, isTrue);
+    expect(
+      EventDirectoryPage({'globe': false, 'groups': const []}).globe,
+      isFalse,
+    );
+  });
+
   test('every carried page keeps its chessever.com path', () {
     // chessever_web_frontend/src/components/footer.tsx and the marketing
     // routes under src/app/.

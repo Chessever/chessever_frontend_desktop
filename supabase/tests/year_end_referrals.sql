@@ -45,7 +45,14 @@ begin
   assert (select frozen_at is not null from year_end_state);
   assert (year_end_leaderboard(1)#>>'{mine,rank}')::int=1;
   assert not has_function_privilege('authenticated','friend_rewards.publish_year_end(text[],text)','execute');
-  assert not has_function_privilege('anon','public.year_end_leaderboard(integer)','execute');
+  assert has_function_privilege('anon','public.year_end_leaderboard(integer)','execute');
+  -- A signed-out visitor reads the same list, with no row of their own.
+  perform set_config('request.jwt.claim.sub','',true);
+  board:=year_end_leaderboard(1);
+  assert board->'mine'='null'::jsonb and (board->>'total')::int=51;
+  assert not exists(select from jsonb_array_elements(board->'rows') r
+    where r->'mine'<>'false'::jsonb or r ? 'owner');
+  perform set_config('request.jwt.claim.sub',sender::text,true);
   select owner into fifth from year_end_ranks(false) where position_no=5;
   update year_end_entries set excluded_reason='Fixture exclusion' where owner=fifth;
   assert exists(select from year_end_ranks(false) where owner=fifth);
