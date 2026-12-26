@@ -54,6 +54,8 @@ final Map<ProviderContainer, Future<bool>> _pendingDesktopPaywalls = {};
 @visibleForTesting
 int get debugPendingDesktopPaywallCount => _pendingDesktopPaywalls.length;
 
+final paywallRewardPresenterProvider = Provider((ref) => watchWebReward);
+
 /// Test seam for the sign-in hand-off. Production calls the shared
 /// `showAuthUpgradeSheet`, which opens desktop sign-in.
 @visibleForTesting
@@ -379,7 +381,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   Future<void> _watchAd() async {
     if (_requestingReward || _phase != _PaywallPhase.idle) return;
     final initial = ref.read(desktopEntitlementProvider);
-    if (!initial.hasPermanentAccount) return _signIn();
+    final visitor = !initial.hasPermanentAccount;
+    final collection =
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead;
+    if (visitor && collection) return _signIn();
     final container = ProviderScope.containerOf(context, listen: false);
     bool sameViewer() {
       final current = container.read(desktopEntitlementProvider);
@@ -393,21 +398,32 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       _rewardMessage = null;
       _adWarningTitle = null;
     });
-    final collection =
-        widget.decision.reason == DesktopAccessReason.premiumCollectionRead;
     final placement =
         collection ? WebPlacement.collection : WebPlacement.premium;
     var result = 'unavailable';
     try {
-      final flow = container.read(collectionRewardFlowProvider);
+      final present = container.read(paywallRewardPresenterProvider);
+      final flow =
+          visitor ? null : container.read(collectionRewardFlowProvider);
       bool eligible() =>
           mounted &&
           !_closing &&
           _phase == _PaywallPhase.idle &&
           ModalRoute.of(context)?.isCurrent == true &&
           sameViewer() &&
-          flow?.hasSignedInSession == true;
-      if (flow == null || !flow.hasSignedInSession) {
+          (visitor || flow?.hasSignedInSession == true);
+      if (visitor) {
+        // Guests earn only the tab timer. No account or server pass is created.
+        WebEvent.rewardAdStart.track(placement);
+        result = await present(
+          eligible,
+          () {},
+          prepare: (_) async => 'local-tool',
+        );
+        if (result == 'earned' && eligible()) {
+          container.read(webRewardProvider.notifier).grant();
+        }
+      } else if (flow == null || !flow.hasSignedInSession) {
         result = 'session_missing';
       } else {
         result = await flow.unlock(
@@ -419,7 +435,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
           present: (prepare) {
             // Checking a pending reward doesn't request another ad.
             WebEvent.rewardAdStart.track(placement);
-            return watchWebReward(eligible, () {}, prepare: prepare);
+            return present(eligible, () {}, prepare: prepare);
           },
           onPending: () {
             if (mounted) {
@@ -1177,10 +1193,11 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   Widget _adOffer(DesktopEntitlementSnapshot entitlement) {
-    if (!entitlement.hasPermanentAccount) {
+    if (!entitlement.hasPermanentAccount &&
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead) {
       return WebPremiumAdOffer(
-        label: 'Sign in to watch an ad',
-        message: '10 free minutes. Ends if you reload the page.',
+        label: 'Sign in to unlock this collection',
+        message: 'Collection access requires a verified account.',
         onPress: _signIn,
       );
     }
