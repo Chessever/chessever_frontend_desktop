@@ -97,6 +97,7 @@ void main() {
     Size size = const Size(1040, 920),
     double scale = 1,
     bool visitor = false,
+    String? adResult,
     PremiumTrial? trial,
     DateTime? now,
     bool saleApplied = false,
@@ -133,6 +134,18 @@ void main() {
             ),
           ),
           webVisitorProvider.overrideWithValue(visitor),
+          if (adResult != null)
+            paywallRewardPresenterProvider.overrideWithValue((
+              eligible,
+              grant, {
+              required prepare,
+            }) async {
+              if (!eligible() || await prepare('test') != 'local-tool') {
+                return 'unavailable';
+              }
+              if (adResult == 'earned') grant();
+              return adResult;
+            }),
           if (browser) sitePremiumCheckoutProvider.overrideWithValue(checkout),
         ],
         child: MaterialApp(
@@ -225,28 +238,89 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a visitor still signs in to watch an ad', (tester) async {
-    var signIns = 0;
-    debugDesktopPaywallSignIn = (_) async {
-      signIns++;
-      return false;
-    };
-    await mount(
-      tester,
-      entitlement: DesktopEntitlementSnapshot.guest,
-      browser: true,
-      visitor: true,
-      accessContext: _twic,
-    );
-    expect(find.text('Already Premium? Sign in'), findsOneWidget);
-    expect(find.text('Sign in to watch an ad'), findsOneWidget);
-    expect(find.text('Refresh membership'), findsNothing);
-    await tester.ensureVisible(find.text('Sign in to watch an ad'));
-    await tester.tap(find.text('Sign in to watch an ad'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    expect(signIns, 1);
-  });
+  for (final visitor in [DesktopEntitlementSnapshot.guest, _guest]) {
+    for (final result in ['earned', 'closed', 'blocked']) {
+      testWidgets(
+        'visitor ${visitor.accountId} ad returns $result without login',
+        (tester) async {
+          var signIns = 0;
+          debugDesktopPaywallSignIn = (_) async {
+            signIns++;
+            return false;
+          };
+          await mount(
+            tester,
+            entitlement: visitor,
+            browser: true,
+            visitor: true,
+            accessContext: _twic,
+            adResult: result,
+          );
+          expect(find.text('Already Premium? Sign in'), findsOneWidget);
+          final ad = find.text('Watch an ad for 10 free minutes');
+          final container = ProviderScope.containerOf(
+            tester.element(ad),
+            listen: false,
+          );
+          await tester.ensureVisible(ad);
+          await tester.pumpAndSettle();
+          final before = DateTime.now();
+          await tester.tap(ad);
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+          expect(signIns, 0);
+          final until = container.read(webRewardProvider);
+          if (result == 'earned') {
+            expect(until!.difference(before).inMinutes, 10);
+            DesktopAccessDecision accessAt(DateTime now) =>
+                evaluateDesktopAccess(
+                  context: _twic,
+                  subscription: container.read(subscriptionProvider),
+                  entitlement: visitor.copyWith(webRewardUntil: until),
+                  isWebApp: true,
+                  now: now,
+                );
+            expect(
+              accessAt(before).reason,
+              DesktopAccessReason.allowedWebReward,
+            );
+            expect(accessAt(until).isAllowed, isFalse);
+          } else {
+            expect(until, isNull);
+            expect(
+              find.text(
+                result == 'blocked'
+                    ? 'Disable your ad blocker for ChessEver and try again.'
+                    : 'Ad closed. No reward earned.',
+              ),
+              findsOneWidget,
+            );
+          }
+          expect(container.read(verifiedCollectionPassProvider), isNull);
+          expect(container.read(subscriptionProvider).isSubscribed, isFalse);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'visitors cannot spend a local reward on a protected collection',
+    (tester) async {
+      await mount(
+        tester,
+        entitlement: _guest,
+        browser: true,
+        visitor: true,
+        accessContext: null,
+        decision: const DesktopAccessDecision(
+          DesktopAccess.premiumRequired,
+          DesktopAccessReason.premiumCollectionRead,
+        ),
+      );
+      expect(find.text('Watch an ad for 10 free minutes'), findsNothing);
+      expect(find.text('Sign in to unlock this collection'), findsOneWidget);
+    },
+  );
 
   testWidgets('a signed-in member keeps Refresh membership', (tester) async {
     var signIns = 0;
