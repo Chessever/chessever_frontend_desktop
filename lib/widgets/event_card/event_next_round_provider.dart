@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
@@ -27,6 +28,11 @@ class NextRoundInfo {
   final DateTime startsAt;
 
   const NextRoundInfo({required this.name, required this.startsAt});
+
+  /// Whether it may still be named: an answer can be hours old, for example
+  /// after the computer slept.
+  bool isNextAt(DateTime now) =>
+      startsAt.isAfter(now) || isLateStart(startsAt, now);
 }
 
 /// The next round of an event, from the [rounds] of all its sections: the
@@ -87,7 +93,20 @@ final eventNextRoundProvider = FutureProvider.autoDispose.family<
   );
   if (isLive) return null;
 
+  final readAt = DateTime.now();
+  final seldom = Duration(seconds: 600 + math.Random().nextInt(300));
   NextRoundInfo? next;
+  // It may have been played while the app was away.
+  ref.listen(liveGameStreamingLifecycleProvider, (_, awake) {
+    final now = DateTime.now();
+    final startsAt = next?.startsAt;
+    if (awake &&
+        startsAt != null &&
+        !startsAt.isAfter(now) &&
+        now.difference(readAt) > const Duration(minutes: 5)) {
+      ref.invalidateSelf();
+    }
+  });
   try {
     final tourRepo = ref.read(tourRepositoryProvider);
     final roundRepo = ref.read(roundRepositoryProvider);
@@ -117,23 +136,24 @@ final eventNextRoundProvider = FutureProvider.autoDispose.family<
     next = pickNextRound(rounds, begunRoundIds: begun, now: now);
   } catch (e) {
     debugPrint('[eventNextRoundProvider] $eventId: $e');
+    if (!disposed) recheck = Timer(seldom, ref.invalidateSelf);
     return null;
   }
   if (next == null || disposed) return next;
 
-  // Asked again soon after the planned start, which may have been moved,
-  // and when a round nobody played has to make way. Spread over a minute,
-  // because every open app reaches the start together.
-  final now = DateTime.now();
-  final due =
-      next.startsAt.isAfter(now)
-          ? next.startsAt
-          : next.startsAt.add(lateRoundGrace);
-  final wait =
-      due.difference(now) + Duration(seconds: 5 + math.Random().nextInt(60));
+  // The words change by themselves at the planned start. The round is asked for
+  // again only now and then while it is late, in case its start was moved, and
+  // once a day before that. Spread out, because every open app reaches the
+  // start together.
+  final untilStart = next.startsAt.difference(readAt);
+  final untilGone =
+      untilStart +
+      lateRoundGrace +
+      Duration(seconds: 1 + math.Random().nextInt(60));
+  var wait = (untilStart.isNegative ? Duration.zero : untilStart) + seldom;
+  if (untilGone < wait) wait = untilGone;
   // A browser fires a timer of more than 24 days at once.
-  if (wait < const Duration(days: 1)) {
-    recheck = Timer(wait, ref.invalidateSelf);
-  }
+  const day = Duration(days: 1);
+  recheck = Timer(wait > day ? day + seldom : wait, ref.invalidateSelf);
   return next;
 });

@@ -1120,6 +1120,9 @@ class _NextRoundLine extends ConsumerWidget {
     // Placeholder values keep the shimmer skeleton the same shape/size as the
     // eventually-rendered line so the card doesn't reflow when data lands.
     final now = DateTime.now();
+    if (nextRound != null && !nextRound.isNextAt(now)) {
+      return const SizedBox.shrink();
+    }
     final resolvedStartsAt =
         nextRound?.startsAt ?? now.add(const Duration(hours: 4));
     final remaining = resolvedStartsAt.difference(now);

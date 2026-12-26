@@ -3418,7 +3418,8 @@ class _EventCardStatus extends ConsumerWidget {
             presentation != null
                 ? presentation.data?.nextRounds[event.id]
                 : ref.watch(eventNextRoundProvider(event.id)).valueOrNull;
-        if (nextRound != null) {
+        final now = presentation?.data?.capturedAt ?? DateTime.now();
+        if (nextRound != null && nextRound.isNextAt(now)) {
           // "Round 7 · starts in 16h 50m", in the accent.
           return Align(
             alignment: Alignment.centerLeft,

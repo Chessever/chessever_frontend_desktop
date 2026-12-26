@@ -433,6 +433,19 @@ void main() {
     expect(next(DateTime.utc(2026, 12, 26, 22, 25)), 'Round 5 · starting soon');
     expect(next(DateTime.utc(2026, 12, 26, 22, 26)), startsWith('Round 6'));
     expect(next(DateTime.utc(2026, 12, 27, 17, 6)), isNull);
+
+    // An answer from before the computer slept is not named for ever.
+    final old = NextRoundInfo(name: 'Round 5', startsAt: planned);
+    String shown(DateTime now) => desktopRoundStartLabel(
+      roundName: old.name,
+      startsAt: old.startsAt,
+      now: now,
+    );
+    final last = DateTime.utc(2026, 12, 26, 22, 25);
+    expect(old.isNextAt(last), isTrue);
+    expect(shown(last), 'Round 5 · starting soon');
+    expect(old.isNextAt(last.add(const Duration(seconds: 1))), isFalse);
+    expect(shown(last.add(const Duration(seconds: 1))), isEmpty);
   });
 
   test('round buckets use local midnight and include the entire next day', () {

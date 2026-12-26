@@ -36,11 +36,11 @@ class DesktopEventCountdownLine extends ConsumerWidget {
     if (nextRound == null) return const SizedBox.shrink();
 
     final now = presentation?.data?.capturedAt ?? DateTime.now();
+    if (!nextRound.isNextAt(now)) return const SizedBox.shrink();
     final remaining = nextRound.startsAt.difference(now);
 
     final ticking =
         presentation == null &&
-        remaining > Duration.zero &&
         remaining < const Duration(hours: 24) &&
         TickerMode.valuesOf(context).enabled;
     // Ticking lines read the app's one 1 Hz clock (the live game clocks use it
@@ -64,6 +64,8 @@ class DesktopEventCountdownLine extends ConsumerWidget {
               startsAt: nextRound.startsAt,
               now: now,
             );
+    if (label.isEmpty) return const SizedBox.shrink();
+
     final text = Text(
       label,
       maxLines: 1,
@@ -93,6 +95,7 @@ String desktopRoundStartLabel({
   final remaining = startsAt.difference(now);
   final cleanRoundName = roundName.trim();
   final prefix = cleanRoundName.isEmpty ? '' : '$cleanRoundName · ';
+  if (remaining < -lateRoundGrace) return '';
   if (remaining <= Duration.zero) return '$prefix$lateRoundLabel';
   if (remaining < const Duration(hours: 24)) {
     return '${prefix}starts in ${desktopEventCountdownText(remaining)}';
