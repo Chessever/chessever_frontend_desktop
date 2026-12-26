@@ -18,6 +18,8 @@ import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 
+part 'paywall_positions.dart';
+
 /// The phone paywalls' pictures (`paywall_picture.dart` there): one valley in
 /// three lights, and in it the thing the reader tapped. Dark in both themes.
 enum PaywallArt {
@@ -54,7 +56,14 @@ enum PaywallSubject {
 /// What one paywall shows beside its offer.
 @immutable
 class PaywallScene {
-  const PaywallScene(this.art, this.subject, {this.title, this.line});
+  const PaywallScene(
+    this.art,
+    this.subject, {
+    this.title,
+    this.line,
+    this.position = _first,
+    this.stack = _savedGames,
+  });
 
   /// The scene for a tapped feature. Only the ones the phone has a picture for
   /// bring words of their own; the rest keep the feature's name.
@@ -86,6 +95,7 @@ class PaywallScene {
       return PaywallScene(
         PaywallArt.dusk,
         PaywallSubject.lineup,
+        position: _emptyFavorites,
         title: opens ? ('Every game your', 'favorites play.') : null,
         line: opens ? 'Open any of them, live or finished.' : null,
       );
@@ -94,6 +104,7 @@ class PaywallScene {
       DesktopAccessReason.quotaFavoritePlayers => const PaywallScene(
         PaywallArt.dusk,
         PaywallSubject.lineup,
+        position: _emptyLineup,
         title: ('Follow your', 'whole lineup.'),
         line: 'Add as many players as you like.',
       ),
@@ -106,18 +117,30 @@ class PaywallScene {
             'Live and current events stay free.',
       ),
       DesktopAccessReason.quotaCloudSavedGames ||
-      DesktopAccessReason.quotaCloudDatabases => const PaywallScene(
+      DesktopAccessReason.quotaCloudDatabases => PaywallScene(
         PaywallArt.dawn,
         PaywallSubject.stack,
+        stack:
+            reason == DesktopAccessReason.quotaCloudDatabases
+                ? _databases
+                : _savedGames,
         title: ('Keep every game', 'you play.'),
         line: 'Save your games and preparation without counting slots.',
       ),
-      _ => const PaywallScene(PaywallArt.night, PaywallSubject.board),
+      _ => PaywallScene(
+        PaywallArt.night,
+        PaywallSubject.board,
+        position: _positionFor(reason, context),
+      ),
     };
   }
 
   final PaywallArt art;
   final PaywallSubject subject;
+
+  /// Also used when the reader's favorites have not loaded.
+  final PaywallMoment position;
+  final PaywallStack stack;
 
   /// Two lines, the second one italic.
   final (String, String)? title;
@@ -320,8 +343,8 @@ class PaywallPicture extends StatelessWidget {
                 room,
               ),
               PaywallSubject.replay => _Replay(side),
-              PaywallSubject.stack => _Stack(room),
-              _ => _Game(_first, side),
+              PaywallSubject.stack => _Stack(room, scene.stack),
+              _ => _Game(scene.position, side),
             },
           );
         },
@@ -514,24 +537,21 @@ class PaywallPlayerCard extends ConsumerWidget {
   }
 }
 
-/// A position, the move that led to it and the broadcast's score of it.
-typedef _Moment = ({String fen, String move, int cp});
+/// A position, the move that led to it and its score for White.
+typedef PaywallMoment = ({String fen, String move, int cp});
 
-/// Real positions: Carlsen - Mamedyarov and Abdusattorov - Aronian, both from
-/// round 7 of the 2026 Total Chess World Championship Tour pilot.
-const _Moment _first = (
+typedef PaywallStack =
+    ({PaywallMoment left, PaywallMoment front, PaywallMoment right});
+
+/// The shared setup illustration. Carlsen - Mamedyarov, Total Chess 2026.
+const PaywallMoment _first = (
   fen: '3r2k1/6bp/p3p1p1/5q2/3n1B2/Pr5P/1P2BPP1/1R1QR1K1 w - - 1 25',
   move: 'c5f5',
   cp: 144,
 );
-const _Moment _second = (
-  fen: 'r1b2r1k/pp4p1/2ppn2p/4p1q1/1PB5/P1PPN2P/R4PP1/3QR2K w - - 2 19',
-  move: 'f5f8',
-  cp: -33,
-);
 
 /// Game 12 of the 2026 World Championship, Gukesh - Sindarov: its last moves.
-const List<_Moment> _finale = [
+const List<PaywallMoment> _finale = [
   (
     fen: '1k2r3/1ppbrpR1/p2pq3/7p/2PB1b1P/1PPB1P2/P1K2Q2/7R w - - 2 32',
     move: 'c6d7',
@@ -565,7 +585,7 @@ class _Board extends StatelessWidget {
 
   static const _look = BoardSettingsNew();
 
-  final _Moment at;
+  final PaywallMoment at;
   final double size;
 
   @override
@@ -587,7 +607,7 @@ class _Board extends StatelessWidget {
 class _Game extends StatelessWidget {
   const _Game(this.at, this.size);
 
-  final _Moment at;
+  final PaywallMoment at;
   final double size;
 
   @override
@@ -666,14 +686,16 @@ class _ReplayState extends State<_Replay> {
 
 /// Three games, kept together.
 class _Stack extends StatelessWidget {
-  const _Stack(this.room);
+  const _Stack(this.room, this.games);
+
+  final PaywallStack games;
 
   final Size room;
 
   @override
   Widget build(BuildContext context) {
     final size = math.min(room.width * .34, room.height - 48);
-    Widget card(_Moment at, {double turn = 0, double dx = 0}) =>
+    Widget card(PaywallMoment at, {double turn = 0, double dx = 0}) =>
         Transform.translate(
           offset: Offset(size * dx, turn == 0 ? 0 : size * .04),
           child: Transform.rotate(
@@ -691,9 +713,9 @@ class _Stack extends StatelessWidget {
       alignment: Alignment.center,
       clipBehavior: Clip.none,
       children: [
-        card(_second, turn: -.13, dx: -.56),
-        card(_first, turn: .13, dx: .56),
-        card(_finale.last),
+        card(games.left, turn: -.13, dx: -.56),
+        card(games.right, turn: .13, dx: .56),
+        card(games.front),
       ],
     );
   }

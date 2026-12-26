@@ -931,39 +931,43 @@ class PremiumQuote {
 
   int get trialDays => now == null ? 0 : trial?.daysFor(interval) ?? 0;
 
-  /// Stands over the price during a trial offer.
-  String? get lead => trialDays == 0 ? null : trial!.lead(interval);
-
   /// The button's words for [plan], such as "Annual".
   String action(String plan) =>
-      trialDays == 0
-          ? 'Get $plan for $price'
-          : trial!.action(interval, plan: plan);
+      trialDays == 0 ? 'Get $plan for $price' : trial!.action(interval);
 
   double get charge =>
       discounted ? SitePremiumPrices.holidayPrice(regular) : regular;
   String get price => money(charge);
-  String? get was => discounted ? money(regular) : null;
+  // The button and checkout always use the full charge. Only the comparison
+  // above a trial button expresses both plans in monthly terms.
+  String _display(double amount) =>
+      money(trialDays > 0 && interval == 'year' ? amount / 12 : amount);
+  String get displayPrice => _display(charge);
+  String? get was => discounted ? _display(regular) : null;
 
   String get _period => interval == 'year' ? 'year' : 'month';
 
-  /// "first year · $6.08 a month"
-  String get unit => switch (interval) {
-    'lifetime' => 'once · no renewal',
-    'year' =>
-      '${discounted ? 'first year' : 'a year'} · ${money(charge / 12)} a month',
-    _ => discounted ? 'first month' : 'a month',
-  };
+  /// Keep the discount condition next to the price, above the code field.
+  String get unit {
+    if (interval == 'lifetime') return 'once · no renewal';
+    if (trialDays > 0) {
+      final condition = codeToEnter != null ? ' with code' : '';
+      if (interval == 'year') {
+        return discounted
+            ? '$price for the first year$condition'
+            : 'Billed annually at $price';
+      }
+      return discounted ? 'First month$condition' : 'Billed monthly';
+    }
+    final label = discounted ? 'first $_period' : 'a $_period';
+    return interval == 'year'
+        ? '$label · ${money(charge / 12)} a month'
+        : label;
+  }
 
   String get terms =>
       trialDays > 0
-          ? trial!.terms(
-            interval,
-            first: price,
-            regular: money(regular),
-            now: now!,
-            codeToEnter: discounted ? codeToEnter : null,
-          )
+          ? trial!.terms(interval, regular: money(regular), now: now!)
           : interval == 'lifetime'
           ? 'One payment. Final sale.'
           : discounted
@@ -990,20 +994,6 @@ class PremiumPrice extends StatelessWidget {
     crossAxisAlignment:
         centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
     children: [
-      if (quote.lead case final lead?)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text(
-            lead,
-            textAlign: centered ? TextAlign.center : TextAlign.start,
-            style: TextStyle(
-              color: tone.ink,
-              fontSize: 19,
-              height: 1.3,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
       FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
@@ -1013,7 +1003,7 @@ class PremiumPrice extends StatelessWidget {
           spacing: 10,
           children: [
             Text(
-              quote.price,
+              quote.displayPrice,
               style: TextStyle(
                 color: tone.ink,
                 fontSize: size,
@@ -1022,6 +1012,11 @@ class PremiumPrice extends StatelessWidget {
                 letterSpacing: -size * .03,
               ),
             ),
+            if (quote.trialDays > 0)
+              Text(
+                '/month',
+                style: TextStyle(color: tone.quiet, fontSize: 19, height: 1.1),
+              ),
             if (quote.was case final was?)
               Text(
                 was,
