@@ -154,6 +154,12 @@ export function pageDocument(request, url) {
   if (logical === '/' || logical === '/home') {
     return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
   }
+  // Games is a shareable view of the country ranking. Use its existing
+  // public document for metadata and crawler links. Next has no /games page.
+  if (/^\/chess-players\/country\/[a-z0-9-]+\/games$/.test(logical)) {
+    const source = new URL(logical.slice(0, -'/games'.length), SITE);
+    return { path: logical, source, title, canonical: source.href };
+  }
   const source = new URL(logical, SITE);
   const playerGames = /^\/player\/.+\/games$/.test(logical);
   for (const [key, value] of url.searchParams) {

@@ -4,7 +4,7 @@ The Flutter document in `web/index.html` loads GA4 **G-06TRX0SNEF** once on
 eligible HTTPS visits to chessever.com, including the legacy /webapp/ mount.
 The retired app.chessever.com redirects to chessever.com before Flutter loads.
 The legacy-app.chessever.com and uat.app.chessever.com Workers are behind Cloudflare
-Access. Even after Access sign-in these hosts load no GA tag or event hooks. The separate Next.js website keeps its own tag.
+Access. Even after Access sign-in these hosts load no GA tag or event hooks. The Next.js receipt page keeps its own tag.
 Browser analytics is separate from native Firebase and the Windows relay.
 
 ## Signed-in journeys
@@ -119,6 +119,39 @@ is ready, so failures before that point have no matching server attempt.
 These events follow the existing analytics privacy checks. A browser that
 blocks ads may also block GA4. Use the on-screen message in those cases.
 Use the reward service's verified grants to count unlocks.
+
+## Country rankings to Premium
+
+Use event-scoped dimensions `entry_source` and `federation_code`, alongside
+`page_name`, `source_page` and `device_layout`. Filter to
+`entry_source = country_rankings`. The federation is the public FIDE code
+of the ranking being read. It comes from the release's federation directory.
+An unknown code is omitted. The visitor's saved country is never sent.
+
+| Step | What to count |
+| --- | --- |
+| Arrived | Unique visitors with a `page_view` for `country` or `country_news`. |
+| Chose Games | `tab_select` from the rankings, followed by a `page_view` for `country_games`. Count the view once. Separate visitors who land directly on Games. |
+| Selected a game | `game_select` on the card or via the keyboard. A resumed selection emits no second event. |
+| Saw the offer | `paywall_view` when the Premium offer appears. Members can open the board directly. |
+| Started checkout | `begin_checkout` when a checkout URL is ready for the handoff. |
+| Paid | The existing `purchase` on `/thank-you` after server confirmation. Deduplicate by `transaction_id`. Exclude trials and sandbox receipts. |
+
+The first five steps use the Flutter stream (`G-06TRX0SNEF`). The receipt
+uses `G-G6VZDPV2BS`. Register the source and federation dimensions for
+both streams' reporting properties. The receipt change in
+`chessever-web-frontend` adds those fields to an existing event only on a
+matching same-tab checkout. A short-lived local checkout digest and buyer
+check prevent a later, unrelated payment from inheriting the source.
+No game, checkout or account identifier is added to the event.
+Blocked storage, missing session information, another tab or a later trial
+conversion can leave revenue unattributed.
+
+Use compatible date ranges and compare attributed transactions with
+eligible visitors by federation. The streams have separate cookies. Avoid
+joining on browser session or counting a return to the game as payment.
+For new subscribers, use verified first payments from authorized billing
+reporting. A controlled rollout would be needed to estimate incremental lift.
 
 ## Boot timings
 

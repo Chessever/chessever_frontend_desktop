@@ -46,7 +46,7 @@ class WebPremiumPaywall extends StatelessWidget {
 
   final PaywallScene scene;
 
-  /// ISO code of the country a [PaywallSubject.flag] shows.
+  /// ISO or FIDE code of the country a [PaywallSubject.flag] shows.
   final String? country;
 
   /// The reader's favorites, for a [PaywallSubject.lineup].

@@ -160,6 +160,21 @@ const Set<DesktopAction> desktopSourceReachingActions = {
   DesktopAction.acquireSource,
 };
 
+/// The clicked country ranking game. Only the federation goes to analytics.
+/// The game id lets a browser return to this action after a full-page sign-in
+/// or checkout. Neither field grants access.
+typedef RankingGameTarget = ({String federation, String gameId});
+
+RankingGameTarget? rankingGameTarget(Object? federation, Object? gameId) {
+  if (federation is! String ||
+      !RegExp(r'^[A-Z]{3}$').hasMatch(federation) ||
+      gameId is! String ||
+      !RegExp(r'^[A-Za-z0-9_-]{1,96}$').hasMatch(gameId)) {
+    return null;
+  }
+  return (federation: federation, gameId: gameId);
+}
+
 /// Everything an access decision needs to know about one request.
 ///
 /// Immutable, value-equal and JSON round-trippable: it crosses the detached
@@ -178,6 +193,7 @@ class DesktopAccessContext {
     required this.feature,
     required this.action,
     required this.origin,
+    this.rankingGame,
     this.ownedDocument = false,
     this.retainedSaveId,
     this.contentDate,
@@ -196,6 +212,7 @@ class DesktopAccessContext {
   final DesktopFeature feature;
   final DesktopAction action;
   final DesktopDiscoveryOrigin origin;
+  final RankingGameTarget? rankingGame;
 
   /// The user owns the document this request acts on (a personal PGN, a
   /// cloud row they saved, a copy they made).
@@ -313,6 +330,7 @@ class DesktopAccessContext {
     DesktopFeature? feature,
     DesktopAction? action,
     DesktopDiscoveryOrigin? origin,
+    RankingGameTarget? rankingGame,
     bool? ownedDocument,
     String? retainedSaveId,
     bool clearRetainedSaveId = false,
@@ -331,6 +349,7 @@ class DesktopAccessContext {
       feature: feature ?? this.feature,
       action: action ?? this.action,
       origin: origin ?? this.origin,
+      rankingGame: rankingGame ?? this.rankingGame,
       ownedDocument: ownedDocument ?? this.ownedDocument,
       retainedSaveId:
           clearRetainedSaveId ? null : retainedSaveId ?? this.retainedSaveId,
@@ -351,6 +370,10 @@ class DesktopAccessContext {
     'feature': feature.name,
     'action': action.name,
     'origin': origin.name,
+    if (rankingGame case final game?) ...{
+      'rankingFederation': game.federation,
+      'rankingGameId': game.gameId,
+    },
     'ownedDocument': ownedDocument,
     'retainedSaveId': retainedSaveId,
     'contentDate': contentDate?.toIso8601String(),
@@ -388,6 +411,10 @@ class DesktopAccessContext {
         DesktopDiscoveryOrigin.values,
         json['origin'],
         DesktopDiscoveryOrigin.gamebase,
+      ),
+      rankingGame: rankingGameTarget(
+        json['rankingFederation'],
+        json['rankingGameId'],
       ),
       ownedDocument: json['ownedDocument'] == true,
       retainedSaveId: json['retainedSaveId'] as String?,
@@ -441,6 +468,7 @@ class DesktopAccessContext {
           other.feature == feature &&
           other.action == action &&
           other.origin == origin &&
+          other.rankingGame == rankingGame &&
           other.ownedDocument == ownedDocument &&
           other.retainedSaveId == retainedSaveId &&
           other.contentDate == contentDate &&
@@ -458,6 +486,7 @@ class DesktopAccessContext {
     feature,
     action,
     origin,
+    rankingGame,
     ownedDocument,
     retainedSaveId,
     contentDate,

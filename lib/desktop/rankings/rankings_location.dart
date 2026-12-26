@@ -10,6 +10,7 @@ enum RankingsPage {
   federations,
   country,
   countryNews,
+  countryGames,
   timeMachine,
   game,
   memorial;
@@ -260,6 +261,10 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
       slug: slug.toLowerCase(),
       newsPage: _parseNewsPage(uri.queryParameters['page']),
     ),
+    ['chess-players', 'country', final slug, 'games'] => rankingsLocation(
+      RankingsPage.countryGames,
+      slug: slug.toLowerCase(),
+    ),
     ['chess-players', 'country', final slug] => rankingsLocation(
       RankingsPage.country,
       slug: slug.toLowerCase(),
@@ -286,13 +291,15 @@ Uri rankingsUri(RankingsLocation location) {
     RankingsPage.players => ['', 'chess-players'],
     RankingsPage.category => ['', 'chess-players', location.slug!],
     RankingsPage.federations => ['', 'chess-players', 'countries'],
-    RankingsPage.country => ['', 'chess-players', 'country', location.slug!],
-    RankingsPage.countryNews => [
+    RankingsPage.country ||
+    RankingsPage.countryNews ||
+    RankingsPage.countryGames => [
       '',
       'chess-players',
       'country',
       location.slug!,
-      'news',
+      if (location.page == RankingsPage.countryNews) 'news',
+      if (location.page == RankingsPage.countryGames) 'games',
     ],
   };
   final query = {

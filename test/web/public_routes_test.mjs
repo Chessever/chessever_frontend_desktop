@@ -233,6 +233,7 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
     '/events/chesscom/editions/titled-tuesday-2026-12-01',
     '/events/chesscom/players/hikaru-nakamura', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
+    '/chess-players/country/uzbekistan/games',
     '/player/magnus-carlsen/1503014/overview', '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
     '/news/partners/rookreview/456/story-title',
     '/watch/group/club-open/youtube-sample-id', '/watch/tour/event-123/twitch-channel',
@@ -310,6 +311,7 @@ test('old mounts and trailing slashes redirect within the apex origin', async ()
     ['/webapp/watch/about?ref=old', '/watch/about?ref=old'],
     ['/webapp//elsewhere.example', '/elsewhere.example'],
     ['/watch/about/?ref=old', '/watch/about?ref=old'],
+    ['/chess-players/country/wales/games/', '/chess-players/country/wales/games'],
     ['/collections', '/app/collections'],
     ['/miniatures', '/app/miniatures'],
   ]) {

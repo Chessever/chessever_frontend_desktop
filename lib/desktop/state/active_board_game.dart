@@ -401,9 +401,15 @@ class BoardTabGameArgs {
         continuations.any(
           (c) => c?.kind == BoardTabGamesContinuationKind.countrymen,
         )) {
-      return source(
-        DesktopFeature.countrymen,
-        DesktopDiscoveryOrigin.countrymen,
+      return DesktopAccessContext(
+        feature: DesktopFeature.countrymen,
+        action: DesktopAction.openContent,
+        origin: DesktopDiscoveryOrigin.countrymen,
+        rankingGame:
+            routeGamesContinuation?.kind ==
+                    BoardTabGamesContinuationKind.countrymen
+                ? rankingGameTarget(routeGamesContinuation?.argument, gameId)
+                : null,
       );
     }
     if (viewSource == ChessboardView.playerProfile ||
@@ -679,9 +685,11 @@ class BoardTabGamesContinuation {
     : kind = BoardTabGamesContinuationKind.favorites,
       argument = null;
 
-  const BoardTabGamesContinuation.countrymen()
+  /// A ranking page keeps the board on its exact FIDE federation. The
+  /// ordinary Countrymen pane follows the viewer's effective selection.
+  const BoardTabGamesContinuation.countrymen([String? federation])
     : kind = BoardTabGamesContinuationKind.countrymen,
-      argument = null;
+      argument = federation;
 
   const BoardTabGamesContinuation.playerProfile(Object playerKey)
     : kind = BoardTabGamesContinuationKind.playerProfile,
@@ -709,7 +717,8 @@ class BoardTabGamesContinuation {
   String get signature => switch (kind) {
     BoardTabGamesContinuationKind.smartGames => 'smartGames:$argument',
     BoardTabGamesContinuationKind.favorites => 'favorites',
-    BoardTabGamesContinuationKind.countrymen => 'countrymen',
+    BoardTabGamesContinuationKind.countrymen =>
+      argument == null ? 'countrymen' : 'countrymen:$argument',
     BoardTabGamesContinuationKind.playerProfile => 'playerProfile:$argument',
     BoardTabGamesContinuationKind.twicDatabase => 'twicDatabase',
     BoardTabGamesContinuationKind.localPgn => 'localPgn:$argument',

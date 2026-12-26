@@ -8,7 +8,8 @@ import test from 'node:test';
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const blocks = [...html.matchAll(/<script id="chessever-web-analytics">([\s\S]*?)<\/script>/g)];
 assert.equal(blocks.length, 1);
-const source = blocks[0][1];
+const source = blocks[0][1].replace('{/* ranking-federation-codes */}',
+  JSON.stringify({uzbekistan: 'UZB', scotland: 'SCO', wales: 'WLS'}));
 const id = 'G-06TRX0SNEF';
 const page = {
   page_location: 'https://chessever.com/',
@@ -548,6 +549,42 @@ test('campaign tags and other harmless address parts are dropped, the visit is c
     assert.equal(b.scripts[0].referrerPolicy, 'no-referrer');
     assert.doesNotMatch(JSON.stringify([b.commands(), b.scripts]), /PRIVATE|utm|clid|tour=|B90/, part);
   }
+});
+
+test('country views, selections and checkout use only public FIDE codes, with no receipt inferred', () => {
+  const b = boot('https://chessever.com/chess-players/country/uzbekistan');
+  const send = b.window.chesseverWebEvent;
+  send('page_view', 'sync');
+  send('tab_select', 'countryRankings', 'UZB');
+  b.location.pathname += '/games';
+  send('page_view', 'navigate');
+  send('page_view', 'navigate');
+  for (const event of ['game_select', 'paywall_view', 'begin_checkout', 'purchase']) {
+    send(event, 'countryRankings', 'UZB');
+  }
+  assert.deepEqual(views(b), ['country', 'country_games']);
+  assert.deepEqual(hits(b).map(hit => hit[1]),
+    ['page_view', 'tab_select', 'page_view', 'game_select', 'paywall_view', 'begin_checkout']);
+  for (const [, , fields] of hits(b)) {
+    assert.equal(fields.entry_source, 'country_rankings');
+    assert.equal(fields.federation_code, 'UZB');
+  }
+  assert.equal(hits(b)[2][2].source_page, 'country');
+  for (const [slug, code] of [['scotland', 'SCO'], ['wales', 'WLS'], ['PRIVATE', undefined]]) {
+    const arrival = boot('https://chessever.com/chess-players/country/' + slug + '/games');
+    assert.deepEqual(views(arrival), ['country_games']);
+    assert.equal(hits(arrival)[0][2].federation_code, code);
+  }
+  for (const bad of ['PRIVATE', 'ZZZ', {code: 'SCO'}, ['SCO']]) {
+    send('game_select', 'countryRankings', bad);
+    assert.equal(hits(b).at(-1)[2].federation_code, undefined);
+  }
+  send('paywall_view', 'premium', 'UZB');
+  assert.equal(hits(b).at(-1)[2].entry_source, undefined);
+  const count = hits(b).length;
+  b.navigator.doNotTrack = '1';
+  send('begin_checkout', 'countryRankings', 'UZB');
+  assert.equal(hits(b).length, count);
 });
 
 test('only fixed Dart event and placement labels and responsive context reach GA', () => {

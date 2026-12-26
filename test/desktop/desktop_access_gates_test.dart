@@ -123,6 +123,54 @@ void main() {
   });
 
   group('provenance', () {
+    test(
+      'ranked country opens keep the Countrymen gate across web account states',
+      () {
+        for (final code in [
+          'UZB',
+          'IND',
+          'AZE',
+          'MGL',
+          'PHI',
+          'ENG',
+          'SCO',
+          'WLS',
+          'SMR',
+        ]) {
+          final args = _args(
+            viewSource: ChessboardView.countryman,
+            routeGamesContinuation: BoardTabGamesContinuation.countrymen(code),
+          );
+          final context = args.admissionContext;
+          expect(context.rankingGame, (gameId: 'game-1', federation: code));
+          expect(DesktopAccessContext.fromJson(context.toJson()), context);
+          expect(context.origin, DesktopDiscoveryOrigin.countrymen);
+          DesktopAccessDecision decide(
+            DesktopEntitlementSnapshot who,
+            SubscriptionState plan,
+          ) => evaluateDesktopAccess(
+            context: context,
+            entitlement: who,
+            subscription: plan,
+            isWebApp: true,
+          );
+          const account = DesktopEntitlementSnapshot(accountId: 'member');
+          for (final who in [DesktopEntitlementSnapshot.guest, account]) {
+            final locked = decide(who, _free);
+            expect(locked.reason, DesktopAccessReason.premiumPaidSource);
+            expect(locked.outcome, DesktopAccess.premiumRequired);
+          }
+          expect(decide(account, _premium).isAllowed, isTrue);
+        }
+        expect(
+          _args(
+            viewSource: ChessboardView.countryman,
+          ).admissionContext.rankingGame,
+          isNull,
+        );
+      },
+    );
+
     test('the same game is free via broadcast and gated via Countrymen', () {
       final broadcast = _args();
       final countrymen = _args(

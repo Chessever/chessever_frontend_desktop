@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
@@ -235,6 +236,7 @@ Future<bool> openSitePremiumCheckout({
   required DateTime now,
   required bool Function() stillHere,
   int trialDays = 0,
+  RankingGameTarget? rankingGame,
 }) async {
   final attribution = readPremiumAttribution();
   final Uri url;
@@ -270,8 +272,16 @@ Future<bool> openSitePremiumCheckout({
   }
   // Cancel and browser Back can restore the selected plan, never an action.
   rememberPendingPremiumPlan(interval);
-  rememberPremiumCheckout(interval);
-  WebEvent.beginCheckout.track(WebPlacement.premium);
+  rememberPremiumCheckout(
+    interval,
+    rankingGame: rankingGame,
+    account: account,
+    checkout: url,
+  );
+  WebEvent.beginCheckout.track(
+    rankingGame == null ? WebPlacement.premium : WebPlacement.countryRankings,
+    federation: rankingGame?.federation,
+  );
   if (!await checkout.open(url)) throw PremiumCheckoutProblem.unavailable;
   return true;
 }
