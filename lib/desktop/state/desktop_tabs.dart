@@ -172,7 +172,7 @@ extension TabKindLabel on TabKind {
       case TabKind.referrals:
         return 'Referral';
       case TabKind.points:
-        return 'Gamification points';
+        return 'ChessEver points';
       case TabKind.userProfile:
         return 'My profile';
       case TabKind.boardSettings:

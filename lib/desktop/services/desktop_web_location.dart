@@ -288,7 +288,16 @@ String _locationOf(Ref ref, DesktopTab tab) {
       final selection = ref.watch(
         eventDirectoryByTabProvider.select((values) => values[tab.id]),
       );
-      return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
+      final globe = ref.watch(
+        eventGlobeByTabProvider.select((values) => values[tab.id] ?? false),
+      );
+      final address = eventDirectoryUri(selection ?? defaultEventDirectory);
+      return (globe
+              ? address.replace(
+                queryParameters: {...address.queryParameters, 'view': 'globe'},
+              )
+              : address)
+          .toString();
     case TabKind.eventDetail:
       final opening = ref.watch(
         eventPreviewByTabProvider.select((values) => values[tab.id]?.opening),
@@ -518,6 +527,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           : null;
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
+  final eventGlobes = container.read(eventGlobeByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
   final newsKey = container.read(desktopNewsSelectedArticleIdProvider);
   final newsArrival = container.read(desktopNewsArrivalLinkProvider);
@@ -642,6 +652,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     }
     restore(tournamentByTabIdProvider, events);
     restore(eventDirectoryByTabProvider, directorySelections);
+    restore(eventGlobeByTabProvider, eventGlobes);
     restore(eventLocationByTabProvider, eventLocations);
     restore(eventPreviewByTabProvider, eventPreviews);
     restore(databaseGameSearchByTabIdProvider, databaseSearches);

@@ -1,0 +1,61 @@
+series	name	group	year	start	end	profile_name	fide_id	federation	title	score	level	event	photo
+ownkazchess	KazChess Masters		2025	2025-11-21	2025-11-29	Sarana, Alexey	24133795	SRB	GM	6.5/9		kazchess_masters	fide
+ownkazchess	KazChess Masters		2026	2026-03-21	2026-03-29	Pranav, V	25060783	IND	GM	7.5/9		kazchess_masters_2026	fide
+ownkazchess	KazChess Masters		2026	2026-06-30	2026-07-08	Sarana, Alexey	24133795	SRB	GM	6/9	Donchenko, Alexander	chessbase-2026-07-08	fide
+ownkazchess	KazChess Masters		2026	2026-10-26	2026-11-03	Lazavik, Denis	13515110	BLR	GM	6.5/9		kazchess_masters_almaty_2026	fide
+ownmaplewood	Maplewood Invitational		2022	2022-11-14	2022-11-19	Liang, Jason	30940303	USA	GM	7/9		2022_maplewood_invitational	fide
+ownmaplewood	Maplewood Invitational		2024	2024-07-20	2024-07-25	Van Foreest, Jorden	1039784	NED	GM	8/9		maplewood_invitational_2024	fide
+ownsalamanca	Festival Salamanca		2024	2024-05-22	2024-05-25	Ponomariov, Ruslan	14103320	UKR	GM	5.5/7		vii_festival_salamanca_cuna_del_ajedrez_moderno	fide
+ownsalamanca	Festival Salamanca		2026	2026-11-11	2026-11-14	Vallejo Pons, Francisco	2205530	ESP	GM	8.5/10		ix_festival_salamanca_cuna_del_ajedrez_moderno_2026	fide
+owncharlottefall	Charlotte Fall Norm Invitational	GM A	2025	2025-11-21	2025-11-25	Ringoir, Tanguy	208027	BEL	GM	6.5/9		2025_charlotte_fall_norm_invitational	fide
+owncharlottefall	Charlotte Fall Norm Invitational	GM A	2026	2026-11-20	2026-11-24	Bortnyk, Olexandr	14120828	UKR	GM	7.5/9		gb_gmcq8YVz	fide
+ownlanucia	Magistral La Nucía		2025	2025-10-18	2025-10-24	Albornoz Cabrera, Carlos Daniel	3518736	CUB	GM	6.5/9		magistral_internacional_la_nucia	fide
+ownlanucia	Magistral La Nucía		2026	2026-10-06	2026-10-12	Martinez Duany, Lelys Stanley	3504727	CUB	GM	6/9	Macias Pino, Diego	ii_magistral_internacional_la_nuc_a	fide
+ownlankaran	Lankaran Open	Group A	2025	2025-07-07	2025-07-13	Ahmad, Khagan	13431552	AZE	IM	7/9		lankaran_open	none
+ownlankaran	Lankaran Open	Group A	2026	2026-06-28	2026-07-04	Sjugirov, Sanan	4189302	HUN	GM	7/9	Mayank Chakraborty	lankaran_open_2026	fide
+owncharbel	Saint Charbel Chess Cup	Main group	2024	2024-10-07	2024-10-13	Asadli, Vugar	13405764	AZE	GM	7/9		saint_charbel_chess_cup_ii	fide
+owncharbel	Saint Charbel Chess Cup	Main group	2026	2026-09-02	2026-09-09	Dubnevych, Maksym	14184001	UKR	FM	6.5/9		saint_charbel_chess_cup_iv	none
+ownnato	NATO Chess Championship		2024	2024-10-21	2024-10-25	Alexakis, Dimitris	4277023	GRE	GM	6.5/7		34th_nato_chess_championship	none
+ownnato	NATO Chess Championship		2026	2026-10-12	2026-10-16	Sanal, Vahap	6300545	TUR	GM	7/7		36th_nato_chess_championship_2026	fide
+ownswissyoung	Swiss Young Masters		2023	2023-04-07	2023-04-15	Laurent-Paoli, Pierre	26017962	FRA	GM	7.5/9		swiss_young_masters_2023	fide
+ownswissyoung	Swiss Young Masters		2025	2025-04-18	2025-04-26	Vlachos, Anatole	26093189	GRE	GM	8/9		swiss_young_masters_2025	none
+ownswissyoung	Swiss Young Masters		2026	2026-03-31	2026-04-08	Roebers, Eline	1058401	NED	IM	6.5/9	Lamaze, Simon	swiss_young_masters_2026	fide
+ownwoodgreen	Wood Green Invitational		2023	2023-07-14	2023-07-18	Ghasi, Ameet K	409200	ENG	GM	7/9		wood_green_invitational_2023	none
+ownwoodgreen	Wood Green Invitational		2025	2025-03-05	2025-03-09	Alexakis, Dimitris	4277023	GRE	GM	7.5/9		wood_green_invitational_2025	none
+ownmargaryan	Andranik Margaryan Memorial		2022	2022-01-09	2022-01-17	Lobanov, Sergei	24183750	FID	GM	7/9		andranik_margaryan_memorial	fide
+ownmargaryan	Andranik Margaryan Memorial		2025	2025-01-08	2025-01-16	Nozdrachev, Vladislav	24113441	RUS	IM	7/9		andranik_margaryan_15th_memorial	fide
+ownmargaryan	Andranik Margaryan Memorial		2026	2026-01-09	2026-01-16	Aaryan Varshney	45048975	IND	GM	7/9		16th_andranik_margaryan_memorial	none
+ownsixdays	SixDays Budapest	GM group	2023	2023-11-27	2023-12-02	Mayank Chakraborty	25659766	IND	GM	6.5/9		sixdays_budapest_november_2023	fide
+ownsixdays	SixDays Budapest	GM group	2024	2024-03-30	2024-04-04	Mayank Chakraborty	25659766	IND	GM	6.5/9		sixdays_budapest_march_2024	fide
+ownsixdays	SixDays Budapest	GM group	2026	2026-01-25	2026-01-30	Sargsyan, Anna M.	13308130	USA	IM	5.5/9		sixdays_budapest_january_2026	fide
+ownsixdays	SixDays Budapest	GM group	2026	2026-02-01	2026-02-06	Aradhya, Garg	25006746	IND	IM	6/9		sixdays_budapest_february_2026	none
+ownsixdays	SixDays Budapest	GM group	2026	2026-03-19	2026-03-24	Aveskulov, Valeriy	14109743	UKR	GM	7.5/9		sixdays_budapest_march_2026	fide
+ownsixdays	SixDays Budapest	GM group	2026	2026-05-14	2026-05-19	Grieve, Harry	426520	ENG	GM	7/9		sixdays_budapest_2026_may	none
+ownsixdays	SixDays Budapest	GM group	2026	2026-07-27	2026-08-01	Tsaruk, Maksim	13511173	FID	GM	6.5/9		sixdays_budapest_2026_july	none
+ownoneweek	Budapest One Week	GM group	2026	2026-01-19	2026-01-24	Siddharth, Jagadeesh	5818320	SGP	GM	6.5/9	Shahil Dey	budapest_one_week_january_2026	fide
+ownoneweek	Budapest One Week	GM group	2026	2026-08-08	2026-08-14	Tsaruk, Maksim	13511173	FID	GM	5.5/9	Aadik Theophane Lenin; Aczel, Gergely	budapest_one_week_august_2026	none
+ownoneweek	Budapest One Week	GM group	2026	2026-10-12	2026-10-17	Aveskulov, Valeriy	14109743	UKR	GM	6.5/9		budapest_one_week_october_2026	fide
+owngambit	Gambit Closed Tournament		2025	2025-09-19	2025-09-24	Haring, Filip	14933080	SVK	GM	7/9		3rd_gambit_closed_tournament	none
+owngambit	Gambit Closed Tournament		2026	2026-03-07	2026-03-12	Prokofiev, Valentyn	14160161	UKR	IM	6.5/9		4th_gambit_closed_tournament	none
+owngambit	Gambit Closed Tournament		2026	2026-05-31	2026-06-05	Raczek, Krzysztof	21005303	POL	IM	6/9	Prokofiev, Valentyn; Sowinski, Pawel	5th_gambit_closed_tournament	none
+owngambit	Gambit Closed Tournament		2026	2026-09-26	2026-10-01	Ajay Santhosh Parvathareddy	25998676	IND	IM	6.5/9	Prokofiev, Valentyn	6th_gambit_closed_tournament	none
+owntoronto	Toronto Open		2025	2025-08-30	2025-09-01	Atanasov, Anthony	2623897	CAN	GM	6/6		2025_toronto_open	fide
+owntoronto	Toronto Open		2026	2026-09-05	2026-09-07	Preotu, Razvan	2613280	CAN	GM	5.5/6		2026_toronto_open	fide
+ownwieneradvent	Wiener Advent Open		2022	2022-12-05	2022-12-11	Pastar, Slaven	14402718	BIH	IM	6.5/7		2022_wiener_advent_open	fide
+ownwieneradvent	Wiener Advent Open		2023	2023-12-11	2023-12-17	Stanec, Nikolaus	1601776	AUT	GM	6.5/7		wiener_advent_open_2023	fide
+ownpuebla	Encuentro Nacional de Ajedrez Puebla	Expertos	2025	2025-02-08	2025-02-09	Cori Quispe, Kevin Joel	3814017	MEX	GM	5.5/6		2do_encuentro_nacional_de_ajedrez_puebla_2025	fide
+ownpuebla	Encuentro Nacional de Ajedrez Puebla	Expertos	2026	2026-02-21	2026-02-22	Cori Quispe, Kevin Joel	3814017	MEX	GM	5.5/6		3er_encuentro_nacional_de_ajedrez_puebla_2026	fide
+owncampello	Torneo Internacional El Campello		2025	2025-08-18	2025-08-20	Sanchez, Sebastian Felipe	4403304	COL	IM	5.5/6		ii_torneo_internacional_el_campello	fide
+owncampello	Torneo Internacional El Campello		2026	2026-08-17	2026-08-19	Sanchez, Sebastian Felipe	4403304	COL	IM	5.5/6		iii_torneo_internacional_el_campello	fide
+ownaustralasian	Australasian Masters		2024	2024-12-14	2024-12-22	Morris, James	3205800	AUS	IM	8/9		2024_australasian_masters	fide
+ownaustralasian	Australasian Masters		2026	2026-12-12	2026-12-20	Tan, Jun Ying	5710413	MAS	IM	7.5/9		australasian_masters_2026	none
+owntrusts	Trusts Open		2024	2024-05-31	2024-06-03	Ang, Alphaeus Wei Ern	4303636	NZL	FM	5.5/6		46th_trusts_open_2024	none
+owntrusts	Trusts Open		2025	2025-05-30	2025-06-02	Ang, Alphaeus Wei Ern	4303636	NZL	FM	6/6		47th_trusts_open_2025	none
+owntrusts	Trusts Open		2026	2026-05-29	2026-06-01	Mao, Daqi	4311370	NZL	FM	5/6		trusts_open_2026	none
+ownmenchik	Menchik Memorial		2024	2024-03-22	2024-03-26	Hunt, Harriet V	403512	ENG	IM	7/9		8th_menchik_memorial	fide
+ownmenchik	Menchik Memorial		2025	2025-03-20	2025-03-24	Navrotescu, Andreea	675946	FRA	WGM	6.5/9		10th_menchik_memorial	none
+ownmenchik	Menchik Memorial		2026	2026-08-24	2026-08-30	Kulon, Klaudia	1131044	POL	IM	7.5/9		11th_menchik_memorial_2026	fide
+ownmedflower	Mediterranean Flower WGM		2022	2022-03-06	2022-03-12	Zimina, Olga	4132190	ITA	IM	6.5/8		22nd_mediterranean_flower_wgm_2022	fide
+ownmedflower	Mediterranean Flower WGM		2023	2023-03-05	2023-03-11	Doluhanova, Evgeniya	14112035	UKR	WGM	6.5/9		23rd_mediterranean_flower_wgm_2023	fide
+ownbotswana	Botswana Metropolitan Championship		2024	2024-04-18	2024-04-21	Oatlhotse, Providence	11300507	BOT	IM	8/9		botswana_metropolitan_championship_2024_finals	fide
+ownbotswana	Botswana Metropolitan Championship		2025	2025-05-08	2025-05-11	Oatlhotse, Providence	11300507	BOT	IM	8/9		botswana_metropolitan_championship_2025_finals	fide

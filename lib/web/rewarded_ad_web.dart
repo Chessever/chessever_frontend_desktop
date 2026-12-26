@@ -13,9 +13,16 @@ Future<String> watchWebReward(
   void Function() grant, {
   required Future<String> Function(String unit) prepare,
 }) async {
-  final module = _RewardModule(
-    await importModule('/rewarded_web.js?ssv=4'.toJS).toDart,
-  );
+  final _RewardModule module;
+  try {
+    module = _RewardModule(
+      await importModule(
+        '/rewarded_web.js?ssv=6'.toJS,
+      ).toDart.timeout(const Duration(seconds: 7)),
+    );
+  } catch (_) {
+    return 'module_failed';
+  }
   final callback =
       ((JSString unit) => prepare(unit.toDart).then((id) => id.toJS).toJS).toJS;
   return (await module

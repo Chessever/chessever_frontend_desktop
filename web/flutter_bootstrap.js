@@ -15,10 +15,8 @@ try {
 // and Safari to the JavaScript build, which cannot run this app (dartchess
 // needs 64-bit integers). Allow capable versions of both to try Wasm.
 //
-// The JavaScript build is dropped from the candidates: all it could do is
-// draw the unsupported-browser notice (lib/web/web_unsupported_browser.dart),
-// and reaching that cost ~9 MB (main.dart.js plus canvaskit.wasm). A browser
-// the Wasm build cannot run now gets the same notice as plain HTML.
+// Flutter also emits a JavaScript stub. Exclude it so unsupported browsers
+// reach the HTML notice below without loading the Flutter engine.
 _flutter.buildConfig.builds = _flutter.buildConfig.builds.filter(
   function (build) { return build.compileTarget === "dart2wasm"; },
 );

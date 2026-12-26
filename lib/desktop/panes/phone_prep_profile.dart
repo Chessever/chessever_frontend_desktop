@@ -119,6 +119,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
 
   void _showSection(PlayerProfileSection section) {
     if (section == _section) return;
+    DirectScreenScope.leave(context, ref);
     setState(() {
       _visited.add(section);
       _section = section;
@@ -587,7 +588,8 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     final access = ref.watch(
       desktopAccessDecisionProvider(webPrepContentAccess),
     );
-    final locked = !access.isAllowed;
+    final locked =
+        !access.isAllowed && !_previewPrep(context, ref);
     final showRoot = !_tree && !_sources;
     // Access is resolved before the shared profile can watch a games provider.
     return Stack(

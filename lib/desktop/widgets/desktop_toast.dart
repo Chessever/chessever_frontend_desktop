@@ -72,3 +72,16 @@ void showDesktopToast(
     }
   }
 }
+
+/// What a reader is told about a link the store edition has no page for.
+const kStoreEditionNoPage = 'This page isn’t available in the app.';
+
+void showStoreEditionNoPage(BuildContext context) => showDesktopToast(
+  context,
+  kStoreEditionNoPage,
+  icon: Icon(
+    Icons.info_outline_rounded,
+    color: context.chessColors.secondary,
+    size: 18,
+  ),
+);

@@ -28,6 +28,7 @@ class DesktopSelectorSegment extends StatefulWidget {
     this.tooltip,
     this.semanticLabel,
     this.maxLabelWidth = 200,
+    this.outlined = true,
   });
 
   final String label;
@@ -41,6 +42,10 @@ class DesktopSelectorSegment extends StatefulWidget {
   /// What a screen reader hears; defaults to [tooltip], then [label].
   final String? semanticLabel;
   final double maxLabelWidth;
+
+  /// False draws no border at rest or when selected, only a fill, for a
+  /// quiet choice beside other controls. Keyboard focus is still outlined.
+  final bool outlined;
 
   @override
   State<DesktopSelectorSegment> createState() => _DesktopSelectorSegmentState();
@@ -158,7 +163,9 @@ class _DesktopSelectorSegmentState extends State<DesktopSelectorSegment> {
           color:
               _focused
                   ? focusBorder
-                  : Color.lerp(restingBorder, selectedBorder, selected)!,
+                  : widget.outlined
+                  ? Color.lerp(restingBorder, selectedBorder, selected)!
+                  : Colors.transparent,
         ),
       ),
       child: Row(

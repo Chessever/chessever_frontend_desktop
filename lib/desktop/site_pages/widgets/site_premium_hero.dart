@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/site_pages/widgets/gift_scene.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
@@ -735,11 +737,14 @@ class SitePremiumUnlocks extends StatelessWidget {
           ],
           SizedBox(height: width >= 640 ? 26 : 18),
           PremiumChecks(
-            const [
-              'No ads',
+            [
+              // The store edition has none to remove.
+              if (kIsWeb || !isMacAppStore) 'No ads',
               'PGN import and export',
               'Build opening trees',
-              'One plan for iOS, Android, desktop and web',
+              !kIsWeb && isMacAppStore
+                  ? 'One plan for all your devices'
+                  : 'One plan for iOS, Android, desktop and web',
             ],
             tone: tone,
             size: width >= 640 ? 16 : 15,

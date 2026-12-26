@@ -10,6 +10,7 @@ class _PhoneRepertoire extends ConsumerStatefulWidget {
     required this.selected,
     required this.subscribed,
     required this.unionOpen,
+    required this.notation,
     required this.onSelect,
     required this.onRemove,
     required this.onRemoveMany,
@@ -21,6 +22,7 @@ class _PhoneRepertoire extends ConsumerStatefulWidget {
   final RepertoireEntry? selected;
   final bool subscribed;
   final bool unionOpen;
+  final RepertoireNotation notation;
   final ValueChanged<String?> onSelect;
   final Future<void> Function(RepertoireEntry entry, {bool ask}) onRemove;
   final ValueChanged<List<RepertoireEntry>> onRemoveMany;
@@ -82,7 +84,12 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       if (opening) {
         await addRepertoireOpening(context, ref, onSeeGames: _showSavedGame);
       } else {
-        await addRepertoirePosition(context, ref, onSeeGames: _showSavedGame);
+        await addRepertoirePosition(
+          context,
+          ref,
+          notation: widget.notation,
+          onSeeGames: _showSavedGame,
+        );
       }
     } finally {
       _editing = false;
@@ -315,7 +322,9 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             entry: detail,
             filters: widget.filters,
             open: repertoireEntryGamesOpen(
-              subscribed: ref.watch(repertoireOpeningAccessProvider),
+              subscribed:
+                  DirectScreenScope.watch(context, ref) != null ||
+                  ref.watch(repertoireOpeningAccessProvider),
             ),
             onRemove: () => widget.onRemove(detail, ask: true),
           ),

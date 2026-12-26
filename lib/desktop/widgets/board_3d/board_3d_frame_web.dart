@@ -4,6 +4,8 @@ import 'dart:js_interop';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
+import 'framed_page.dart';
+
 bool get board3DFrameSupported => true;
 
 const board3DCameraPermissionPrompt =
@@ -96,8 +98,10 @@ class Board3DFrame extends StatefulWidget {
     required this.commands,
     required this.onMessage,
     required this.interactive,
+    this.page = FramedPage.board,
   });
 
+  final FramedPage page;
   final String stateMessage;
   final Stream<String> commands;
   final ValueChanged<String> onMessage;
@@ -110,9 +114,9 @@ class Board3DFrame extends StatefulWidget {
 class _Board3DFrameState extends State<Board3DFrame> {
   late final Uri _page = Uri.parse(web.document.baseURI).resolve(
     web.document
-            .querySelector('meta[name="chessever-board-3d-root"]')
+            .querySelector('meta[name="${widget.page.meta}"]')
             ?.getAttribute('content') ??
-        'assets/assets/board_3d/index.html',
+        'assets/assets/${widget.page.folder}/index.html',
   );
   late final JSFunction _listener;
   StreamSubscription<String>? _subscription;
@@ -174,8 +178,11 @@ class _Board3DFrameState extends State<Board3DFrame> {
       final frame = element as web.HTMLIFrameElement;
       _frame = frame;
       frame
-        ..title = 'Chessever 3D board'
-        ..allow = "camera 'self'; microphone 'none'"
+        ..title = widget.page.title
+        ..allow =
+            widget.page == FramedPage.board
+                ? "camera 'self'; microphone 'none'"
+                : ''
         ..src = _page.toString()
         ..addEventListener(
           'load',

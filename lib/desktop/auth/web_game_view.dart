@@ -37,8 +37,12 @@ class WebGameView extends ConsumerWidget {
             ? imported.gameId
             : ref.watch(tournamentGamesProvider.select((s) => s?.activeGameId));
     final visitor = ref.watch(webVisitorProvider);
+    final preview =
+        args != null &&
+        ref.watch(directGamePreviewProvider) ==
+            (tabId: tabId, key: boardAdmissionKey(args));
     return FocusedGameView(
-      gameId: visitor ? id : null,
+      gameId: visitor && !preview ? id : null,
       focused: ref.watch(
         desktopTabsProvider.select((s) => s.activeId == tabId),
       ),

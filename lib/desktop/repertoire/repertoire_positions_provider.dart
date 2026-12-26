@@ -126,10 +126,14 @@ class RepertoirePositionsNotifier
     return PositionSave.saved;
   }
 
-  Future<bool> remove(String id) async {
+  /// Removes the position [id]. [undoesAdd]: the reader took their add back
+  /// ([RepertoireLocalChanges.positionRemoved]).
+  Future<bool> remove(String id, {bool undoesAdd = false}) async {
     final removed = state.where((item) => item.id == id).firstOrNull;
     final saved = await _write(state.where((item) => item.id != id).toList());
-    if (saved && removed != null) _sync.positionRemoved(removed);
+    if (saved && removed != null) {
+      _sync.positionRemoved(removed, undoesAdd: undoesAdd);
+    }
     return saved;
   }
 

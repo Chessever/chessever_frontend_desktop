@@ -438,6 +438,11 @@ bool _playedDuring(GroupBroadcast event, DateTime? day) {
   return !played.isBefore(_utcDay(start)) && !played.isAfter(_utcDay(end));
 }
 
+/// Whether a game of [day] can belong to an event that still runs. No edition
+/// lasts 15 months, so an older game needs no lookup by slug.
+bool _canBeRunning(DateTime? day) =>
+    day != null && DateTime.now().difference(day) < const Duration(days: 460);
+
 DateTime _utcDay(DateTime day) => DateTime.utc(day.year, day.month, day.day);
 
 Future<bool> _resolveDesktopGameIsPast(
@@ -450,7 +455,9 @@ Future<bool> _resolveDesktopGameIsPast(
   // An archive row has an event name for a tour id. Its slug, when it has one,
   // is the broadcast's own.
   final archiveSlug = game.broadcastSlug;
-  if (archiveSlug != null && game.source != GameSource.supabase) {
+  if (archiveSlug != null &&
+      game.source != GameSource.supabase &&
+      _canBeRunning(game.day)) {
     final exact = await lookup.broadcastByTourSlug(archiveSlug);
     if (exact != null && _playedDuring(exact, game.day)) broadcast = exact;
   }

@@ -18,7 +18,10 @@ import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 class PhoneRepertoireLine {
   final _plies = <_Ply>[_Ply(Chess.initial)];
   int _index = 0;
-  Side orientation = Side.white;
+
+  /// The side the reader last turned to the bottom, kept for the next line
+  /// they add: a repertoire is built from one side of the board.
+  static Side orientation = Side.white;
   Position get position => _plies[_index].position;
   Move? get lastMove => _plies[_index].move;
   int get currentPly => _index;
@@ -102,20 +105,21 @@ class _Ply {
   final Move? move;
   final String san;
   late final matches = OpeningLineMatches.atPosition(position);
-  late final validMoves = makeLegalMoves(position);
 }
 
 /// Both Add dialogs use the same legal move map and chessground position.
 class RepertoireLineBoard extends StatelessWidget {
   const RepertoireLineBoard({
     super.key,
-    required this.line,
+    required this.position,
+    required this.lastMove,
     required this.size,
     required this.onMove,
     required this.fixed,
     required this.pieceShiftMethod,
   });
-  final PhoneRepertoireLine line;
+  final Position position;
+  final Move? lastMove;
   final double size;
   final ValueChanged<Move> onMove;
   final bool fixed;
@@ -123,13 +127,12 @@ class RepertoireLineBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final position = line.position;
     if (fixed) {
       return RepertoireBoard(
         size: size,
-        orientation: line.orientation,
+        orientation: PhoneRepertoireLine.orientation,
         fen: position.fen,
-        lastMove: line.lastMove,
+        lastMove: lastMove,
       );
     }
     return ClipRRect(
@@ -137,8 +140,8 @@ class RepertoireLineBoard extends StatelessWidget {
       child: DesktopChessBoard(
         size: size,
         fen: position.fen,
-        orientation: line.orientation,
-        lastMove: line.lastMove,
+        orientation: PhoneRepertoireLine.orientation,
+        lastMove: lastMove,
         pieceShiftMethod: pieceShiftMethod,
         showInlineViewSelector: false,
         playerSide:
@@ -149,8 +152,89 @@ class RepertoireLineBoard extends StatelessWidget {
                 : PlayerSide.black,
         sideToMove: position.turn,
         isCheck: position.isCheck,
-        validMoves: line._plies[line._index].validMoves,
+        validMoves: makeLegalMoves(position),
         onMove: (move, {bool? viaDragAndDrop}) => onMove(move),
+      ),
+    );
+  }
+}
+
+class PhoneRepertoireHeader extends StatelessWidget {
+  const PhoneRepertoireHeader({
+    super.key,
+    required this.title,
+    required this.onFlip,
+  });
+
+  final String title;
+  final VoidCallback onFlip;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          PhoneEventButton(
+            label: 'Back',
+            icon: const Icon(FIcons.chevronLeft),
+            onPress: () => Navigator.of(context).pop(),
+          ),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: RepertoireType.heading(context).copyWith(fontSize: 18),
+            ),
+          ),
+          PhoneEventButton(
+            label: 'Flip board',
+            icon: const Icon(Icons.swap_vert_rounded),
+            onPress: onFlip,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class PhoneRepertoireSaveButton extends StatelessWidget {
+  const PhoneRepertoireSaveButton({
+    super.key,
+    required this.label,
+    required this.onPress,
+  });
+
+  final String label;
+  final VoidCallback? onPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPress != null;
+    return DesktopTappable(
+      onPress: onPress,
+      child: Container(
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color:
+              enabled
+                  ? context.chessColors.foreground
+                  : context.chessColors.panel,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          label,
+          style: RepertoireType.heading(context).copyWith(
+            color:
+                enabled
+                    ? context.chessColors.background
+                    : context.chessColors.secondary,
+          ),
+        ),
       ),
     );
   }
@@ -305,7 +389,6 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = widget.onSave != null;
     return Scaffold(
       backgroundColor: context.chessColors.background,
       body: SafeArea(
@@ -315,40 +398,13 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
             child: LayoutBuilder(
               builder: (context, bounds) {
                 final short = bounds.maxHeight < 280;
-                final header = SizedBox(
-                  height: 48,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      children: [
-                        PhoneEventButton(
-                          label: 'Back',
-                          icon: const Icon(FIcons.chevronLeft),
-                          onPress: () => Navigator.of(context).pop(),
-                        ),
-                        Expanded(
-                          child: Text(
-                            widget.title,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: RepertoireType.heading(
-                              context,
-                            ).copyWith(fontSize: 18),
-                          ),
-                        ),
-                        PhoneEventButton(
-                          label: 'Flip board',
-                          icon: const Icon(Icons.swap_vert_rounded),
-                          onPress:
-                              () => setState(() {
-                                widget.line.orientation =
-                                    widget.line.orientation.opposite;
-                              }),
-                        ),
-                      ],
-                    ),
-                  ),
+                final header = PhoneRepertoireHeader(
+                  title: widget.title,
+                  onFlip:
+                      () => setState(() {
+                        PhoneRepertoireLine.orientation =
+                            PhoneRepertoireLine.orientation.opposite;
+                      }),
                 );
                 final footer = Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -359,29 +415,10 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                         widget.note!,
                         const SizedBox(height: 10),
                       ],
-                      DesktopTappable(
+                      PhoneRepertoireSaveButton(
                         key: ValueKey(widget.saveKey),
+                        label: widget.saveLabel,
                         onPress: widget.onSave,
-                        child: Container(
-                          height: 48,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color:
-                                enabled
-                                    ? context.chessColors.foreground
-                                    : context.chessColors.panel,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            widget.saveLabel,
-                            style: RepertoireType.heading(context).copyWith(
-                              color:
-                                  enabled
-                                      ? context.chessColors.background
-                                      : context.chessColors.secondary,
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ),
@@ -416,7 +453,8 @@ class _PhoneRepertoireEditorState extends State<PhoneRepertoireEditor> {
                                   child: Column(
                                     children: [
                                       RepertoireLineBoard(
-                                        line: widget.line,
+                                        position: widget.line.position,
+                                        lastMove: widget.line.lastMove,
                                         size: size,
                                         fixed: widget.fixed,
                                         pieceShiftMethod:

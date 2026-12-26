@@ -11,8 +11,7 @@ const identities = readFileSync(new URL('../../lib/desktop/rankings/federation_i
 const codes = Object.fromEntries(Array.from(identities.matchAll(/'([a-z0-9-]+)':\s*\(\s*'([A-Z]{3})',/g),
   ([, slug, code]) => [slug, code]));
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-  .find(([, source]) => source.includes('var relayHosts'))[1]
-  .replace('{/* ranking-federation-codes */}', JSON.stringify(codes));
+  .find(([, source]) => source.includes('var relayHosts'))[1];
 const api = '_rankings/api/chess-players/';
 const get = { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } };
 const directory = { federations: [{ code: 'POL', slug: 'poland' }] };
@@ -27,6 +26,7 @@ function boot(path, { streamed = null, base = 'https://chessever.com/', respond,
   const timers = [];
   let now = start;
   const window = {
+    chessEverRankingCodes: codes,
     async fetch(url, init) {
       if (init?.signal?.aborted) throw init.signal.reason;
       calls.push(url);
@@ -221,6 +221,7 @@ test('a slow directory does not block rows or news and unknown slugs make no gue
   for (const [path, expected] of [
     ['poland', ['country/POL', 'country/POL/overview']],
     ['poland/news?page=2', ['country/POL/news?page=2', 'country/POL/overview']],
+    ['poland/games', ['country/POL/overview']],
     ['united-states', ['country/USA', 'country/USA/overview']],
     ['unknown', []],
     ['constructor', []],

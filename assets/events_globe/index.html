@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Events on the globe</title>
+<script>if(matchMedia('(prefers-color-scheme:light)').matches)document.documentElement.dataset.theme='light';if(/[?&]light/.test(location.search))document.documentElement.dataset.theme='light';if(/[?&]dark/.test(location.search))document.documentElement.dataset.theme='dark'</script>
+<style>
+:root{--page:#141416;--ink:#fff;--soft:#b5b1aa;--panel:#262524;--sea:#232325;--live:#f5453a;--soon:#fff;--soon-ink:#18181b;--later:#97948f;--later-ink:#18181b;--gap:#262524;--main:#0fb4e5;--main-ink:#04202a}
+:root[data-theme=light]{--page:#f5f5f7;--ink:#1d1c1a;--soft:#5e5a53;--panel:#fdfcf9;--sea:#eceae4;--live:#c8281e;--soon:#1d1c1a;--soon-ink:#fff;--later:#8a867e;--later-ink:#fff;--gap:#fdfcf9;--main:#00759a;--main-ink:#fff}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:var(--page);color:var(--ink);font:14px/1.3 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+#sky{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline:0}#sky:active{cursor:grabbing}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+#wait{position:fixed;left:50%;top:50%;width:min(62vmin,62vw);aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:var(--sea);animation:breathe 1.2s ease-in-out infinite alternate;pointer-events:none;transition:opacity .35s}.ready #wait{opacity:0;animation:none}@keyframes breathe{from{opacity:.55}to{opacity:.9}}
+#marks{position:fixed;inset:0;pointer-events:none}
+.spot{position:absolute;left:0;top:0;width:0;height:0;will-change:transform;z-index:1;--c:var(--later);--t:var(--later-ink)}.soon{--c:var(--soon);--t:var(--soon-ink)}.live{--c:var(--live);--t:#fff}
+.dot{position:absolute;left:-6px;top:-6px;min-width:12px;height:12px;border-radius:99px;background:var(--c);color:var(--t);box-shadow:0 0 0 2px var(--gap);font:700 11px/12px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center;pointer-events:auto;transition:scale .16s}
+.dot:not(:empty){left:-10px;top:-10px;min-width:20px;height:20px;line-height:20px;padding:0 4px;font-size:12px}
+.dot::before{content:"";position:absolute;inset:-13px}
+.spot:hover .dot,.spot.on .dot{scale:1.2}.past .dot{opacity:.75}
+.live .dot::after{content:"";position:absolute;inset:-2px;border-radius:99px;border:2px solid var(--live);animation:ring 2.4s ease-out infinite}
+@keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(2.4);opacity:0}}
+.name{position:absolute;left:0;top:0;white-space:nowrap;padding:3px 9px 4px;pointer-events:auto;transition:opacity .15s}.name b,.name small{display:block;max-width:216px;overflow:hidden;text-overflow:ellipsis}.name b{font-size:13px;font-weight:600}.name small{font-size:12px;color:var(--soft)}
+.in{z-index:0}.in .name,.in .dot::after{display:none!important}.in .dot:is(*,:not(:empty)){left:-4px;top:-4px;width:8px;min-width:8px;height:8px;padding:0;font-size:0;box-shadow:0 0 0 1.5px var(--gap)}.in .dot::before{inset:-3px}
+.many{z-index:3}.many .dot:not(:empty){left:calc(var(--size)/-2);top:calc(var(--size)/-2);min-width:var(--size);height:var(--size);line-height:var(--size);padding:0 2px;font-size:13px}
+.hide{opacity:0;pointer-events:none!important}
+.star{z-index:4}.star .dot{left:-7px;top:-7px;width:14px;min-width:14px;height:14px;padding:0;font-size:0}
+.star::before{content:"";position:absolute;left:-1px;bottom:7px;width:2px;height:calc(var(--pole,26px) - 6px);background:var(--panel)}.under::before{bottom:auto;top:7px}
+.flag{position:absolute;left:0;top:0;white-space:nowrap;background:var(--panel);color:var(--ink);padding:9px 14px 10px;border-radius:10px;pointer-events:auto}.flag b{display:-webkit-box;font-size:15px;font-weight:650;line-height:1.25;white-space:normal;text-wrap:balance;width:max-content;max-width:min(270px,56vw);-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.flag small{display:block;margin-top:2px;font-size:13px;color:var(--soft)}
+#side{position:fixed;left:14px;bottom:14px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;padding:8px 13px;border-radius:10px;background:var(--panel);opacity:0;transition:opacity .3s}.ready #side{opacity:1}
+.key{display:flex;align-items:center;gap:8px;--c:var(--later)}.key.soon{--c:var(--soon)}.key.live{--c:var(--live)}.key .dot{position:static;min-width:9px;width:9px;height:9px;box-shadow:none}.key .dot::after{content:none!important}.online{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--soft)}.online:hover{text-decoration-color:currentColor}
+.quiet{color:var(--soft)}.credit{color:var(--soft);font-size:12px;text-decoration:none;align-self:center}.credit:hover{text-decoration:underline}
+/* Black and white; the only colour belongs to what is on now and to the main event. Names stand on the map itself. */
+.name{padding-inline:4px}.name b,.name small{padding-inline:3px;-webkit-text-stroke:4px var(--gap);paint-order:stroke fill}.name b{font-size:14px;font-weight:550}.name small{-webkit-text-stroke-width:3px}.later .name b{color:var(--soft)}
+.star{--c:var(--main);--t:var(--main-ink)}.star.live{--c:var(--live);--t:#fff}.star::before{background:var(--c)}.flag{background:var(--c);color:var(--t);border-radius:4px}.flag small{color:inherit}
+@media(max-width:699px){#side{left:10px;right:10px;bottom:10px;width:fit-content;gap:4px 14px}.name b{max-width:130px}.name small{display:none}.flag b{font-size:14px}.flag small{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.dot::after{animation:none!important;content:none!important}*{transition:none!important}}
+</style>
+<canvas id="sky" tabindex="0" aria-label="Globe with the events of the list. Every event is also in the list."></canvas>
+<div id="wait"></div>
+<div id="marks" aria-hidden="true"></div>
+<div id="side" aria-hidden="true"></div>
+<script type="module" src="globe.js"></script>
+</html>
