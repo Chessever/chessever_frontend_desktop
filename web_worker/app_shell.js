@@ -88,7 +88,9 @@ export function profileHeader(person, canonical, active, links, { showPhoto = tr
   const id = base.split('/')[2];
   const fide = /^\d+$/.test(id);
   // Drawn as a 68 px circle: ask for 136 px, not the 300 px source.
-  const photo = fide && showPhoto ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
+  const memorial = base === 'player/eva-karakas/704660' || base === 'player/eva-karakas/704660-reused'
+    ? '/images/memorial/players/eva-karakas.webp' : null;
+  const photo = showPhoto && memorial ? 'https://chessever.com' + memorial : fide && showPhoto ? `https://oelbsuggrzyqwzmvidju.supabase.co/storage/v1/render/image/public/player-photos/fide/${id}.jpg?width=136&height=136&resize=cover&quality=80` : null;
   const initials = person.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
   const meta = [typeof person.nationality === 'string' && person.nationality,
     fide && `FIDE ${id}`, person.birthDate && `Born ${person.birthDate}`].filter(Boolean);
@@ -106,8 +108,17 @@ export function profileHeader(person, canonical, active, links, { showPhoto = tr
     return available ? `<a href="${path}"${key === active ? ' aria-current="page"' : ''}>${label}</a>` : '';
   }).join('');
   links.delete('/' + base);
-  return `<header class="profile">${cover(photo, initials)}<div class="identity"><h1>${escape(name)}</h1>` +
-    `<p>${meta.map(escape).join(' · ')}</p>${photoCaption(photo && photoCredits[id])}</div><div class="ratings">${ratings}</div></header>` +
+  const credit = photo && photoCredits[memorial ?? id];
+  const avatar = cover(photo, initials);
+  const portrait = credit
+    ? `<button type="button" class="photo-open" popovertarget="portrait-${id}" aria-label="Enlarge photo of ${escape(name)}">${avatar}</button>` +
+      `<div popover class="photo-viewer" id="portrait-${id}">` +
+      `<button type="button" popovertarget="portrait-${id}" popovertargetaction="hide" aria-label="Close photo">×</button>` +
+      `<img loading="lazy" alt="${escape(name)}" src="${escape(photo.split('?')[0].replace('/render/image/', '/object/'))}">` +
+      `<h2>${escape(name)}</h2>${photoCaption(credit)}</div>`
+    : avatar;
+  return `<header class="profile">${portrait}<div class="identity"><h1>${escape(name)}</h1>` +
+    `<p>${meta.map(escape).join(' · ')}</p></div><div class="ratings">${ratings}</div></header>` +
     `<nav class="tabs" aria-label="Player sections">${tabs}</nav>`;
 }
 

@@ -5,12 +5,16 @@ import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
 import 'package:chessever/desktop/repertoire/repertoire_feed.dart';
 import 'package:chessever/desktop/repertoire/repertoire_match.dart';
+import 'package:chessever/desktop/repertoire/repertoire_notation.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/widgets/repertoire/repertoire_add_dialogs.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
+import 'package:chessever/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 String _fenAfter(List<String> moves) => repertoireLineEnd(moves)!.fen;
 
@@ -19,6 +23,8 @@ const _najdorf = [
 ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('ordered replay', () {
     test('lands on the highest-priority position the game reaches', () {
       final game = [..._najdorf, 'Be3', 'e5'];
@@ -193,6 +199,135 @@ void main() {
     test('a preview shows the first 20 games over all days', () {
       expect(repertoirePreviewCounts([3, 30, 4]), [3, 17, 0]);
       expect(repertoirePreviewCounts([2, 5]), [2, 5]);
+    });
+  });
+
+  group('the Add Position notation', () {
+    List<int> play(RepertoireNotation notation, String sans) {
+      for (final san in sans.split(' ')) {
+        notation.play(notation.position.parseSan(san)!);
+      }
+      return notation.pointer;
+    }
+
+    test('another move anywhere starts a subline and loses nothing', () {
+      final notation = RepertoireNotation();
+      play(notation, 'e4 c5 Nf3 d6 d4');
+      notation.jump([1]);
+      play(notation, 'Nc3 Nc6 f4');
+      // One inside the subline too, and another first move.
+      notation.jump([1, 0, 0]);
+      play(notation, 'e6');
+      expect(notation.moves, ['e4', 'c5', 'Nc3', 'e6']);
+      notation.toStart();
+      play(notation, 'd4');
+      expect(notation.moves, ['d4']);
+      notation.back();
+      expect(notation.pointer, isEmpty);
+
+      // A move the notation has is followed, never written twice.
+      final before = exportGameToPgn(notation.game);
+      play(notation, 'd4');
+      notation.toStart();
+      play(notation, 'e4 c5 Nc3 e6');
+      expect(exportGameToPgn(notation.game), before);
+      expect(notation.game.mainline.map((move) => move.san), [
+        'e4', 'c5', 'Nf3', 'd6', 'd4', //
+      ]);
+    });
+
+    test('castling by hand follows castling from a pasted line', () {
+      final notation =
+          RepertoireNotation()
+            ..load(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'Nf6', 'O-O', 'Nxe4']);
+      notation.jump([5]);
+      notation.play(const NormalMove(from: Square.e1, to: Square.g1));
+      expect(notation.pointer, [6]);
+    });
+
+    test('promote and delete keep the rest of the notation', () {
+      final notation = RepertoireNotation();
+      play(notation, 'e4 c5 Nf3 d6');
+      notation.jump([1]);
+      play(notation, 'Nc3 Nc6');
+      notation.promote([1, 0, 0]);
+      expect(notation.game.mainline.map((move) => move.san), [
+        'e4', 'c5', 'Nc3', 'Nc6', //
+      ]);
+      notation.jump([1, 0, 1]);
+      expect(notation.moves, ['e4', 'c5', 'Nf3', 'd6']);
+      notation.deleteLine([1, 0, 0]);
+      expect(notation.moves, ['e4', 'c5']);
+      notation.deleteAfter([0]);
+      expect(notation.game.mainline.map((move) => move.san), ['e4']);
+    });
+
+    test('Undo of a reset brings the notation back until the next move', () {
+      final notation = RepertoireNotation();
+      expect((notation..reset()).canUndoReset, isFalse);
+      play(notation, 'e4 c5 Nf3');
+      notation.jump([1]);
+      play(notation, 'Nc3 Nc6');
+      final game = notation.game;
+      final pointer = notation.pointer;
+      notation.reset();
+      expect(notation.atStart, isTrue);
+      notation.undoReset();
+      expect(notation.game, same(game));
+      expect(notation.pointer, pointer);
+      expect(notation.moves, ['e4', 'c5', 'Nc3', 'Nc6']);
+      expect(notation.canUndoReset, isFalse);
+
+      notation.reset();
+      play(notation, 'd4');
+      expect(notation.canUndoReset, isFalse);
+    });
+
+    test('a FEN starts a new notation without moves to replay', () {
+      final notation = RepertoireNotation();
+      play(notation, 'e4');
+      final fen = _fenAfter(['e4', 'c5', 'Nf3']);
+      notation.load(const [], fen: fen);
+      expect(notation.position.fen, fen);
+      play(notation, 'd6');
+      expect(notation.moves, isEmpty);
+      expect(notation.atStart, isFalse);
+    });
+
+    test('a saved position is known by every move order, saved once', () async {
+      SharedPreferences.setMockInitialValues({});
+      await SharedPreferencesService.instance.ensureInitialized();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final provider = repertoirePositionsProvider('user-1');
+      Set<String> keys() => {
+        for (final position in container.read(provider)) position.id,
+      };
+      Future<PositionSave> save(RepertoireNotation notation) => container
+          .read(provider.notifier)
+          .save(
+            RepertoirePosition(
+              fen: notation.position.fen,
+              title: 'A line',
+              moves: notation.moves,
+            ),
+            premium: false,
+          );
+
+      final notation = RepertoireNotation();
+      play(notation, 'd4 d5 c4 e6 Nc3');
+      expect(await save(notation), PositionSave.saved);
+      notation.toStart();
+      play(notation, 'c4 e6 Nc3 d5 d4');
+      final key = repertoirePositionKey(notation.position.fen);
+      expect(keys(), {key});
+      expect(await save(notation), PositionSave.duplicate);
+
+      // Deleting its moves leaves the saved position; Undo takes it.
+      notation.deleteLine([0, 0, 0]);
+      expect(keys(), {key});
+      await container.read(provider.notifier).remove(key, undoesAdd: true);
+      expect(keys(), isEmpty);
     });
   });
 

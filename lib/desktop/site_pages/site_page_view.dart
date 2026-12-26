@@ -15,6 +15,7 @@ import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
@@ -1044,7 +1045,8 @@ class _SitePageHeader extends StatelessWidget {
             runSpacing: PageGrid.space1,
             children: [
               if (updated != null) Text('Last updated $updated', style: meta),
-              if (!kIsWeb) _WebsiteLink(uri: document.page.websiteUri),
+              if (!kIsWeb && !isMacAppStore)
+                _WebsiteLink(uri: document.page.websiteUri),
             ],
           ),
           if (description.isNotEmpty && !subtitle) ...[
@@ -1130,8 +1132,10 @@ class SitePageUnavailable extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Text(
-                'It may have moved. The website always has the current '
-                'version.',
+                !kIsWeb && isMacAppStore
+                    ? 'It may have moved.'
+                    : 'It may have moved. The website always has the current '
+                        'version.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: context.chessColors.secondary,
@@ -1139,18 +1143,20 @@ class SitePageUnavailable extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
-            DesktopKeyboardAction(
-              label: 'Open chessever.com',
-              onPress:
-                  () => unawaited(openSitePageInBrowser(context, _website)),
-              child: DesktopToolbarPillButton(
+            if (kIsWeb || !isMacAppStore) ...[
+              const SizedBox(height: 14),
+              DesktopKeyboardAction(
                 label: 'Open chessever.com',
-                icon: Icons.north_east_rounded,
                 onPress:
                     () => unawaited(openSitePageInBrowser(context, _website)),
+                child: DesktopToolbarPillButton(
+                  label: 'Open chessever.com',
+                  icon: Icons.north_east_rounded,
+                  onPress:
+                      () => unawaited(openSitePageInBrowser(context, _website)),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

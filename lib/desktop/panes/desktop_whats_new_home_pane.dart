@@ -175,7 +175,7 @@ class _PowerTipsList extends StatelessWidget {
     _PowerTipData(
       shortcut: 'Drag tab',
       text:
-          'Drag a game tab out to use it in a separate window — especially useful with two screens.',
+          'Drag a game tab out to use it in a separate window, especially useful with two screens.',
     ),
     _PowerTipData(
       shortcut: 'Ctrl/Cmd + click',
@@ -214,7 +214,13 @@ class _PowerTipsList extends StatelessWidget {
     // A browser tab cannot be dragged out into its own window.
     final tips = [
       for (final tip in _tips)
-        if (!kIsWeb || tip.shortcut != 'Drag tab') tip,
+        if ((!kIsWeb || tip.shortcut != 'Drag tab') &&
+            // The store edition explains only itself, not the browser.
+            (kIsWeb ||
+                !isMacAppStore ||
+                !(tip.shortcut.startsWith('Phone ') ||
+                    tip.shortcut == 'Open tabs')))
+          tip,
     ];
     return Column(
       children: [

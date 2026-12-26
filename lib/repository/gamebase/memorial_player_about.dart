@@ -30,12 +30,14 @@ class MemorialPlayerAbout {
     this.deathPlace,
     this.summary = const [],
     this.achievements = const [],
+    this.sources = const [],
   });
 
   final String? birthPlace;
   final String? deathPlace;
   final List<String> summary;
   final List<MemorialPlayerAchievement> achievements;
+  final List<({String label, Uri url})> sources;
 
   factory MemorialPlayerAbout.fromJson(Map<String, dynamic> json) {
     return MemorialPlayerAbout(
@@ -57,6 +59,13 @@ class MemorialPlayerAbout {
                 achievement.year.isNotEmpty && achievement.label.isNotEmpty,
           )
           .toList(growable: false),
+      sources: [
+        for (final source in json['sources'] as List<dynamic>? ?? const [])
+          if (source case {'label': String label, 'url': String url})
+            if (Uri.tryParse(url) case final uri?
+                when label.trim().isNotEmpty && uri.isScheme('https'))
+              (label: label.trim(), url: uri),
+      ],
     );
   }
 }

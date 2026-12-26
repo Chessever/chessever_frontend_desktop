@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
@@ -119,6 +120,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 
 LiveGamesBatchKey _desktopForYouLiveBatchKey({
   required String eventId,
@@ -313,7 +315,7 @@ class TournamentsPane extends HookConsumerWidget {
         return;
       }
       ref.read(filterPopupProvider.notifier).setState(selectedFilterState);
-      showFDialog<void>(
+      showDesktopFDialog<void>(
         context: context,
         builder:
             (dialogContext, _, animation) => _DesktopEventFilterDialog(
@@ -437,7 +439,7 @@ class TournamentsPane extends HookConsumerWidget {
 
     void openExplore() {
       if (readOnlyPresentation) return;
-      showFDialog<void>(
+      showDesktopFDialog<void>(
         context: context,
         builder:
             (dialogContext, _, animation) => _CompactEventsExploreDialog(
@@ -743,7 +745,7 @@ class TournamentsPane extends HookConsumerWidget {
                 ),
               ));
       void openTodayOptions() {
-        showFDialog<void>(
+        showDesktopFDialog<void>(
           context: context,
           builder:
               (_, _, animation) => _CompactEventsExploreDialog(
@@ -3296,7 +3298,7 @@ class _CompactEventCardBody extends ConsumerWidget {
             : null;
     final metadata = [
       if (event.timeControl.trim().isNotEmpty) event.timeControl.trim(),
-      if (event.dates.trim().isNotEmpty) event.dates.trim(),
+      if (_eventDates(event) case final dates when dates.isNotEmpty) dates,
     ].join(' · ');
 
     return AnimatedContainer(
@@ -3472,21 +3474,11 @@ const double kEventCardStatusHeight = 16;
 /// draw: the dates, the place and the round under it.
 const double kEventCardBodyHeight = 105;
 
-/// An event's dates with the range set as one: "Dec 18 – 23". This year's go
-/// without the year, and a range over two years names it once:
-/// "Nov 15 – Feb 7, 2027".
-String _eventDates(GroupEventCardModel event, {DateTime? now}) {
-  final dates = event.dates
-      .trim()
-      .replaceFirst(RegExp(r', \d{4} - '), ' – ')
-      .replaceFirst(' - ', ' – ');
-  final year = ', ${(now ?? DateTime.now()).year}';
-  return dates.endsWith(year)
-      ? dates.substring(0, dates.length - year.length)
-      : dates;
-}
+/// An event's days as the Events page writes them.
+String _eventDates(GroupEventCardModel event, {DateTime? now}) =>
+    groupEventDatesLabel(event, now: now ?? DateTime.now());
 
-/// "Dec 1 – 11 · Blitz · Avg 2576": the dates, the time control unless it is
+/// "Dec 1–11 · Blitz · Avg 2576": the dates, the time control unless it is
 /// the default Standard, and the average.
 @visibleForTesting
 String eventCardMetaLine(GroupEventCardModel event, {DateTime? now}) {
@@ -4867,6 +4859,9 @@ class _ForYouEventSection extends ConsumerWidget {
   static const double eventCardWidth = 256;
   static const double eventToGamesGap = 18;
 
+  /// The row of an event without games: its picture, as wide as beside games.
+  static const double lowRowHeight = eventCardWidth / kEventCardCoverAspect;
+
   /// Space between one event's field and the next.
   static const double rowGap = 16;
 
@@ -5000,38 +4995,76 @@ class _ForYouEventSection extends ConsumerWidget {
       );
     }
 
+    // Without games there is no strip to stand beside: the row is as tall as
+    // the picture and its text takes the width. A pinned event that has not
+    // started opens this way too, so the rows below do not move once its
+    // empty list arrives.
+    final low = snapshotAsync.when(
+      skipLoadingOnRefresh: true,
+      skipLoadingOnReload: true,
+      data: (snapshot) => !snapshot.hasGames,
+      loading:
+          () =>
+              event.pinnedAt != null &&
+              event.tourEventCategory == TourEventCategory.upcoming,
+      error: (_, _) => false,
+    );
     final row = Padding(
       padding: EdgeInsets.only(top: isFirst ? 0 : rowGap),
       child: _ForYouEventField(
         event: event,
-        child: LayoutBuilder(
-          builder:
-              (context, constraints) => SizedBox(
-                height: DesktopForYouStripLayout.heightFor(
-                  layout,
-                  available:
-                      constraints.maxWidth - eventCardWidth - eventToGamesGap,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    KeyedSubtree(
-                      key: eventItemKey,
-                      child: SizedBox(
-                        width: eventCardWidth,
-                        child: _ForYouEventSummary(
-                          event: event,
-                          selected: selection?.isEvent ?? false,
-                          onOpen: onOpen,
+        onOpen: onOpen,
+        child:
+            low
+                ? SizedBox(
+                  height: lowRowHeight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: KeyedSubtree(
+                          key: eventItemKey,
+                          child: _ForYouEventSummary(
+                            event: event,
+                            selected: selection?.isEvent ?? false,
+                            low: true,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: eventToGamesGap),
-                    Expanded(child: games),
-                  ],
+                      // Draws nothing, and reports that no game is in view.
+                      if (snapshotAsync.hasValue) games,
+                    ],
+                  ),
+                )
+                : LayoutBuilder(
+                  builder:
+                      (context, constraints) => SizedBox(
+                        height: DesktopForYouStripLayout.heightFor(
+                          layout,
+                          available:
+                              constraints.maxWidth -
+                              eventCardWidth -
+                              eventToGamesGap,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            KeyedSubtree(
+                              key: eventItemKey,
+                              child: SizedBox(
+                                width: eventCardWidth,
+                                child: _ForYouEventSummary(
+                                  event: event,
+                                  selected: selection?.isEvent ?? false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: eventToGamesGap),
+                            Expanded(child: games),
+                          ],
+                        ),
+                      ),
                 ),
-              ),
-        ),
       ),
     );
 
@@ -5044,131 +5077,273 @@ class _ForYouEventSection extends ConsumerWidget {
   }
 }
 
+/// Whether the mouse lights an event's field. Over one of its boards it does
+/// not: a click there opens that game, not the event.
+class _ForYouFieldHover extends ValueNotifier<bool> {
+  _ForYouFieldHover() : super(false);
+
+  bool _inside = false;
+  Object? _board;
+
+  void setInside(bool inside) {
+    _inside = inside;
+    _update();
+  }
+
+  void enterBoard(Object board) {
+    _board = board;
+    _update();
+  }
+
+  void leaveBoard(Object board) {
+    if (_board != board) return;
+    _board = null;
+    _update();
+  }
+
+  /// A board removed under a resting mouse never reports the exit. The next
+  /// mouse move over the field lights it again.
+  void forgetBoard(Object board) {
+    if (_board == board) _board = null;
+  }
+
+  void _update() => value = _inside && _board == null;
+}
+
+class _ForYouFieldHoverScope extends InheritedNotifier<_ForYouFieldHover> {
+  const _ForYouFieldHoverScope({
+    required _ForYouFieldHover hover,
+    required super.child,
+  }) : super(notifier: hover);
+
+  static bool litOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_ForYouFieldHoverScope>()
+          ?.notifier
+          ?.value ??
+      false;
+
+  /// The hover itself, without rebuilding on it. Null on a phone, where the
+  /// boards stand under the event's card instead of on its field.
+  static _ForYouFieldHover? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ForYouFieldHoverScope>()?.notifier;
+}
+
 /// The field one event's row stands on, lit by the colour of its picture: the
 /// feed reads as events, each with its own boards, before a word is read. The
 /// open event's page starts from the same light.
-class _ForYouEventField extends StatelessWidget {
-  const _ForYouEventField({required this.event, required this.child});
+///
+/// The whole field is the event's button. Boards and the star lie on top and
+/// win their own clicks.
+class _ForYouEventField extends StatefulWidget {
+  const _ForYouEventField({
+    required this.event,
+    required this.onOpen,
+    required this.child,
+  });
 
   static const double padding = 14;
 
   final GroupEventCardModel event;
+  final VoidCallback onOpen;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => _HomeEventTint(
-    event: event,
-    width: _ForYouEventSection.eventCardWidth,
-    builder: (context, tint) {
-      final colors = context.chessColors;
-      final surface = tint?.surface(colors) ?? colors.panel;
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          gradient: LinearGradient(
-            colors: [
-              tint?.glow(colors) ?? colors.panel,
-              surface,
-              Color.lerp(surface, colors.background, .5)!,
-            ],
-            stops: const [0, .34, 1],
-          ),
-        ),
-        child: Padding(padding: const EdgeInsets.all(padding), child: child),
-      );
-    },
-  );
+  State<_ForYouEventField> createState() => _ForYouEventFieldState();
 }
 
-/// The event at the head of its row: picture, name and facts.
-class _ForYouEventSummary extends StatefulWidget {
-  const _ForYouEventSummary({
-    required this.event,
-    required this.selected,
-    required this.onOpen,
-  });
-
-  final GroupEventCardModel event;
-  final bool selected;
-  final VoidCallback onOpen;
+class _ForYouEventFieldState extends State<_ForYouEventField> {
+  final _hover = _ForYouFieldHover();
 
   @override
-  State<_ForYouEventSummary> createState() => _ForYouEventSummaryState();
-}
-
-class _ForYouEventSummaryState extends State<_ForYouEventSummary> {
-  bool _hovered = false;
-
-  void _setHovered(bool hovered) {
-    if (_hovered != hovered) setState(() => _hovered = hovered);
+  void dispose() {
+    _hover.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final event = widget.event;
+    final radius = BorderRadius.circular(18);
     return DesktopEventContextMenu(
-      event: event,
+      event: widget.event,
       onOpen: widget.onOpen,
       child: ClickCursor(
         child: MouseRegion(
+          // Rows sliding under a resting cursor stay quiet.
           onEnter: (_) {
-            if (!scrollHoverSuppressed) _setHovered(true);
+            if (!scrollHoverSuppressed) _hover.setInside(true);
           },
           onHover: (_) {
-            if (!scrollHoverSuppressed) _setHovered(true);
+            if (!scrollHoverSuppressed) _hover.setInside(true);
           },
-          onExit: (_) => _setHovered(false),
+          onExit: (_) => _hover.setInside(false),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onOpen,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Beside two rows of cards or a list there is no height for
-                // the picture over the text.
-                final tall = constraints.maxHeight >= 250;
-                final title = Text(
-                  event.title,
-                  maxLines: tall ? 2 : 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.chessColors.foreground,
-                    fontSize: tall ? 18 : 15,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: tall ? -.2 : 0,
-                    height: 1.24,
-                  ),
-                );
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (tall) ...[
-                      _picture(context, constraints.maxWidth),
-                      const SizedBox(height: 14),
-                      title,
-                    ] else
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _picture(context, 120),
-                          const SizedBox(width: 12),
-                          Expanded(child: title),
-                        ],
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _hover,
+              builder:
+                  (context, lit, child) => AnimatedContainer(
+                    duration:
+                        MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : _kCardHoverFade,
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: radius,
+                      border: Border.all(
+                        color: context.chessColors.foreground.withValues(
+                          alpha: lit ? .2 : 0,
+                        ),
                       ),
-                    const Spacer(),
-                    _facts(context),
-                  ],
-                );
-              },
+                    ),
+                    child: child,
+                  ),
+              child: _HomeEventTint(
+                event: widget.event,
+                width: _ForYouEventSection.eventCardWidth,
+                builder: (context, tint) {
+                  final colors = context.chessColors;
+                  final surface = tint?.surface(colors) ?? colors.panel;
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      gradient: LinearGradient(
+                        colors: [
+                          tint?.glow(colors) ?? colors.panel,
+                          surface,
+                          Color.lerp(surface, colors.background, .5)!,
+                        ],
+                        stops: const [0, .34, 1],
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(_ForYouEventField.padding),
+                      child: _ForYouFieldHoverScope(
+                        hover: _hover,
+                        child: widget.child,
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// One board on an event's field. While the mouse is over it, the field does
+/// not look like the thing a click would open.
+class _ForYouBoard extends StatefulWidget {
+  const _ForYouBoard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ForYouBoard> createState() => _ForYouBoardState();
+}
+
+class _ForYouBoardState extends State<_ForYouBoard> {
+  _ForYouFieldHover? _hover;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hover = _ForYouFieldHoverScope.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    _hover?.forgetBoard(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    opaque: false,
+    onEnter: (_) => _hover?.enterBoard(this),
+    onExit: (_) => _hover?.leaveBoard(this),
+    child: widget.child,
+  );
+}
+
+/// The event at the head of its row: picture, name and facts. The field
+/// around it takes the clicks.
+class _ForYouEventSummary extends StatelessWidget {
+  const _ForYouEventSummary({
+    required this.event,
+    required this.selected,
+    this.low = false,
+  });
+
+  final GroupEventCardModel event;
+  final bool selected;
+
+  /// The text beside the picture, over the whole row: an event without games.
+  final bool low;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      // Beside two rows of cards or a list there is no height for the picture
+      // over the text.
+      final tall = low || constraints.maxHeight >= 250;
+      final title = Text(
+        event.title,
+        maxLines: tall ? 2 : 3,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: context.chessColors.foreground,
+          fontSize: tall ? 18 : 15,
+          fontWeight: FontWeight.w700,
+          letterSpacing: tall ? -.2 : 0,
+          height: 1.24,
+        ),
+      );
+      if (low) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _picture(context, _ForYouEventSection.eventCardWidth),
+            const SizedBox(width: _ForYouEventSection.eventToGamesGap),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, const Spacer(), _facts(context)],
+              ),
+            ),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (tall) ...[
+            _picture(context, constraints.maxWidth),
+            const SizedBox(height: 14),
+            title,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _picture(context, 120),
+                const SizedBox(width: 12),
+                Expanded(child: title),
+              ],
+            ),
+          const Spacer(),
+          _facts(context),
+        ],
+      );
+    },
+  );
 
   Widget _picture(BuildContext context, double width) {
     final colors = context.chessColors;
     final radius = BorderRadius.circular(10);
+    final lit = _ForYouFieldHoverScope.litOf(context);
     return AnimatedContainer(
       duration:
           MediaQuery.disableAnimationsOf(context)
@@ -5180,22 +5355,22 @@ class _ForYouEventSummaryState extends State<_ForYouEventSummary> {
         borderRadius: radius,
         border: Border.all(
           color:
-              widget.selected
+              selected
                   ? colors.accent
-                  : colors.foreground.withValues(alpha: _hovered ? .34 : .1),
-          width: widget.selected ? 2 : 1,
+                  : colors.foreground.withValues(alpha: lit ? .34 : .1),
+          width: selected ? 2 : 1,
         ),
       ),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _DesktopEventVisual(event: widget.event, borderRadius: radius),
+          _DesktopEventVisual(event: event, borderRadius: radius),
           if (width >= 200)
             Positioned(
               right: 8,
               top: 8,
               child: DesktopEventFavoriteIconButton(
-                event: widget.event,
+                event: event,
                 compact: true,
               ),
             ),
@@ -5205,7 +5380,6 @@ class _ForYouEventSummaryState extends State<_ForYouEventSummary> {
   }
 
   Widget _facts(BuildContext context) {
-    final event = widget.event;
     final colors = context.chessColors;
     final style = TextStyle(
       color: colors.secondary,
@@ -5300,7 +5474,7 @@ class _GamesStrip extends ConsumerWidget {
   );
 
   Widget _selectionTarget(String gameId, Widget child) {
-    return KeyedSubtree(key: gameItemKeyFor(gameId), child: child);
+    return _ForYouBoard(key: gameItemKeyFor(gameId), child: child);
   }
 
   @override
@@ -5797,7 +5971,7 @@ class _ForYouGroupedPanelFrame extends StatelessWidget {
               if (i > 0) SizedBox(height: metrics.spacing),
               SizedBox(
                 height: metrics.tileHeight,
-                child: KeyedSubtree(
+                child: _ForYouBoard(
                   key: gameItemKeyFor(games[i].gameId),
                   child: LiveDesktopGameCard(
                     readOnlyPresentation:

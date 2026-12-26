@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,6 +20,7 @@ import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart';
+import 'package:chessever/desktop/repertoire/repertoire_notation.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync_status.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -92,6 +94,10 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
 
   _RepertoirePage _page = _RepertoirePage.games;
   final _pages = PageController(keepPage: false);
+
+  /// What Add Position was left with, for as long as this page is open. The
+  /// view is keyed by account, so another account never sees it.
+  final _notation = RepertoireNotation();
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: 'repertoire-search');
 
@@ -146,10 +152,11 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
               .firstOrNull
               ?.id;
     }
-    if (found != null) _select(found);
+    if (found != null) _select(found, fromLink: true);
   }
 
-  void _select(String? id) {
+  void _select(String? id, {bool fromLink = false}) {
+    if (!fromLink && id != _selected) DirectScreenScope.leave(context, ref);
     setState(() {
       _searchFocus.unfocus();
       _search.clear();
@@ -267,7 +274,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
     if (choice == 0) {
       await addRepertoireOpening(context, ref);
     } else {
-      await addRepertoirePosition(context, ref);
+      await addRepertoirePosition(context, ref, notation: _notation);
     }
   }
 
@@ -341,7 +348,9 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
         if (mounted && _selected == missing) setState(() => _selected = null);
       });
     }
-    final openingAccess = ref.watch(repertoireOpeningAccessProvider);
+    final openingAccess =
+        DirectScreenScope.watch(context, ref) != null ||
+        ref.watch(repertoireOpeningAccessProvider);
     final unionOpen = repertoireUnionGamesOpen(subscribed: openingAccess);
     // The PageView starts on Games when it is mounted again.
     final compact = isCompactWebLayout(context);
@@ -356,6 +365,7 @@ class _RepertoireViewState extends ConsumerState<_RepertoireView> {
           selected: selected,
           subscribed: subscribed,
           unionOpen: unionOpen,
+          notation: _notation,
           onSelect: _select,
           onRemove: _remove,
           onRemoveMany: _removeMany,
@@ -998,8 +1008,8 @@ class _EmptyRepertoire extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'On any board, right-click and choose Save position to '
-                'Repertoire.',
+                'On any board, open the three-dot menu and choose Add '
+                'position to Repertoire.',
                 style: RepertoireType.meta(context),
                 textAlign: TextAlign.center,
               ),

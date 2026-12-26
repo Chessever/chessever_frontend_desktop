@@ -65,6 +65,7 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.boardEditor => '/analysis?editor=1',
   TabKind.watch => '/watch',
   TabKind.playerScoreCard || TabKind.playerProfile => '/chess-players',
+  TabKind.referralContest => '/referrals/year-end',
   TabKind.referrals => '/app/referrals',
   TabKind.points => '/app/points',
   TabKind.userProfile => '/app/profile',
@@ -124,6 +125,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/countrymen' => TabKind.countrymen,
     '/how-to-use' => TabKind.howToUse,
     '/watch' => TabKind.watch,
+    '/referrals/year-end' => TabKind.referralContest,
     '/app/referrals' => TabKind.referrals,
     '/app/points' => TabKind.points,
     '/account' || '/app/profile' => TabKind.userProfile,
@@ -286,7 +288,16 @@ String _locationOf(Ref ref, DesktopTab tab) {
       final selection = ref.watch(
         eventDirectoryByTabProvider.select((values) => values[tab.id]),
       );
-      return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
+      final globe = ref.watch(
+        eventGlobeByTabProvider.select((values) => values[tab.id] ?? false),
+      );
+      final address = eventDirectoryUri(selection ?? defaultEventDirectory);
+      return (globe
+              ? address.replace(
+                queryParameters: {...address.queryParameters, 'view': 'globe'},
+              )
+              : address)
+          .toString();
     case TabKind.eventDetail:
       final opening = ref.watch(
         eventPreviewByTabProvider.select((values) => values[tab.id]?.opening),
@@ -516,6 +527,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           : null;
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
+  final eventGlobes = container.read(eventGlobeByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
   final newsKey = container.read(desktopNewsSelectedArticleIdProvider);
   final newsArrival = container.read(desktopNewsArrivalLinkProvider);
@@ -640,6 +652,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     }
     restore(tournamentByTabIdProvider, events);
     restore(eventDirectoryByTabProvider, directorySelections);
+    restore(eventGlobeByTabProvider, eventGlobes);
     restore(eventLocationByTabProvider, eventLocations);
     restore(eventPreviewByTabProvider, eventPreviews);
     restore(databaseGameSearchByTabIdProvider, databaseSearches);
@@ -887,6 +900,7 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.openingExplorer ||
     TabKind.boardEditor ||
     TabKind.watch ||
+    TabKind.referralContest ||
     TabKind.referrals ||
     TabKind.points ||
     TabKind.userProfile ||

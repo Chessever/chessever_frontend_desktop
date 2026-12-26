@@ -216,10 +216,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
         ),
         if (!compact &&
             profile != null &&
-            (profile.hasFideId ||
-                birthday.isNotEmpty ||
-                lifespan != null ||
-                profile.accounts.isNotEmpty))
+            (profile.hasFideId || birthday.isNotEmpty || lifespan != null))
           Padding(
             padding: EdgeInsets.only(
               left: back == null ? 8 : 48,
@@ -237,8 +234,8 @@ class _PhonePlayerHeader extends ConsumerWidget {
                   _HeaderMeta(label: lifespan)
                 else if (birthday.isNotEmpty)
                   _HeaderMeta(label: 'Born $birthday'),
-                if (profile.accounts.isNotEmpty)
-                  PlayerLinksButton(name: name, accounts: profile.accounts),
+                if (profile.canShowLinks)
+                  PlayerLinksButton(name: name, fideId: profile.fideId!),
               ],
             ),
           ),
@@ -293,14 +290,6 @@ class _PhonePlayerHeader extends ConsumerWidget {
                 identity,
                 ratings,
               ],
-              if ((profile.fideId ?? 0) > 0 &&
-                  (profile.memorialSourceIdentity == null ||
-                      profile.memorialSourceIdentity == '${profile.fideId}') &&
-                  prep?.accountOnly != true)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: _ProfilePhotoCredit(profile.fideId!),
-                ),
             ],
           );
         },

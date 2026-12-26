@@ -25,6 +25,53 @@ void main() {
     await loadPremiumSerif();
   });
 
+  testWidgets('ad warning bounces once and respects reduced motion', (
+    tester,
+  ) async {
+    const message = 'Disable your ad blocker for ChessEver and try again.';
+    Future<void> showOffer({bool warning = true, bool reduce = false}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MediaQuery(
+                data: MediaQueryData(disableAnimations: reduce),
+                child: WebPremiumAdOffer(
+                  label: 'Watch an ad',
+                  onPress: () {},
+                  warning: warning,
+                  message: warning ? message : null,
+                ),
+              ),
+            ),
+          ),
+        );
+    final animation = find.descendant(
+      of: find.byType(WebPremiumAdOffer),
+      matching: find.byType(TweenAnimationBuilder<double>),
+    );
+    double scale() => tester
+        .widget<Transform>(
+          find.descendant(of: animation, matching: find.byType(Transform)),
+        )
+        .transform
+        .entry(0, 0);
+    await showOffer();
+    expect(find.text(message), findsOneWidget);
+    expect(scale(), lessThan(1));
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(scale(), greaterThan(1));
+    await tester.pumpAndSettle();
+    await showOffer();
+    expect(scale(), 1);
+    await showOffer(warning: false);
+    expect(find.text(message), findsNothing);
+    await showOffer();
+    expect(scale(), lessThan(1));
+    await showOffer(reduce: true);
+    expect(animation, findsNothing);
+    expect(find.text(message), findsOneWidget);
+  });
+
   ({PremiumQuote month, PremiumQuote year}) quotes(
     DesktopTierPricing pricing, {
     bool sale = false,

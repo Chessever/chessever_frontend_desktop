@@ -96,8 +96,17 @@ const kPremiumPage = SitePageDocument(
       ]),
       SiteFaq('When does billing start?', [
         SiteSpan(
-          'Monthly and Annual begin billing when you complete checkout, with '
-          'no free trial. Lifetime is a single payment for permanent access.',
+          'If checkout shows a free trial, your first payment is due after '
+          '7 days on Annual or 3 days on Monthly. Cancel before the trial '
+          'ends to avoid a charge. Without a trial, billing starts at '
+          'checkout. Lifetime is a single payment for permanent access.',
+        ),
+      ]),
+      SiteFaq('Who can start a free trial?', [
+        SiteSpan(
+          'The website offers one trial per eligible account to first-time '
+          'Premium subscribers. A payment card is required. Check the plan '
+          'and first payment date at checkout before subscribing.',
         ),
       ]),
       SiteFaq('Can I cancel anytime?', [
@@ -128,9 +137,12 @@ const kPremiumPage = SitePageDocument(
   ],
 );
 
-/// Questions about buying on the website, by their text above.
+/// Questions about the website's plans and ads, by their text above. The Mac
+/// App Store edition leaves them out.
 const Set<String> kPremiumWebsiteFaqs = {
+  'Can I use advanced tools without Premium?',
   'When does billing start?',
+  'Who can start a free trial?',
   'Can I cancel anytime?',
   'How does Lifetime work, and can I refund it?',
 };

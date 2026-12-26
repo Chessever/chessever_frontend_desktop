@@ -109,49 +109,25 @@ String premiumTrialDeclinedMessage(String reason) =>
 /// The words every trial surface uses. Screens call these and never copy them,
 /// so the length, the amount and the date cannot differ between two places.
 extension PremiumTrialWords on PremiumTrial {
-  /// Stands over the price, which is only charged after the free days.
-  String lead(String interval) =>
-      confirmed
-          ? '${daysFor(interval)} days free, then'
-          : '${daysFor(interval)} days free for new subscribers, then';
+  String action(String interval) => 'Start ${daysFor(interval)}-day free trial';
 
-  /// The button. It names no amount, because nothing is charged today, and a
-  /// visitor is not promised a trial before the account is known.
-  String action(String interval, {required String plan}) =>
-      confirmed
-          ? 'Start ${daysFor(interval)}-day free trial'
-          : 'Continue with $plan';
-
-  /// What is charged, when, what follows and how to stop it. [first] is the
-  /// first payment and [regular] every later one, both already formatted.
-  /// [codeToEnter] is a sale code the buyer must still type at checkout:
-  /// without it the first payment is the regular one, and this says so.
+  /// The price and any first-payment discount sit above the button.
+  /// Only quote a cancellation deadline once eligibility is confirmed.
   String terms(
     String interval, {
-    required String first,
     required String regular,
     required DateTime now,
-    String? codeToEnter,
   }) {
-    if (codeToEnter != null && first != regular) {
-      first = '$first with the code $codeToEnter ($regular without it)';
-    }
     final period = interval == 'year' ? 'year' : 'month';
+    final renewal = 'Renews at $regular/$period';
     if (!confirmed) {
-      final price =
-          first == regular
-              ? '$regular/$period'
-              : '$first for the first $period and $regular/$period after';
-      return 'For first-time subscribers, card required. '
-          'Then $price until you cancel.';
+      return '$renewal · Cancel anytime';
     }
     final on = premiumTrialDate(
       now.add(Duration(days: daysFor(interval))),
       now: now,
     );
-    final after = first == regular ? 'every $period' : '$regular/$period';
-    return 'Pay nothing today. Your card is charged $first on $on, then '
-        '$after. Cancel in your account before $on and you pay nothing.';
+    return 'Cancel before $on to pay nothing.\n$renewal.';
   }
 }
 

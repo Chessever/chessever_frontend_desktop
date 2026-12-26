@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
 import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
@@ -43,7 +44,83 @@ BoardTabGameArgs game(String id) => BoardTabGameArgs(
 );
 
 void main() {
+  test(
+    'shared rankings links preserve the frame fragment and Back changes pages',
+    () {
+      const lists = '/rankings/time-machine#players-1972-07';
+      const game = '/rankings/game#higher-open-48213-6';
+      expect(rankingsUri(playerPeakRankings('1972-07')).toString(), lists);
+      for (final month in [null, '1971-06', '2000-00', '2024-13', '9999-01']) {
+        expect(playerPeakRankings(month).anchor, isNull);
+      }
+      for (final path in [
+        lists,
+        game,
+        '/rankings/time-machine#women-1991-07',
+        '/rankings/time-machine#countries-1985-07',
+        '/rankings/time-machine#players-2015-01-rapid',
+        '/rankings/game#year-women-48213',
+        '/rankings/game',
+      ]) {
+        final uri = Uri.parse(path);
+        final location = parseRankingsLocation(uri)!;
+        expect(rankingsUri(location).toString(), path);
+        expect(rankingsFrameUri(location).fragment, uri.fragment);
+        expect(
+          rankingsFrameUri(location).path,
+          '/rankings-history/${uri.pathSegments.last}.html',
+        );
+      }
+      bool replace(String path) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.rankings,
+        nextKind: TabKind.rankings,
+        previousPath: lists,
+        nextPath: path,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      expect(replace('/rankings/time-machine#women-1991-07'), isTrue);
+      expect(replace(game), isFalse);
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'country Games links open the requested federation in Rankings',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final country in [
+        'uzbekistan',
+        'india',
+        'azerbaijan',
+        'mongolia',
+        'philippines',
+        'england',
+        'scotland',
+        'wales',
+        'andorra',
+      ]) {
+        final path = '/chess-players/country/$country/games';
+        final link = Uri.https('chessever.com', path);
+        expect(await openDesktopAttachment(link, container), isTrue);
+        final tab = container.read(desktopTabsProvider).active!;
+        expect(tab.kind, TabKind.rankings);
+        expect(
+          container.read(rankingsLocationByTabProvider)[tab.id],
+          rankingsLocation(RankingsPage.countryGames, slug: country),
+        );
+        expect(container.read(desktopWebLocationProvider), path);
+      }
+      expect(
+        parseRankingsLocation(
+          Uri.parse('/chess-players/country/india/games/x'),
+        ),
+        isNull,
+      );
+    },
+  );
+
   test('referral identity comes only from a trusted invitation path', () {
     String? code(String url) => FriendAttribution.referralCode(Uri.parse(url));
     expect(code('https://chessever.com/r/Knight_23/?code=spoof'), 'knight_23');
@@ -74,6 +151,7 @@ void main() {
     for (final entry
         in {
           '/app/settings': TabKind.settings,
+          '/referrals/year-end': TabKind.referralContest,
           '/app/referrals': TabKind.referrals,
           '/app/points': TabKind.points,
           '/app/settings/board': TabKind.boardSettings,
@@ -195,6 +273,7 @@ void main() {
       '/rankings',
 
       '/app/profile',
+      '/referrals/year-end',
       '/app/referrals',
       '/app/points',
       '/play',

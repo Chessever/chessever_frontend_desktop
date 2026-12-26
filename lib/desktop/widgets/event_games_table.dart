@@ -558,7 +558,11 @@ eventRailMatchPlaySegmentsForTesting(
     for (final group in groups)
       for (final segment in group.displaySegments)
         () {
-          final shown = _segmentGamesForDisplay(segment, liveFirst: liveFirst);
+          final shown = _segmentGamesForDisplay(
+            segment,
+            liveFirst: liveFirst,
+            eventRound: true,
+          );
           final anchors = segment.matchPlayAnchors;
           return (
             title: segment.title,
@@ -1509,6 +1513,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           final segmentGames = _segmentGamesForDisplay(
             segment,
             liveFirst: liveFirst,
+            eventRound: isEventRail,
           );
           for (final game in segmentGames) {
             if (game.id == selectedGameId) return offset;
@@ -1963,7 +1968,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           error: state.error,
         );
       case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.watch(countrymenCombinedGamesProvider);
+        final state = ref.watch(
+          countrymenGamesFor(continuation.argument as String?),
+        );
         return snapshot(
           providerGames: _summariesFromGameModels(state.filteredGames),
           isLoading: state.isLoading,
@@ -2943,6 +2950,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                         (segment) => _segmentGamesForDisplay(
                           segment,
                           liveFirst: liveFirst,
+                          eventRound: isEventRail,
                         ),
                       ),
                 )
@@ -3886,6 +3894,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           final segmentGames = _segmentGamesForDisplay(
             segment,
             liveFirst: liveFirst,
+            eventRound: isEventRail,
           );
           final runs = _railTimeControlRuns(
             segmentGames,
@@ -5097,7 +5106,9 @@ List<TournamentGameSummary> _readContinuationProviderGames(
           const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.countrymen => _summariesFromGameModels(
-      read(countrymenCombinedGamesProvider)?.filteredGames ??
+      read(
+            countrymenGamesFor(continuation.argument as String?),
+          )?.filteredGames ??
           const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.playerProfile => () {
@@ -5147,7 +5158,7 @@ bool _canLoadMoreContinuation(
       final state = read(favoritesCombinedGamesProvider);
       return state != null && state.hasMore && !state.isLoading;
     case BoardTabGamesContinuationKind.countrymen:
-      final state = read(countrymenCombinedGamesProvider);
+      final state = read(countrymenGamesFor(continuation.argument as String?));
       return state != null && state.hasMore && !state.isLoading;
     case BoardTabGamesContinuationKind.playerProfile:
       final argument = continuation.argument;
@@ -5188,7 +5199,9 @@ bool _continuationHasMoreForPeek(
       final state = readCached(favoritesCombinedGamesProvider);
       return state == null || state.hasMore;
     case BoardTabGamesContinuationKind.countrymen:
-      final state = readCached(countrymenCombinedGamesProvider);
+      final state = readCached(
+        countrymenGamesFor(continuation.argument as String?),
+      );
       return state == null || state.hasMore;
     case BoardTabGamesContinuationKind.playerProfile:
       final argument = continuation.argument;
@@ -5227,8 +5240,9 @@ Future<void> _loadMoreContinuation(
         await notifier.loadMoreGames();
       }
     case BoardTabGamesContinuationKind.countrymen:
-      final state = ref.read(countrymenCombinedGamesProvider);
-      final notifier = ref.read(countrymenCombinedGamesProvider.notifier);
+      final provider = countrymenGamesFor(continuation.argument as String?);
+      final state = ref.read(provider);
+      final notifier = ref.read(provider.notifier);
       if (state.isSearching) {
         await notifier.loadMoreSearchResults();
       } else {
@@ -5870,12 +5884,15 @@ _railTimeControlRuns(
 
 /// A segment's rows in render order. Match-play rows are already in match
 /// order (the game in play, finished newest first, then shells); a live-first
-/// or board re-sort would scramble the match.
+/// or board re-sort would scramble the match. Boards only number the games of
+/// one event round, so a list from anywhere else ([eventRound] false: Reports,
+/// Miniatures, a player's games) keeps its own order, the one prev/next takes.
 List<TournamentGameSummary> _segmentGamesForDisplay(
   _EventRoundSegment segment, {
   required bool liveFirst,
+  required bool eventRound,
 }) =>
-    segment.isMatchPlay
+    segment.isMatchPlay || !eventRound
         ? segment.games
         : orderEventRailGamesForDisplay(segment.games, liveFirst: liveFirst);
 

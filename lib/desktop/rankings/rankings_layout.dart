@@ -21,7 +21,8 @@ class _PhoneRankingBar extends StatelessWidget {
     final parent = switch (page) {
       RankingsPage.category => ('Players', RankingsPage.players),
       RankingsPage.country ||
-      RankingsPage.countryNews => ('Countries', RankingsPage.federations),
+      RankingsPage.countryNews ||
+      RankingsPage.countryGames => ('Countries', RankingsPage.federations),
       _ => null,
     };
     return SizedBox(
@@ -35,6 +36,8 @@ class _PhoneRankingBar extends StatelessWidget {
           ),
           if (page == RankingsPage.hub)
             const Expanded(child: _Title('Rankings'))
+          else if (page.isHistory)
+            Expanded(child: _HistoryBreadcrumbs(page: page, navigate: navigate))
           else ...[
             Flexible(
               child: _Action(
@@ -60,6 +63,51 @@ class _PhoneRankingBar extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _HistoryBreadcrumbs extends StatelessWidget {
+  const _HistoryBreadcrumbs({required this.page, required this.navigate});
+
+  final RankingsPage page;
+  final _Navigate navigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final game = page == RankingsPage.game;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (label, action) in _trail(
+          navigate,
+          game ? ('Time Machine', RankingsPage.timeMachine) : null,
+        )) ...[
+          Flexible(
+            child: _Action(
+              label,
+              action,
+              link: true,
+              compact: true,
+              crumb: true,
+            ),
+          ),
+          Icon(
+            FIcons.chevronRight,
+            size: 13,
+            color: context.chessColors.secondary,
+          ),
+        ],
+        const SizedBox(width: 6),
+        Text(
+          game ? 'Game' : 'Time Machine',
+          style: TextStyle(
+            color: context.chessColors.foreground,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 }

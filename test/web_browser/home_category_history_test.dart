@@ -86,11 +86,13 @@ void main() {
     () async {
       history.replaceState(null, '', '/app/settings');
       await WebUrlSync.start(container);
-      for (final url in ['/app/referrals', '/app/points']) {
+      for (final url in ['/app/referrals', '/referrals/year-end', '/app/points']) {
         expect(await openDesktopWebLocation(Uri.parse(url), container), isTrue);
         await flush();
         expect(path(), url);
       }
+      await traverse(() => history.back());
+      expect(path(), '/referrals/year-end');
       await traverse(() => history.back());
       expect(path(), '/app/referrals');
       await traverse(() => history.back());

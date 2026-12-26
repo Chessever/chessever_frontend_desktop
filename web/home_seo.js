@@ -32,9 +32,25 @@ export function homePageInfo(tab) {
   };
 }
 
-export function homeHead({ title, description, canonical, forYou }) {
-  const image = origin + '/api/og/card?kind=' + (forYou ? 'brand' : 'broadcasts');
-  const alt = forYou ? 'ChessEver: Follow live chess better' : 'Chess broadcasts on ChessEver';
+export const contestPath = '/referrals/year-end';
+
+export function contestPageInfo(now = Date.now()) {
+  const closed = now >= Date.UTC(2027, 0, 5);
+  return {
+    path: contestPath, canonical: origin + contestPath, closed,
+    heading: closed ? 'Year-end referral leaderboard' : 'Win up to a year of ChessEver Premium',
+    title: closed ? 'Year-End Referral Contest Results | ChessEver' : 'Refer Friends, Win up to a Year of Premium | ChessEver',
+    description: closed
+      ? 'The ChessEver year-end referral contest closed on January 5, 2027. See the leaderboard, and the five winners after review.'
+      : 'Bring chess friends to ChessEver through January 4, 2027 UTC. The top five players win 1 year, 9 months, 6 months, 3 months and 1 month of free Premium.',
+  };
+}
+
+export function homeHead({ title, description, canonical, forYou, path }) {
+  const contest = path === contestPath;
+  const brand = forYou || contest;
+  const image = origin + '/api/og/card?kind=' + (brand ? 'brand' : 'broadcasts');
+  const alt = brand ? 'ChessEver: Follow live chess better' : 'Chess broadcasts on ChessEver';
   const organization = origin + '/#organization';
   const website = origin + '/#website';
   const graph = [
@@ -42,7 +58,7 @@ export function homeHead({ title, description, canonical, forYou }) {
       logo: origin + '/icons/Icon-512.png', sameAs: ['https://x.com/chesseverapp'] },
     { '@type': 'WebSite', '@id': website, name: 'ChessEver', url: origin + '/',
       publisher: { '@id': organization }, inLanguage: 'en' },
-    { '@type': 'CollectionPage', '@id': canonical + '#webpage', url: canonical, name: title,
+    { '@type': contest ? 'WebPage' : 'CollectionPage', '@id': canonical + '#webpage', url: canonical, name: title,
       description, inLanguage: 'en', isPartOf: { '@id': website }, image },
   ];
   const schema = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replaceAll('<', '\\u003c');
@@ -65,7 +81,7 @@ export function homeHead({ title, description, canonical, forYou }) {
 }
 
 // Flutter writes the application name to <title> on startup. Keep its titles
-// for other workspaces and restore the public title only while Home is active.
+// for other workspaces and restore the public title while Home or the referral contest is active.
 export function installHomeMetadata() {
   const title = document.querySelector('title');
   // The Worker owns metadata for the initial public document. Discard it
@@ -112,7 +128,8 @@ export function installHomeMetadata() {
     }
     const root = new URL(document.baseURI).pathname;
     const home = url.pathname === root && !url.searchParams.has('code');
-    const next = home ? homePageInfo(url.searchParams.get('tab')) : null;
+    const contest = url.pathname.replace(/\/$/, '') === root + contestPath.slice(1) && !url.searchParams.has('code');
+    const next = home ? homePageInfo(url.searchParams.get('tab')) : contest ? contestPageInfo() : null;
     if (next?.canonical === active?.canonical) return;
     const initial = !active && next &&
       document.head.querySelector('link[data-home-seo]')?.href === next.canonical;

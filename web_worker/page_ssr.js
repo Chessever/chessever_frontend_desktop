@@ -1,6 +1,6 @@
 import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
-import { homePageInfo } from '../web/home_seo.js';
-import { rankingNav, rankingTable } from './rankings_ssr.js';
+import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
+import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
@@ -86,10 +86,27 @@ function workspaceSource(path, query) {
   return source;
 }
 
+// Only public rules belong in the first response. Flutter loads the signed-in
+// player's link, score and leaderboard after the session has been checked.
+export function contestMarkup(page) {
+  const intro = page.closed
+    ? 'The contest has ended. See the leaderboard, and the confirmed winners after review.'
+    : 'Bring the most chess friends to ChessEver. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.';
+  return appShell(page.path, 'Referral contest',
+    `<article><h1>${escape(page.heading)}</h1><p>${intro}</p>` +
+    '<h2>The prizes</h2><p>Free Premium for the top five: 1 year for 1st place, 9 months for 2nd, 6 months for 3rd, 3 months for 4th and 1 month for 5th. Winners announced January 5 after review.</p>' +
+    '<h2>How referrals count</h2><p>Friends must verify between December 24, 2026 at 20:37:25 UTC and the end of January 4, 2027 UTC. Each new friend counts once.</p>' +
+    '<p>The last referral link used in the 30 days before signup gets credit. Otherwise the first matching email invitation in that period counts.</p>' +
+    '<p>If scores tie, the player who reached that total first ranks higher.</p></article>');
+}
+
 export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  if (path === contestPath) return contestPageInfo();
+  const history = rankingHistoryPage(path, SITE);
+  if (history) return history;
   const logical = path.replace(/^\/app(?=\/)/, '');
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
@@ -137,6 +154,12 @@ export function pageDocument(request, url) {
   if (logical === '/' || logical === '/home') {
     return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
   }
+  // Games is a shareable view of the country ranking. Use its existing
+  // public document for metadata and crawler links. Next has no /games page.
+  if (/^\/chess-players\/country\/[a-z0-9-]+\/games$/.test(logical)) {
+    const source = new URL(logical.slice(0, -'/games'.length), SITE);
+    return { path: logical, source, title, canonical: source.href };
+  }
   const source = new URL(logical, SITE);
   const playerGames = /^\/player\/.+\/games$/.test(logical);
   for (const [key, value] of url.searchParams) {
@@ -182,7 +205,7 @@ function addSchema(raw, schema) {
 }
 
 export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, shareUrl) {
-  const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
+  const content = { heading: '', description: '', blocks: [], schema: [], sources: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
   });
@@ -237,6 +260,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
     });
   };
+  const biography = /^\/player\/[^/]+\/[^/]+\/about$/.test(source.pathname);
   const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source, shareUrl);
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly && !metadataOnly) {
@@ -279,6 +303,12 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (!href || href.startsWith('#') || row) return;
       const target = URL.parse(href, source);
       const label = normalized(text);
+      if (label && biography && target?.protocol === 'https:' && target.origin !== SITE) {
+        // Only what stands under the biography's own "Sources" heading.
+        const heading = content.blocks.findLast(([tag]) => tag === 'h2')?.[1];
+        if (heading === 'Sources' && content.sources.length < 20) content.sources.push([target.href, label]);
+        return;
+      }
       if (!label || target?.origin !== SITE || target.pathname === source.pathname) return;
       const eco = target.searchParams.get('eco');
       if (/^[A-E]\d{2}$/.test(eco)) {
@@ -300,7 +330,10 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (content.links.size >= 120 || content.links.has(path)) return;
       const request = new Request(SITE + path);
       const url = new URL(request.url);
-      if (pageDocument(request, url)?.source || eventDocument(request, url)) content.links.set(path, label);
+      if (pageDocument(request, url)?.source || eventDocument(request, url)) {
+        const month = path === '/rankings/time-machine' && /^#players-\d{4}-(0[1-9]|1[0-2])$/.test(target.hash);
+        content.links.set(month ? path + target.hash : path, label);
+      }
     });
   }
   collect('script[type="application/ld+json"]', 128_000, onSchema ??
@@ -325,11 +358,17 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
 
 export function publicContent(upstream, omit = []) {
   const blocks = [];
-  const seen = new Set(omit);
+  const sources = upstream?.sources ?? [];
+  // A source is also read as plain text, without its link.
+  const seen = new Set([...omit, ...sources.map(([, label]) => label)]);
   for (const [tag, copy] of upstream?.blocks ?? []) {
     if (seen.has(copy)) continue;
     seen.add(copy);
     blocks.push(`<${tag}>${escape(copy)}</${tag}>`);
+    if (tag === 'h2' && copy === 'Sources' && sources.length) {
+      blocks.push('<ul>' + sources.map(([href, label]) =>
+        `<li><a href="${escape(href)}" rel="noopener">${escape(label)}</a></li>`).join('') + '</ul>');
+    }
   }
   const tables = (upstream?.tables ?? []).map(rows =>
     '<div class="scroll"><table>' + rows.map(cells =>
@@ -422,6 +461,7 @@ export async function loadHomeCards(site, page) {
 }
 
 export async function loadPageDocument(site, page) {
+  if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
   const events = /^\/events(?:\/|$)/.test(page.source.pathname);

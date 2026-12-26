@@ -1,12 +1,43 @@
 import { relayRankings, validRankingSummary } from './rankings_relay.js';
 import { appShell, boundedJson, escape } from './app_shell.js';
+import historyPages from './rankings_history.json' with { type: 'json' };
+import { historyProfile } from '../web/rankings-history/profile-links.js';
+
+export function rankingHistoryPage(path, site) {
+  const history = historyPages[path];
+  if (!history) return null;
+  const source = new URL(path, site);
+  return { path, source, canonical: source.href, title: history.title, history };
+}
+
+export function rankingHistoryDocument(page) {
+  const { title, description, image, html } = page.history;
+  const picture = new URL(image, page.canonical).href;
+  const head = `<title>${escape(title)}</title><link rel="canonical" href="${page.canonical}">` +
+    `<meta name="description" content="${escape(description)}">` +
+    `<meta property="og:type" content="website"><meta property="og:url" content="${page.canonical}">` +
+    '<meta name="twitter:card" content="summary_large_image">' +
+    ['og', 'twitter'].map(prefix => Object.entries({ title, description, image: picture })
+      .map(([key, value]) => `<meta ${prefix === 'og' ? 'property' : 'name'}="${prefix}:${key}" content="${escape(value)}">`)
+      .join('')).join('');
+  const game = page.path === '/rankings/game';
+  const link = game ? '' : '<p><a href="rankings/game">Play the game</a></p>';
+  if (page.metadataOnly) return { head, markup: '' };
+  const body = game ? html : html.replace(/<td>([^<]+)<\/td>/g, (cell, name) => {
+    const path = historyProfile(name);
+    return path ? `<td><a href="${escape(path.slice(1))}">${escape(name)}</a></td>` : cell;
+  });
+  return { head, markup: appShell(page.path,
+    game ? 'Rankings game' : 'Time Machine', rankingNav(page.path) + '<section>' + body + link + '</section>') };
+}
 
 export function rankingNav(path) {
   const routes = [
     ['/rankings', 'Rankings'], ['/chess-players', 'Players'],
-    ['/chess-players/countries', 'Countries'], ['/memorial', 'Memorial'],
+    ['/chess-players/countries', 'Countries'], ['/rankings/time-machine', 'Time Machine'], ['/memorial', 'Memorial'],
   ];
-  const active = path.startsWith('/chess-players/country/') ? '/chess-players/countries' :
+  const active = path === '/rankings/game' ? '/rankings/time-machine' :
+    path.startsWith('/chess-players/country/') ? '/chess-players/countries' :
     path.startsWith('/chess-players/') && path !== '/chess-players/countries' ? '/chess-players' : path;
   if (!routes.some(([url]) => url === active)) return '';
   return '<nav class="tabs">' + routes.map(([url, label]) =>

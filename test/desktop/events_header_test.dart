@@ -6,6 +6,7 @@ import 'package:chessever/repository/local_storage/group_broadcast/group_broadca
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/utils/event_dates.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -31,6 +32,26 @@ void main() {
     expect(broadcastFormat('5 min'), 'blitz');
     expect(broadcastFormat('1+0'), isNull);
     expect(broadcastFormat(null), isNull);
+  });
+
+  test('event days are one day or one range, the same in every time zone', () {
+    final now = DateTime(2026, 12, 25);
+    String days(DateTime? start, DateTime? end) =>
+        eventDatesLabel(start, end, now: now);
+    final evening = DateTime.utc(2026, 12, 20, 23, 30);
+    expect(days(DateTime.utc(2026, 12, 20), evening), 'Dec 20');
+    expect(days(evening, null), 'Dec 20');
+    expect(days(DateTime.utc(2026, 12, 18), evening), 'Dec 18–20');
+    expect(days(DateTime.utc(2026, 11, 28), evening), 'Nov 28–Dec 20');
+    expect(
+      days(DateTime.utc(2026, 11, 15), DateTime.utc(2027, 2, 7)),
+      'Nov 15, 2026–Feb 7, 2027',
+    );
+    expect(
+      eventDatesLabel(DateTime.utc(2026, 12, 18), evening),
+      'Dec 18–20, 2026',
+    );
+    expect(days(null, null), '');
   });
 
   test('Upcoming starts today UTC, falls back to end and respects pins', () {

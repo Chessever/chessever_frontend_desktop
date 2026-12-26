@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/chat/ai_sharing_consent.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/store_edition_legal.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -104,6 +108,9 @@ class _BotvinnikAiConsentDialogState extends State<BotvinnikAiConsentDialog> {
             label: 'Privacy policy',
             tone: DesktopDialogButtonTone.ghost,
             onPress: () async {
+              if (!kIsWeb && isMacAppStore) {
+                return showLegalPage(context, SitePage.privacy);
+              }
               try {
                 if (!await launchUrl(
                   Uri.parse('https://chessever.com/privacy-policy'),

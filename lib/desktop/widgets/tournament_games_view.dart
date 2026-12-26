@@ -20,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -3520,6 +3521,26 @@ DesktopAccessContext tournamentGameAccessContext(
   ).admissionContext;
 }
 
+/// Membership and PGN lookups may finish after the reader switches country
+/// or tab. A corrected pairing must still belong to the selected federation.
+bool Function(GamesTourModel)? _rankingGameOpenGuard(
+  ProviderContainer container,
+  RankingGameTarget? target,
+) {
+  if (target == null) return null;
+  final tab = container.read(desktopTabsProvider).activeId;
+  final page = container.read(rankingsLocationByTabProvider)[tab];
+  if (page?.page != RankingsPage.countryGames) return null;
+  return (game) =>
+      container.read(desktopTabsProvider).activeId == tab &&
+      container.read(activeTabKindProvider) == TabKind.rankings &&
+      container.read(rankingsLocationByTabProvider)[tab] == page &&
+      game.gameId == target.gameId &&
+      (game.whitePlayer.federation.trim().toUpperCase() == target.federation ||
+          game.blackPlayer.federation.trim().toUpperCase() ==
+              target.federation);
+}
+
 Future<void> openTournamentGameTab(
   WidgetRef ref,
   GamesTourModel game,
@@ -3538,6 +3559,9 @@ Future<void> openTournamentGameTab(
   String? eventBroadcastId,
   bool Function(ProviderContainer container)? canCommitOpen,
   DesktopAccessContext? accessContext,
+  // A browser returning from checkout has already counted the selection.
+  // A changed entitlement must not trigger a second dialog on page load.
+  bool resumingRankingGame = false,
   EventPlayerBoardScope? eventPlayerScope,
   // Position the board seeks to once the PGN loads (a report's story
   // moment); null keeps the board's usual starting cursor.
@@ -3551,7 +3575,6 @@ Future<void> openTournamentGameTab(
   // Story plies by game id for Reports rails (Missed Chance / Brilliant).
   Map<String, int> reportStoryPlies = const <String, int>{},
 }) async {
-  WebEvent.gameSelect.track(WebPlacement.event);
   // Capture the ProviderContainer up front. `ref` belongs to the widget
   // that owns the tap (often a LiveDesktopGameCard whose live-stream
   // rebuild can dispose the card while we await the PGN fetch below),
@@ -3568,13 +3591,24 @@ Future<void> openTournamentGameTab(
     viewSource: viewSource,
     eventBroadcastId: eventBroadcastId,
   );
+  final stillSelected = _rankingGameOpenGuard(container, admission.rankingGame);
+  if (!resumingRankingGame) {
+    final federation = admission.rankingGame?.federation;
+    WebEvent.gameSelect.track(
+      federation == null ? WebPlacement.event : WebPlacement.countryRankings,
+      federation: federation,
+    );
+  }
   admission = await resolveDesktopGameEventAccess(
     container,
     game: game,
     access: admission,
     eventBroadcastId: eventBroadcastId,
   );
-  if (container.read(desktopPastEventAccessEnabledProvider) &&
+  if (stillSelected != null && !stillSelected(game)) return;
+  if (!resumingRankingGame &&
+      (admission.rankingGame != null ||
+          container.read(desktopPastEventAccessEnabledProvider)) &&
       !await requireDesktopAction(
         container,
         admission,
@@ -3582,11 +3616,13 @@ Future<void> openTournamentGameTab(
       )) {
     return;
   }
+  if (stillSelected != null && !stillSelected(game)) return;
   // Denied => the PGN hydrate below never starts. The click's window shows
   // the decision; the source list keeps its selection.
   if (!admitBoardSourceOpen(
     container,
     admission,
+    interactive: !resumingRankingGame,
     surface: 'tournament_game_open',
   )) {
     return;
@@ -3604,6 +3640,7 @@ Future<void> openTournamentGameTab(
     gameRepo: gameRepo,
     game: game,
   );
+  if (stillSelected != null && !stillSelected(hydratedGame)) return;
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   // Membership can move while the hydrate is in flight (logout, expiry).
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
@@ -3638,6 +3675,7 @@ Future<void> openTournamentGameTab(
     args = args.copyWith(reportStoryPlies: reportStoryPlies);
   }
   args = await completeCombinedBoardNavigation(container, args);
+  if (stillSelected != null && !stillSelected(hydratedGame)) return;
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
   if (focus && preserveOpeningEventForBack(container, game.tourId)) {
@@ -3689,13 +3727,22 @@ Future<void> openTournamentGameWindow({
     viewSource: viewSource,
     eventBroadcastId: eventBroadcastId,
   );
+  final stillSelected = _rankingGameOpenGuard(container, admission.rankingGame);
+  if (admission.rankingGame case final target?) {
+    WebEvent.gameSelect.track(
+      WebPlacement.countryRankings,
+      federation: target.federation,
+    );
+  }
   admission = await resolveDesktopGameEventAccess(
     container,
     game: game,
     access: admission,
     eventBroadcastId: eventBroadcastId,
   );
-  if (container.read(desktopPastEventAccessEnabledProvider) &&
+  if (stillSelected != null && !stillSelected(game)) return;
+  if ((admission.rankingGame != null ||
+          container.read(desktopPastEventAccessEnabledProvider)) &&
       !await requireDesktopAction(
         container,
         admission,
@@ -3703,6 +3750,7 @@ Future<void> openTournamentGameWindow({
       )) {
     return;
   }
+  if (stillSelected != null && !stillSelected(game)) return;
   if (!admitBoardSourceOpen(
     container,
     admission,
@@ -3736,6 +3784,7 @@ Future<void> openTournamentGameWindow({
     accessContext: admission,
   );
   args = await completeCombinedBoardNavigation(container, args);
+  if (stillSelected != null && !stillSelected(hydratedGame)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
 
   await windowService.openBoardGameWindow(args);
@@ -4125,6 +4174,7 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.liveBatchKey,
     this.streamingEnabled = true,
+    this.acceptLiveGame,
     this.allowStockfishFallback = true,
     this.federationFallbackForName,
     this.federationFallback,
@@ -4165,6 +4215,11 @@ class LiveDesktopGameCard extends ConsumerWidget {
   final ChessboardView viewSource;
   final LiveGamesBatchKey? liveBatchKey;
   final bool streamingEnabled;
+
+  /// A live pairing correction can move the game out of a filtered feed.
+  /// That feed also removes the row when it declines the new pairing.
+  final bool Function(GamesTourModel original, GamesTourModel latest)?
+  acceptLiveGame;
 
   /// When false, the eval bar inside this card suppresses Stockfish fallback.
   /// Pass `false` while the host list is actively scrolling so we don't burn
@@ -4226,6 +4281,9 @@ class LiveDesktopGameCard extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamingEnabled,
     );
+    if (acceptLiveGame?.call(game, liveGame) == false) {
+      return const SizedBox.shrink();
+    }
     final hydratedPgn =
         _needsDesktopCardPgnHydration(liveGame)
             ? ref.watch(_desktopCardPgnProvider(liveGame.gameId)).valueOrNull

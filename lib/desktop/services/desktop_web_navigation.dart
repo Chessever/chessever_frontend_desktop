@@ -1,8 +1,10 @@
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/services/friend_attribution.dart';
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 
@@ -23,8 +25,10 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsArrivalLinkProvider,
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
     show reportsQueryProvider;
 import 'package:chessever/desktop/reports/reports_query.dart';
@@ -83,7 +87,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar
 /// command-line arguments and app_links can deliver the same launch.
 final desktopAttachmentDeliveryProvider = Provider<DesktopAttachmentDelivery>(
   (ref) => DesktopAttachmentDelivery(
-    (uri) => openDesktopAttachment(uri, ref.container),
+    (uri) => openDesktopAttachment(uri, ref.container, directEntry: true),
   ),
 );
 
@@ -122,6 +126,7 @@ class DesktopAttachmentDelivery {
 Future<bool> openDesktopWebLocation(
   Uri current,
   ProviderContainer container, {
+  bool directEntry = false,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   // Mirror the Worker for in-app history and restored browser links.
@@ -153,9 +158,20 @@ Future<bool> openDesktopWebLocation(
     ),
   );
   if (attachment != null) {
-    return _openLocation(attachment, container, true, openWebsite);
+    return _openLocation(
+      attachment,
+      container,
+      true,
+      openWebsite,
+      directEntry: directEntry,
+    );
   }
-  return _openWorkspaceLocation(current, container, browserNavigation: true);
+  return _openWorkspaceLocation(
+    current,
+    container,
+    browserNavigation: true,
+    directEntry: directEntry,
+  );
 }
 
 /// Single entry point for OS delivery, launch arguments and Inbox attachments.
@@ -163,19 +179,27 @@ Future<bool> openDesktopAttachment(
   Uri uri,
   ProviderContainer container, {
   bool browserNavigation = false,
+  bool directEntry = false,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   final link = desktopAttachmentLocation(uri);
   if (link == null) return false;
-  return _openLocation(link, container, browserNavigation, openWebsite);
+  return _openLocation(
+    link,
+    container,
+    browserNavigation,
+    openWebsite,
+    directEntry: directEntry,
+  );
 }
 
 Future<bool> _openLocation(
   DesktopAttachment link,
   ProviderContainer container,
   bool browserNavigation,
-  Future<bool> Function(Uri) openWebsite,
-) async {
+  Future<bool> Function(Uri) openWebsite, {
+  required bool directEntry,
+}) async {
   try {
     final opened =
         link.website
@@ -184,6 +208,7 @@ Future<bool> _openLocation(
               link.location,
               container,
               browserNavigation: browserNavigation,
+              directEntry: directEntry,
             );
     if (opened) return true;
   } on Exception {
@@ -191,6 +216,11 @@ Future<bool> _openLocation(
   }
   final context = desktopRootNavigatorKey.currentContext;
   if (context != null && context.mounted) {
+    // The store edition has no website to hand this page to.
+    if (!kIsWeb && isMacAppStore && link.website) {
+      showStoreEditionNoPage(context);
+      return false;
+    }
     showDesktopToast(
       context,
       "Couldn't open the link. Please try again.",
@@ -261,6 +291,25 @@ Future<bool> _openChesscomRecord(
 Future<bool> _openWorkspaceLocation(
   Uri current,
   ProviderContainer container, {
+  bool directEntry = false,
+  required bool browserNavigation,
+}) async {
+  final opened = await _dispatchWorkspaceLocation(
+    current,
+    container,
+    directEntry: directEntry,
+    browserNavigation: browserNavigation,
+  );
+  if (opened) {
+    updateScreenPreview(container, current, directEntry: directEntry);
+  }
+  return opened;
+}
+
+Future<bool> _dispatchWorkspaceLocation(
+  Uri current,
+  ProviderContainer container, {
+  required bool directEntry,
   required bool browserNavigation,
 }) async {
   if (!browserNavigation && FriendAttribution.capture(current)) {
@@ -272,7 +321,8 @@ Future<bool> _openWorkspaceLocation(
     openRankingsLocation(container, rankings);
     return true;
   }
-  final filters = browserNavigation ? webEventFilters(current) : null;
+  final filters =
+      browserNavigation || directEntry ? webEventFilters(current) : null;
   if (filters != null) {
     final tab = container
         .read(desktopTabsProvider.notifier)
@@ -284,7 +334,7 @@ Future<bool> _openWorkspaceLocation(
       'upcoming' => GroupEventCategory.upcoming,
       _ => GroupEventCategory.current,
     };
-    if (container.read(webVisitorProvider)) {
+    if (!directEntry && container.read(webVisitorProvider)) {
       final context = desktopRootNavigatorKey.currentState?.overlay?.context;
       if (context == null ||
           !await requestVisitorGate(context, VisitorGateAction.filterEvents) ||
@@ -316,6 +366,14 @@ Future<bool> _openWorkspaceLocation(
     container
         .read(eventDirectoryByTabProvider.notifier)
         .update((values) => {...values, id: selection});
+    container
+        .read(eventGlobeByTabProvider.notifier)
+        .update(
+          (values) => {
+            ...values,
+            id: current.queryParameters['view'] == 'globe',
+          },
+        );
     return true;
   }
   if (segments.firstOrNull == 'calendar' && segments.length == 3) {
@@ -384,7 +442,8 @@ Future<bool> _openWorkspaceLocation(
         key == null || DesktopNewsFeed.shownOfKey(key) == null ? null : key;
     return true;
   }
-  if (SitePage.ofPath(path) case final page?) {
+  if (SitePage.ofPath(path) case final linked?) {
+    final page = !kIsWeb && isMacAppStore ? storeEditionPage(linked) : linked;
     final tabId = openSitePage(
       container.read(desktopSitePageByTabIdProvider.notifier),
       container.read(desktopTabsProvider.notifier),
@@ -392,7 +451,12 @@ Future<bool> _openWorkspaceLocation(
       page,
     );
     final pageUri = Uri(
-      path: path.endsWith('/') ? path.substring(0, path.length - 1) : path,
+      path:
+          page != linked
+              ? page.path
+              : path.endsWith('/')
+              ? path.substring(0, path.length - 1)
+              : path,
       query: current.hasQuery ? current.query : null,
       fragment: current.hasFragment ? current.fragment : null,
     );
@@ -849,7 +913,7 @@ Future<bool> _openWorkspaceLocation(
       container.read,
       tabId,
       search.isActive
-          ? DatabaseGameSearch(
+          ? search.copyWith(
             player:
                 previous?.player?.id == search.player!.id
                     ? previous!.player
@@ -859,13 +923,6 @@ Future<bool> _openWorkspaceLocation(
                         previous?.opponent?.id == search.opponent!.id
                     ? previous!.opponent
                     : search.opponent,
-            color: search.color,
-            yearFrom: search.yearFrom,
-            yearTo: search.yearTo,
-            event: search.event,
-            result: search.result,
-            eco: search.eco,
-            timeControl: search.timeControl,
           )
           : search,
     );
@@ -937,6 +994,7 @@ Future<bool> _openWorkspaceLocation(
     website,
     container,
     browserNavigation: browserNavigation,
+    directEntry: directEntry,
     onContentOpened: (tabId) => openedTabId = tabId,
   );
   if (opened && segments.length == 2 && segments.first == 'collections') {

@@ -54,6 +54,8 @@ final Map<ProviderContainer, Future<bool>> _pendingDesktopPaywalls = {};
 @visibleForTesting
 int get debugPendingDesktopPaywallCount => _pendingDesktopPaywalls.length;
 
+final paywallRewardPresenterProvider = Provider((ref) => watchWebReward);
+
 /// Test seam for the sign-in hand-off. Production calls the shared
 /// `showAuthUpgradeSheet`, which opens desktop sign-in.
 @visibleForTesting
@@ -326,6 +328,12 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
 }
 
 class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
+  RankingGameTarget? get _rankingGame =>
+      widget.accessContext?.origin == DesktopDiscoveryOrigin.countrymen
+          ? widget.accessContext?.rankingGame
+          : null;
+  bool _trackedRankingOffer = false;
+
   String _interval = 'year';
   _PaywallPhase _phase = _PaywallPhase.idle;
   bool _needsSignIn = false;
@@ -349,7 +357,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   @override
   void initState() {
     super.initState();
-    WebEvent.paywallView.track(WebPlacement.premium);
+    if (_rankingGame == null) WebEvent.paywallView.track(WebPlacement.premium);
     _needsSignIn = widget.decision.outcome == DesktopAccess.accountRequired;
     _returns = PremiumCheckoutReturns.instance.stream.listen(_onReturn);
     // The browser's Back button can restore this page as it was left.
@@ -368,11 +376,15 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
 
   bool _requestingReward = false;
   String? _rewardMessage;
+  String? _adWarningTitle;
 
   Future<void> _watchAd() async {
     if (_requestingReward || _phase != _PaywallPhase.idle) return;
     final initial = ref.read(desktopEntitlementProvider);
-    if (!initial.hasPermanentAccount) return _signIn();
+    final visitor = !initial.hasPermanentAccount;
+    final collection =
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead;
+    if (visitor && collection) return _signIn();
     final container = ProviderScope.containerOf(context, listen: false);
     bool sameViewer() {
       final current = container.read(desktopEntitlementProvider);
@@ -384,27 +396,47 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     setState(() {
       _requestingReward = true;
       _rewardMessage = null;
+      _adWarningTitle = null;
     });
+    final placement =
+        collection ? WebPlacement.collection : WebPlacement.premium;
     var result = 'unavailable';
     try {
-      final flow = container.read(collectionRewardFlowProvider);
+      final present = container.read(paywallRewardPresenterProvider);
+      final flow =
+          visitor ? null : container.read(collectionRewardFlowProvider);
       bool eligible() =>
           mounted &&
           !_closing &&
           _phase == _PaywallPhase.idle &&
           ModalRoute.of(context)?.isCurrent == true &&
           sameViewer() &&
-          flow?.hasSignedInSession == true;
-      if (flow != null && flow.hasSignedInSession) {
+          (visitor || flow?.hasSignedInSession == true);
+      if (visitor) {
+        // Guests earn only the tab timer. No account or server pass is created.
+        WebEvent.rewardAdStart.track(placement);
+        result = await present(
+          eligible,
+          () {},
+          prepare: (_) async => 'local-tool',
+        );
+        if (result == 'earned' && eligible()) {
+          container.read(webRewardProvider.notifier).grant();
+        }
+      } else if (flow == null || !flow.hasSignedInSession) {
+        result = 'session_missing';
+      } else {
         result = await flow.unlock(
           current: sameViewer,
           grantLocalTool:
-              widget.decision.reason ==
-                      DesktopAccessReason.premiumCollectionRead
+              collection
                   ? null
                   : () => container.read(webRewardProvider.notifier).grant(),
-          present:
-              (prepare) => watchWebReward(eligible, () {}, prepare: prepare),
+          present: (prepare) {
+            // Checking a pending reward doesn't request another ad.
+            WebEvent.rewardAdStart.track(placement);
+            return present(eligible, () {}, prepare: prepare);
+          },
           onPending: () {
             if (mounted) {
               setState(() => _rewardMessage = 'Confirming your reward…');
@@ -420,23 +452,72 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     } catch (_) {
       // Blocked scripts and unsupported browsers must leave checkout usable.
     }
+    // Send only fixed categories, even if the user dismissed the paywall.
+    // Never forward the attempt, account, ad unit or an exception.
+    final (failure, message) = switch (result) {
+      'session_missing' => (
+        WebEvent.rewardAdSessionMissing,
+        'We couldn’t confirm your sign-in. Reload ChessEver and sign in again.',
+      ),
+      'module_failed' => (
+        WebEvent.rewardAdModuleFailed,
+        'The ad player couldn’t load. Reload ChessEver and try again.',
+      ),
+      'blocked' => (
+        WebEvent.rewardAdBlocked,
+        'Disable your ad blocker for ChessEver and try again.',
+      ),
+      'offline' => (
+        WebEvent.rewardAdOffline,
+        'You’re offline. Reconnect and try again.',
+      ),
+      'load_failed' => (
+        WebEvent.rewardAdLoadFailed,
+        'Check your connection. If you use an ad blocker, disable it for ChessEver and try again.',
+      ),
+      'timeout' => (
+        WebEvent.rewardAdTimeout,
+        'The ad took too long to load. Check your connection and try again.',
+      ),
+      'unsupported' => (
+        WebEvent.rewardAdUnsupported,
+        'This page can’t show a rewarded ad. Try opening ChessEver in another browser.',
+      ),
+      'no_fill' => (
+        WebEvent.rewardAdNoFill,
+        'No ads are available right now. Please try again later.',
+      ),
+      'prepare_failed' => (
+        WebEvent.rewardAdPrepareFailed,
+        'ChessEver couldn’t set up your reward. Please try again.',
+      ),
+      'show_failed' => (
+        WebEvent.rewardAdShowFailed,
+        'The ad loaded but couldn’t open. Reload the page and try again.',
+      ),
+      'pending' => (
+        null,
+        'Waiting for confirmation. Check again without watching another ad.',
+      ),
+      'expired' => (null, 'This reward has expired.'),
+      'unconfirmed' => (null, 'The ad closed without a confirmed reward.'),
+      'closed' => (null, 'Ad closed. No reward earned.'),
+      'earned' => (null, null),
+      _ => (
+        WebEvent.rewardAdUnavailable,
+        'The ad couldn’t start. Please try again.',
+      ),
+    };
+    failure?.track(placement);
     if (!mounted) return;
     setState(() {
       _requestingReward = false;
-      _rewardMessage = switch (result) {
-        'blocked' =>
-          'Ads appear to be blocked. Pause your ad blocker for ChessEver, then reload and try again.',
-        'load_failed' =>
-          'The ad couldn’t load. Check your connection. If you use an ad blocker, pause it for ChessEver and reload.',
-        'offline' => 'You’re offline. Reconnect and try again.',
-        'pending' =>
-          'Waiting for confirmation. Check again without watching another ad.',
-        'expired' => 'This reward has expired.',
-        'unconfirmed' => 'The ad closed without a confirmed reward.',
-        'closed' => 'Ad closed. No reward earned.',
-        'earned' => null,
-        _ => 'No ad available right now. Try again later.',
+      _adWarningTitle = switch (result) {
+        'blocked' => 'Ads appear to be blocked',
+        'load_failed' => 'The ad couldn’t load',
+        _ => null,
       };
+      _rewardMessage = message;
     });
   }
 
@@ -556,7 +637,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   Future<void> _signIn() async {
-    final signedIn = await debugDesktopPaywallSignIn(context);
+    // A same-tab OAuth handoff destroys this dialog. With an in-place
+    // sign-in the original admission future continues and owns the open.
+    final game = _rankingGame;
+    if (game != null) rememberPremiumReturn(rankingGame: game);
+    final bool signedIn;
+    try {
+      signedIn = await debugDesktopPaywallSignIn(context);
+    } finally {
+      if (game != null) clearRankingGameReturn(game);
+    }
     if (!mounted) return;
     final entitlement = ref.read(desktopEntitlementProvider);
     if (signedIn || entitlement.hasPermanentAccount) {
@@ -582,12 +672,13 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       surface: widget.surface,
       interval: _interval,
     );
-    rememberPremiumReturn();
+    rememberPremiumReturn(rankingGame: _rankingGame);
     var leaving = false;
     try {
       leaving = await openSitePremiumCheckout(
         checkout: checkout,
         account: account,
+        rankingGame: _rankingGame,
         interval: _interval,
         prices: ref.read(sitePremiumPricesProvider).valueOrNull,
         now: ref.read(sitePremiumClockProvider)(),
@@ -617,6 +708,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 : PremiumCheckoutProblem.unavailable.message;
       }
     } finally {
+      final game = _rankingGame;
+      if (!leaving && game != null) clearRankingGameReturn(game);
       if (mounted && leaving) {
         // This tab is loading Stripe. A live button would start another
         // checkout; it only comes back if the page does not leave.
@@ -636,7 +729,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   void _openPlansInApp() {
-    rememberPremiumReturn();
+    rememberPremiumReturn(rankingGame: _rankingGame);
     WebEvent.premiumClick.track(WebPlacement.premium);
     DesktopAccessAnalytics.upgradeStarted(
       widget.decision,
@@ -939,12 +1032,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
 
     if (shown.outcome == DesktopAccess.premiumRequired ||
         shown.outcome == DesktopAccess.quotaExceeded) {
+      final federation = _rankingGame?.federation;
+      if (federation != null && !_trackedRankingOffer) {
+        _trackedRankingOffer = true;
+        WebEvent.paywallView.track(
+          WebPlacement.countryRankings,
+          federation: federation,
+        );
+      }
       final general =
           copy.planTitle == null && copy.title == 'Choose your plan';
       final scene = PaywallScene.of(
         shown.reason,
         widget.accessContext,
-        ownCountry: ref.watch(temporaryCountryProvider) == null,
+        ownCountry:
+            federation == null && ref.watch(temporaryCountryProvider) == null,
       );
       final (headline, emphasis) =
           scene.title ??
@@ -958,7 +1060,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         scene: scene,
         country:
             scene.subject == PaywallSubject.flag
-                ? ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
+                ? federation ??
+                    ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
                 : null,
         players:
             scene.subject == PaywallSubject.lineup
@@ -1090,10 +1193,11 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   Widget _adOffer(DesktopEntitlementSnapshot entitlement) {
-    if (!entitlement.hasPermanentAccount) {
+    if (!entitlement.hasPermanentAccount &&
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead) {
       return WebPremiumAdOffer(
-        label: 'Sign in to watch an ad',
-        message: '10 free minutes. Ends if you reload the page.',
+        label: 'Sign in to unlock this collection',
+        message: 'Collection access requires a verified account.',
         onPress: _signIn,
       );
     }
@@ -1101,11 +1205,13 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       label:
           _requestingReward
               ? (_rewardMessage == null ? 'Loading ad…' : 'Checking reward…')
-              : ref.read(collectionRewardFlowProvider)?.pending == true
-              ? 'Check reward'
-              : 'Watch an ad for 10 free minutes',
+              : _adWarningTitle ??
+                  (ref.read(collectionRewardFlowProvider)?.pending == true
+                      ? 'Check reward'
+                      : 'Watch an ad for 10 free minutes'),
       busy: _requestingReward,
       message: _rewardMessage,
+      warning: _adWarningTitle != null,
       onPress: _requestingReward ? null : _watchAd,
     );
   }

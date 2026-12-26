@@ -8,6 +8,7 @@ import 'package:skeletonizer/skeletonizer.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
 
@@ -572,26 +573,15 @@ String _datesAndLevel(EventCardData card, DateTime now) => [
   if (card.maxAvgElo > 0) 'Avg ${card.maxAvgElo}',
 ].join(' · ');
 
-// The directory supplies calendar days. Converting midnight UTC to local
-// time would show the previous date for much of the Americas. Days of this
-// year go without the year, as on Home.
 String? _dateRange(EventCardData card, DateTime now) {
   DateTime? calendarDay(String? raw) =>
       raw == null ? null : DateTime.tryParse(raw.split('T').first);
-  final first = calendarDay(card.start);
-  final last = calendarDay(card.end);
-  final day = first ?? last;
-  if (day == null) return null;
-  final thisYear =
-      day.year == now.year && (last == null || last.year == now.year);
-  final full = thisYear ? DateFormat.MMMd('en_US') : DateFormat.yMMMd('en_US');
-  if (last == null || day == last) return full.format(day);
-  if (day.year != last.year) return '${full.format(day)}–${full.format(last)}';
-  final left = DateFormat.MMMd('en_US').format(day);
-  if (day.month == last.month) {
-    return thisYear ? '$left–${last.day}' : '$left–${last.day}, ${last.year}';
-  }
-  return '$left–${full.format(last)}';
+  final dates = eventDatesLabel(
+    calendarDay(card.start),
+    calendarDay(card.end),
+    now: now,
+  );
+  return dates.isEmpty ? null : dates;
 }
 
 String? _roundLine(EventCardData card, DateTime now) {

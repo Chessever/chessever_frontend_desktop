@@ -4,7 +4,7 @@ The Flutter document in `web/index.html` loads GA4 **G-06TRX0SNEF** once on
 eligible HTTPS visits to chessever.com, including the legacy /webapp/ mount.
 The retired app.chessever.com redirects to chessever.com before Flutter loads.
 The legacy-app.chessever.com and uat.app.chessever.com Workers are behind Cloudflare
-Access. Even after Access sign-in these hosts load no GA tag or event hooks. The separate Next.js website keeps its own tag.
+Access. Even after Access sign-in these hosts load no GA tag or event hooks. The Next.js receipt page keeps its own tag.
 Browser analytics is separate from native Firebase and the Windows relay.
 
 ## Signed-in journeys
@@ -50,11 +50,14 @@ Unknown paths map to `other`. Virtual locations use only the mount root and
 fixed page name. Titles are fixed, and the referrer is empty. Do not treat
 these virtual paths as share links.
 
-- Only explicitly listed navigation queries qualify. Examples include
-  `/?tab=current`, `/events?filter=fide` and `/analysis?explorer=1`. All
-  fragments and other parameters, including position, move number, search,
-  campaign, code and payment data, suppress tracking. This excludes some
-  game, calendar, event and checkout activity from reports.
+- Only explicitly listed parameter names qualify: choices made in the app
+  (`tab`, `tour`, `round`, `scope`, player-page filters) and campaign tags
+  (`utm_*`, `gclid`, `fbclid`). Their values stay local; only the fixed page
+  name is sent, and a value the page name does not need is dropped.
+- Any other name suppresses tracking, as do fragments and values with other
+  encoding than a space. That covers sign-in codes, claim ids (`friend`),
+  typed text (`q`, `event`, `player`, `fen`) and names nobody has listed yet.
+  Add a name only when it can never hold a person, a code or typed text.
 - A blocked arrival never loads the tag on that document, even if Flutter
   subsequently removes parameters. Eligibility applies to the URL delivered
   to the browser after server redirects. The Worker can already strip some
@@ -85,10 +88,70 @@ these virtual paths as share links.
 | Visitor nudge | The soft "create a free account" card a signed-out visitor sees over the board after watching three distinct games (`lib/desktop/auth/visitor_nudge.dart`), at most once a day and never again after three closes. `visitor_nudge_view` is the card shown, `visitor_nudge_click` is its Create free account button, which opens the visitor sheet (then `visitor_gate_*` as above). `placement` is always `board`. Closes are not reported. |
 | Setup | The website's country and favorite players popup (`lib/desktop/setup/`): `setup_view` is the popup opened, by itself after a sign-up or from the card on Home, `setup_complete` is its picks saved to an account and `setup_dismiss` is the popup closed early. A sign-in from it sends `visitor_signup_start` too. `placement` is always `account`. No country or player is sent. |
 | Revenue | `premium_click` includes pricing handoffs, `paywall_view` is a paywall presentation, `plan_select` is a choice, `begin_checkout` is an app checkout attempt and `checkout_error` indicates checkout failure. Premium website checkout is outside this stream. No purchase or revenue is inferred. |
+| Rewarded ads | `reward_ad_start` counts a new attempt from the web paywall. See [ad delivery](#ad-delivery) for failure events. |
 | Acquisition | `download_click` measures a store or installer link. `promotion_view`, `promotion_click` and `promotion_dismiss` measure the seasonal strip. |
 | Reliability | `web_app_ready` fires once after URL initialization and carries the bucketed boot timings below. `feature_error` indicates a guarded web app error and carries no error text. |
 | Event loading | `event_first_board` records the first painted game card following an Events selection. `event_board_failed` records an initial event detail failure or timeout. |
 | Event request timing | `event_detail_slow` records public detail fetches lasting at least three seconds. `event_detail_wait` flags shorter requests with a long wait outside the event service. |
+
+## Ad delivery
+
+In GA4 Explore, filter Event name to `reward_ad_` and break down Event count
+by Browser and Placement (`premium` or `collection`). Checking a pending
+reward does not count as another start. A single start can request a video
+and then a fallback ad. The reward service first sees a request when an ad
+is ready, so failures before that point have no matching server attempt.
+
+| Event | Meaning |
+| --- | --- |
+| `reward_ad_session_missing` | The paywall could not confirm a signed-in session before loading an ad. |
+| `reward_ad_module_failed` | The ChessEver ad player failed to load. |
+| `reward_ad_blocked` | A hidden test element suggests ad filtering. |
+| `reward_ad_offline` | The browser reported it was offline. |
+| `reward_ad_load_failed` | The ad service failed to load or start a request. A network error and filtering can look alike. |
+| `reward_ad_timeout` | The shared 15-second deadline passed while waiting for the ad service or an ad. |
+| `reward_ad_unsupported` | Google Publisher Tag returned no rewarded slot for this page. |
+| `reward_ad_no_fill` | Both the video and fallback slots reported empty. |
+| `reward_ad_prepare_failed` | An ad was ready but ChessEver could not prepare the reward in time. |
+| `reward_ad_show_failed` | The player could not open the prepared ad. |
+| `reward_ad_unavailable` | No more specific failure was available. |
+
+These events follow the existing analytics privacy checks. A browser that
+blocks ads may also block GA4. Use the on-screen message in those cases.
+Use the reward service's verified grants to count unlocks.
+
+## Country rankings to Premium
+
+Use event-scoped dimensions `entry_source` and `federation_code`, alongside
+`page_name`, `source_page` and `device_layout`. Filter to
+`entry_source = country_rankings`. The federation is the public FIDE code
+of the ranking being read. It comes from the release's federation directory.
+An unknown code is omitted. The visitor's saved country is never sent.
+
+| Step | What to count |
+| --- | --- |
+| Arrived | Unique visitors with a `page_view` for `country` or `country_news`. |
+| Chose Games | `tab_select` from the rankings, followed by a `page_view` for `country_games`. Count the view once. Separate visitors who land directly on Games. |
+| Selected a game | `game_select` on the card or via the keyboard. A resumed selection emits no second event. |
+| Saw the offer | `paywall_view` when the Premium offer appears. Members can open the board directly. |
+| Started checkout | `begin_checkout` when a checkout URL is ready for the handoff. |
+| Paid | The existing `purchase` on `/thank-you` after server confirmation. Deduplicate by `transaction_id`. Exclude trials and sandbox receipts. |
+
+The first five steps use the Flutter stream (`G-06TRX0SNEF`). The receipt
+uses `G-G6VZDPV2BS`. Register the source and federation dimensions for
+both streams' reporting properties. The receipt change in
+`chessever-web-frontend` adds those fields to an existing event only on a
+matching same-tab checkout. A short-lived local checkout digest and buyer
+check prevent a later, unrelated payment from inheriting the source.
+No game, checkout or account identifier is added to the event.
+Blocked storage, missing session information, another tab or a later trial
+conversion can leave revenue unattributed.
+
+Use compatible date ranges and compare attributed transactions with
+eligible visitors by federation. The streams have separate cookies. Avoid
+joining on browser session or counting a return to the game as payment.
+For new subscribers, use verified first payments from authorized billing
+reporting. A controlled rollout would be needed to estimate incremental lift.
 
 ## Boot timings
 

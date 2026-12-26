@@ -91,6 +91,13 @@ html[data-theme="light"] #public-page-preview {
   & .profile .cover { width: 68px; aspect-ratio: 1; font-size: 19px; }
   & .profile h1 { font-size: 20px; }
   & .profile p { font-size: 12px; }
+  & .photo-open { display: flex; padding: 0; background: transparent; border: 0; cursor: zoom-in; }
+  & .photo-viewer { margin: auto; width: min(560px, 90vw, 74vh); max-height: 94vh; padding: 0; border: none; border-radius: 16px; color: var(--ink, white); background: var(--panel, #17191d); }
+  & .photo-viewer::backdrop { background: #000a; }
+  & .photo-viewer button { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border: none; border-radius: 100%; color: white; background: #111b; font-size: 23px; cursor: pointer; }
+  & .photo-viewer img { width: 100%; display: block; }
+  & .photo-viewer h2 { margin: 14px 18px 0; font-size: 17px; }
+  & .photo-viewer .photo-credit { margin: 5px 18px 16px; overflow-wrap: anywhere; }
   & .profile .photo-credit a { text-decoration: underline; color: var(--accent); }
   & .ratings { display: flex; margin-left: auto; gap: 8px; }
   & .ratings a { flex: 1; padding: 8px 14px; color: var(--muted); font-size: 12px; }

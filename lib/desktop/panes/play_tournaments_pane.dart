@@ -36,6 +36,7 @@ import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_play_from_here_button.dart';
 import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
@@ -773,7 +774,7 @@ Future<bool> _launchTournament(
 }
 
 Future<void> _stopTournamentStream(BuildContext context, WidgetRef ref) async {
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(
@@ -805,7 +806,7 @@ Future<void> _stopTournamentStream(BuildContext context, WidgetRef ref) async {
 }
 
 Future<void> _abortTournamentStream(BuildContext context, WidgetRef ref) async {
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(
@@ -847,7 +848,7 @@ Future<void> _restartTournamentStream(
   WidgetRef ref,
 ) async {
   if (!_admitTournament(context, DesktopAction.recompute)) return;
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(

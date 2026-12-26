@@ -7,6 +7,7 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -40,6 +41,8 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/rankings/rankings_frame_native.dart'
+    if (dart.library.js_interop) 'package:chessever/desktop/rankings/rankings_frame_web.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 
 part '../rankings/rankings_country_details.dart';
@@ -64,10 +67,15 @@ class RankingsPane extends ConsumerWidget {
         rankingsHome;
     final container = ProviderScope.containerOf(context, listen: false);
     void navigate(RankingsLocation next) {
-      if (next != location) WebEvent.rankingFilter.track(WebPlacement.player);
+      if (next != location && next.page != RankingsPage.countryGames) {
+        WebEvent.rankingFilter.track(WebPlacement.player);
+      }
       setRankingsLocation(container, tabId, next);
     }
 
+    final phone = isCompactWebLayout(context);
+    final focus = rankingsFocusProvider((tabId, location.page));
+    final focused = phone && location.page.isHistory && ref.watch(focus);
     final content = switch (location.page) {
       RankingsPage.hub => _RankingsHub(
         anchor: location.anchor,
@@ -79,23 +87,42 @@ class RankingsPane extends ConsumerWidget {
         navigate: navigate,
       ),
       RankingsPage.federations => _FederationDirectory(navigate: navigate),
-      RankingsPage.memorial => _MemorialPage(navigate: navigate),
-      RankingsPage.country || RankingsPage.countryNews => _CountryPage(
+      RankingsPage.timeMachine || RankingsPage.game => RankingsFrame(
         location: location,
+        light: context.chessColors.isLight,
         navigate: navigate,
+        onFocus: (on) {
+          if (phone) ref.read(focus.notifier).state = on;
+        },
       ),
+      RankingsPage.memorial => _MemorialPage(navigate: navigate),
+      RankingsPage.country ||
+      RankingsPage.countryNews ||
+      RankingsPage
+          .countryGames => _CountryPage(location: location, navigate: navigate),
     };
     return ColoredBox(
       color: context.chessColors.background,
       child: Column(
         children: [
-          if (isCompactWebLayout(context))
+          if (phone && !focused)
             _PhoneRankingBar(
               page: location.page,
               navigate: navigate,
               onBack:
                   PhoneWebActions.maybeOf(context)?.onBack ??
                   () => ref.read(desktopTabsProvider.notifier).showHome(),
+            )
+          else if (!phone && location.page.isHistory)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _HistoryBreadcrumbs(
+                  page: location.page,
+                  navigate: navigate,
+                ),
+              ),
             ),
           // Keep the loaded rows and search when the phone bar comes and goes.
           Expanded(key: const ValueKey('rankings-content'), child: content),
@@ -147,6 +174,10 @@ class _RankingsHub extends HookWidget {
         showFederations();
         return;
       }
+      if (next == 'time-machine') {
+        navigate(rankingsLocation(RankingsPage.timeMachine));
+        return;
+      }
       if (next == 'memorial') {
         navigate(rankingsLocation(RankingsPage.memorial));
         return;
@@ -161,7 +192,6 @@ class _RankingsHub extends HookWidget {
         subtitle: null,
         leading: null,
         trail: const [],
-        // The hub's sections and the Memorial, as the app's tabs.
         tabs:
             (_) => DesktopSegmentedTabs<String>(
               tabs: const [
@@ -169,6 +199,10 @@ class _RankingsHub extends HookWidget {
                 DesktopSegmentedTab(
                   value: 'federations',
                   label: 'Federation rankings',
+                ),
+                DesktopSegmentedTab(
+                  value: 'time-machine',
+                  label: 'Time Machine',
                 ),
                 DesktopSegmentedTab(value: 'memorial', label: 'Memorial'),
               ],
@@ -194,29 +228,37 @@ class _RankingsHub extends HookWidget {
                     if (phone) ...[
                       _RankingsSearch(navigate: navigate),
                       const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                      Row(
+                        spacing: 4,
                         children: [
-                          for (final (next, label) in const [
-                            ('players', 'Players'),
-                            ('federations', 'Countries'),
+                          for (final (next, label, flex) in const [
+                            ('players', 'Players', 7),
+                            ('federations', 'Countries', 9),
+                            ('time-machine', 'Time Machine', 12),
+                            ('memorial', 'Memorial', 9),
                           ])
-                            _Action(label, () {
-                              navigate(
-                                rankingsLocation(
-                                  RankingsPage.hub,
-                                  anchor: next,
-                                ),
-                              );
-                              goTo(next);
-                            }, selected: next == section),
-                          _Action(
-                            'Memorial',
-                            () => navigate(
-                              rankingsLocation(RankingsPage.memorial),
+                            Expanded(
+                              flex: flex,
+                              child: _Action(
+                                label,
+                                () {
+                                  if (next == 'federations') {
+                                    navigate(
+                                      rankingsLocation(
+                                        RankingsPage.hub,
+                                        anchor: next,
+                                      ),
+                                    );
+                                    goTo(next);
+                                  } else {
+                                    choose(next);
+                                  }
+                                },
+                                selected: next == section,
+                                compact: true,
+                                segment: true,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 26),
@@ -1055,7 +1097,7 @@ class _CountryPage extends ConsumerWidget {
           final overview = ref.watch(federationOverviewProvider(query));
           final details = overview.valueOrNull;
           final showingNews = location.page == RankingsPage.countryNews;
-          final useSummary = !showingNews;
+          final useSummary = location.page == RankingsPage.country;
           final description =
               useSummary
                   ? 'Explore FIDE ${location.list.name} ratings for '
@@ -1088,12 +1130,37 @@ class _CountryPage extends ConsumerWidget {
             'News',
             news?.valueOrNull?.totalCount ?? details?.newsCount,
           );
-          void showPlayers() {
-            if (showingNews) select(location.list, location.all);
-          }
+          final tabs = [
+            DesktopSegmentedTab(
+              value: RankingsPage.country,
+              label: playersLabel,
+            ),
+            DesktopSegmentedTab(
+              value: RankingsPage.countryNews,
+              label: newsLabel,
+            ),
+            const DesktopSegmentedTab(
+              value: RankingsPage.countryGames,
+              label: 'Games',
+            ),
+          ];
 
-          void showNews() {
-            if (!showingNews) selectNews(1);
+          void showTab(RankingsPage page) {
+            if (page == location.page) return;
+            if (page == RankingsPage.countryGames) {
+              WebEvent.tabSelect.track(
+                WebPlacement.countryRankings,
+                federation: country.code,
+              );
+            }
+            navigate(
+              rankingsLocation(
+                page,
+                slug: country.slug,
+                list: location.list,
+                all: location.all,
+              ),
+            );
           }
 
           final _RankingHeader header = (
@@ -1108,16 +1175,11 @@ class _CountryPage extends ConsumerWidget {
               'Federation rankings',
               RankingsPage.federations,
             )),
-            // The country's players and its news, as the app's tabs.
             tabs:
-                (_) => DesktopSegmentedTabs<String>(
-                  tabs: [
-                    DesktopSegmentedTab(value: 'players', label: playersLabel),
-                    DesktopSegmentedTab(value: 'news', label: newsLabel),
-                  ],
-                  selected: showingNews ? 'news' : 'players',
-                  onChanged:
-                      (value) => value == 'news' ? showNews() : showPlayers(),
+                (_) => DesktopSegmentedTabs<RankingsPage>(
+                  tabs: tabs,
+                  selected: location.page,
+                  onChanged: showTab,
                 ),
           );
           List<Widget> heading([_RankingRows? rows]) => [
@@ -1144,16 +1206,51 @@ class _CountryPage extends ConsumerWidget {
             ),
             if (phone) ...[
               _FederationTabs(
-                showingNews: showingNews,
-                playersLabel: playersLabel,
-                newsLabel: newsLabel,
-                onPlayers: showPlayers,
-                onNews: showNews,
+                tabs: tabs,
+                selected: location.page,
+                onChanged: showTab,
               ),
               const SizedBox(height: 8),
             ] else
               const SizedBox(height: PageGrid.space5),
           ];
+
+          if (location.page == RankingsPage.countryGames) {
+            final games = RankingCountryGames(
+              key: ValueKey(country.code),
+              federation: country.code,
+              countryName: country.name,
+            );
+            return _RankingPageFrame(
+              header: header,
+              child:
+                  !phone
+                      ? games
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) => Column(
+                              children: [
+                                // The phone's expandable facts can be taller than the
+                                // viewport. Keep the game list usable while they are open.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: constraints.maxHeight * .45,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    padding: _pageInsets(context),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: heading(),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(child: games),
+                              ],
+                            ),
+                      ),
+            );
+          }
 
           if (news != null) {
             return _FederationNewsPage(

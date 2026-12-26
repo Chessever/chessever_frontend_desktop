@@ -8,7 +8,8 @@ import test from 'node:test';
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const blocks = [...html.matchAll(/<script id="chessever-web-analytics">([\s\S]*?)<\/script>/g)];
 assert.equal(blocks.length, 1);
-const source = blocks[0][1];
+const source = blocks[0][1].replace('{/* ranking-federation-codes */}',
+  JSON.stringify({uzbekistan: 'UZB', scotland: 'SCO', wales: 'WLS'}));
 const id = 'G-06TRX0SNEF';
 const page = {
   page_location: 'https://chessever.com/',
@@ -245,10 +246,26 @@ for (const suffix of [
   '?error_description=private%40example.org',
   '/auth/callback?token_hash=TOKEN_SECRET&type=recovery',
   '/analysis?fen=PRIVATE_FEN&pgn=PRIVATE_PGN',
-  '?utm_source=PRIVATE_CAMPAIGN',
+  '?utm_source=PRIVATE_CAMPAIGN&code=OAUTH_SECRET',
+  '?tour=wUgQa6Qd&contact=private@example.org',
+  '?ref=%70rivate%40example.org',
+  '?sb_access_token=ACCESS_SECRET',
+  '?broken=%E0%A4%A',
+  '/app/profile?friend=11111111-1111-4111-8111-111111111111',
+  '/databases/twic?player=PRIVATE_ID&event=my+typed+text&eco=Najdorf',
+  '/databases/twic?eco=B90',
+  '/player/PRIVATE/1234/games?eco=Najdorf',
+  '?utm_source=mail&contact=private%2540example.org',
+  '?utm_source=private%2540example.org',
+  '/signin?next=%252Faccount%253Fcode%253DOAUTH_SECRET',
+  '?code%5B%5D=OAUTH_SECRET',
+  '?code[]=OAUTH_SECRET',
+  '?oobCode=OAUTH_SECRET',
+  '?tour=wUgQa6Qd&unknown=1',
+  '?__proto__=PRIVATE',
   '#/player/private-person',
 ]) {
-  test('no third-party script or command on data-bearing arrival ' + suffix.split(/[=?#]/)[0], () => {
+  test('no third-party script or command on data-bearing arrival ' + suffix, () => {
     const url = 'https://chessever.com/' + suffix;
     const b = boot(url);
     assert.equal(b.scripts.length, 0);
@@ -498,8 +515,8 @@ for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) 
 
   test('blocked arrivals stay disabled after cleanup on ' + root, () => {
     for (const part of ['auth/callback', 'checkout/return', '?tab=current&code=PRIVATE',
-      '?tab=past&tab=past', '?tab=PRIVATE', 'events?q=PRIVATE', 'analysis?fen=PRIVATE',
-      '?utm_campaign=PRIVATE', 'analysis?explorer=1#PRIVATE', 'premium?view=plans']) {
+      'events?q=PRIVATE', 'analysis?fen=PRIVATE', 'analysis?explorer=1#PRIVATE',
+      '?utm_campaign=PRIVATE&email=PRIVATE']) {
       const b = boot(root + part);
       b.location.href = root;
       assert.equal(b.window.chesseverWebEvent, undefined, part);
@@ -508,6 +525,67 @@ for (const root of ['https://chessever.com/', 'https://chessever.com/webapp/']) 
     }
   });
 }
+
+test('campaign tags and other harmless address parts are dropped, the visit is counted', () => {
+  for (const [part, name] of [
+    ['?utm_source=PRIVATE&utm_campaign=PRIVATE&fbclid=PRIVATE&gclid=PRIVATE', 'home'],
+    ['?tab=past&utm_source=PRIVATE', 'home_past'],
+    ['?tab=PRIVATE', 'home'],
+    ['?tab=past&tab=past', 'home'],
+    ['events/PRIVATE/games?tour=PRIVATE', 'event_games'],
+    ['events/PRIVATE/games?tab=standings&tour=PRIVATE&round=PRIVATE', 'event_standings'],
+    ['?utm_source=PRIVATE&utm_campaign=PRIVATE%20PRIVATE', 'home'],
+    ['games/PRIVATE?tour=PRIVATE&round=PRIVATE&ply=12', 'game'],
+    ['player/PRIVATE/1234/games?color=white&eco=B90&result=win&time=blitz', 'player_games'],
+    ['chess-players/country/PRIVATE?scope=all&page=2', 'country'],
+    ['premium?view=plans', 'premium'],
+  ]) {
+    const b = boot('https://chessever.com/' + part);
+    assert.deepEqual(views(b), [name], part);
+    b.window.chesseverWebEvent('game_select', 'event');
+    assert.equal(hits(b).at(-1)[1], 'game_select', part);
+    b.arrive();
+    assert.equal(b.scripts.length, 1);
+    assert.equal(b.scripts[0].referrerPolicy, 'no-referrer');
+    assert.doesNotMatch(JSON.stringify([b.commands(), b.scripts]), /PRIVATE|utm|clid|tour=|B90/, part);
+  }
+});
+
+test('country views, selections and checkout use only public FIDE codes, with no receipt inferred', () => {
+  const b = boot('https://chessever.com/chess-players/country/uzbekistan');
+  const send = b.window.chesseverWebEvent;
+  send('page_view', 'sync');
+  send('tab_select', 'countryRankings', 'UZB');
+  b.location.pathname += '/games';
+  send('page_view', 'navigate');
+  send('page_view', 'navigate');
+  for (const event of ['game_select', 'paywall_view', 'begin_checkout', 'purchase']) {
+    send(event, 'countryRankings', 'UZB');
+  }
+  assert.deepEqual(views(b), ['country', 'country_games']);
+  assert.deepEqual(hits(b).map(hit => hit[1]),
+    ['page_view', 'tab_select', 'page_view', 'game_select', 'paywall_view', 'begin_checkout']);
+  for (const [, , fields] of hits(b)) {
+    assert.equal(fields.entry_source, 'country_rankings');
+    assert.equal(fields.federation_code, 'UZB');
+  }
+  assert.equal(hits(b)[2][2].source_page, 'country');
+  for (const [slug, code] of [['scotland', 'SCO'], ['wales', 'WLS'], ['PRIVATE', undefined]]) {
+    const arrival = boot('https://chessever.com/chess-players/country/' + slug + '/games');
+    assert.deepEqual(views(arrival), ['country_games']);
+    assert.equal(hits(arrival)[0][2].federation_code, code);
+  }
+  for (const bad of ['PRIVATE', 'ZZZ', {code: 'SCO'}, ['SCO']]) {
+    send('game_select', 'countryRankings', bad);
+    assert.equal(hits(b).at(-1)[2].federation_code, undefined);
+  }
+  send('paywall_view', 'premium', 'UZB');
+  assert.equal(hits(b).at(-1)[2].entry_source, undefined);
+  const count = hits(b).length;
+  b.navigator.doNotTrack = '1';
+  send('begin_checkout', 'countryRankings', 'UZB');
+  assert.equal(hits(b).length, count);
+});
 
 test('only fixed Dart event and placement labels and responsive context reach GA', () => {
   const b = boot('https://chessever.com/', { window: {innerWidth: 390, innerHeight: 780} });

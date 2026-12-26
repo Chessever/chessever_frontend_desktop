@@ -73,6 +73,8 @@
         : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
       var season = document.querySelector('meta[name="chessever-season"]');
       if (season && season.content === 'off') phase = null;
+      // No offer on the legal pages (isHolidayStripFree in holiday_strip.dart).
+      if (/^(?:\/(?:app|webapp))?\/(?:privacy-policy|terms-of-use)\/?$/.test(location.pathname)) phase = null;
       try {
         if (localStorage.getItem('chessever:holiday-strip:2026:dismissed') === '1') phase = null;
       } catch (e) {}
@@ -238,6 +240,12 @@
   <!-- flutter-entry-preloads -->
 
   <script id="chessever-web-analytics">
+    // Share the release's federation lookup with the rankings preloader.
+    // It must also work on origins and visits where analytics is disabled.
+    (function () {
+      var codes = {/* ranking-federation-codes */};
+      window.chessEverRankingCodes = Object.freeze(codes);
+    })();
     // Browser-only GA4 for the Flutter document. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
     (function () {
@@ -250,7 +258,7 @@
       function path() {
         return (mounted ? location.pathname.slice(7) : location.pathname).replace(/\/+$/, '') || '/';
       }
-      // Match complete query strings. No loose parsing, extra keys or duplicates.
+      // Match complete query strings. No loose parsing or duplicates.
       function safeQuery(p, q) {
         if (!q) return true;
         if (p === '/' || p === '/home') return /^\?tab=(current|past|upcoming)$/.test(q);
@@ -266,11 +274,36 @@
         return /^\/(rankings|chess-players)(\/|$)/.test(p) &&
           /^\?(scope=all|list=(classical|rapid|blitz)(&scope=all)?)$/.test(q);
       }
+      // The part of the address a page name may be read from. The rest (campaign
+      // tags, ?tour=, unknown keys) is dropped and never sent.
+      function knownQuery() {
+        var p = path(), kept = '?' + location.search.slice(1).split('&').filter(function (part) {
+          return part && safeQuery(p, '?' + part);
+        }).join('&');
+        return kept !== '?' && safeQuery(p, kept) ? kept : '';
+      }
+      // Parameters that carry a choice in the app or a campaign tag: never a
+      // person, a code or typed text. Google's script can read the address
+      // itself, so any other name keeps it off the page, uncounted.
+      var harmless = new Set(('tour round team edition combined section scope list tab filter status view ' +
+        'interval src flip explorer editor page sort dir color result time ply board country ' +
+        'utm_source utm_medium utm_campaign utm_content utm_id gclid gbraid wbraid fbclid msclkid ttclid ' +
+        'twclid igshid srsltid googsrc').split(' '));
+      function harmlessQuery(p, q) {
+        return q.slice(1).split('&').every(function (part) {
+          var name = part.split('=')[0], value = part.slice(name.length + 1);
+          // No other encoding: it can hide an address or a second query.
+          if (!/^(?:[\w.~:,|+-]|%20)*$/.test(value)) return false;
+          return !part || harmless.has(name) ||
+            // An opening code on a player page; elsewhere it is typed text.
+            (name === 'eco' && p.startsWith('/player/') && /^[A-E]\d\d$/.test(value));
+        });
+      }
       function allowed() {
         return location.origin === origin &&
           (!mounted || /^\/webapp(?:\/|$)/.test(location.pathname)) &&
           !/^\/(auth|oauth|callback|recovery|reset-password|checkout)(\/|$)/i.test(path()) &&
-          !location.hash && safeQuery(path(), location.search) &&
+          !location.hash && harmlessQuery(path(), location.search) &&
           navigator.globalPrivacyControl !== true &&
           navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
           window['ga-disable-' + id] !== true;
@@ -363,7 +396,10 @@
           case 'books': case 'folders': case 'databases': return 'database';
           case 'watch': return parts[2] === 'creators' ? 'creators' : 'stream';
           case 'rankings': case 'chess-players':
-            if (parts[2] === 'country') return parts[4] === 'news' ? 'country_news' : 'country';
+            if (parts[2] === 'country') {
+              if (parts[4] === 'games') return 'country_games';
+              return parts[4] === 'news' ? 'country_news' : 'country';
+            }
             return parts[2] === 'countries' ? 'federations' : 'ranking_category';
           case 'players': case 'favorites': case 'countrymen': case 'calendar': return parts[1] + '_detail';
           case 'app': if (['reports','likes','inbox'].includes(parts[2])) return parts[2] + '_detail';
@@ -377,10 +413,21 @@
         'repertoire_save share_click share_complete copy_link copy_pgn copy_fen game_start ' +
         'game_complete rematch news_select article_open stream_open sign_in_click login sign_up ' +
         'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click setup_view setup_complete setup_dismiss premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'reward_ad_start reward_ad_session_missing reward_ad_module_failed reward_ad_blocked reward_ad_offline ' +
+        'reward_ad_load_failed reward_ad_timeout reward_ad_unsupported reward_ad_no_fill ' +
+        'reward_ad_prepare_failed reward_ad_show_failed reward_ad_unavailable ' +
         'promotion_view promotion_click promotion_dismiss web_app_ready feature_error').split(' '));
       var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
         'collection promotion site shell').split(' '));
       var current, identity, activeCollection, ready = false;
+      // Only public federation codes in this release may cross the bridge.
+      // Never send the path, an account country, or an arbitrary event map.
+      var federationCodes = new Set(Object.values(window.chessEverRankingCodes));
+      function rankingFields(code) {
+        var fields = {entry_source: 'country_rankings'};
+        if (federationCodes.has(code)) fields.federation_code = code;
+        return fields;
+      }
       function emit(event, fields) {
         applyAccount();
         var compact = window.innerWidth < 700 || (window.innerWidth < 1000 && window.innerHeight < 500);
@@ -391,7 +438,7 @@
         }, fields));
       }
       function view(mode) {
-        var p = path(), next = pageName(p, location.search);
+        var p = path(), next = pageName(p, knownQuery());
         var key = next + ':' + p;
         if (next.startsWith('player_') && p.startsWith('/player/')) key = next + ':' + p.split('/')[3];
         if (next === 'article') key = next + ':' + p.split('/').slice(0,-1).join('/');
@@ -405,18 +452,28 @@
         identity = key;
         current = next;
         if (mode === 'sync' || !changed || !allowed()) return;
-        emit('page_view', previous ? {source_page: previous} : {});
+        var fields = previous ? {source_page: previous} : {};
+        if (next === 'country' || next === 'country_news' || next === 'country_games') {
+          Object.assign(fields, rankingFields(window.chessEverRankingCodes[p.split('/')[3]]));
+        }
+        emit('page_view', fields);
         if (next === 'article') emit('article_open');
         if (next === 'opening_explorer') emit('explorer_open');
         if (openedCollection) emit('collection_open');
       }
       view('initial');
-      window.chesseverWebEvent = function (event, placement) {
+      window.chesseverWebEvent = function (event, placement, federation) {
         if (event === 'page_view' && ['sync','new','navigate'].includes(placement)) {
           view(placement);
           return;
         }
-        if (!allowed() || !events.has(event) || !placements.has(placement)) return;
+        if (!allowed() || !events.has(event)) return;
+        if (placement === 'countryRankings') {
+          if (!['tab_select', 'game_select', 'paywall_view', 'begin_checkout'].includes(event)) return;
+          emit(event, Object.assign({placement: 'country_rankings'}, rankingFields(federation)));
+          return;
+        }
+        if (!placements.has(placement)) return;
         if (event === 'web_app_ready') {
           if (ready) return;
           ready = true;
@@ -702,6 +759,7 @@
   -->
   <!-- flutter-font-preloads -->
   <!-- board-3d-root -->
+  <!-- events-globe-root -->
 
   <script>
     // Flutter turns the browser's menu off on its own view once the app
@@ -1015,7 +1073,7 @@
 
         var params = new URL(location.href).searchParams;
         var all = params.get("scope") === "all";
-        var country = /^\/chess-players\/country\/([a-z0-9-]+)(\/news)?$/.exec(path);
+        var country = /^\/chess-players\/country\/([a-z0-9-]+)(?:\/(news|games))?$/.exec(path);
         var category = /^\/chess-players\/((?:classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)|(?:women-)?grandmaster-leaders|federation-leaders)$/.exec(path);
         if (path === "/rankings") {
           if (Object.keys(releaseCards).some(hasSnapshot)) start("publication");
@@ -1032,14 +1090,15 @@
         } else if (country) {
           // Inlined at build time. New slugs still resolve in Flutter through
           // the directory. Only matching URLs can claim speculative reads.
-          var codes = {/* ranking-federation-codes */};
-          var code = codes[country[1]];
+          var code = window.chessEverRankingCodes[country[1]];
           startDirectory(code ? "low" : "high");
           if (/^[A-Z]{3}$/.test(code)) {
             var resource = "country/" + code;
             if (country[2]) {
-              var page = params.get("page");
-              start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              if (country[2] === "news") {
+                var page = params.get("page");
+                start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              }
               start(resource + "/overview");
             } else {
               var list = params.get("list");
@@ -1129,13 +1188,13 @@
     </div>
   </template>
   <template id="holiday-gift">
-    <a class="site-season site-season--gift" href="https://chessever.com/gift">
+    <div class="site-season site-season--gift">
       <span class="site-season__line">
         <strong class="site-season__greeting">Happy Holidays<span class="site-season__from"> from ChessEver</span></strong>
         <span class="site-season__news">New: gift a year of Premium</span>
-        <span class="site-season__cta">Gift Premium</span>
+        <a class="site-season__cta" href="https://chessever.com/gift">Gift Premium</a>
       </span>
-    </a>
+    </div>
   </template>
   <script>
     // What the strip says at one moment, in the visitor's own time: the
@@ -1185,6 +1244,16 @@
           const midnight = root.querySelector('.site-season__midnight');
           const [clock, news] = midnight.children;
           strip.append(midnight);
+          const contest = document.createElement('a');
+          contest.className = 'site-season__cta site-season__contest';
+          contest.href = new URL('referrals/year-end', document.baseURI).href;
+          contest.textContent = 'Win up to a year';
+          const end = Date.UTC(2027, 0, 5);
+          const embedded = new URLSearchParams(location.search).get('embedded') === '1';
+          // The lights hang from the line's ends, so they follow its width.
+          const line = root.querySelector('.site-season__line');
+          line.prepend(...root.querySelectorAll('.site-season__lights'));
+          line.append(contest);
           const tick = () => {
             const moment = seasonMoment(Date.now());
             root.querySelector('.site-season__greeting').firstChild.data = moment.greeting;
@@ -1195,7 +1264,11 @@
             clock.textContent = moment.clock ?? '';
             news.textContent = moment.news ?? '';
             // Browser timeouts use signed 32-bit milliseconds.
-            if (moment.next) this.seasonTimer = setTimeout(tick, Math.min(moment.next, 2 ** 31 - 1));
+            const remaining = end - Date.now();
+            contest.hidden = embedded || remaining <= 0;
+            strip.classList.toggle('has-contest', !contest.hidden);
+            const next = Math.min(moment.next || Infinity, remaining > 0 ? remaining : Infinity);
+            if (Number.isFinite(next)) this.seasonTimer = setTimeout(tick, Math.min(next, 2 ** 31 - 1));
           };
           tick();
         }

@@ -152,6 +152,7 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       if (sub == 'upcoming') 'status': 'upcoming',
     });
   }
+  if (page == 'referrals/year-end') return local(page);
   if (page == 'board') return local('analysis');
   if (prefixed && (page == 'points' || page == 'referrals')) {
     return local('app/$page');

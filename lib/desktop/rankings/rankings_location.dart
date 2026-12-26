@@ -10,7 +10,12 @@ enum RankingsPage {
   federations,
   country,
   countryNews,
-  memorial,
+  countryGames,
+  timeMachine,
+  game,
+  memorial;
+
+  bool get isHistory => this == timeMachine || this == game;
 }
 
 enum RankingList {
@@ -123,6 +128,47 @@ RankingsLocation rankingsLocation(
 
 final rankingsHome = rankingsLocation(RankingsPage.hub);
 
+RankingsLocation playerPeakRankings(String? month) {
+  final dated =
+      month != null &&
+      RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month) &&
+      month.compareTo('1971-07') >= 0 &&
+      month.compareTo(
+            DateTime.now().toUtc().toIso8601String().substring(0, 7),
+          ) <=
+          0;
+  return rankingsLocation(
+    RankingsPage.timeMachine,
+    anchor: dated ? 'players-$month' : null,
+  );
+}
+
+// Scope phone focus to the mounted page. A hidden game in a different
+// workspace must never hide the active workspace's navigation.
+final rankingsFocusProvider = StateProvider.autoDispose
+    .family<bool, (String, RankingsPage)>((_, _) => false);
+
+final activeRankingsFocusProvider = Provider.autoDispose<bool>((ref) {
+  final id = ref.watch(
+    desktopTabsProvider.select(
+      (tabs) => tabs.active?.kind == TabKind.rankings ? tabs.activeId : null,
+    ),
+  );
+  if (id == null) return false;
+  final page = ref.watch(
+    rankingsLocationByTabProvider.select((pages) => pages[id]?.page),
+  );
+  return page != null &&
+      page.isHistory &&
+      ref.watch(rankingsFocusProvider((id, page)));
+});
+
+Uri rankingsFrameUri(RankingsLocation location) => Uri(
+  path:
+      '/rankings-history/${location.page == RankingsPage.game ? 'game' : 'time-machine'}.html',
+  fragment: location.anchor,
+);
+
 final _rankingNames = {
   for (final identity in federationIdentities.values) identity.$1: identity.$2,
 };
@@ -170,6 +216,14 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
   return switch (path) {
     ['memorial'] ||
     ['chess-memorial'] => rankingsLocation(RankingsPage.memorial),
+    ['rankings', 'time-machine'] => rankingsLocation(
+      RankingsPage.timeMachine,
+      anchor: uri.fragment.isEmpty ? null : uri.fragment,
+    ),
+    ['rankings', 'game'] => rankingsLocation(
+      RankingsPage.game,
+      anchor: uri.fragment.isEmpty ? null : uri.fragment,
+    ),
     ['rankings'] => rankingsLocation(
       RankingsPage.hub,
       anchor: switch (uri.fragment) {
@@ -207,6 +261,10 @@ RankingsLocation? parseRankingsLocation(Uri uri) {
       slug: slug.toLowerCase(),
       newsPage: _parseNewsPage(uri.queryParameters['page']),
     ),
+    ['chess-players', 'country', final slug, 'games'] => rankingsLocation(
+      RankingsPage.countryGames,
+      slug: slug.toLowerCase(),
+    ),
     ['chess-players', 'country', final slug] => rankingsLocation(
       RankingsPage.country,
       slug: slug.toLowerCase(),
@@ -228,16 +286,20 @@ Uri rankingsUri(RankingsLocation location) {
   final path = switch (location.page) {
     RankingsPage.memorial => ['', 'memorial'],
     RankingsPage.hub => ['', 'rankings'],
+    RankingsPage.timeMachine => ['', 'rankings', 'time-machine'],
+    RankingsPage.game => ['', 'rankings', 'game'],
     RankingsPage.players => ['', 'chess-players'],
     RankingsPage.category => ['', 'chess-players', location.slug!],
     RankingsPage.federations => ['', 'chess-players', 'countries'],
-    RankingsPage.country => ['', 'chess-players', 'country', location.slug!],
-    RankingsPage.countryNews => [
+    RankingsPage.country ||
+    RankingsPage.countryNews ||
+    RankingsPage.countryGames => [
       '',
       'chess-players',
       'country',
       location.slug!,
-      'news',
+      if (location.page == RankingsPage.countryNews) 'news',
+      if (location.page == RankingsPage.countryGames) 'games',
     ],
   };
   final query = {
@@ -254,7 +316,10 @@ Uri rankingsUri(RankingsLocation location) {
   return Uri(
     pathSegments: path,
     queryParameters: query.isEmpty ? null : query,
-    fragment: location.page == RankingsPage.hub ? location.anchor : null,
+    fragment:
+        location.page == RankingsPage.hub || location.page.isHistory
+            ? location.anchor
+            : null,
   );
 }
 

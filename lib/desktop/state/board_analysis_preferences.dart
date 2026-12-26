@@ -8,6 +8,7 @@ import 'package:chessever/desktop/state/toby_enabled.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/desktop/services/engine/stockfish_version.dart';
 
+const _pausedKey = 'desktop.analysis.paused.v1';
 const _stockfishKey = 'desktop.analysis.stockfish.v1';
 const _stockfishLinesKey = 'desktop.analysis.stockfishLines.v1';
 const _defaultStockfishLineIndex = 2;
@@ -32,6 +33,7 @@ String boardArrowSourceLabel(BoardAnalysisArrows source) => switch (source) {
 @immutable
 class BoardAnalysisPreferences {
   const BoardAnalysisPreferences({
+    this.restored = true,
     this.paused = false,
     this.stockfishAnalysis = true,
     this.stockfishLineIndex = _defaultStockfishLineIndex,
@@ -41,6 +43,11 @@ class BoardAnalysisPreferences {
     this.arrowChoice,
   });
 
+  /// Whether the saved choices are in. The engine waits for them, or it would
+  /// start for a moment for a reader who had switched it off.
+  final bool restored;
+
+  /// The board's power switch.
   final bool paused;
   final bool stockfishAnalysis;
   final int stockfishLineIndex;
@@ -71,6 +78,7 @@ class BoardAnalysisPreferences {
   }
 
   BoardAnalysisPreferences copyWith({
+    bool? restored,
     bool? paused,
     bool? stockfishAnalysis,
     int? stockfishLineIndex,
@@ -79,6 +87,7 @@ class BoardAnalysisPreferences {
     bool? stockfishBarChoice,
     BoardAnalysisArrows? arrowChoice,
   }) => BoardAnalysisPreferences(
+    restored: restored ?? this.restored,
     paused: paused ?? this.paused,
     stockfishAnalysis: stockfishAnalysis ?? this.stockfishAnalysis,
     stockfishLineIndex: stockfishLineIndex ?? this.stockfishLineIndex,
@@ -96,7 +105,7 @@ final boardAnalysisPreferencesProvider =
 
 /// UI preferences shared by the Board surfaces of this app, not by the
 /// mobile shell. Play games override this provider with their own help
-/// modules (`PlayAnalysisSettings`). Pause is temporary; the individual choices are saved.
+/// modules (`PlayAnalysisSettings`).
 class BoardAnalysisSettings extends Notifier<BoardAnalysisPreferences> {
   final Set<String> _edited = {};
   bool _disposed = false;
@@ -112,7 +121,11 @@ class BoardAnalysisSettings extends Notifier<BoardAnalysisPreferences> {
     });
     final toby = ref.read(tobyEnabledProvider);
     unawaited(_restore());
-    return BoardAnalysisPreferences(tobyAnalysis: toby, tobyEnabled: toby);
+    return BoardAnalysisPreferences(
+      restored: false,
+      tobyAnalysis: toby,
+      tobyEnabled: toby,
+    );
   }
 
   Future<void> _restore() async {
@@ -126,7 +139,10 @@ class BoardAnalysisSettings extends Notifier<BoardAnalysisPreferences> {
               : preferences.getInt(_stockfishLinesKey) ??
                   _defaultStockfishLineIndex;
       state = BoardAnalysisPreferences(
-        paused: state.paused,
+        paused:
+            _edited.contains(_pausedKey)
+                ? state.paused
+                : preferences.getBool(_pausedKey) ?? false,
         stockfishLineIndex: _clampLineIndex(lineIndex),
         stockfishAnalysis:
             _edited.contains(_stockfishKey)
@@ -145,11 +161,14 @@ class BoardAnalysisSettings extends Notifier<BoardAnalysisPreferences> {
       );
     } catch (error) {
       debugPrint('Board analysis preferences could not be restored: $error');
+      if (!_disposed) state = state.copyWith(restored: true);
     }
   }
 
   void setPaused(bool value) {
+    _edited.add(_pausedKey);
     state = state.copyWith(paused: value);
+    _save((p) => p.setBool(_pausedKey, value));
   }
 
   /// The Board's Toby switch: the account's, for every Toby surface.

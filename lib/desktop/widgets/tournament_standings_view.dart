@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/player_name_link.dart';
 import 'package:chessever/desktop/share/standings_share_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
@@ -1622,7 +1623,7 @@ class _StandingsPlayerRow extends StatelessWidget {
                           const SizedBox(width: 6),
                         ],
                         Expanded(
-                          child: _PlayerNameLink(
+                          child: PlayerNameLink(
                             playerName: player.name,
                             onTap: onOpenScoreCard,
                           ),
@@ -2179,7 +2180,7 @@ class _StandingsPairIdentity extends StatelessWidget {
                 const SizedBox(width: 6),
               ],
               Expanded(
-                child: _PlayerNameLink(
+                child: PlayerNameLink(
                   playerName: member.name,
                   semanticLabel: 'Open ${pair.fullLabel} score card',
                   onTap: onOpenScoreCard,
@@ -2190,101 +2191,6 @@ class _StandingsPairIdentity extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _PlayerNameLink extends StatefulWidget {
-  const _PlayerNameLink({
-    required this.playerName,
-    required this.onTap,
-    this.semanticLabel,
-  });
-
-  final String playerName;
-  final VoidCallback onTap;
-
-  /// Screen-reader text; defaults to opening [playerName]'s score card.
-  final String? semanticLabel;
-
-  @override
-  State<_PlayerNameLink> createState() => _PlayerNameLinkState();
-}
-
-class _PlayerNameLinkState extends State<_PlayerNameLink> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = _hovered || _focused || _pressed;
-    final color =
-        _pressed
-            ? context.chessColors.accent.withValues(alpha: 0.82)
-            : context.chessColors.foreground;
-
-    return Semantics(
-      button: true,
-      label: widget.semanticLabel ?? 'Open ${widget.playerName} score card',
-      child: Focus(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent) {
-            return KeyEventResult.ignored;
-          }
-          final key = event.logicalKey;
-          if (key == LogicalKeyboardKey.enter ||
-              key == LogicalKeyboardKey.space) {
-            widget.onTap();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: ClickCursor(
-          child: MouseRegion(
-            onEnter: (_) {
-              if (!scrollHoverSuppressed && !_hovered) {
-                setState(() => _hovered = true);
-              }
-            },
-            onHover: (_) {
-              if (!scrollHoverSuppressed && !_hovered) {
-                setState(() => _hovered = true);
-              }
-            },
-            onExit: (_) {
-              if (_hovered || _pressed) {
-                setState(() {
-                  _hovered = false;
-                  _pressed = false;
-                });
-              }
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              child: Text(
-                widget.playerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  decoration:
-                      active ? TextDecoration.underline : TextDecoration.none,
-                  decorationColor: context.chessColors.accent,
-                  decorationThickness: 1.2,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

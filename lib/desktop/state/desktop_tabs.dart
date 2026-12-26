@@ -61,6 +61,7 @@ enum TabKind {
   /// Signed-in user's desktop player profile: avatar, rating curve,
   /// achievements, and game history.
   referrals,
+  referralContest,
   points,
   userProfile,
 
@@ -166,10 +167,12 @@ extension TabKindLabel on TabKind {
         return 'Score Card';
       case TabKind.playerProfile:
         return 'Player';
+      case TabKind.referralContest:
+        return 'Referral contest';
       case TabKind.referrals:
         return 'Referral';
       case TabKind.points:
-        return 'Gamification points';
+        return 'ChessEver points';
       case TabKind.userProfile:
         return 'My profile';
       case TabKind.boardSettings:

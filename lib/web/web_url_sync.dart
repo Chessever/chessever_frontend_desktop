@@ -444,7 +444,11 @@ class WebUrlSync {
         }
       }
       _selectHomePage(container, arrival);
-      if (await openDesktopWebLocation(arrival, container) &&
+      if (await openDesktopWebLocation(
+            arrival,
+            container,
+            directEntry: handoff == null,
+          ) &&
           // A retired address takes the address of the page shown instead.
           !isRetiredWebLocation(arrival) &&
           // A shared Prepare link can open the public player.

@@ -186,7 +186,6 @@ typedef PlayerEditorial =
       int newsCount,
       int? birthYear,
       PlayerPeakRating? peakClassical,
-      List<PlayerPublicAccount> accounts,
     });
 
 // These links come from the published profile. Never substitute accounts
@@ -283,6 +282,8 @@ typedef MemorialCatalog =
 class RankingSearchLimit implements Exception {
   const RankingSearchLimit();
 }
+
+enum PlayerLinksError { unauthorized, limited, unavailable }
 
 class RankingsReader {
   RankingsReader(
@@ -487,6 +488,36 @@ class RankingsReader {
     );
   }
 
+  // Never prefetch, store in ranking previews or attach auth to public reads.
+  Future<List<PlayerPublicAccount>> playerLinks(
+    int fideId,
+    String token,
+  ) async {
+    if (token.isEmpty) throw PlayerLinksError.unauthorized;
+    final uri = _base.replace(
+      pathSegments: ['', ..._base.pathSegments, 'player', '$fideId', 'links'],
+    );
+    final request =
+        http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          });
+    final response = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode == 401) throw PlayerLinksError.unauthorized;
+    if (response.statusCode == 429) throw PlayerLinksError.limited;
+    if (response.statusCode != 200) throw PlayerLinksError.unavailable;
+    final data =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final accounts = _publicAccounts(data['accounts'], fideId);
+    if (accounts.isEmpty) throw PlayerLinksError.unavailable;
+    return accounts;
+  }
+
   Future<PlayerEditorial> playerEditorial(int fideId) async {
     final data = await _get(['player', '$fideId', 'editorial']);
     final about = data['about'] as Map<String, dynamic>?;
@@ -513,7 +544,6 @@ class RankingsReader {
                   ),
             ];
     return (
-      accounts: _publicAccounts(data['accounts'], fideId),
       birthYear:
           year is int && year >= 1000 && year <= DateTime.now().year
               ? year

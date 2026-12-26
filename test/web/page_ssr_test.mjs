@@ -2,13 +2,43 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from '../../web_worker/index.js';
-import { pageDocument } from '../../web_worker/page_ssr.js';
+import { contestPageInfo } from '../../web/home_seo.js';
+import { contestMarkup, pageDocument, publicContent, readPublicPage } from '../../web_worker/page_ssr.js';
+import { historyProfile } from '../../web/rankings-history/profile-links.js';
 
 const APP = 'https://app.chessever.com';
 const SITE = 'https://chessever.com';
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const request = (path, init) => new Request(APP + path, init);
 const document = (path, init) => pageDocument(request(path, init), new URL(APP + path));
+
+test('both history routes ship their own card and crawler content without a backend read', async () => {
+  assert.equal(historyProfile('Magnus Carlsen', ['Magnus Carlsen', 'NOR', 1990, null, 1503014]),
+    '/player/magnus-carlsen/1503014/about');
+  assert.equal(historyProfile('Magnus Carlsen', ['Magnus Carlsen', 'NOR', 1990, null, 1]), null);
+  assert.equal(historyProfile('Robert J Fischer'), '/player/robert-james-fischer/2000016');
+  for (const [path, name] of [['/rankings/time-machine', 'time-machine'], ['/rankings/game', 'game']]) {
+    for (const crawler of [true, false]) {
+      const response = await worker.fetch(new Request(SITE + path + '?private=ignored', {
+        headers: { 'User-Agent': crawler ? 'Googlebot' : 'Mozilla/5.0' },
+      }), {
+        WEB_APEX_CUTOVER: '1',
+        ASSETS: { fetch: req => {
+          assert.equal(new URL(req.url).pathname, '/index.html');
+          return new Response(shell, { headers: { 'Content-Type': 'text/html' } });
+        } },
+        RANKINGS_SITE: { fetch: () => assert.fail('unexpected upstream') },
+      });
+      const body = await response.text();
+      assert.equal(response.status, 200);
+      assert.ok(body.includes(`<link rel="canonical" href="${SITE}${path}">`));
+      assert.ok(body.includes(`property="og:image" content="${SITE}/rankings-history/og-${name}.jpg"`));
+      assert.match(body, /<title>[^<]+ \| ChessEver<\/title>/);
+      assert.equal(body.includes('private=ignored'), false);
+      assert.equal(body.includes(name === 'game' ? 'The rankings game' : 'Robert J Fischer'), crawler);
+    }
+  }
+});
 
 test('routes marketing, news, rankings, games, and player tabs through the public site', () => {
   for (const [path, source] of [
@@ -111,6 +141,7 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
     ['h1', 'h1', 'Chess &amp; players'],
     ['main h2,', 'p', 'Games from the world&#8217;s leading players.'],
     ['main a,', 'a', 'Chess News', '/news?campaign=private'],
+    ['main a,', 'a', 'Rankings at peak', '/rankings/time-machine#players-2014-05'],
     ['script[', 'script', JSON.stringify({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Chess players' })],
   ];
   const previous = globalThis.HTMLRewriter;
@@ -145,8 +176,48 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
     assert.match(html, /<h1>Chess &amp; players<\/h1>/);
     assert.match(html, /Games from the world’s leading players/);
     assert.match(html, /href="news">Chess News/);
+    assert.match(html, /href="rankings\/time-machine#players-2014-05"/);
     assert.match(html, /"@type":"CollectionPage"/);
     assert.doesNotMatch(html, /alert\("unsafe"\)|private@example.org|campaign=private/);
+  } finally {
+    if (previous) globalThis.HTMLRewriter = previous;
+    else delete globalThis.HTMLRewriter;
+  }
+});
+
+test('a biography keeps the links to its sources for crawlers', async () => {
+  const about = new URL(SITE + '/player/lisa-lane/memorial-c59db127d660f8fa/about');
+  const blocks = [
+    ['main h2,', 'p', 'Lisa Lane brought chess to the front page.'],
+    ['main h2,', 'h2', 'Sources'],
+    ['main h2,', 'li', 'Wikipedia article ↗'],
+    ['main a,', 'a', 'Wikipedia article ↗', 'https://en.wikipedia.org/wiki/Lisa_Lane?a=1&b="2'],
+    ['main a,', 'a', 'Unsafe ↗', 'javascript:alert(1)'],
+  ];
+  const previous = globalThis.HTMLRewriter;
+  globalThis.HTMLRewriter = class {
+    handlers = new Map();
+    on(selector, handler) { this.handlers.set(selector, handler); return this; }
+    transform(response) {
+      for (const [selector, handler] of this.handlers) {
+        for (const [prefix, tagName, text, href] of blocks) {
+          if (!selector.startsWith(prefix)) continue;
+          let end;
+          handler.element({ tagName, getAttribute: () => href, onEndTag: (fn) => { end = fn; } });
+          handler.text({ text });
+          end();
+        }
+      }
+      return response;
+    }
+  };
+  try {
+    const html = publicContent(await readPublicPage(new Response('<main></main>'), about, false));
+    assert.match(html, /<h2>Sources<\/h2><ul><li><a href="https:\/\/en\.wikipedia\.org\/wiki\/Lisa_Lane\?a=1&amp;b=%222" rel="noopener">Wikipedia article ↗<\/a><\/li><\/ul>/);
+    assert.equal(html.match(/Wikipedia article/g).length, 1);
+    assert.doesNotMatch(html, /javascript:/);
+    const games = new URL(SITE + '/player/lisa-lane/memorial-c59db127d660f8fa/games');
+    assert.doesNotMatch(publicContent(await readPublicPage(new Response('<main></main>'), games, false)), /wikipedia\.org/);
   } finally {
     if (previous) globalThis.HTMLRewriter = previous;
     else delete globalThis.HTMLRewriter;
@@ -308,4 +379,41 @@ test('country heads fill off the browser critical path and expire after six hour
   await read('?list=rapid');
   await read('?list=rapid&scope=all');
   assert.equal(calls, 4);
+});
+
+test('contest HTML is public and independent of account, tracking and referral data', async () => {
+  const canonical = SITE + '/referrals/year-end';
+  for (const agent of ['Googlebot', 'Twitterbot/1.0', 'Mozilla/5.0']) {
+    const response = await worker.fetch(new Request(canonical + '?utm_campaign=hidden-value', {
+      headers: { 'User-Agent': agent, Cookie: 'example=private-value' },
+    }), {
+      WEB_APEX_CUTOVER: '1',
+      ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+      RANKINGS_SITE: { fetch: () => assert.fail('contest preview must not read private data') },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
+    const body = await response.text();
+    assert.equal(body.match(/<meta name="description"/g)?.length, 1);
+    assert.ok(body.includes('<link rel="canonical" href="' + canonical + '"'));
+    assert.ok(body.includes('property="og:url" content="' + canonical + '"'));
+    assert.match(body, /name="twitter:card" content="summary_large_image"/);
+    assert.match(body, /<article><h1>[^<]+<\/h1><p>/);
+    const schema = JSON.parse(body.match(/<script type="application\/ld\+json" data-home-seo>(.*?)<\/script>/s)[1]);
+    assert.ok(schema['@graph'].some(node => node['@type'] === 'WebPage' && node.url === canonical));
+    assert.doesNotMatch(body, /hidden-value|private-value|knight_owl/);
+  }
+  assert.equal(document('/referrals/year-end?code=private'), null);
+});
+
+test('contest metadata and public preview stop inviting entries at the UTC cutoff', () => {
+  const end = Date.UTC(2027, 0, 5);
+  const active = contestPageInfo(end - 1);
+  const closed = contestPageInfo(end);
+  assert.equal(active.closed, false);
+  assert.equal(closed.closed, true);
+  assert.notEqual(active.description, closed.description);
+  assert.notEqual(active.title, closed.title);
+  assert.notEqual(contestMarkup(active), contestMarkup(closed));
+  assert.equal(active.canonical, closed.canonical);
 });

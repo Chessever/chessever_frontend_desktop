@@ -102,6 +102,37 @@ void main() {
       expect(note.single['notes'], 'user note: keep this ♞');
       expect(note.single['is_favorite'], 1);
 
+      // The fixture was recorded on macOS. After checking the untouched
+      // upgrade, give this temporary copy the path keys a Windows import
+      // would have written. The repository normalizes paths before lookup.
+      if (Platform.isWindows) {
+        await db.transaction((tx) async {
+          await tx.execute('PRAGMA defer_foreign_keys=ON');
+          for (final row in await tx.select(
+            'SELECT id FROM local_chess_databases',
+          )) {
+            final original = row['id']! as String;
+            final path = p.windows.normalize(original);
+            final key = path.toLowerCase();
+            await tx.execute(
+              'UPDATE local_chess_databases SET id = ?, path = ? WHERE id = ?',
+              [key, path, original],
+            );
+            for (final table in [
+              'local_chess_games',
+              'local_chess_game_analysis',
+            ]) {
+              await tx.execute(
+                'UPDATE $table SET database_id = ? WHERE database_id = ?',
+                [key, original],
+              );
+            }
+          }
+        });
+        expect(await db.select('PRAGMA foreign_key_check'), isEmpty);
+        expect(await counts(db), expectedCounts());
+      }
+
       final repository = LocalChessDatabaseRepository(database: () async => db);
       final databases = await db.select(
         'SELECT id FROM local_chess_databases ORDER BY id',

@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/data/known_online_accounts_bundled.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
+import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
 import 'package:chessever/repository/supabase/supabase.dart';
 
@@ -9,6 +11,8 @@ import 'package:chessever/repository/supabase/supabase.dart';
 typedef KnownOnlineAccount = ({PlayerWorkspaceSource source, String username});
 
 List<KnownOnlineAccount> _bundled(String fideId) {
+  // Do not include the offline handle map in public browser downloads.
+  if (kIsWeb) return const [];
   final entry = kBundledKnownAccounts[fideId];
   if (entry == null) return const [];
   return [
@@ -22,13 +26,15 @@ List<KnownOnlineAccount> _bundled(String fideId) {
 /// The Lichess and Chess.com handles ChessEver has published for a FIDE
 /// player: main Supabase `player_online_accounts`, the same list the phone
 /// reads (`prep_known_accounts_provider.dart`), with the handles shipped in
-/// the app as the fallback when it cannot be reached (hub import-progress
+/// native desktop as the fallback when it cannot be reached (hub import-progress
 /// contract 13). Only this player's rows are read.
 final knownOnlineAccountsProvider =
     FutureProvider.family<List<KnownOnlineAccount>, String>((
       ref,
       fideId,
     ) async {
+      final account = ref.watch(desktopAccountIdentityProvider);
+      if (!account.isPermanent || account.staleSession) return const [];
       final id = int.tryParse(fideId.trim()) ?? 0;
       if (id <= 0) return const [];
       try {

@@ -13,6 +13,7 @@ import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_setup.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/play_forui_styles.dart';
@@ -77,7 +78,7 @@ Future<void> showPlayFromHereDialog(
   final container = ProviderScope.containerOf(context, listen: false);
   final account = container.read(desktopAccountIdentityProvider);
   final owner = container.read(desktopTabsProvider).activeId;
-  final result = await showFDialog<_PlayFromHereDecision>(
+  final result = await showDesktopFDialog<_PlayFromHereDecision>(
     context: context,
     builder:
         (ctx, _, animation) =>

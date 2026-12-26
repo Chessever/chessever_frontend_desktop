@@ -9,6 +9,7 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - Website UI, pages and paywall screens go here; APIs, checkout, sitemap, SEO data and unmigrated pages go to the backend. Add the Flutter page or Worker handler here before removing a migrated route there, and keep this summary in sync with the backend repo's `AGENTS.md`.
 - The web workflow also updates the compatibility Worker `chessever-app` (`wrangler.web.jsonc`); keep its access-protected legacy route intact.
 - `broadcast.chessever.com` and `broadcasting.chessever.com` belong to `chessever-legacy-hosts`, which is deployed by hand: `npx wrangler@4 deploy -c wrangler.legacy-hosts.jsonc`.
+- Old addresses of an event whose sections were merged, renamed or deleted: `web_worker/moved_sections.js`. A deleted section's addresses move only once `/api/events/resolve` answers 404 for it, so the table can go live before the data changes. The apps open such links themselves and do not use it.
 
 ## Parity
 
@@ -23,6 +24,13 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - After deploying, check the active Worker and the served `/version.json` against the intended version and build, and say so if verification is incomplete.
 - `wrangler deploy` is not instant: for up to about a minute (sometimes longer) some Cloudflare servers still run the previous Worker version, so a new page can get a 404 for its new `main.dart.<hash>.wasm`, and an old page for its old one. `retryBoot` in `web/flutter_bootstrap.js` covers both: it waits until the files download, then reloads, at most twice.
 - A browser tab that was hidden for 10 minutes moves to a waiting build by itself at the reader's next page change (`lib/web/web_auto_update.dart`), once per version and only when nothing on the page would be lost or look different. A new kind of page that holds work (a draft, a player, a purchase) is safe by default: it blocks the reload until it is added to the allowlist there. The Update button uses the same checks but asks first; it shows once the running build is 24 hours old, or at once for tabs older than the version in `scripts/web_important_version`. Wrap a new action that looks something up before it writes in `UnfinishedWork.track` (`lib/utils/unfinished_work.dart`), or a reload can cut it off.
+
+## The globe on the Events page
+
+`assets/events_globe/` is built; its source is not public. It lives in the private repo `Chessever/chessever-world`, folder `events-globe/`, whose `build.mjs` writes this folder. Nothing of it loads before somebody presses the globe: the website gets it from `scripts/build_web.sh` under `events-globe/<hash>/`, outside the asset, preload and service worker lists, and the desktop apps carry it as an asset. Keep it so. `view=globe` is its address on `/events`.
+
+- **Switch it off** without a build, on the website and in installed desktop apps, within about a minute: `printf off | npx wrangler@4 secret put EVENTS_GLOBE -c wrangler.web.apex.jsonc`. The Worker then says `"globe": false` in the Events list the apps read anyway, and the button goes. Back on: `npx wrangler@4 secret delete EVENTS_GLOBE -c wrangler.web.apex.jsonc`.
+- Places come from the events' free text by rules that prefer no place to a wrong one. Only towns become dots: an event whose town nobody names, such as a league played all over a country, stands under "Without a city" in the legend. A new text is matched in the reader's browser; a wrong one is corrected in `events-globe/known.json`.
 
 ## Shader preparation
 

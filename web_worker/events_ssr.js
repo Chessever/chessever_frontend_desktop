@@ -515,9 +515,12 @@ export function eventTabHead(event, result, card, seo) {
   const label = GAME_PANELS.get(event.view) ?? SECTIONS[event.view];
   const title = name + ' – ' + label;
   const start = seo?.start || item?.startDate;
-  const description = event.view === 'standings' && seo?.upcoming
+  // About is the event page itself, so it keeps the website's description:
+  // the approved overview, already escaped. The other tabs describe themselves.
+  const overview = event.view === 'about' && /<meta name="description" content="([^"]+)">/.exec(result.head ?? '')?.[1];
+  const description = overview || escape(event.view === 'standings' && seo?.upcoming
     ? `${name}${start ? ' starts on ' + start : ''}. Standings will be available after the event starts.`
-    : `${TAB_COPY[event.view]} for ${name}${start ? ' (' + start + ')' : ''}.`;
+    : `${TAB_COPY[event.view]} for ${name}${start ? ' (' + start + ')' : ''}.`);
   const canonical = tabCanonical(event, seo);
   const robots = result.robots || (seo?.empty ? 'noindex, follow' : undefined);
   let head = card.replace(/<title>[^<]*<\/title>|<link rel="canonical"[^>]*>/g, '')
@@ -525,11 +528,11 @@ export function eventTabHead(event, result, card, seo) {
   if (robots) head = head.replace(/<meta name="(?:robots|googlebot)"[^>]*>/g, '') +
     `<meta name="robots" content="${escape(robots)}">`;
   head += `<title>${escape(title)} | ChessEver</title><link rel="canonical" href="${escape(canonical)}">` +
-    `<meta name="description" content="${escape(description)}"><meta property="og:url" content="${escape(canonical)}">` +
+    `<meta name="description" content="${description}"><meta property="og:url" content="${escape(canonical)}">` +
     ['og', 'twitter'].map(key => {
       const attr = key === 'og' ? 'property' : 'name';
       return `<meta ${attr}="${key}:title" content="${escape(title)}">` +
-        `<meta ${attr}="${key}:description" content="${escape(description)}">`;
+        `<meta ${attr}="${key}:description" content="${description}">`;
     }).join('');
   return { head, canonical, robots };
 }

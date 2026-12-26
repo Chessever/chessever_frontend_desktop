@@ -1,4 +1,6 @@
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/state/direct_screen_preview.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
@@ -178,7 +180,6 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/number_format_utils.dart';
 import 'package:chessever/utils/pgn_multi_parser.dart';
-import 'package:chessever/utils/time_utils.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_linear_progress.dart';
@@ -208,6 +209,8 @@ class LibraryPane extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final visitor = ref.watch(webVisitorProvider);
+    final previewLikes =
+        DirectScreenScope.watch(context, ref)?.link.path == '/my-likes';
     const empty = AsyncValue.data(<LibraryFolder>[]);
     final foldersAsync =
         visitor ? empty : ref.watch(libraryFoldersStreamProvider);
@@ -625,7 +628,7 @@ class LibraryPane extends HookConsumerWidget {
               onSelectPath: openLocalFullView,
             )
             : selectedFolderId.value == kMyLikesDestinationId
-            ? visitor
+            ? visitor && !previewLikes
                 ? const WebAccountSignInPane(
                   action: 'see your liked games',
                   gate: VisitorGateAction.myLikes,
@@ -648,6 +651,7 @@ class LibraryPane extends HookConsumerWidget {
                 )
             : _MyDatabasesHomeView(
               onMyLikes: () {
+                DirectScreenScope.leave(context, ref);
                 externalLikes.value = false;
                 libraryHomeSelected.value = false;
                 selectedFolderId.value = kMyLikesDestinationId;
@@ -11698,10 +11702,7 @@ class _TwicSelectedEventBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dateStr = TimeUtils.formatDateRange(
-      aggregate.startDate,
-      aggregate.endDate,
-    );
+    final dateStr = eventDatesLabel(aggregate.startDate, aggregate.endDate);
     final infoParts = <Widget>[];
     if (aggregate.site != null && aggregate.site!.trim().isNotEmpty) {
       infoParts.add(
@@ -13663,10 +13664,14 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
       searchQuery: searchQuery.value.trim(),
       filter: filter.value,
     );
-    final paginationState =
+    final loadedState =
         advancedKey != null
             ? ref.watch(databaseGameSearchResultsProvider(advancedKey))
             : ref.watch(_twicWorkspaceGamesProvider(gamesQuery));
+    final paginationState = useMemoized(
+      () => databaseSearchShownGames(advanced, loadedState),
+      [loadedState, advanced.variant, advanced.hasOpponent],
+    );
     final filterCount = filter.value.activeFilterCount;
     final rootTotalAsync = ref.watch(twicDatabaseTotalGamesProvider);
 
@@ -14063,6 +14068,10 @@ class _WideTwicDatabaseWorkspace extends HookConsumerWidget {
                           ? databaseSearchScore(advanced.player!.id, games)
                           : null,
                   scoreIsPartial: paginationState.hasMore,
+                  showVariants: databaseSearchHasVariants(
+                    advanced,
+                    loadedState,
+                  ),
                 )
               else if (searchQuery.value.isNotEmpty)
                 DatabasePlayerChips(

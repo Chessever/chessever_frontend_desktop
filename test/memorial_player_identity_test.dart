@@ -1,11 +1,68 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:chessever/desktop/widgets/memorial_player_about_view.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/repository/gamebase/memorial_player_about.dart';
 import 'package:chessever/repository/gamebase/memorial_player_local_search.dart';
 import 'package:chessever/repository/gamebase/memorial_tree_scope.dart';
+import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
+import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// A games service that lists no Memorial player, only regular ones.
+class _UnlistedMemorialAdapter implements HttpClientAdapter {
+  final List<String> paths = [];
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    paths.add(path);
+    final body = switch (path) {
+      '/api/player' => {
+        'data': [
+          {
+            'id': 'regular-novikov',
+            'fideId': '14100037',
+            'name': 'Novikov, Igor',
+            'gender': 'MALE',
+            'fed': 'USA',
+          },
+        ],
+      },
+      '/api/player/regular-novikov/games' => {
+        'data': [
+          {'id': 'game-1'},
+        ],
+      },
+      '/api/player/regular-novikov/stats' => {
+        'data': {
+          'totals': {'games': 1226},
+        },
+      },
+      _ => null,
+    };
+    return ResponseBody.fromString(
+      jsonEncode(body ?? {'status': 'error'}),
+      body == null ? 404 : 200,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+}
 
 FavoritePlayer favorite({
   required String id,
@@ -39,6 +96,13 @@ void main() {
     expect(memorialAge('1963-01-01', '2023-02-07'), isNull);
     expect(memorialAge(null, '2008-01-17'), isNull);
     expect(memorialAge('2008-01-17', '1943-03-09'), isNull);
+  });
+
+  test('a Memorial peak opens the rankings of its month', () {
+    expect(memorialPeakMonth('July 1999'), '1999-07');
+    expect(memorialPeakMonth('Jan 2012'), '2012-01');
+    expect(memorialPeakMonth('1970'), isNull);
+    expect(memorialPeakMonth(null), isNull);
   });
 
   group('Memorial player identity', () {
@@ -98,6 +162,20 @@ void main() {
     });
 
     test('portrait URL uses natural-order, diacritic-safe memorial slugs', () {
+      expect(
+        memorialPlayerPhotoUrl(
+          playerName: 'Spassky, Boris V.',
+          sourceIdentity: 'spassky',
+        ),
+        'https://chessever.com/images/memorial/players/boris-spassky.webp',
+      );
+      expect(
+        memorialPlayerPhotoUrl(
+          playerName: 'Tal, Mikhail N.',
+          sourceIdentity: 'tal',
+        ),
+        endsWith('/mikhail-n-tal.webp'),
+      );
       expect(
         memorialPlayerPhotoUrl(
           playerName: 'Tal, Mikhail',
@@ -165,6 +243,54 @@ void main() {
     );
   });
 
+  test(
+    'a Memorial player the games service does not list keeps their games',
+    () async {
+      final adapter = _UnlistedMemorialAdapter();
+      final repository = GamebaseRepository(
+        Dio()..httpClientAdapter = adapter,
+        baseUrl: 'https://example.test',
+      );
+
+      for (var visit = 0; visit < 2; visit++) {
+        final games = await repository.getMemorialPlayerGames(
+          sourceIdentity: '14100037',
+        );
+        expect((games['data'] as List).single['id'], 'game-1');
+      }
+      expect(adapter.paths, [
+        '/api/player/memorial/14100037/games',
+        '/api/player',
+        '/api/player/regular-novikov/games',
+        '/api/player/regular-novikov/games',
+      ]);
+
+      // That list carries no total, so the count must come from the stats.
+      final container = ProviderContainer(
+        overrides: [gamebaseRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      final summary = await container.read(
+        twicProfileSummaryProvider(
+          const PlayerProfileKey(
+            fideId: 14100037,
+            playerName: 'Novikov, Igor',
+            source: PlayerProfileDataSource.twic,
+            memorialSourceIdentity: '14100037',
+          ),
+        ).future,
+      );
+      expect(summary?.totalGames, 1226);
+
+      // Lisa Lane never had a FIDE ID: an empty list, not an error page.
+      final none = await repository.getMemorialPlayerGames(
+        sourceIdentity: 'memorial:memorial-c59db127d660f8fa',
+      );
+      expect(none['data'], isEmpty);
+      expect((none['metadata'] as Map)['hasMore'], isFalse);
+    },
+  );
+
   group('Bundled Memorial overview', () {
     test('loads authored biography for a no-FIDE identity', () async {
       final overview = await loadBundledMemorialPlayerOverview(
@@ -187,6 +313,7 @@ void main() {
 
       expect(overview, isNotNull);
       expect(overview!.player.name, 'Fischer, Robert James');
+      expect(overview.about?.sources.first.url.host, 'en.wikipedia.org');
       expect(
         overview.about?.summary.join(' '),
         contains('eleventh World Chess Champion'),

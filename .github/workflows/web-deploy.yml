@@ -124,7 +124,17 @@ jobs:
 
       - name: Build web
         timeout-minutes: 30
-        run: WEB_PUBLIC_CONFIG="$RUNNER_TEMP/web_public_config.json" bash scripts/build_web.sh
+        env:
+          FLUTTER_RELEASE: ${{ inputs.flutter_version }}
+        run: |
+          flags=(--no-pub)
+          # This SDK always compiles a JS fallback. Use its JS-only option
+          # for the unused stub. The shared -O flag would also change Wasm.
+          # The JS-only flag is deprecated, so keep other SDKs on defaults.
+          if [[ "$FLUTTER_RELEASE" == 3.51.0-0.1.pre ]]; then
+            flags+=(--dart2js-optimization=O1)
+          fi
+          WEB_PUBLIC_CONFIG="$RUNNER_TEMP/web_public_config.json" bash scripts/build_web.sh "${flags[@]}"
 
       - name: Record the build identity
         id: identity
@@ -193,6 +203,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Cone mode also includes root files (both Wrangler configs).
+          # Worker modules import web/home_seo.js. Compiled assets come from CI.
+          sparse-checkout: |
+            scripts
+            web_worker
+            assets/data
+            web
 
       - name: Fetch build/web
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -239,25 +256,31 @@ jobs:
             # Cloudflare bot protection may refuse requests from CI; the Worker
             # version check above is the authoritative one.
             path="/version.json?ci=$GITHUB_RUN_ID"
+            body="$RUNNER_TEMP/web-version-response"
             for attempt in 1 2 3 4 5 6; do
-              # The retired hostname redirects before the Worker runs. Verify
-              # the path and query without passing the 301 HTML to Python.
-              if [ "$host" = app.chessever.com ]; then
-                if redirect="$(curl -fsS -A 'ChessEver web deploy check' -o /dev/null \
-                    -w '%{http_code} %{redirect_url}' "https://$host$path")"; then
-                  if [ "$redirect" != "301 https://chessever.com$path" ]; then
+              response="$(curl -sS --max-time 10 -A 'ChessEver web deploy check' -o "$body" \
+                  -w '%{http_code} %{redirect_url}' "https://$host$path")" || response="000"
+              code="${response%% *}"
+              # CI is often denied at the edge. Repeating the same forbidden
+              # request won't verify the site. Keep the warning below.
+              if [ "$code" = 403 ]; then
+                break
+              elif [[ "$code" =~ ^[23] ]]; then
+                # The retired hostname redirects before the Worker runs.
+                if [ "$host" = app.chessever.com ]; then
+                  if [ "$response" != "301 https://chessever.com$path" ]; then
                     echo "::error::Expected $host to redirect permanently to https://chessever.com$path"
                     exit 1
                   fi
                   echo "Verified $host redirect to https://chessever.com$path"
                   continue 2
+                elif [ -s "$body" ]; then
+                  python3 -c 'import json, os, sys; d = json.load(sys.stdin); v = d["version"] + "+" + d["build_number"]; sys.exit(0 if v == os.environ["VERSION"] else "served " + v + ", expected " + os.environ["VERSION"])' < "$body"
+                  echo "Verified $host version $VERSION"
+                  continue 2
                 fi
-              elif served="$(curl -fsS -A 'ChessEver web deploy check' "https://$host$path")" && [ -n "$served" ]; then
-                python3 -c 'import json, os, sys; d = json.loads(sys.argv[1]); v = d["version"] + "+" + d["build_number"]; sys.exit(0 if v == os.environ["VERSION"] else "served " + v + ", expected " + os.environ["VERSION"])' "$served"
-                echo "Verified $host version $VERSION"
-                continue 2
               fi
-              sleep 10
+              if [ "$attempt" -lt 6 ]; then sleep 10; fi
             done
-            echo "::warning::$host/version.json was not readable from CI; the active Worker version is $TAG"
+            echo "::warning::$host/version.json was not readable from CI (HTTP $code); the active Worker version is $TAG"
           done

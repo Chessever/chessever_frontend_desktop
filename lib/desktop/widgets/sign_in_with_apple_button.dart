@@ -15,8 +15,9 @@ import 'package:chessever/utils/svg_asset.dart';
 ///   substitute an Apple logo of our own.
 /// - The logo file is drawn at the full button height, uncropped, with no
 ///   added vertical padding; its built-in padding spaces it from the title.
-/// - The white style is the one Apple specifies for dark backgrounds, which
-///   is every surface in this app. Logo and title are both black.
+/// - The white style is the one Apple specifies for dark backgrounds. The
+///   light look uses the white style with a black outline, the one Apple
+///   specifies for white and light backgrounds. Logo and title are both black.
 /// - The title is only "Sign in with Apple", "Sign up with Apple" or
 ///   "Continue with Apple" — never a progress message. Show progress beside
 ///   the button instead.

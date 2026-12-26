@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/rankings/ranking_game_return.dart';
 import 'package:chessever/desktop/panes/tournaments_pane.dart'
     show HomeEventSliverGrid;
 
@@ -214,6 +215,59 @@ class CountrymenPane extends HookConsumerWidget {
   }
 }
 
+/// The rankings page supplies its own country header and tabs. Keep the
+/// Countrymen games experience, without a second country picker or any
+/// writes to the saved or temporary Countrymen selection.
+class RankingCountryGames extends HookConsumerWidget {
+  const RankingCountryGames({
+    super.key,
+    required this.federation,
+    required this.countryName,
+  });
+
+  final String federation;
+  final String countryName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    useRankingGameReturn(
+      ref,
+      federation: federation,
+      routeTitle: '$countryName games',
+    );
+    final searchFocus = useFocusNode(debugLabel: 'ranking-country-games');
+    return Column(
+      // Dispose the previous search, pending debounce and scroll position
+      // when a different country is opened in the same rankings tab.
+      key: ValueKey(federation),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder:
+              (context, constraints) => PageToolbar(
+                inset: PageInset.of(context),
+                scroll:
+                    isCompactWebLayout(context) ||
+                    constraints.maxWidth < PageGrid.stackTabsBelow,
+                controls: [_CountrymenGamesControls(federation: federation)],
+                search: _CountrymenGamesSearch(
+                  focusNode: searchFocus,
+                  federation: federation,
+                ),
+              ),
+        ),
+        const SizedBox(height: PageGrid.space3),
+        Expanded(
+          child: _CountrymenGamesView(
+            federation: federation,
+            countryName: countryName,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// One search focus node per tab, so the outgoing tab's field (still fading
 /// out) and the incoming one never share a node.
 Map<CountrymenScreenMode, FocusNode> _useModeFocusNodes() => {
@@ -376,11 +430,14 @@ class _CountrymenGamesBarControls extends ConsumerWidget {
 /// for the Games tab,
 /// carried on the tabs row.
 class _CountrymenGamesControls extends ConsumerWidget {
-  const _CountrymenGamesControls();
+  const _CountrymenGamesControls({this.federation});
+
+  final String? federation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(countrymenCombinedGamesProvider);
+    final provider = countrymenGamesFor(federation);
+    final state = ref.watch(provider);
     final liveFirst = ref.watch(
       gameListLiveFirstProvider(GameListLiveFirstSurface.countrymen),
     );
@@ -391,8 +448,7 @@ class _CountrymenGamesControls extends ConsumerWidget {
       children: [
         DesktopSegmentedTabs<bool>(
           selected: state.liveOnly,
-          onChanged:
-              ref.read(countrymenCombinedGamesProvider.notifier).setLiveOnly,
+          onChanged: ref.read(provider.notifier).setLiveOnly,
           tabs: const [
             DesktopSegmentedTab(value: false, label: 'All'),
             DesktopSegmentedTab(value: true, label: 'Live'),
@@ -416,7 +472,7 @@ class _CountrymenGamesControls extends ConsumerWidget {
           pressed: classicalOnly,
           onPress:
               () => ref
-                  .read(countrymenCombinedGamesProvider.notifier)
+                  .read(provider.notifier)
                   .applyFilter(
                     state.filter.copyWith(
                       timeControl:
@@ -436,9 +492,7 @@ class _CountrymenGamesControls extends ConsumerWidget {
               showFormatFilter: false,
             );
             if (result == null || !context.mounted) return;
-            ref
-                .read(countrymenCombinedGamesProvider.notifier)
-                .applyFilter(result);
+            ref.read(provider.notifier).applyFilter(result);
           },
         ),
         const SizedBox(width: 12),
@@ -447,7 +501,7 @@ class _CountrymenGamesControls extends ConsumerWidget {
     );
     // Wider than a phone: there the line scrolls, from edge to edge so the
     // next button shows that there is more.
-    return isCompactWebLayout(context)
+    return federation == null && isCompactWebLayout(context)
         ? SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: PageGrid.sides(context),
@@ -459,15 +513,19 @@ class _CountrymenGamesControls extends ConsumerWidget {
 
 /// The Games tab's search, carried in the folding header.
 class _CountrymenGamesSearch extends HookConsumerWidget {
-  const _CountrymenGamesSearch({super.key, required this.focusNode});
+  const _CountrymenGamesSearch({
+    super.key,
+    required this.focusNode,
+    this.federation,
+  });
 
   final FocusNode focusNode;
+  final String? federation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final searchQuery = ref.watch(
-      countrymenCombinedGamesProvider.select((s) => s.searchQuery),
-    );
+    final provider = countrymenGamesFor(federation);
+    final searchQuery = ref.watch(provider.select((s) => s.searchQuery));
     final searchController = useTextEditingController(text: searchQuery);
     final debounceTimer = useRef<Timer?>(null);
 
@@ -476,7 +534,7 @@ class _CountrymenGamesSearch extends HookConsumerWidget {
     }, const []);
 
     return Padding(
-      padding: _searchPadding(context),
+      padding: federation == null ? _searchPadding(context) : EdgeInsets.zero,
       child: Row(
         children: [
           Expanded(
@@ -489,9 +547,7 @@ class _CountrymenGamesSearch extends HookConsumerWidget {
                 debounceTimer.value = Timer(
                   const Duration(milliseconds: 300),
                   () {
-                    final notifier = ref.read(
-                      countrymenCombinedGamesProvider.notifier,
-                    );
+                    final notifier = ref.read(provider.notifier);
                     if (v.trim().isEmpty) {
                       notifier.clearSearch();
                     } else {
@@ -502,9 +558,7 @@ class _CountrymenGamesSearch extends HookConsumerWidget {
               },
               onClear: () {
                 debounceTimer.value?.cancel();
-                ref
-                    .read(countrymenCombinedGamesProvider.notifier)
-                    .clearSearch();
+                ref.read(provider.notifier).clearSearch();
               },
             ),
           ),
@@ -515,91 +569,113 @@ class _CountrymenGamesSearch extends HookConsumerWidget {
 }
 
 class _CountrymenGamesView extends ConsumerWidget {
-  const _CountrymenGamesView({super.key});
+  const _CountrymenGamesView({super.key, this.federation, this.countryName});
+
+  final String? federation;
+  final String? countryName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(countrymenCombinedGamesProvider);
+    final provider = countrymenGamesFor(federation);
+    final state = ref.watch(provider);
+    final notifier = ref.read(provider.notifier);
     final games = state.filteredGames;
-    return SizedBox.expand(
-      child:
-          state.isLoading && state.games.isEmpty
-              ? const _Loading(key: ValueKey('loading'))
-              : state.needsCountry && state.games.isEmpty
-              ? DesktopFriendlyState(
-                key: const ValueKey('needs-country'),
-                icon: Icons.flag_outlined,
-                title: 'Choose a country',
-                message:
-                    'Pick a federation to follow the games its players are '
-                    'playing today.',
-                primaryAction: DesktopFriendlyAction(
-                  label: 'Choose country',
-                  icon: Icons.public_rounded,
-                  onPress: () async {
-                    final picked = await showDesktopCountryPicker(context);
-                    if (picked == null) return;
-                    ref.read(temporaryCountryProvider.notifier).state = picked;
-                  },
-                ),
-              )
-              : state.error != null
-              ? _Error(
-                key: const ValueKey('error'),
-                onRetry:
-                    () =>
-                        ref
-                            .read(countrymenCombinedGamesProvider.notifier)
-                            .refreshGames(),
-              )
-              : state.games.isEmpty
-              ? const _Empty(key: ValueKey('empty'))
-              : games.isEmpty &&
-                  (state.filter.hasActiveFilters || state.liveOnly)
-              ? _PaneStateMessage(
-                key: const ValueKey('filters-empty'),
-                icon: Icons.filter_alt_off_outlined,
-                title:
-                    state.liveOnly && !state.filter.hasActiveFilters
-                        ? 'No live games right now'
-                        : 'No games match your filters',
-                message:
-                    state.liveOnly && !state.filter.hasActiveFilters
-                        ? 'Switch to Total to see finished games.'
-                        : 'Clear or relax the active filters.',
-                action: ClearDesktopGameFiltersButton(
-                  onPress:
-                      () =>
-                          ref
-                              .read(countrymenCombinedGamesProvider.notifier)
-                              .clearFilter(),
-                ),
-              )
-              : _CountrymenGames(
-                key: const ValueKey('list'),
-                games: games,
-                liveFirst: ref.watch(
-                  gameListLiveFirstProvider(
-                    GameListLiveFirstSurface.countrymen,
-                  ),
-                ),
-                routeTitle:
-                    (state.countryName?.trim().isNotEmpty ?? false)
-                        ? '${state.countryName!.trim()} games'
-                        : 'Countrymen games',
-                hasMore: state.hasMore,
-                isLoading: state.isLoading,
-                onLoadMore: () {
-                  final notifier = ref.read(
-                    countrymenCombinedGamesProvider.notifier,
-                  );
-                  if (state.isSearching) {
-                    notifier.loadMoreSearchResults();
-                  } else {
-                    notifier.loadMoreGames();
-                  }
-                },
-              ),
+    final name = (countryName ?? state.countryName)?.trim() ?? '';
+    final loadMore =
+        state.isSearching
+            ? notifier.loadMoreSearchResults
+            : notifier.loadMoreGames;
+
+    if (state.isLoading && games.isEmpty) {
+      return const _Loading(key: ValueKey('loading'));
+    }
+    if (federation == null && state.needsCountry && state.games.isEmpty) {
+      return DesktopFriendlyState(
+        key: const ValueKey('needs-country'),
+        icon: Icons.flag_outlined,
+        title: 'Choose a country',
+        message:
+            'Pick a federation to follow the games its players are '
+            'playing today.',
+        primaryAction: DesktopFriendlyAction(
+          label: 'Choose country',
+          icon: Icons.public_rounded,
+          onPress: () async {
+            final picked = await showDesktopCountryPicker(context);
+            if (picked == null || !context.mounted) return;
+            ref.read(temporaryCountryProvider.notifier).state = picked;
+          },
+        ),
+      );
+    }
+    if (state.error != null) {
+      return _Error(
+        key: const ValueKey('error'),
+        onRetry:
+            state.games.isNotEmpty
+                ? loadMore
+                : state.isSearching
+                ? () => notifier.searchGames(state.searchQuery)
+                : notifier.refreshGames,
+      );
+    }
+    if (games.isEmpty) {
+      final filtered = state.filter.hasActiveFilters || state.liveOnly;
+      final liveOnly = state.liveOnly && !state.filter.hasActiveFilters;
+      return DesktopFriendlyState(
+        key: const ValueKey('empty'),
+        icon:
+            filtered
+                ? Icons.filter_alt_off_outlined
+                : Icons.public_off_outlined,
+        title:
+            liveOnly
+                ? 'No live games right now'
+                : filtered
+                ? 'No games match your filters'
+                : state.isSearching
+                ? 'No games match your search'
+                : name.isEmpty
+                ? 'No games yet'
+                : 'No games for $name yet',
+        message:
+            liveOnly
+                ? 'Switch to All to see finished games.'
+                : filtered
+                ? 'Clear or relax the active filters.'
+                : state.isSearching
+                ? 'Try another player or clear the search.'
+                : state.hasMore
+                ? 'Check earlier dates for the latest available games.'
+                : 'Games will appear here when they are available.',
+        primaryAction:
+            filtered
+                ? DesktopFriendlyAction(
+                  label: 'Clear filters',
+                  icon: Icons.filter_alt_off_outlined,
+                  onPress: notifier.clearFilter,
+                )
+                : state.hasMore
+                ? DesktopFriendlyAction(
+                  label: 'Show earlier games',
+                  icon: Icons.history_rounded,
+                  onPress: loadMore,
+                )
+                : null,
+      );
+    }
+    return _CountrymenGames(
+      key: const ValueKey('list'),
+      federation: federation,
+      acceptLiveGame: federation == null ? null : notifier.acceptLiveGame,
+      games: games,
+      liveFirst: ref.watch(
+        gameListLiveFirstProvider(GameListLiveFirstSurface.countrymen),
+      ),
+      routeTitle: name.isNotEmpty ? '$name games' : 'Countrymen games',
+      hasMore: state.hasMore && !state.liveOnly,
+      isLoading: state.isLoading,
+      onLoadMore: loadMore,
     );
   }
 }
@@ -986,7 +1062,6 @@ class _PaneStateMessage extends StatelessWidget {
     required this.message,
     this.error = false,
     this.action,
-    super.key,
   });
 
   final IconData icon;
@@ -1205,6 +1280,8 @@ class _FlagBadge extends StatelessWidget {
 class _CountrymenGames extends ConsumerStatefulWidget {
   const _CountrymenGames({
     super.key,
+    required this.federation,
+    required this.acceptLiveGame,
     required this.games,
     this.liveFirst = false,
     required this.routeTitle,
@@ -1214,6 +1291,8 @@ class _CountrymenGames extends ConsumerStatefulWidget {
   });
 
   final List<GamesTourModel> games;
+  final String? federation;
+  final bool Function(GamesTourModel, GamesTourModel)? acceptLiveGame;
 
   /// Lifts the games in play to the top of their day.
   final bool liveFirst;
@@ -1266,15 +1345,25 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
   @override
   Widget build(BuildContext context) {
     final layout = ref.watch(gamesListViewModeProvider).desktopLayout;
-    final streamingEnabled = ref.watch(
-      activeTabKindProvider.select((kind) => kind == TabKind.countrymen),
+    final activeKind =
+        widget.federation == null ? TabKind.countrymen : TabKind.rankings;
+    // Several countries can be open at once in separate rankings tabs.
+    final streamingEnabled =
+        TickerMode.valuesOf(context).enabled &&
+        ref.watch(activeTabKindProvider.select((kind) => kind == activeKind));
+    final continuation = BoardTabGamesContinuation.countrymen(
+      widget.federation,
     );
+    final inset =
+        widget.federation == null
+            ? PageGrid.sides(context)
+            : EdgeInsets.symmetric(horizontal: PageInset.of(context));
     final groups = buildDesktopGameDateGroups(
       widget.games,
       liveFirst: widget.liveFirst,
     );
     return DesktopGroupedGameKeyboardFocus(
-      scopeId: 'countrymen-games',
+      scopeId: '${continuation.signature}-games',
       groups: [
         for (final group in groups)
           DesktopGameKeyboardGroup(id: group.key, games: group.games),
@@ -1283,8 +1372,13 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
       scrollController: _scrollController,
       resolveColumnCount: (_) => _keyboardColumns,
       onActivateGame:
-          (game) =>
-              _openCountrymenGame(ref, game, widget.routeTitle, widget.games),
+          (game) => _openCountrymenGame(
+            ref,
+            game,
+            widget.routeTitle,
+            widget.games,
+            continuation,
+          ),
       builder: (context, selection, _, selectGame, keyForGroup, keyForGame) {
         return CustomScrollView(
           controller: _scrollController,
@@ -1292,8 +1386,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
           slivers: [
             for (final (groupIndex, group) in groups.indexed) ...[
               SliverPadding(
-                padding: PageGrid.sides(
-                  context,
+                padding: inset.copyWith(
                   top: groupIndex == 0 ? 4 : 16,
                   bottom: 8,
                 ),
@@ -1306,7 +1399,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                 ),
               ),
               DesktopGameCardsSliverFlow(
-                padding: PageGrid.sides(context),
+                padding: inset,
                 layout: layout,
                 onColumnsResolved: (c) => _keyboardColumns = c,
                 itemCount: group.games.length,
@@ -1322,8 +1415,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                       tournamentTitle: game.tourSlug ?? 'Countrymen',
                       routeTitle: widget.routeTitle,
                       routeGames: widget.games,
-                      routeGamesContinuation:
-                          const BoardTabGamesContinuation.countrymen(),
+                      routeGamesContinuation: continuation,
                       layout: layout,
                       selected:
                           !isCompactWebLayout(context) &&
@@ -1331,6 +1423,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                           selection?.gameId == game.gameId,
                       viewSource: ChessboardView.countryman,
                       streamingEnabled: streamingEnabled,
+                      acceptLiveGame: widget.acceptLiveGame,
                       allowStockfishFallback: true,
                     ),
                   );
@@ -1339,8 +1432,19 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
             ],
             if (widget.isLoading)
               SliverPadding(
-                padding: PageGrid.sides(context),
+                padding: inset,
                 sliver: SliverToBoxAdapter(child: _InlineLoader()),
+              )
+            else if (widget.hasMore)
+              // A small federation may have too few cards to scroll.
+              SliverToBoxAdapter(
+                child: Center(
+                  child: DesktopHeaderActionButton(
+                    label: 'Show earlier games',
+                    icon: Icons.history_rounded,
+                    onPress: widget.onLoadMore,
+                  ),
+                ),
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
@@ -1355,6 +1459,7 @@ void _openCountrymenGame(
   GamesTourModel game,
   String routeTitle,
   List<GamesTourModel> routeGames,
+  BoardTabGamesContinuation continuation,
 ) {
   openTournamentGameTab(
     ref,
@@ -1362,7 +1467,7 @@ void _openCountrymenGame(
     game.tourSlug ?? 'Countrymen',
     routeTitle: routeTitle,
     routeGames: routeGames,
-    routeGamesContinuation: const BoardTabGamesContinuation.countrymen(),
+    routeGamesContinuation: continuation,
     viewSource: ChessboardView.countryman,
   );
 }
@@ -1409,70 +1514,6 @@ class _Error extends StatelessWidget {
           label: 'Retry',
           icon: Icons.refresh_rounded,
           onPress: onRetry,
-        ),
-      ),
-    );
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Cue.onMount(
-        motion: const CueMotion.spatial(),
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Actor(
-                acts: const [Act.fadeIn()],
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: context.chessColors.panel,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: context.chessColors.divider),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.public_off_outlined,
-                    size: 26,
-                    color: context.chessColors.metadata,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Actor(
-                delay: const Duration(milliseconds: 100),
-                acts: const [Act.fadeIn(), Act.slideY(from: 0.18)],
-                child: Text(
-                  'No games for your country right now',
-                  style: TextStyle(
-                    color: context.chessColors.foreground,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Actor(
-                delay: const Duration(milliseconds: 160),
-                acts: const [Act.fadeIn(), Act.slideY(from: 0.18)],
-                child: Text(
-                  'Set a country in Settings → Account.',
-                  style: TextStyle(
-                    color: context.chessColors.metadata,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -34,6 +34,29 @@ enum DatabaseSearchResult { any, playerWins, opponentWins, draw, decisive }
 
 enum DatabaseSearchTimeControl { any, classical, rapid, blitz, online }
 
+/// Which games of a pair are shown and counted.
+enum DatabaseSearchVariant { all, standard, chess960 }
+
+final RegExp _chess960EventPattern = RegExp(
+  r'freestyle|fischer\s*random|fischerandom|chess\s*960|\b960\b|\b9lx\b'
+  r'|(weissenhaus|paris|las vegas) play-in|\b(FRD|DFRC|FRC)\b',
+  caseSensitive: false,
+);
+
+/// Whether a Gamebase game row is Chess960.
+///
+/// The rows do not say so yet, so it is read from the event's name, and only
+/// for games without an opening code: Freestyle events play standard games
+/// too. Once the server sends `variant` on every row, this is the one place
+/// to change.
+bool isChess960Row(Map<String, dynamic> row) {
+  final eco = row['eco']?.toString().trim() ?? '';
+  if (eco.isNotEmpty && eco != '?') return false;
+  return [row['event'], row['canonicalEvent']].any(
+    (name) => name != null && _chess960EventPattern.hasMatch(name.toString()),
+  );
+}
+
 /// A Gamebase player picked for the search. Only [id] reaches the server and
 /// the address; the rest is display data, absent until it is looked up when
 /// the search is reopened from a link.
@@ -109,6 +132,7 @@ class DatabaseGameSearch {
     this.result = DatabaseSearchResult.any,
     this.eco = '',
     this.timeControl = DatabaseSearchTimeControl.any,
+    this.variant = DatabaseSearchVariant.all,
   });
 
   static const DatabaseGameSearch empty = DatabaseGameSearch();
@@ -126,6 +150,10 @@ class DatabaseGameSearch {
   final DatabaseSearchResult result;
   final String eco;
   final DatabaseSearchTimeControl timeControl;
+
+  /// Standard or Chess960 only, for a pair. The pair's games are read whole,
+  /// so this picks from them and is not part of [queryKey].
+  final DatabaseSearchVariant variant;
 
   bool get isActive => player != null;
   bool get hasOpponent => opponent != null;
@@ -170,6 +198,7 @@ class DatabaseGameSearch {
     DatabaseSearchResult? result,
     String? eco,
     DatabaseSearchTimeControl? timeControl,
+    DatabaseSearchVariant? variant,
   }) {
     return DatabaseGameSearch(
       player: player ?? this.player,
@@ -181,6 +210,7 @@ class DatabaseGameSearch {
       result: result ?? this.result,
       eco: eco ?? this.eco,
       timeControl: timeControl ?? this.timeControl,
+      variant: variant ?? this.variant,
     );
   }
 
@@ -193,9 +223,10 @@ class DatabaseGameSearch {
       from = to;
       to = swap;
     }
+    final rival = opponent?.id == player?.id ? null : opponent;
     return DatabaseGameSearch(
       player: player,
-      opponent: opponent?.id == player?.id ? null : opponent,
+      opponent: rival,
       color: color,
       yearFrom: from,
       yearTo: to,
@@ -203,6 +234,7 @@ class DatabaseGameSearch {
       result: result,
       eco: eco.trim(),
       timeControl: timeControl,
+      variant: rival == null ? DatabaseSearchVariant.all : variant,
     );
   }
 
@@ -279,7 +311,7 @@ class DatabaseGameSearch {
   }
 
   /// The address form: `player`, `opponent`, `color`, `from`, `to`, `event`,
-  /// `result`, `eco`, `tc`. Player names are not part of it; a reopened
+  /// `result`, `eco`, `tc`, `variant`. Player names are not part of it; a reopened
   /// search looks them up.
   Map<String, String> toQueryParameters() {
     final player = this.player;
@@ -295,6 +327,7 @@ class DatabaseGameSearch {
       if (result != DatabaseSearchResult.any) 'result': _resultSlug(result),
       if (eco.trim().isNotEmpty) 'eco': eco.trim(),
       if (timeControl != DatabaseSearchTimeControl.any) 'tc': timeControl.name,
+      if (variant != DatabaseSearchVariant.all) 'variant': variant.name,
     };
   }
 
@@ -330,13 +363,19 @@ class DatabaseGameSearch {
               .where((value) => value.name == query['tc'])
               .firstOrNull ??
           DatabaseSearchTimeControl.any,
+      variant:
+          DatabaseSearchVariant.values
+              .where((value) => value.name == query['variant'])
+              .firstOrNull ??
+          DatabaseSearchVariant.all,
     ).normalized();
   }
 
   /// A stable key of what the server and the client filters read (names
-  /// excluded), so resolving a name never reloads the games.
+  /// and [variant] excluded), so resolving a name or switching between
+  /// standard and Chess960 never reloads the games.
   String get queryKey {
-    final params = toQueryParameters();
+    final params = {...toQueryParameters()}..remove('variant');
     final keys = params.keys.toList()..sort();
     return Uri(
       queryParameters: {for (final key in keys) key: params[key]!},
@@ -351,7 +390,8 @@ class DatabaseGameSearch {
       eventText == null &&
       result == DatabaseSearchResult.any &&
       eco.trim().isEmpty &&
-      timeControl == DatabaseSearchTimeControl.any;
+      timeControl == DatabaseSearchTimeControl.any &&
+      variant == DatabaseSearchVariant.all;
 
   @override
   bool operator ==(Object other) =>
@@ -364,7 +404,8 @@ class DatabaseGameSearch {
       other.event == event &&
       other.result == result &&
       other.eco == eco &&
-      other.timeControl == timeControl;
+      other.timeControl == timeControl &&
+      other.variant == variant;
 
   @override
   int get hashCode => Object.hash(
@@ -377,6 +418,7 @@ class DatabaseGameSearch {
     result,
     eco,
     timeControl,
+    variant,
   );
 }
 
@@ -559,6 +601,38 @@ class DatabaseSearchScore {
   String toString() => 'DatabaseSearchScore(+$wins =$draws -$losses)';
 }
 
+/// Whether [loaded] holds both standard and Chess960 games, so that choosing
+/// between them means something.
+bool databaseSearchHasVariants(
+  DatabaseGameSearch search,
+  DatabaseGamesPaginationState loaded,
+) =>
+    search.hasOpponent &&
+    loaded.chess960GameIds.isNotEmpty &&
+    loaded.chess960GameIds.length < loaded.games.length;
+
+/// [loaded] with only the games of the search's [DatabaseGameSearch.variant].
+/// The list, the count and the score all read this one.
+DatabaseGamesPaginationState databaseSearchShownGames(
+  DatabaseGameSearch search,
+  DatabaseGamesPaginationState loaded,
+) {
+  if (search.variant == DatabaseSearchVariant.all ||
+      !databaseSearchHasVariants(search, loaded)) {
+    return loaded;
+  }
+  final chess960 = search.variant == DatabaseSearchVariant.chess960;
+  final games = [
+    for (final game in loaded.games)
+      if (loaded.chess960GameIds.contains(game.gameId) == chess960) game,
+  ];
+  return loaded.copyWith(
+    games: games,
+    totalCount: loaded.hasMore ? 0 : games.length,
+    error: loaded.error,
+  );
+}
+
 DatabaseSearchScore databaseSearchScore(
   String playerId,
   Iterable<GamesTourModel> games,
@@ -704,6 +778,7 @@ class DatabaseGameSearchNotifier
   bool _serverHasMore = true;
   bool _busy = false;
   final Set<String> _seen = <String>{};
+  final Set<String> _chess960 = <String>{};
 
   int get _serverPageSize {
     if (search.filtersOnClient) return 250;
@@ -751,6 +826,9 @@ class DatabaseGameSearchNotifier
               return id.isNotEmpty && _seen.add(id);
             })
             .toList(growable: false);
+        for (final row in kept) {
+          if (isChess960Row(row)) _chess960.add(row['id'].toString().trim());
+        }
         if (kept.isNotEmpty) {
           found.addAll(
             await gamebaseRowsToTourModels(
@@ -773,6 +851,7 @@ class DatabaseGameSearchNotifier
         totalCountIsEstimate: capped,
         isLoading: false,
         hasMore: _serverHasMore && !capped,
+        chess960GameIds: {..._chess960},
       );
     } catch (error) {
       if (!mounted) return;
@@ -780,6 +859,7 @@ class DatabaseGameSearchNotifier
         games: [...state.games, ...found],
         isLoading: false,
         error: error.toString(),
+        chess960GameIds: {..._chess960},
       );
     } finally {
       _busy = false;

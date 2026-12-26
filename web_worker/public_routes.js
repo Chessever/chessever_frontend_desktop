@@ -13,11 +13,12 @@ const WORKSPACE_PAGES = new Set([
   '/', '/home', '/events', '/analysis', '/games/search', '/collections',
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
+  '/rankings/time-machine', '/rankings/game',
   '/auxnews', '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
-  '/app/referrals', '/app/points', '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
+  '/referrals/year-end', '/app/referrals', '/app/points', '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
   '/app/board', '/app/learn', '/app/rankings', '/app/events',
   '/app/events/current', '/app/events/past', '/app/events/upcoming',
   '/app/favorites', '/app/favorites/games', '/app/favorites/list',
@@ -56,7 +57,7 @@ const MIGRATED_DETAILS = [
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
-  /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
+  /^\/chess-players\/country\/[a-z0-9-]+(?:\/(?:news|games))?$/,
   /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(?:overview|about|games|events|news))?$/i,
   /^\/player\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/,
   /^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/,
@@ -136,6 +137,12 @@ export function isDocumentRequest(request) {
 export function publicRedirect(request, url, { apex = false } = {}) {
   if (!isDocumentRequest(request)) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  // The historical page predates the recycled-ID suffix. Its slug is unique.
+  if (/^\/player\/eva-karakas\/704660-reused(?:\/|$)/.test(path)) {
+    const canonical = new URL(url);
+    canonical.pathname = path.replace('704660-reused', '704660');
+    return new Response(null, { status: 301, headers: { Location: canonical.href } });
+  }
   // Only the bare install link varies by device. Never cache one phone's
   // destination for another, or forward the original query to a store.
   if (apex && path === '/app') {

@@ -5,17 +5,35 @@ import 'package:dartchess/dartchess.dart' show PieceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart'
+    show showVisitorGateSheet;
+import 'package:chessever/desktop/auth/visitor_gate.dart'
+    show VisitorGateAction;
+import 'package:chessever/desktop/panes/contest_street.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart'
+    show PremiumHeadline;
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/theme/app_theme.dart';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+part 'referral_contest.dart';
 
 typedef _Query = ({String owner, String view, int offset});
 final _dashboard = FutureProvider.autoDispose
@@ -110,6 +128,7 @@ class RewardSummary extends HookConsumerWidget {
             ),
             SettingsGroup(
               children: [
+                if (contestWebEnabled) const _ContestBanner(),
                 _LinkRow(code: data['code'] as String),
                 SettingsRow(
                   label: 'View referral details',
@@ -123,7 +142,7 @@ class RewardSummary extends HookConsumerWidget {
           SettingsGroup(
             children: [
               SettingsRow(
-                label: 'Gamification points',
+                label: 'ChessEver points',
                 leading: const Icon(Icons.emoji_events_outlined),
                 onTap: () => open(TabKind.points),
                 trailing: SettingsValueChevron(value: "${data['balance']}"),
@@ -315,7 +334,7 @@ class _History extends HookConsumerWidget {
           children: [
             PageHeader(
               inset: PageGrid.gutter,
-              title: points ? 'Gamification points' : 'Referrals',
+              title: points ? 'ChessEver points' : 'Referrals',
               stackTabsBelow: 0,
               actions: [
                 DesktopDialogIconButton(
@@ -356,7 +375,7 @@ class _History extends HookConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      points ? 'Gamification points' : 'Referrals',
+                      points ? 'ChessEver points' : 'Referrals',
                       style: TextStyle(
                         color: colors.foreground,
                         fontSize: 23,
@@ -618,6 +637,24 @@ class _Activity extends StatelessWidget {
   }
 }
 
+/// Asks the server to email one invitation. Returns whether it was recorded,
+/// and what to tell the sender.
+Future<(bool, String)> _inviteByEmail(String text) async {
+  final address = text.trim();
+  if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(address)) {
+    return (false, 'Enter a valid email address.');
+  }
+  try {
+    await Supabase.instance.client.rpc(
+      'friend_invite',
+      params: {'p_email': address},
+    );
+    return (true, 'Invitation recorded for $address.');
+  } catch (_) {
+    return (false, 'Could not invite this friend. Try again later.');
+  }
+}
+
 class _Invite extends HookWidget {
   const _Invite({required this.onSent});
   final VoidCallback onSent;
@@ -627,28 +664,14 @@ class _Invite extends HookWidget {
     final busy = useState(false);
     final message = useState<String?>(null);
     Future<void> send() async {
-      final address = email.text.trim();
-      if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(address)) {
-        message.value = 'Enter a valid email address.';
-        return;
-      }
       busy.value = true;
-      try {
-        await Supabase.instance.client.rpc(
-          'friend_invite',
-          params: {'p_email': address},
-        );
-        if (!context.mounted) return;
-        email.clear();
-        message.value = 'Invitation recorded for $address.';
-        onSent();
-      } catch (_) {
-        if (context.mounted) {
-          message.value = 'Could not invite this friend. Try again later.';
-        }
-      } finally {
-        if (context.mounted) busy.value = false;
-      }
+      final (sent, text) = await _inviteByEmail(email.text);
+      if (!context.mounted) return;
+      busy.value = false;
+      message.value = text;
+      if (!sent) return;
+      email.clear();
+      onSent();
     }
 
     return SettingsRow(

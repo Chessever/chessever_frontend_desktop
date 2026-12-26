@@ -45,7 +45,10 @@ download_archive() {
 	archive_name=$(basename "$1")
 	archive_local="$RUNNER_TEMP/$archive_name"
 
-	curl --connect-timeout 15 --retry 5 "$archive_url" >"$archive_local"
+	# A stalled download held a Mac for half an hour on 2026-12-25: give up on
+	# one that crawls for 30 s or takes 7 minutes, and start over once.
+	curl --fail --connect-timeout 15 --speed-limit 200000 --speed-time 30 \
+		--max-time 420 --retry 1 --retry-all-errors --output "$archive_local" "$archive_url"
 
 	mkdir -p "$2"
 

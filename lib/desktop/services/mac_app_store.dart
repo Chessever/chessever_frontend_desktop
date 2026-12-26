@@ -19,10 +19,7 @@ const Set<String> _websitePurchasePaths = {'/premium', '/gift', '/pricing'};
 /// A chessever.com page that sells Premium at the website's own prices. The
 /// Mac App Store edition never sends anyone there (App Review 3.1.1).
 bool isWebsitePurchasePage(Uri uri) {
-  final host = uri.host.toLowerCase();
-  if (host != 'chessever.com' && !host.endsWith('.chessever.com')) {
-    return false;
-  }
+  if (!isChesseverHost(uri.host)) return false;
   var path = uri.path.toLowerCase();
   // Both mounts of the app on the website.
   for (final mount in const ['/webapp', '/app']) {
@@ -32,6 +29,29 @@ bool isWebsitePurchasePage(Uri uri) {
     (page) => path == page || path.startsWith('$page/'),
   );
 }
+
+/// chessever.com itself or one of its subdomains.
+bool isChesseverHost(String host) {
+  host = host.toLowerCase();
+  return host == 'chessever.com' || host.endsWith('.chessever.com');
+}
+
+/// A ChessEver installer, or an app in another platform's store. The Mac App
+/// Store edition offers neither (App Review 2.3.10 and 2.4.5).
+bool isOtherEditionDownload(Uri uri) =>
+    isChesseverHost(uri.host)
+        ? uri.path.startsWith('/updates/desktop/downloads/')
+        : const {
+              'play.google.com',
+              'chromewebstore.google.com',
+            }.contains(uri.host.toLowerCase()) &&
+            !uri.path.startsWith('/store/account');
+
+/// Addresses the Mac App Store edition never opens. Every chessever.com page
+/// can carry a sale of Premium at the website's prices (App Review 3.1.1), so
+/// the app shows its own copy of a page or leaves the link out.
+bool isBlockedInStoreEdition(Uri uri) =>
+    isChesseverHost(uri.host) || isOtherEditionDownload(uri);
 
 /// Sealed files installed by the Mac App Store release lane.
 String macAppStoreBundledPath(String directory, String filename) =>
