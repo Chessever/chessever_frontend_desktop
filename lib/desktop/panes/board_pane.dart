@@ -14656,8 +14656,10 @@ GamesTourModel _gamesTourModelFromSummary(
     roundSlug: summary.roundSlug.trim().isEmpty ? null : summary.roundSlug,
     tourId: summary.tourId,
     tourSlug: summary.tourSlug.trim().isEmpty ? null : summary.tourSlug,
+    broadcastSlug: summary.broadcastSlug,
     lastMoveTime: summary.lastMoveTime,
     dateStart: summary.startsAt,
+    gameDay: summary.gameDay,
     openingName: summary.openingName,
   );
 }

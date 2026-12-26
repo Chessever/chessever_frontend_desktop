@@ -244,6 +244,7 @@ GamesTourModel _mapPlayerGameRowToModel(
                 : (timeControl ?? '')),
     tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
     tourSlug: event.isNotEmpty ? event : 'Gamebase',
+    broadcastSlug: gamebaseRowBroadcastSlug(row),
     lastMove: row['lastMove']?.toString(),
     fen:
         row['fen']?.toString() ??

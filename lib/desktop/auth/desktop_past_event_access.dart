@@ -17,6 +17,13 @@ abstract interface class DesktopEventAccessLookup {
   Future<bool?> isCurrent(String eventId);
   Future<GroupBroadcast?> broadcast(String eventOrTourId);
   Future<GroupBroadcast?> broadcastBySlug(String slug);
+
+  /// The one event whose tours carry exactly [slug]. Null when none does, and
+  /// when several events share it ("2026" belongs to three).
+  Future<GroupBroadcast?> broadcastByTourSlug(String slug);
+
+  /// Whether a further round of the event is scheduled. Null when unknown.
+  Future<bool?> hasRoundAhead(String eventId);
 }
 
 final desktopEventAccessLookupProvider = Provider<DesktopEventAccessLookup>(
@@ -105,6 +112,39 @@ class _SupabaseEventAccessLookup implements DesktopEventAccessLookup {
     }
     return null;
   }
+
+  @override
+  Future<GroupBroadcast?> broadcastByTourSlug(String slug) async {
+    final value = slug.trim();
+    if (value.isEmpty) return null;
+    try {
+      final tours = await Supabase.instance.client
+          .from('tours')
+          .select('group_broadcast_id')
+          .eq('slug', value)
+          .limit(200);
+      final events = {for (final tour in tours) tour['group_broadcast_id']};
+      final id = events.length == 1 ? events.single : null;
+      return id is String ? await broadcast(id) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool?> hasRoundAhead(String eventId) async {
+    try {
+      final rounds = await Supabase.instance.client
+          .from('rounds')
+          .select('id, tours!inner(group_broadcast_id)')
+          .eq('tours.group_broadcast_id', eventId)
+          .gt('starts_at', DateTime.now().toUtc().toIso8601String())
+          .limit(1);
+      return rounds.isNotEmpty;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 Set<String> _broadcastIdentityVariants(String value) {
@@ -140,7 +180,15 @@ bool desktopEventWindowIsPast({
         : start != null && now.isAfter(start.add(const Duration(days: 7)));
 
 typedef DesktopEventAccessKey =
-    ({String id, DateTime? start, DateTime? end, bool fromPastList});
+    ({
+      String id,
+      DateTime? start,
+      DateTime? end,
+
+      /// The day the game in question was played.
+      DateTime? played,
+      bool fromPastList,
+    });
 
 const desktopPastEventOpenContext = DesktopAccessContext(
   feature: DesktopFeature.eventDiscovery,
@@ -148,15 +196,37 @@ const desktopPastEventOpenContext = DesktopAccessContext(
   origin: DesktopDiscoveryOrigin.broadcast,
 );
 
-/// Authoritative Past membership wins, even over stale live snapshots. For
-/// date-derived archives, live and Current membership preserve free access.
+/// Past also lists an event between two rounds: a league from one weekend to
+/// the next, a knockout before its finals. Such an event is still running: it
+/// has started, its end is ahead and a further round is scheduled.
+///
+/// A yearly series keeps one event id, dated by the edition being played or the
+/// next one. So the game must be from that edition; an older game, or one with
+/// no day, stays Past.
+Future<bool> _isBetweenRounds(
+  DesktopEventAccessLookup lookup,
+  DesktopEventAccessKey event,
+  DateTime now,
+) async {
+  final (start, end, played) = (event.start, event.end, event.played);
+  if (start == null || end == null || played == null) return false;
+  if (start.isAfter(now) || !end.isAfter(now)) return false;
+  if (_utcDay(played).isBefore(_utcDay(start.toUtc()))) return false;
+  return await lookup.hasRoundAhead(event.id) == true;
+}
+
+/// Past membership wins, even over stale live snapshots, unless the event is
+/// only between rounds. For date-derived archives, live and Current membership
+/// preserve free access.
 Future<bool> resolveDesktopEventIsPast({
   required DesktopEventAccessLookup lookup,
   required DesktopEventAccessKey event,
   required Iterable<String> liveIds,
   required DateTime now,
 }) async {
-  if (await lookup.isPast(event.id) == true) return true;
+  if (await lookup.isPast(event.id) == true) {
+    return !await _isBetweenRounds(lookup, event, now);
+  }
   if (liveIds.contains(event.id)) return false;
   var start = event.start;
   var end = event.end;
@@ -297,6 +367,7 @@ typedef DesktopGameEventKey =
     ({
       String tourId,
       String? tourSlug,
+      String? broadcastSlug,
       GameSource source,
       DateTime? day,
       bool collection,
@@ -319,6 +390,7 @@ DesktopGameEventKey desktopGameEventKey(
 ) => (
   tourId: game.tourId,
   tourSlug: game.tourSlug,
+  broadcastSlug: game.broadcastSlug,
   source: game.source,
   day:
       game.gameDay ??
@@ -356,15 +428,42 @@ final desktopGameIsPastProvider = FutureProvider.autoDispose
       });
     });
 
+/// Whether an archive game of [day] was played during [event]. Recurring events
+/// can keep their slug, so the slug alone does not name the edition.
+bool _playedDuring(GroupBroadcast event, DateTime? day) {
+  final start = event.dateStart?.toUtc();
+  final end = event.dateEnd?.toUtc();
+  if (day == null || start == null || end == null) return false;
+  final played = _utcDay(day);
+  return !played.isBefore(_utcDay(start)) && !played.isAfter(_utcDay(end));
+}
+
+/// Whether a game of [day] can belong to an event that still runs. No edition
+/// lasts 15 months, so an older game needs no lookup by slug.
+bool _canBeRunning(DateTime? day) =>
+    day != null && DateTime.now().difference(day) < const Duration(days: 460);
+
+DateTime _utcDay(DateTime day) => DateTime.utc(day.year, day.month, day.day);
+
 Future<bool> _resolveDesktopGameIsPast(
   Ref ref,
   DesktopGameEventKey game,
 ) async {
   final lookup = ref.watch(desktopEventAccessLookupProvider);
+  GroupBroadcast? broadcast;
+  var resolvedByName = false;
+  // An archive row has an event name for a tour id. Its slug, when it has one,
+  // is the broadcast's own.
+  final archiveSlug = game.broadcastSlug;
+  if (archiveSlug != null &&
+      game.source != GameSource.supabase &&
+      _canBeRunning(game.day)) {
+    final exact = await lookup.broadcastByTourSlug(archiveSlug);
+    if (exact != null && _playedDuring(exact, game.day)) broadcast = exact;
+  }
   // A persisted parent selection can belong to a different row of a mixed
   // list. The target game's own tour is the authority for admission.
-  var broadcast = await lookup.broadcast(game.tourId);
-  var resolvedByName = false;
+  broadcast ??= await lookup.broadcast(game.tourId);
   if (broadcast == null) {
     for (final slug in {
       if (game.tourSlug?.isNotEmpty == true) game.tourSlug!,
@@ -396,6 +495,7 @@ Future<bool> _resolveDesktopGameIsPast(
         id: broadcast.id,
         start: broadcast.dateStart,
         end: broadcast.dateEnd,
+        played: game.day,
         fromPastList:
             broadcast.dateStart == null &&
             broadcast.dateEnd == null &&

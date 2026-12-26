@@ -39,6 +39,7 @@ class TournamentGameSummary {
     required this.hasPgn,
     this.tourId = '',
     this.tourSlug = '',
+    this.broadcastSlug,
     this.whiteFederation = '',
     this.blackFederation = '',
     this.whiteTitle = '',
@@ -61,6 +62,7 @@ class TournamentGameSummary {
     this.openingName,
     this.lastMoveTime,
     this.startsAt,
+    this.gameDay,
     this.roundStartsAt,
     this.hasStarted = false,
     this.pgn,
@@ -94,6 +96,7 @@ class TournamentGameSummary {
       blackPlayer: game.blackPlayer.name,
       tourId: game.tourId,
       tourSlug: game.tourSlug ?? '',
+      broadcastSlug: game.broadcastSlug,
       timeControlText: game.timeControlText,
       whiteFederation: _summaryFederation(game.whitePlayer),
       blackFederation: _summaryFederation(game.blackPlayer),
@@ -127,6 +130,7 @@ class TournamentGameSummary {
       openingName: game.openingName ?? game.eco,
       lastMoveTime: game.lastMoveTime,
       startsAt: game.dateStart,
+      gameDay: game.gameDay,
       // Explicit round schedule (Tournament Detail passes a rounds map) wins;
       // otherwise fall back to the round time the model carried from its
       // source `Games` row so board-side round headers show real times.
@@ -191,6 +195,7 @@ class TournamentGameSummary {
       openingName: game.openingName ?? game.eco,
       lastMoveTime: game.lastMoveTime,
       startsAt: game.dateStart,
+      gameDay: game.gameDay,
       roundStartsAt: game.roundStartsAt,
       hasStarted: game.lastMove?.trim().isNotEmpty == true,
       whiteTeam: white?.team.trim() ?? '',
@@ -206,6 +211,13 @@ class TournamentGameSummary {
   final bool hasPgn;
   final String tourId;
   final String tourSlug;
+
+  /// [GamesTourModel.broadcastSlug].
+  final String? broadcastSlug;
+
+  /// The day the game was played. [startsAt] can be the earlier day its pairing
+  /// was uploaded.
+  final DateTime? gameDay;
   final String whiteFederation; // FIDE 3-letter / ISO2 / country name
   final String blackFederation;
   final String whiteTitle; // GM, IM, FM, etc. (may be empty)
@@ -309,6 +321,7 @@ class TournamentGameSummary {
       hasPgn: ((pgn ?? this.pgn)?.trim().isNotEmpty ?? false) || hasPgn,
       tourId: tourId,
       tourSlug: tourSlug,
+      broadcastSlug: broadcastSlug,
       whiteFederation: whiteFederation ?? this.whiteFederation,
       blackFederation: blackFederation ?? this.blackFederation,
       whiteTitle: whiteTitle ?? this.whiteTitle,
@@ -331,6 +344,7 @@ class TournamentGameSummary {
       openingName: openingName,
       lastMoveTime: lastMoveTime ?? this.lastMoveTime,
       startsAt: startsAt,
+      gameDay: gameDay,
       roundStartsAt: roundStartsAt,
       hasStarted: hasStarted ?? this.hasStarted,
       pgn: pgn ?? this.pgn,
@@ -390,8 +404,10 @@ GamesTourModel gamesTourModelFromTournamentSummary(
     roundSlug: summary.roundSlug.trim().isEmpty ? null : summary.roundSlug,
     tourId: summary.tourId,
     tourSlug: summary.tourSlug.trim().isEmpty ? null : summary.tourSlug,
+    broadcastSlug: summary.broadcastSlug,
     lastMoveTime: summary.lastMoveTime,
     dateStart: summary.startsAt,
+    gameDay: summary.gameDay,
     roundStartsAt: summary.roundStartsAt,
     openingName: summary.openingName,
   );
@@ -426,6 +442,7 @@ TournamentGameSummary tournamentSummaryWithArbitratedLiveGame({
     tourId:
         liveGame.tourId.isNotEmpty ? liveGame.tourId : structuralSummary.tourId,
     tourSlug: liveGame.tourSlug ?? structuralSummary.tourSlug,
+    broadcastSlug: structuralSummary.broadcastSlug,
     timeControlText: liveGame.gameId != structuralSummary.id
         ? null
         : (liveGame.timeControlText?.trim().isNotEmpty ?? false)
@@ -457,6 +474,7 @@ TournamentGameSummary tournamentSummaryWithArbitratedLiveGame({
     openingName: liveGame.openingName ?? structuralSummary.openingName,
     lastMoveTime: liveGame.lastMoveTime,
     startsAt: liveGame.dateStart ?? structuralSummary.startsAt,
+    gameDay: liveGame.gameDay ?? structuralSummary.gameDay,
     roundStartsAt: liveGame.roundStartsAt ?? structuralSummary.roundStartsAt,
     hasStarted: hasStarted,
     pgn: pgn == null || pgn.isEmpty ? null : liveGame.pgn,
