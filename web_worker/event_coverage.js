@@ -65,9 +65,12 @@ async function broadcast(path, seconds, ctx) {
     pending = read(path, seconds, cache).catch(() => null).finally(() => inflight.delete(path));
     inflight.set(path, pending);
   }
-  // Another page may wait for this read after its own visitor has gone.
+  // Another page may wait for this read after its own visitor has gone. Should
+  // the runtime drop it anyway, that page goes on without this part.
   ctx?.waitUntil?.(pending);
-  return pending;
+  let timer;
+  const limit = new Promise(resolve => { timer = setTimeout(resolve, 2500, null); });
+  return Promise.race([pending, limit]).finally(() => clearTimeout(timer));
 }
 
 function table(headers, rows) {
