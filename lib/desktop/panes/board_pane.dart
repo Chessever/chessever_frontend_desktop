@@ -106,6 +106,7 @@ import 'package:chessever/desktop/services/chessconnect/chessconnect_sources.dar
 import 'package:chessever/desktop/widgets/chessconnect_slot.dart';
 import 'package:chessever/desktop/services/board_analysis_recovery.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
+import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
@@ -175,6 +176,7 @@ import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart'
     show EventPlayerGamesKey, eventPlayerGamesProvider;
+import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
@@ -1055,7 +1057,7 @@ class _BoardPaneSplitView extends StatelessWidget {
     required this.compact,
     required this.gameId,
     this.phoneChrome,
-    this.inRoundWall = false,
+    this.sharedLayoutActive,
     this.stackedFlag,
   });
 
@@ -1074,8 +1076,8 @@ class _BoardPaneSplitView extends StatelessWidget {
   final bool compact;
   final String? gameId;
 
-  /// The main board stacks above notation when the Round Wall is visible.
-  final bool inRoundWall;
+  /// See [ResizableSplitView.sharedLayoutActive].
+  final bool? sharedLayoutActive;
 
   /// Told after each layout whether the panes are stacked.
   final _StackedFlag? stackedFlag;
@@ -1137,14 +1139,13 @@ class _BoardPaneSplitView extends StatelessWidget {
           inGamesRail:
               canDockBroadcastVideo &&
               !stack &&
-              !inRoundWall &&
               children.first.label == 'Games',
           railHeight: constraints.maxHeight,
           buildPlayer: buildBroadcastVideo,
           config: broadcastVideoConfig,
           child: content,
         );
-        if (inRoundWall || besideGames) {
+        if (besideGames) {
           stackedFlag?.value = true;
           final main = [
             for (final child in children)
@@ -1155,35 +1156,23 @@ class _BoardPaneSplitView extends StatelessWidget {
                   ? main.single.child
                   : Column(
                     children: [
-                      Expanded(
-                        flex: inRoundWall ? 71 : 60,
-                        child: main.first.child,
-                      ),
+                      Expanded(flex: 60, child: main.first.child),
                       const SizedBox(height: 8),
-                      Expanded(
-                        flex: inRoundWall ? 29 : 40,
-                        child: main.last.child,
-                      ),
+                      Expanded(flex: 40, child: main.last.child),
                     ],
                   );
           if (children.first.label != 'Games') return dock(stage);
           return dock(
             ResizableSplitView(
-              key: ValueKey(
-                inRoundWall ? 'round-wall-main' : 'board-beside-games',
-              ),
+              key: const ValueKey('board-beside-games'),
               axis: Axis.horizontal,
               controller: controller,
               storageKey:
-                  storageKey == null
-                      ? null
-                      : inRoundWall
-                      ? '$storageKey.round-wall'
-                      : '$storageKey.beside-games',
+                  storageKey == null ? null : '$storageKey.beside-games',
               children: [
                 children.first,
                 SplitChild(
-                  minSize: inRoundWall ? 180 : 380,
+                  minSize: 380,
                   initialWeight: .76,
                   label: 'Board',
                   dismissible: false,
@@ -1225,6 +1214,7 @@ class _BoardPaneSplitView extends StatelessWidget {
                   axis: Axis.horizontal,
                   controller: controller,
                   storageKey: storageKey,
+                  sharedLayoutActive: sharedLayoutActive,
                   children: _sizedToContent(children),
                 ),
           ),
@@ -1300,8 +1290,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     final isOnScreenSurface =
         isOnScreen && ref.watch(liveGameStreamingLifecycleProvider);
     final isForegroundSurface = isForegroundTab && isOnScreenSurface;
-    final inRoundWall =
-        isForegroundTab &&
+    // Other boards share this screen. The boards waiting beside the active
+    // one take the same layout, so making one of them active moves nothing.
+    final sharesScreen =
+        !compactWeb &&
+        activeTabId != null &&
         ref.watch(
           visibleBoardSplitProvider.select(
             (group) => group?.contains(activeTabId) ?? false,
@@ -7075,6 +7068,14 @@ class _BoardPaneContent extends HookConsumerWidget {
         // and its player clocks are showing an earlier position.
         liveGameId: isOnScreen && isLiveGame ? activeGameId : null,
         liveSourceGame: boardArgs?.sourceGame,
+        gameTitle:
+            sharesScreen
+                ? gameDragLabel(
+                  boardArgs?.whiteName ?? '',
+                  boardArgs?.blackName ?? '',
+                  fallback: 'Analysis board',
+                )
+                : null,
         fallbackEvent: firstLabel([
           boardArgs?.sourceGame?.eventName,
           boardArgs?.sourceGame?.tourName,
@@ -7501,9 +7502,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size.width ??
         double.infinity;
     const smallScreenWidthThreshold = 1400.0;
-    // Round Wall keeps the main game rail available as a drag source.
-    final gameRailInitialCollapsed =
-        screenWidth < smallScreenWidthThreshold && !inRoundWall;
+    final gameRailInitialCollapsed = screenWidth < smallScreenWidthThreshold;
 
     Future<void> toggleGameReport() async {
       if (!allowGameAnalysis) return;
@@ -7743,7 +7742,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           // shortcuts to be live.
           canRequestFocus: true,
           child: _BoardPaneSplitView(
-            inRoundWall: inRoundWall,
+            sharedLayoutActive: isForegroundTab,
             compact: compactWeb && !pictureInPictureMode,
             phoneChrome: phoneChrome,
             gameId: railGameId,
@@ -7775,7 +7774,11 @@ class _BoardPaneContent extends HookConsumerWidget {
                 boardFocusMode
                     ? null
                     : hasGameRail
-                    ? 'board_pane.main.context.v2'
+                    ? sharesScreen
+                        ? 'board_pane.main.context.boards'
+                        : 'board_pane.main.context.v2'
+                    : sharesScreen
+                    ? 'board_pane.main.scratch.boards'
                     : 'board_pane.main.scratch',
             children: [
               // In-context games rail. Event tabs group by round; database
@@ -7784,10 +7787,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                 boardGamesRailSplitChild(
                   games: gamesRail,
                   initialWeight:
-                      inRoundWall ? .24 : boardPaneContextInitialWeights[0],
+                      sharesScreen ? .16 : boardPaneContextInitialWeights[0],
                   initiallyCollapsed: gameRailInitialCollapsed,
-                  inRoundWall: inRoundWall,
-                  hasDockedVideo: isBroadcastBoard && !inRoundWall,
+                  hasDockedVideo: isBroadcastBoard,
                 ),
               SplitChild(
                 minSize: pictureInPictureMode ? 0 : 380,
@@ -7796,6 +7798,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                         ? 1
                         : boardFocusMode
                         ? _boardFocusBoardWeight
+                        : sharesScreen
+                        ? .485
                         : showGameRail
                         ? boardPaneContextInitialWeights[1]
                         : 0.41,
@@ -8027,7 +8031,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                   // Stockfish / Toby Predicts tabs, whole and at least
                   // nearly full size.
                   minSize: math.max(
-                    280,
+                    // Two cards side by side stay readable.
+                    sharesScreen ? 340 : 280,
                     EnginePanel.headerMinWidth(
                       context,
                       trailing: true,
@@ -8037,329 +8042,354 @@ class _BoardPaneContent extends HookConsumerWidget {
                   initialWeight:
                       boardFocusMode
                           ? _boardFocusRightPaneWeight
+                          : sharesScreen
+                          ? .355
                           : showGameRail
                           ? boardPaneContextInitialWeights[2]
                           : 0.30,
                   label: 'Analysis',
                   collapsedIcon: Icons.analytics_outlined,
-                  child: KeyedSubtree(
-                    key: rightRailAnalysisKey,
-                    child: Column(
-                      children: [
-                        const BroadcastVideoDockSlot(inGamesRail: false),
-                        Expanded(
-                          // Notation is the pass-through child: an autoplay step
-                          // rebuilds the explorer, games table and engine panel,
-                          // which follow the previewed position, but reuses the
-                          // notation ladder as-is.
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: explorerPreviewLineStep,
-                            child: NotationExportScope(
-                              allowPgnCopy: allowGameCopy,
-                              copyLevel: gameCopyLevel,
-                              child: buildNotationLadder(
-                                scrollController: notationScrollController,
-                                activePointer: pointer.value,
-                                onJump: jumpToPointer,
-                                layoutModeController: notationLayoutController,
-                                footer: notationFooter,
+                  child: SideBoards(
+                    tabId: compactWeb ? null : activeTabId,
+                    rail: KeyedSubtree(
+                      key: rightRailAnalysisKey,
+                      child: Column(
+                        children: [
+                          const BroadcastVideoDockSlot(inGamesRail: false),
+                          Expanded(
+                            // Notation is the pass-through child: an autoplay step
+                            // rebuilds the explorer, games table and engine panel,
+                            // which follow the previewed position, but reuses the
+                            // notation ladder as-is.
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: explorerPreviewLineStep,
+                              child: NotationExportScope(
+                                allowPgnCopy: allowGameCopy,
+                                copyLevel: gameCopyLevel,
+                                child: buildNotationLadder(
+                                  scrollController: notationScrollController,
+                                  activePointer: pointer.value,
+                                  onJump: jumpToPointer,
+                                  layoutModeController:
+                                      notationLayoutController,
+                                  footer: notationFooter,
+                                ),
                               ),
-                            ),
-                            builder: (context, previewStep, notationChild) {
-                              final view = boardViewAt(previewStep);
-                              final activeEvalTarget = view.evalTarget;
-                              final boardPosition = view.position;
-                              final prefs = ref.watch(
-                                boardAnalysisPreferencesProvider,
-                              );
-                              final showToby =
-                                  prefs.tobyAnalysis &&
-                                  tobyReadsVariant(pgnHeaders.value['Variant']);
-                              final tobyTarget = tobyTargetAt(previewStep);
-                              final toby = WhatTobyThinks(
-                                target: tobyTarget,
-                                controller: tobyPanel,
-                                compactPredictions: true,
-                                onPlayUci: playUci,
-                                // Toby's Book classification keeps its own
-                                // access-checked opening-tree lookup.
-                                bookAccess: desktopExplorerAccessContext(
-                                  GamebaseExplorerState(
-                                    currentFen: position.fen,
-                                    game: chessGame.value,
-                                    movePointer: pointer.value,
-                                  ),
-                                ),
-                              );
-                              return NotationOpeningPanel(
-                                tabId: activeTabId,
-                                phoneLayout: phoneLayout,
-                                phoneExplorer:
-                                    phoneLayout ? phoneExplorer : null,
-                                inFront: isForegroundTab,
-                                explorerOpenByDefault:
-                                    boardExplorerScope == null &&
-                                    !inRoundWall &&
-                                    !boardFocusMode &&
-                                    !boardPaneStacked.value &&
-                                    MediaQuery.sizeOf(context).width >= 1000,
-                                explorerDefaultVisible: explorerDefaultVisible,
-                                explorerScope: boardExplorerScope,
-                                localOpeningTreeIndex:
-                                    boardArgs?.localOpeningTreeIndex,
-                                localOpeningTreeTitle:
-                                    boardArgs?.localOpeningTreeTitle ?? '',
-                                enableLocalOpeningTreePicker:
-                                    boardArgs?.enableLocalOpeningTreePicker ??
-                                    false,
-                                hideLocalOpeningTreePicker:
-                                    boardArgs?.hideLocalOpeningTreePicker ??
-                                    false,
-                                notationChild: notationChild!,
-                                currentFen: position.fen,
-                                startingFen: chessGame.value.startingFen,
-                                lineUcis: lineUcis,
-                                previewLineStep: previewStep,
-                                previewLineAutoplay:
-                                    explorerPreviewLineAutoplay.value,
-                                positionAutoplaying: autoReplay.value,
-                                onPlayUciMove:
-                                    (uci) =>
-                                        playUci(uci, requestPaneFocus: false),
-                                onPlayEngineMove: playTopEngineMoveAction,
-                                onPlayUciLine: playUciLine,
-                                onPreviewUciMove: (uci) {
-                                  explorerPreviewLine.value = const <String>[];
-                                  explorerPreviewLineStep.value = 0;
-                                  explorerPreviewLineAutoplay.value = true;
-                                  explorerPreviewSoundKey.value = null;
-                                  explorerPreviewUci.value = uci;
-                                },
-                                onPreviewUciLine: (
-                                  ucis, {
-                                  autoplay = true,
-                                  step,
-                                }) {
-                                  final nextLine = List<String>.unmodifiable(
-                                    ucis
-                                        .map((uci) => uci.trim().toLowerCase())
-                                        .where((uci) => uci.isNotEmpty),
-                                  );
-                                  final nextStep =
-                                      (step ?? 0)
-                                          .clamp(
-                                            0,
-                                            ucis.isEmpty ? 0 : ucis.length - 1,
-                                          )
-                                          .toInt();
-                                  // Arrowing across the moves of the game row already
-                                  // previewed only moves the step, so it stays off the
-                                  // pane-wide rebuild path like autoplay does.
-                                  if (!autoplay &&
-                                      !explorerPreviewLineAutoplay.value &&
-                                      explorerPreviewUci.value == null &&
-                                      nextLine.isNotEmpty &&
-                                      nextStep !=
-                                          explorerPreviewLineStep.value &&
-                                      listEquals(
-                                        explorerPreviewLine.value,
-                                        nextLine,
-                                      )) {
-                                    explorerPreviewSoundKey.value = null;
-                                    explorerPreviewLineStep.value = nextStep;
-                                    return;
-                                  }
-                                  explorerPreviewUci.value = null;
-                                  explorerPreviewLineStep.value = nextStep;
-                                  explorerPreviewLineAutoplay.value = autoplay;
-                                  explorerPreviewSoundKey.value = null;
-                                  explorerPreviewLine.value = nextLine;
-                                },
-                                onClearPreviewUciMove: () {
-                                  explorerPreviewUci.value = null;
-                                  explorerPreviewLine.value = const <String>[];
-                                  explorerPreviewLineStep.value = 0;
-                                  explorerPreviewLineAutoplay.value = true;
-                                  explorerPreviewSoundKey.value = null;
-                                },
-                                onNotationVertical: goNotationLine,
-                                onNotationStep: stepNotationHorizontally,
-                                onNotationJumpToHead: goFirst,
-                                onNotationJumpToTip: goLast,
-                                canGoBack: canBack,
-                                canGoForward: canForward,
-                                canStepForward: canStepForward,
-                                onFirstMove: goFirstManually,
-                                onPreviousMove: goPrevManually,
-                                onNextMove: () => unawaited(goNextManually()),
-                                onLastMove: goLastManually,
-                                onReturnLive:
-                                    isLiveGame &&
-                                            !isAtMainlineTip &&
-                                            mainlineLen > 0
-                                        ? returnToLive
-                                        : null,
-                                onPlayPause: toggleAutoReplayAction,
-                                autoReplayShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.autoReplay,
-                                ),
-                                hasUnseenLiveMove: hasUnseenMoves.value,
-                                onPreviousGame: navigatePreviousGameManually,
-                                onNextGame: navigateNextGameManually,
-                                openExplorerShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.openExplorer,
-                                ),
-                                firstMoveShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.firstMove,
-                                ),
-                                previousMoveShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.prevMove,
-                                ),
-                                nextMoveShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.nextMove,
-                                ),
-                                lastMoveShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.lastMove,
-                                ),
-                                previousGameShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.prevGame,
-                                ),
-                                nextGameShortcutLabel: shortcutLabelFor(
-                                  BoardActionKey.nextGame,
-                                ),
-                                reportSelected: gameReportVisible,
-                                reportEnabled: true,
-                                showReport: allowGameAnalysis,
-                                onToggleReport: toggleGameReport,
-                                leadingActions: boardLikeAction,
-                                secondaryActions: boardSecondaryActions,
-                                trailingActions: boardActions,
-                                onFullToolbarWidthChanged:
-                                    publishAnalysisToolbarWidth,
-                                showEngine:
-                                    !prefs.paused &&
-                                    (prefs.stockfishAnalysis || showToby),
-                                onRestoreEngine:
-                                    () => ref
-                                        .read(
-                                          boardAnalysisPreferencesProvider
-                                              .notifier,
-                                        )
-                                        .setStockfishAnalysis(true),
-                                enginePanel: EnginePanel(
-                                  fen: activeEvalTarget.fen,
-                                  sideToMove:
-                                      activeEvalTarget.isThreatProbe
-                                          ? (boardPosition.turn == Side.white
-                                              ? 'b'
-                                              : 'w')
-                                          : (boardPosition.turn == Side.white
-                                              ? 'w'
-                                              : 'b'),
-                                  onPlayUci:
-                                      activeEvalTarget.canPlayPv
-                                          ? playUci
-                                          : null,
-                                  pvPlayOwner: (activeTabId, chessGame.value),
-                                  game: chessGame.value,
-                                  headers: pgnHeaders.value,
-                                  // The same facts the board's Toby reading
-                                  // sends, so the Game Report's Toby rating
-                                  // reads the game as the Toby bar does.
-                                  tobyFacts: (
-                                    whiteRating: _tobyRating(
-                                      boardArgs?.sourceGame?.whitePlayer.rating,
-                                      pgnHeaders.value['WhiteElo'],
-                                    ),
-                                    blackRating: _tobyRating(
-                                      boardArgs?.sourceGame?.blackPlayer.rating,
-                                      pgnHeaders.value['BlackElo'],
-                                    ),
-                                    category:
-                                        boardArgs?.sourceGame?.timeControl,
-                                  ),
-                                  activePly:
-                                      pointer.value.length == 1
-                                          ? pointer.value.first + 1
-                                          : cursor,
-                                  onJumpToPly: (ply) {
-                                    jumpToPointer(
-                                      ply <= 0 ? const <int>[] : <int>[ply - 1],
+                              builder: (context, previewStep, notationChild) {
+                                final view = boardViewAt(previewStep);
+                                final activeEvalTarget = view.evalTarget;
+                                final boardPosition = view.position;
+                                final prefs = ref.watch(
+                                  boardAnalysisPreferencesProvider,
+                                );
+                                final showToby =
+                                    prefs.tobyAnalysis &&
+                                    tobyReadsVariant(
+                                      pgnHeaders.value['Variant'],
                                     );
+                                final tobyTarget = tobyTargetAt(previewStep);
+                                final toby = WhatTobyThinks(
+                                  target: tobyTarget,
+                                  controller: tobyPanel,
+                                  compactPredictions: true,
+                                  onPlayUci: playUci,
+                                  // Toby's Book classification keeps its own
+                                  // access-checked opening-tree lookup.
+                                  bookAccess: desktopExplorerAccessContext(
+                                    GamebaseExplorerState(
+                                      currentFen: position.fen,
+                                      game: chessGame.value,
+                                      movePointer: pointer.value,
+                                    ),
+                                  ),
+                                );
+                                return NotationOpeningPanel(
+                                  tabId: activeTabId,
+                                  phoneLayout: phoneLayout,
+                                  phoneExplorer:
+                                      phoneLayout ? phoneExplorer : null,
+                                  inFront: isForegroundTab,
+                                  explorerOpenByDefault:
+                                      boardExplorerScope == null &&
+                                      !boardFocusMode &&
+                                      !boardPaneStacked.value &&
+                                      MediaQuery.sizeOf(context).width >= 1000,
+                                  sharesScreen: sharesScreen,
+                                  explorerDefaultVisible:
+                                      explorerDefaultVisible,
+                                  explorerScope: boardExplorerScope,
+                                  localOpeningTreeIndex:
+                                      boardArgs?.localOpeningTreeIndex,
+                                  localOpeningTreeTitle:
+                                      boardArgs?.localOpeningTreeTitle ?? '',
+                                  enableLocalOpeningTreePicker:
+                                      boardArgs?.enableLocalOpeningTreePicker ??
+                                      false,
+                                  hideLocalOpeningTreePicker:
+                                      boardArgs?.hideLocalOpeningTreePicker ??
+                                      false,
+                                  notationChild: notationChild!,
+                                  currentFen: position.fen,
+                                  startingFen: chessGame.value.startingFen,
+                                  lineUcis: lineUcis,
+                                  previewLineStep: previewStep,
+                                  previewLineAutoplay:
+                                      explorerPreviewLineAutoplay.value,
+                                  positionAutoplaying: autoReplay.value,
+                                  onPlayUciMove:
+                                      (uci) =>
+                                          playUci(uci, requestPaneFocus: false),
+                                  onPlayEngineMove: playTopEngineMoveAction,
+                                  onPlayUciLine: playUciLine,
+                                  onPreviewUciMove: (uci) {
+                                    explorerPreviewLine.value =
+                                        const <String>[];
+                                    explorerPreviewLineStep.value = 0;
+                                    explorerPreviewLineAutoplay.value = true;
+                                    explorerPreviewSoundKey.value = null;
+                                    explorerPreviewUci.value = uci;
                                   },
-                                  onReportChanged: (report) {
-                                    gameReport.value = report;
-                                  },
-                                  reportResetRevision:
-                                      reportResetRevision.value,
-                                  reportRevealRevision:
-                                      reportRevealRevision.value,
-                                  onReportRunningChanged: (running) {
-                                    if (!context.mounted) return;
-                                    if (reportRunning.value != running) {
-                                      reportRunning.value = running;
-                                    }
-                                  },
-                                  reportVisible: gameReportVisible,
-                                  reportLooking: reportLooking,
-                                  onReportAccountChanged: () {
-                                    if (!context.mounted) return;
-                                    reportRevealState.value =
-                                        reportRevealState.value.lookAgain();
-                                    reportRevealRevision.value++;
-                                  },
-                                  onReportUnanswered: () {
-                                    if (!context.mounted ||
-                                        !reportRevealState.value.isVisibleFor(
-                                          currentReportRevealKey,
+                                  onPreviewUciLine: (
+                                    ucis, {
+                                    autoplay = true,
+                                    step,
+                                  }) {
+                                    final nextLine = List<String>.unmodifiable(
+                                      ucis
+                                          .map(
+                                            (uci) => uci.trim().toLowerCase(),
+                                          )
+                                          .where((uci) => uci.isNotEmpty),
+                                    );
+                                    final nextStep =
+                                        (step ?? 0)
+                                            .clamp(
+                                              0,
+                                              ucis.isEmpty
+                                                  ? 0
+                                                  : ucis.length - 1,
+                                            )
+                                            .toInt();
+                                    // Arrowing across the moves of the game row already
+                                    // previewed only moves the step, so it stays off the
+                                    // pane-wide rebuild path like autoplay does.
+                                    if (!autoplay &&
+                                        !explorerPreviewLineAutoplay.value &&
+                                        explorerPreviewUci.value == null &&
+                                        nextLine.isNotEmpty &&
+                                        nextStep !=
+                                            explorerPreviewLineStep.value &&
+                                        listEquals(
+                                          explorerPreviewLine.value,
+                                          nextLine,
                                         )) {
+                                      explorerPreviewSoundKey.value = null;
+                                      explorerPreviewLineStep.value = nextStep;
                                       return;
                                     }
-                                    reportRevealState.value =
-                                        reportRevealState.value.close();
-                                    reportRevealRevision.value++;
+                                    explorerPreviewUci.value = null;
+                                    explorerPreviewLineStep.value = nextStep;
+                                    explorerPreviewLineAutoplay.value =
+                                        autoplay;
+                                    explorerPreviewSoundKey.value = null;
+                                    explorerPreviewLine.value = nextLine;
                                   },
-                                  reportStateSink: notationReportState,
-                                  reportDatabaseGameId:
-                                      boardReportDatabaseGameId(boardArgs),
-                                  isForegroundTab: isForegroundSurface,
-                                  autoAnalysisAllowed:
-                                      allowGameAnalysis && isForegroundSurface,
-                                  onPictureInPicture:
-                                      pictureInPictureControl?.onPress,
-                                  pictureInPictureSelected:
-                                      currentGameIsInPictureInPicture,
-                                  // A phone has the menu in its app bar and
-                                  // the engine switch in its bottom bar;
-                                  // the settings are in the board menu.
-                                  headerTrailing:
-                                      phoneLayout
-                                          ? null
-                                          : _BoardMoreActionsButton(
-                                            onPressed: openBoardContextMenu,
-                                          ),
-                                  showSettings: !phoneLayout,
-                                  phoneLayout: phoneLayout,
-                                  toby: showToby ? toby : null,
-                                  tobyHeaderLabel: TobyHeaderLabel(
-                                    target: tobyTarget,
-                                    controller: tobyPanel,
-                                  ),
-                                  tobyArrowsOnly:
-                                      !showToby &&
-                                              tobyReadsVariant(
-                                                pgnHeaders.value['Variant'],
-                                              )
-                                          ? toby
+                                  onClearPreviewUciMove: () {
+                                    explorerPreviewUci.value = null;
+                                    explorerPreviewLine.value =
+                                        const <String>[];
+                                    explorerPreviewLineStep.value = 0;
+                                    explorerPreviewLineAutoplay.value = true;
+                                    explorerPreviewSoundKey.value = null;
+                                  },
+                                  onNotationVertical: goNotationLine,
+                                  onNotationStep: stepNotationHorizontally,
+                                  onNotationJumpToHead: goFirst,
+                                  onNotationJumpToTip: goLast,
+                                  canGoBack: canBack,
+                                  canGoForward: canForward,
+                                  canStepForward: canStepForward,
+                                  onFirstMove: goFirstManually,
+                                  onPreviousMove: goPrevManually,
+                                  onNextMove: () => unawaited(goNextManually()),
+                                  onLastMove: goLastManually,
+                                  onReturnLive:
+                                      isLiveGame &&
+                                              !isAtMainlineTip &&
+                                              mainlineLen > 0
+                                          ? returnToLive
                                           : null,
-                                  tobyTabSelected: tobyTab,
-                                  unifiedAnalysis: true,
-                                ),
-                              );
-                            },
+                                  onPlayPause: toggleAutoReplayAction,
+                                  autoReplayShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.autoReplay,
+                                  ),
+                                  hasUnseenLiveMove: hasUnseenMoves.value,
+                                  onPreviousGame: navigatePreviousGameManually,
+                                  onNextGame: navigateNextGameManually,
+                                  openExplorerShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.openExplorer,
+                                  ),
+                                  firstMoveShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.firstMove,
+                                  ),
+                                  previousMoveShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.prevMove,
+                                  ),
+                                  nextMoveShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.nextMove,
+                                  ),
+                                  lastMoveShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.lastMove,
+                                  ),
+                                  previousGameShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.prevGame,
+                                  ),
+                                  nextGameShortcutLabel: shortcutLabelFor(
+                                    BoardActionKey.nextGame,
+                                  ),
+                                  reportSelected: gameReportVisible,
+                                  reportEnabled: true,
+                                  showReport: allowGameAnalysis,
+                                  onToggleReport: toggleGameReport,
+                                  leadingActions: boardLikeAction,
+                                  secondaryActions: boardSecondaryActions,
+                                  trailingActions: boardActions,
+                                  onFullToolbarWidthChanged:
+                                      publishAnalysisToolbarWidth,
+                                  showEngine:
+                                      !prefs.paused &&
+                                      (prefs.stockfishAnalysis || showToby),
+                                  onRestoreEngine:
+                                      () => ref
+                                          .read(
+                                            boardAnalysisPreferencesProvider
+                                                .notifier,
+                                          )
+                                          .setStockfishAnalysis(true),
+                                  enginePanel: EnginePanel(
+                                    fen: activeEvalTarget.fen,
+                                    sideToMove:
+                                        activeEvalTarget.isThreatProbe
+                                            ? (boardPosition.turn == Side.white
+                                                ? 'b'
+                                                : 'w')
+                                            : (boardPosition.turn == Side.white
+                                                ? 'w'
+                                                : 'b'),
+                                    onPlayUci:
+                                        activeEvalTarget.canPlayPv
+                                            ? playUci
+                                            : null,
+                                    pvPlayOwner: (activeTabId, chessGame.value),
+                                    game: chessGame.value,
+                                    headers: pgnHeaders.value,
+                                    // The same facts the board's Toby reading
+                                    // sends, so the Game Report's Toby rating
+                                    // reads the game as the Toby bar does.
+                                    tobyFacts: (
+                                      whiteRating: _tobyRating(
+                                        boardArgs
+                                            ?.sourceGame
+                                            ?.whitePlayer
+                                            .rating,
+                                        pgnHeaders.value['WhiteElo'],
+                                      ),
+                                      blackRating: _tobyRating(
+                                        boardArgs
+                                            ?.sourceGame
+                                            ?.blackPlayer
+                                            .rating,
+                                        pgnHeaders.value['BlackElo'],
+                                      ),
+                                      category:
+                                          boardArgs?.sourceGame?.timeControl,
+                                    ),
+                                    activePly:
+                                        pointer.value.length == 1
+                                            ? pointer.value.first + 1
+                                            : cursor,
+                                    onJumpToPly: (ply) {
+                                      jumpToPointer(
+                                        ply <= 0
+                                            ? const <int>[]
+                                            : <int>[ply - 1],
+                                      );
+                                    },
+                                    onReportChanged: (report) {
+                                      gameReport.value = report;
+                                    },
+                                    reportResetRevision:
+                                        reportResetRevision.value,
+                                    reportRevealRevision:
+                                        reportRevealRevision.value,
+                                    onReportRunningChanged: (running) {
+                                      if (!context.mounted) return;
+                                      if (reportRunning.value != running) {
+                                        reportRunning.value = running;
+                                      }
+                                    },
+                                    reportVisible: gameReportVisible,
+                                    reportLooking: reportLooking,
+                                    onReportAccountChanged: () {
+                                      if (!context.mounted) return;
+                                      reportRevealState.value =
+                                          reportRevealState.value.lookAgain();
+                                      reportRevealRevision.value++;
+                                    },
+                                    onReportUnanswered: () {
+                                      if (!context.mounted ||
+                                          !reportRevealState.value.isVisibleFor(
+                                            currentReportRevealKey,
+                                          )) {
+                                        return;
+                                      }
+                                      reportRevealState.value =
+                                          reportRevealState.value.close();
+                                      reportRevealRevision.value++;
+                                    },
+                                    reportStateSink: notationReportState,
+                                    reportDatabaseGameId:
+                                        boardReportDatabaseGameId(boardArgs),
+                                    isForegroundTab: isForegroundSurface,
+                                    autoAnalysisAllowed:
+                                        allowGameAnalysis &&
+                                        isForegroundSurface,
+                                    onPictureInPicture:
+                                        pictureInPictureControl?.onPress,
+                                    pictureInPictureSelected:
+                                        currentGameIsInPictureInPicture,
+                                    // A phone has the menu in its app bar and
+                                    // the engine switch in its bottom bar;
+                                    // the settings are in the board menu.
+                                    headerTrailing:
+                                        phoneLayout
+                                            ? null
+                                            : _BoardMoreActionsButton(
+                                              onPressed: openBoardContextMenu,
+                                            ),
+                                    showSettings: !phoneLayout,
+                                    phoneLayout: phoneLayout,
+                                    toby: showToby ? toby : null,
+                                    tobyHeaderLabel: TobyHeaderLabel(
+                                      target: tobyTarget,
+                                      controller: tobyPanel,
+                                    ),
+                                    tobyArrowsOnly:
+                                        !showToby &&
+                                                tobyReadsVariant(
+                                                  pgnHeaders.value['Variant'],
+                                                )
+                                            ? toby
+                                            : null,
+                                    tobyTabSelected: tobyTab,
+                                    unifiedAnalysis: true,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

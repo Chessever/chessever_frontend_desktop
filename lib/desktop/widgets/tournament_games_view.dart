@@ -13,7 +13,9 @@ import 'package:chessever/desktop/knockout/match_play.dart';
 import 'package:chessever/desktop/knockout/match_time_controls.dart';
 import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart';
 import 'package:chessever/utils/match_time_control_segments.dart';
+
 import 'dart:async';
+
 import '../state/event_player_board_games.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -4182,9 +4184,17 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.lockedReason,
     this.readOnlyPresentation = false,
     this.matchPlayAnchorIsWhite,
+    this.onRemove,
+    this.onMoveToOwnTab,
   });
 
   final GamesTourModel game;
+
+  /// Set for a board shown beside the active one: the card and its menu can
+  /// take the board off the screen ([DesktopGameCard.onRemove]), the menu
+  /// moves it to a tab of its own, and the owner supplies the drag.
+  final VoidCallback? onRemove;
+  final VoidCallback? onMoveToOwnTab;
 
   /// Match-play knockout cards: whether the match's side A has White in this
   /// game (see [GameCardData.matchPlayAnchorIsWhite]). Null everywhere else.
@@ -4406,24 +4416,31 @@ class LiveDesktopGameCard extends ConsumerWidget {
                           viewSource: viewSource,
                           eventBroadcastId: eventBroadcastId,
                           accessContext: accessContext,
+                          onOpen: onTap,
+                          onRemove: onRemove,
+                          onMoveToOwnTab: onMoveToOwnTab,
                         ),
                       );
                     }
                     : null,
-            dragPayload: tournamentGameDragPayload(
-              liveGame,
-              tournamentTitle,
-              eventGames: eventGames,
-              routeTitle: routeTitle,
-              routeGames: routeGames,
-              eventGamesContinuation: eventGamesContinuation,
-              routeGamesContinuation: routeGamesContinuation,
-              roundStartsAtById: roundStartsAtById,
-              roundNameById: roundNameById,
-              viewSource: viewSource,
-              eventBroadcastId: eventBroadcastId,
-              accessContext: accessContext,
-            ),
+            onRemove: onRemove,
+            dragPayload:
+                onRemove != null
+                    ? null
+                    : tournamentGameDragPayload(
+                      liveGame,
+                      tournamentTitle,
+                      eventGames: eventGames,
+                      routeTitle: routeTitle,
+                      routeGames: routeGames,
+                      eventGamesContinuation: eventGamesContinuation,
+                      routeGamesContinuation: routeGamesContinuation,
+                      roundStartsAtById: roundStartsAtById,
+                      roundNameById: roundNameById,
+                      viewSource: viewSource,
+                      eventBroadcastId: eventBroadcastId,
+                      accessContext: accessContext,
+                    ),
             layout: layout,
             selected: selected,
             lockedReason: lockedReason,
@@ -4636,6 +4653,8 @@ enum _LiveGameContextAction {
   whiteProfile,
   blackProfile,
   copyGameId,
+  moveToOwnTab,
+  remove,
 }
 
 Future<void> _showLiveGameContextMenu({
@@ -4654,6 +4673,9 @@ Future<void> _showLiveGameContextMenu({
   required ChessboardView viewSource,
   required String? eventBroadcastId,
   DesktopAccessContext? accessContext,
+  VoidCallback? onOpen,
+  VoidCallback? onRemove,
+  VoidCallback? onMoveToOwnTab,
 }) async {
   final shareUrl = buildDesktopGameShareUrl(game: game);
   final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
@@ -4668,21 +4690,36 @@ Future<void> _showLiveGameContextMenu({
         icon: Icons.open_in_new_rounded,
         label: 'Open game',
       ),
-      const DesktopContextMenuItem(
-        value: _LiveGameContextAction.openNewTab,
-        icon: Icons.add_to_photos_outlined,
-        label: 'Open in new tab',
-      ),
-      const DesktopContextMenuItem(
-        value: _LiveGameContextAction.openNewWindow,
-        icon: Icons.open_in_new_rounded,
-        label: 'Open in new window',
-      ),
-      const DesktopContextMenuItem(
-        value: _LiveGameContextAction.openBackground,
-        icon: Icons.tab_unselected_rounded,
-        label: 'Open in background',
-      ),
+      // A board already on this screen moves; it is not opened twice.
+      if (onMoveToOwnTab != null)
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.moveToOwnTab,
+          icon: Icons.add_to_photos_outlined,
+          label: 'Move to its own tab',
+        )
+      else ...[
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.openNewTab,
+          icon: Icons.add_to_photos_outlined,
+          label: 'Open in new tab',
+        ),
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.openNewWindow,
+          icon: Icons.open_in_new_rounded,
+          label: 'Open in new window',
+        ),
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.openBackground,
+          icon: Icons.tab_unselected_rounded,
+          label: 'Open in background',
+        ),
+      ],
+      if (onRemove != null)
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.remove,
+          icon: Icons.close_rounded,
+          label: 'Remove from this screen',
+        ),
       if (canSaveToLibrary) ...[
         const DesktopContextMenuDivider(),
         const DesktopContextMenuItem(
@@ -4778,6 +4815,12 @@ Future<void> _showLiveGameContextMenu({
   }
 
   switch (picked) {
+    case _LiveGameContextAction.moveToOwnTab:
+      onMoveToOwnTab?.call();
+    case _LiveGameContextAction.remove:
+      onRemove?.call();
+    case _LiveGameContextAction.open when onRemove != null:
+      onOpen?.call();
     case _LiveGameContextAction.open:
       await openTournamentGameTab(
         ref,

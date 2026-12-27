@@ -20,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_locked_content.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/phone_card_player_row.dart';
 import 'package:chessever/desktop/widgets/phone_board_settings.dart';
@@ -104,6 +105,10 @@ const double _kGridCardPadding = 12;
 /// the room to be read whole.
 const double _kTightBoardCard = 250;
 
+/// Narrower than any list of games lays its cards out; only boards beside an
+/// active board are.
+const double _kNarrowBoardCard = 170;
+
 /// The eval rail beside a board card's board, and the line that holds a player
 /// above and below it.
 const double desktopBoardCardRailWidth = 14;
@@ -177,9 +182,15 @@ class DesktopGameCard extends ConsumerWidget {
     this.allowStockfishFallback = true,
     this.lockedReason,
     this.visualPreviewOnly = false,
+    this.onRemove,
   });
 
   final GameCardData data;
+
+  /// Puts a remove button on the card's board while the pointer is on the
+  /// card (always, where there is no mouse). Null, as on every list of
+  /// games: the card has no such button.
+  final VoidCallback? onRemove;
 
   /// Non-null draws the card locked at rest: its content greyscaled and dimmed
   /// inside the card chrome (so selection keeps the brand border), results in a
@@ -305,6 +316,9 @@ class DesktopGameCard extends ConsumerWidget {
       ),
     );
 
+    if (onRemove case final remove?) {
+      return _RemovableCard(onRemove: remove, child: tappable);
+    }
     if (payload == null || compact) return tappable;
 
     // Drag feedback is a compact pill mimicking a tab chip (icon + names)
@@ -319,6 +333,80 @@ class DesktopGameCard extends ConsumerWidget {
       feedback: _GameDragFeedback(data: data),
       childWhenDragging: Opacity(opacity: 0.4, child: tappable),
       child: tappable,
+    );
+  }
+}
+
+/// A board card with a remove button on its board's top right corner, clear
+/// of the names and clocks above it.
+class _RemovableCard extends StatefulWidget {
+  const _RemovableCard({required this.onRemove, required this.child});
+
+  final VoidCallback onRemove;
+  final Widget child;
+
+  @override
+  State<_RemovableCard> createState() => _RemovableCardState();
+}
+
+class _RemovableCardState extends State<_RemovableCard>
+    with DeferredPointerStateMixin<_RemovableCard> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  void _setHovered(bool hovered) {
+    if (_hovered != hovered) {
+      setStateAfterPointerEvent(() => _hovered = hovered);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown =
+        _hovered ||
+        _focused ||
+        !RendererBinding.instance.mouseTracker.mouseIsConnected;
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned(
+            top: desktopBoardCardLineHeight + 4,
+            right: 5,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: (focused) => setState(() => _focused = focused),
+              child: Opacity(
+                opacity: shown ? 1 : 0,
+                child: DesktopTooltip(
+                  message: 'Remove from this screen',
+                  child: DesktopTappable(
+                    semanticsLabel: 'Remove from this screen',
+                    borderRadius: BorderRadius.circular(6),
+                    onPress: widget.onRemove,
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: context.chessColors.panel,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: context.chessColors.foreground,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1438,11 +1526,16 @@ class _CardPlayerLine extends StatelessWidget {
     required this.locked,
     this.board = false,
     this.tight = false,
+    this.narrow = false,
   });
 
   final GameCardData data;
   final bool isWhite;
   final bool locked;
+
+  /// On a board card too narrow for a name and a rating
+  /// ([_kNarrowBoardCard]): the name keeps the room.
+  final bool narrow;
 
   /// On a board card, which keeps the rating beside a running clock.
   final bool board;
@@ -1547,7 +1640,7 @@ class _CardPlayerLine extends StatelessWidget {
                   ),
                 ),
                 // A running clock needs the room; the rating yields to it.
-                if (rating > 0 && (board || clock == null)) ...[
+                if (rating > 0 && !narrow && (board || clock == null)) ...[
                   SizedBox(width: tight ? 5 : 6),
                   Text(
                     '$rating',
@@ -1698,6 +1791,7 @@ class _GridLayout extends StatelessWidget {
                 locked: locked,
                 board: true,
                 tight: tight,
+                narrow: width < _kNarrowBoardCard,
               ),
             ),
           );

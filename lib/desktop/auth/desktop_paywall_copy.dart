@@ -229,7 +229,7 @@ DesktopPaywallCopy _premiumCopy(
         planTitle: 'Follow multiple boards at once',
         title: 'Split boards are Premium',
         body:
-            'Upgrade to follow up to nine other boards in Round Wall. Opening a game '
+            'Upgrade to follow up to nine other games beside your board. Opening a game '
             'on its own board stays free.',
       );
     case DesktopAccessReason.premiumHeadToHead:

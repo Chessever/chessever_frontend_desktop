@@ -7,6 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/theme/app_theme.dart';
 
+/// Marks the board's list of games ([MetaData.metaData]). A game let go over
+/// the list it came from is not opened beside the board.
+const Object boardGamesRailArea = 'board-games-rail';
+
 /// Makes a game row draggable onto the tab strip or the Board workspace,
 /// where the drop opens it beside the board being viewed.
 ///

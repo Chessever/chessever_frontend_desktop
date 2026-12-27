@@ -27,6 +27,7 @@ import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
+
 import 'dart:async';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -1288,7 +1289,6 @@ class _ShellWorkspaces extends ConsumerWidget {
                 arrivalPending: ref.watch(webArrivalPendingProvider),
                 feedbackScreenshotKey: feedbackScreenshotKey,
                 split: compact ? null : split,
-                onActivateCell: onActivate,
               ),
         ),
       ),
@@ -1472,7 +1472,6 @@ class DesktopWorkspaceStack extends StatefulWidget {
     required this.feedbackScreenshotKey,
     this.contentBuilder,
     this.split,
-    this.onActivateCell,
     this.arrivalPending = false,
   });
 
@@ -1484,11 +1483,8 @@ class DesktopWorkspaceStack extends StatefulWidget {
   final GlobalKey feedbackScreenshotKey;
   final Widget Function(DesktopTab tab)? contentBuilder;
 
-  /// The active board's Round Wall. Every member must be an open tab.
+  /// The boards sharing the active board's screen, all of them open tabs.
   final BoardSplitLayout? split;
-
-  /// Promotes a watched board to the main pane.
-  final ValueChanged<String>? onActivateCell;
 
   @override
   State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
@@ -1562,8 +1558,6 @@ class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
               : activeIndex < 0
               ? 0
               : activeIndex + 1,
-      split: visibleSplit,
-      onActivateCell: widget.onActivateCell,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(

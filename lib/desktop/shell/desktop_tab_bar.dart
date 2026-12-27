@@ -1,4 +1,5 @@
 import 'package:chessever/web/web_analytics.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -54,6 +55,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/utils/host_platform.dart';
+
 import '../widgets/motion_translate.dart';
 
 /// Chrome-style tab bar that sits between the top bar and the content area.
@@ -294,7 +296,7 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
     }
 
     bool canReturn(BoardTabDragPayload payload) =>
-        payload.fromWall &&
+        payload.fromSide &&
         (ref.read(visibleBoardSplitProvider)?.isWatched(payload.tabId) ??
             false);
 
@@ -1238,7 +1240,7 @@ class _TabChipState extends ConsumerState<_TabChip>
             value: _TabAction.openBeside,
             child: _MenuRow(
               icon: Icons.vertical_split_rounded,
-              label: 'Add to Round Wall',
+              label: 'Show beside this board',
             ),
           ),
         if (inSplit)
@@ -1246,7 +1248,7 @@ class _TabChipState extends ConsumerState<_TabChip>
             value: _TabAction.leaveSplit,
             child: _MenuRow(
               icon: Icons.open_in_full_rounded,
-              label: 'Move out of split view',
+              label: 'Move each board to its own tab',
             ),
           ),
         if (canMoveToWindow)
@@ -1290,8 +1292,7 @@ class _TabChipState extends ConsumerState<_TabChip>
       case _TabAction.openBeside:
         _openBesideActiveBoard();
       case _TabAction.leaveSplit:
-        ref.read(boardSplitProvider.notifier).remove(widget.tab.id);
-        notifier.activate(widget.tab.id);
+        ref.read(boardSplitProvider.notifier).separate(widget.tab.id);
       case _TabAction.moveToWindow:
         await _moveToNewWindow();
       case _TabAction.close:
