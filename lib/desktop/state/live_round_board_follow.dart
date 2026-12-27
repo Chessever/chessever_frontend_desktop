@@ -1,4 +1,68 @@
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter/foundation.dart';
+
+/// What this tab knows about how the reader has seen the game on the board.
+///
+/// The two follow rules ([decideLiveRoundBoardFollow] and
+/// `decideMatchPlayFocusFollow`) may only move a reader who watched the game
+/// live here and saw it end. Someone who opened a finished game (a link, a
+/// search, a list, Back, a reload) stays on it, however late the rest of the
+/// event loads.
+@immutable
+class WatchedGame {
+  const WatchedGame({
+    required this.gameId,
+    this.lastMoveTime,
+    this.sawMove = false,
+    this.sawEnd = false,
+  });
+
+  final String gameId;
+
+  /// The latest move seen while the game had no result.
+  final DateTime? lastMoveTime;
+
+  /// A further move arrived while the reader watched.
+  final bool sawMove;
+
+  /// The result arrived while the reader watched.
+  final bool sawEnd;
+}
+
+/// Folds one look at the open game into [previous].
+///
+/// "Not finished" alone proves nothing: a list row or a slow answer can still
+/// say `*` for a game that ended long ago, and the result that follows seconds
+/// later then looks like an ending. So the reader must also have seen a move
+/// arrive before the result. Only feed times are compared, never the reader's
+/// own clock, which may be wrong.
+WatchedGame? observeWatchedGame({
+  required WatchedGame? previous,
+  required String? gameId,
+  required bool isFinished,
+  required DateTime? lastMoveTime,
+}) {
+  final id = gameId?.trim() ?? '';
+  if (id.isEmpty) return null;
+  final before = previous?.gameId == id ? previous : null;
+  if (isFinished) {
+    final watched = before?.sawMove ?? false;
+    return WatchedGame(gameId: id, sawMove: watched, sawEnd: watched);
+  }
+  final known = before?.lastMoveTime;
+  final advanced =
+      known != null && lastMoveTime != null && lastMoveTime.isAfter(known);
+  return WatchedGame(
+    gameId: id,
+    lastMoveTime: known == null || advanced ? lastMoveTime : known,
+    sawMove: advanced || (before?.sawMove ?? false),
+  );
+}
+
+/// The board left the screen. An ending nobody saw does not count, so only a
+/// game already seen to its end is remembered.
+WatchedGame? watchedGameAfterHiding(WatchedGame? previous) =>
+    previous?.sawEnd == true ? previous : null;
 
 /// Per-game facts needed to decide whether a spectator live-watching board K
 /// of Round N should automatically advance to board K of Round N+1 when the
@@ -14,6 +78,21 @@ class LiveRoundBoardGameFacts {
     required this.isFinished,
   });
 
+  /// Facts of a feed row. A pairing carries the status `*` long before play,
+  /// so an unfinished game is live only once it has a move or its round's
+  /// scheduled start has passed. The schedule is needed too: the rail does not
+  /// refresh the rows of a round the reader is not in.
+  LiveRoundBoardGameFacts.fromStatus({
+    required this.id,
+    required this.boardNumber,
+    required this.displayIndex,
+    required GameStatus status,
+    required bool hasMoves,
+    bool roundHasStarted = false,
+  }) : isFinished = status.isFinished,
+       isLive = status.isOngoing && (hasMoves || roundHasStarted),
+       isStarted = status.isFinished || hasMoves || roundHasStarted;
+
   final String id;
 
   /// Explicit 1-based board number from the broadcast, when available.
@@ -23,9 +102,11 @@ class LiveRoundBoardGameFacts {
   /// only when rounds do not populate [boardNumber].
   final int displayIndex;
 
-  /// True once the game has started (live, has moves, or already decided),
-  /// distinguishing an active round from future scheduled pairings.
+  /// True once the game is under way or over, distinguishing an active round
+  /// from future scheduled pairings.
   final bool isStarted;
+
+  /// Under way, with no result yet.
   final bool isLive;
   final bool isFinished;
 }
@@ -34,10 +115,7 @@ class LiveRoundBoardGameFacts {
 /// round, higher indices are earlier rounds).
 @immutable
 class LiveRoundBoardRoundFacts {
-  const LiveRoundBoardRoundFacts({
-    required this.roundId,
-    required this.games,
-  });
+  const LiveRoundBoardRoundFacts({required this.roundId, required this.games});
 
   final String roundId;
   final List<LiveRoundBoardGameFacts> games;
@@ -85,8 +163,10 @@ class LiveRoundBoardFollowDecision {
 /// - Suppresses auto-follow if a newer round's matching board was ALREADY
 ///   started when the spectator opened this game (so browsing past rounds is
 ///   never interrupted).
-/// - Waits if the focused game is still actively live (`isLive && !isFinished`)
-///   so an ongoing game is never yanked mid-play.
+/// - Waits while the focused game has no result, so an ongoing game is never
+///   yanked mid-play.
+/// - Never moves a reader who did not watch the focused game live to its end
+///   ([sawFocusedGameEnd], see [observeWatchedGame]).
 /// - Never discards unsaved analysis (`isUserAnalysing()`).
 /// - When the next round starts and publishes the same board slot, returns its
 ///   `followGameId` + `followRoundId` so the board advances smoothly in place.
@@ -94,6 +174,7 @@ LiveRoundBoardFollowDecision decideLiveRoundBoardFollow({
   required LiveRoundBoardFollowState? previous,
   required String? focusedGameId,
   required List<LiveRoundBoardRoundFacts> rounds,
+  required bool sawFocusedGameEnd,
   required bool Function() isUserAnalysing,
 }) {
   final focusId = focusedGameId?.trim() ?? '';
@@ -167,8 +248,7 @@ LiveRoundBoardFollowDecision decideLiveRoundBoardFollow({
 
   final startedNewer = <String>{
     for (final entry in newerMatches)
-      if (entry.game.isStarted || entry.game.isLive || entry.game.isFinished)
-        entry.game.id,
+      if (entry.game.isStarted) entry.game.id,
   };
 
   if (previous == null || previous.focusedGameId != focusId) {
@@ -201,10 +281,10 @@ LiveRoundBoardFollowDecision decideLiveRoundBoardFollow({
   }
   // Never yank the reader out of an ongoing game mid-play; hold the decision
   // unconsumed so the transition fires as soon as this game finishes.
-  if (focusedGame.isLive && !focusedGame.isFinished) {
+  if (!focusedGame.isFinished) {
     return LiveRoundBoardFollowDecision(state: previous);
   }
-  if (isUserAnalysing()) {
+  if (!sawFocusedGameEnd || isUserAnalysing()) {
     return LiveRoundBoardFollowDecision(state: consumed);
   }
 

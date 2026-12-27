@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import worker from '../../web_worker/index.js';
-import { eventDocument } from '../../web_worker/events_ssr.js';
+import { eventDocument, eventSummary } from '../../web_worker/events_ssr.js';
 
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const ctx = { waitUntil() {} };
@@ -53,6 +53,20 @@ const detail = {
   entries: [{ title: '</script><script>alert(1)</script>', description: 'Event summary' }],
 };
 
+for (const [panel, tab] of [
+  ['bracket', 'bracket'], ['board-prizes', 'board-prizes'], ['player-standings', 'players'],
+]) {
+  test(`the ${panel} path loads Games coverage and keeps its canonical URL`, async () => {
+    const { calls, env } = fixture(() => Response.json(detail), true);
+    const path = `https://chessever.com/events/world-championship/${panel}`;
+    const response = await worker.fetch(new Request(path + '?tour=open&round=R1', {
+      headers: { Accept: 'text/html' },
+    }), env, ctx);
+    assert.equal(response.headers.get('Link'), `<${path}?tour=open>; rel="canonical"`);
+    assert.equal(calls.api[0].url, `https://chessever.com/api/events/detail?slug=world-championship&section=games&tour=open&round=R1&tab=${tab}`);
+  });
+}
+
 function breadcrumbs(html) {
   return JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
 }
@@ -65,7 +79,7 @@ for (const [name, origin, mount, apex] of [
   test(`renders a direct event document on the ${name}`, async () => {
     const { calls, env } = fixture(() => Response.json(detail), apex);
     const response = await worker.fetch(new Request(
-      `${origin}${mount}/events/world-championship/games?edition=2026&tour=qfkdt8mn&round=Rd2&tab=standings`, {
+      `${origin}${mount}/events/world-championship/standings?edition=2026&tour=qfkdt8mn&round=Rd2`, {
         headers: { Accept: 'text/html', Cookie: 'session=private', 'If-None-Match': '"shell"' },
       }), env, ctx);
     const html = await response.text();
@@ -79,7 +93,7 @@ for (const [name, origin, mount, apex] of [
     if (mount) assert.match(html, /<base href="\/webapp\/">/);
     assert.match(html, /<h1>World &lt;Championship&gt;<\/h1>/);
     assert.match(html, /Live · City &amp; Hall/);
-    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/games?edition=2026&tour=qfkdt8mn>; rel="canonical"');
+    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/standings?edition=2026&tour=qfkdt8mn>; rel="canonical"');
     assert.deepEqual(breadcrumbs(html), {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
@@ -87,10 +101,10 @@ for (const [name, origin, mount, apex] of [
         { '@type': 'ListItem', position: 1, name: 'ChessEver', item: 'https://chessever.com/' },
         { '@type': 'ListItem', position: 2, name: 'Chess Events', item: 'https://chessever.com/events' },
         { '@type': 'ListItem', position: 3, name: detail.card.title, item: 'https://chessever.com/events/world-championship?edition=2026&tour=qfkdt8mn' },
-        { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games?edition=2026&tour=qfkdt8mn' },
+        { '@type': 'ListItem', position: 4, name: 'Standings', item: 'https://chessever.com/events/world-championship/standings?edition=2026&tour=qfkdt8mn' },
       ],
     });
-    assert.match(html, /href="events\/world-championship\/players\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
+    assert.match(html, /href="events\/world-championship\/standings\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
     assert.doesNotMatch(html, />Players<\/a>|<script>alert\(1\)/);
     assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>World'));
     assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), detail);
@@ -105,27 +119,141 @@ for (const [name, origin, mount, apex] of [
         schedule: [{ title: 'Round 2', group: 'schedule', round: 'R2', cells: ['2026-12-15', '12:00 UTC', 'Round 2'] }],
       };
       return Response.json({ ...detail, sections: [...detail.sections, 'results'],
-        coverage: [], tour: 'Open', rounds: [{ id: 'R2' }], hasPlayerRoster: true,
+        coverage: section === 'games' ? ['bracket'] : [], tour: 'Open', rounds: [{ id: 'R2' }], hasPlayerRoster: true,
         entries: entries[section] ?? [], initialSection: 'about' });
     }, apex);
     const base = `${origin}${mount}/events/world-championship`;
     const read = async (suffix) => {
       const response = await worker.fetch(new Request(`${base}${suffix}?edition=2026&tour=Open`), env, ctx);
-      assert.equal(response.headers.get('Link'), `<https://chessever.com/events/world-championship${suffix}?edition=2026&tour=Open>; rel="canonical"`);
+      const canonical = suffix === '/results' ? '/standings' : suffix;
+      assert.equal(response.headers.get('Link'), `<https://chessever.com/events/world-championship${canonical}?edition=2026&tour=Open>; rel="canonical"`);
       return (await response.text()).match(/<main>([\s\S]*?)<\/main>/)[1];
     };
     const html = await read('');
     const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
     assert.match(tabs, />Standings</);
     assert.doesNotMatch(tabs, />Players<|\/results/);
-    assert.match(html, /\/players\?edition=2026&amp;tour=Open&amp;tab=roster">View roster/);
+    assert.match(html, /\/players\?edition=2026&amp;tour=Open">View roster/);
     assert.match(html, /\/results\?edition=2026&amp;tour=Open">View results/);
-    assert.match(await read('/players'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
+    assert.match(await read('/players'), /2580/);
     assert.match(await read('/results'), /<td>1<\/td><td>A &amp; B<\/td><td>7½/);
     assert.match(await read('/schedule'), /2026-12-15<\/td><td>12:00 UTC<\/td>.*\/games\?edition=2026&amp;tour=Open&amp;round=R2">Round 2<\/a>/);
-    assert.equal(calls.api.length, 5);
+    assert.match(html, /\/bracket\?edition=2026&amp;tour=Open">Bracket/);
+    assert.deepEqual(calls.api.map(r => new URL(r.url).searchParams.get('section')),
+      [null, 'games', 'players', 'games', 'results', 'games', 'schedule', 'games']);
   });
 }
+
+test('live and past events keep one crawlable player list outside the Standings tab', async () => {
+  for (const state of ['live', 'past']) {
+    for (const [section, roster] of [[true, false], [false, true], [true, true], [false, false]]) {
+      const { env } = fixture(() => Response.json({
+        ...detail, card: { ...detail.card, state }, hasPlayerRoster: roster,
+        sections: section ? detail.sections : ['about', 'games'],
+        coverage: ['standings', 'players'],
+      }), true);
+      const response = await worker.fetch(new Request(championship + '?edition=2026&tour=Open',
+        { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+      const main = (await response.text()).match(/<main>([\s\S]*?)<\/main>/)[1];
+      const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+      assert.match(tabs, /\/standings\?.*?>Standings</);
+      assert.doesNotMatch(tabs, /\/players/);
+      const href = 'href="events/world-championship/players?edition=2026&amp;tour=Open"';
+      assert.equal(main.split(href).length - 1, section || roster ? 1 : 0);
+      assert.match(main, /\/player-standings\?.*?>Player Standings</);
+    }
+  }
+});
+
+test('event records link only supported Games panels and leave navigation unchanged', async () => {
+  const panels = [['bracket', 'bracket'], ['board-prizes', 'board-prizes'], ['player-standings', 'players']];
+  for (const coverage of [[], ['bracket'], ['board-prizes', 'players'], ['standings', 'unknown']]) {
+    const { calls, env } = fixture(() => Response.json({ ...detail, coverage }), true);
+    const response = await worker.fetch(new Request(championship + '/games?edition=2026&tour=Open&round=R1',
+      { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+    const html = await response.text();
+    const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+    const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+    for (const [view, tab] of panels) {
+      const href = `href="events/world-championship/${view}?edition=2026&amp;tour=Open"`;
+      assert.equal(main.split(href).length - 1, coverage.includes(tab) ? 1 : 0, view);
+      assert.ok(!tabs.includes(href));
+    }
+    assert.doesNotMatch(main, /tab=|\/unknown/);
+    assert.equal(calls.api.length, 1);
+  }
+});
+
+test('partial event pages link each supported destination once across event stages', async () => {
+  for (const state of ['upcoming', 'current', 'live', 'past']) {
+    const page = {
+      ...detail, card: { ...detail.card, state }, initialSection: 'about',
+      sections: ['about', 'games', 'schedule', 'news'],
+      edition: '2026', tour: 'Open', rounds: [], hasPlayerRoster: true,
+      coverage: ['bracket'],
+    };
+    const { env, calls } = fixture(request => Response.json(
+      request.url.includes('section=games')
+        ? { ...page, sections: [...page.sections, 'results'], coverage: ['standings', 'board-prizes', 'players'] } : page
+    ), true);
+    const response = await worker.fetch(new Request(championship + '?edition=2026&tour=Open',
+      { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+    const html = await response.text();
+    const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+    const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+    assert.doesNotMatch(tabs, /\/(players|standings|bracket|board-prizes|player-standings)\?/);
+    for (const view of [...page.sections, 'results', 'players', 'standings', 'bracket', 'board-prizes', 'player-standings']) {
+      const href = `href="events/world-championship/${view}?edition=2026&amp;tour=Open"`;
+      assert.equal(main.split(href).length - 1, 1, `${state} /${view}`);
+    }
+    assert.equal(calls.api.length, 2);
+    assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), page);
+  }
+});
+
+test('a failed coverage lookup keeps known links without inventing panels', async () => {
+  const { env } = fixture(request => request.url.includes('section=games')
+    ? new Response(null, { status: 503 })
+    : Response.json({ ...detail, coverage: ['board-prizes'], sections: ['about', 'games'] }), true);
+  const html = await (await worker.fetch(new Request(championship,
+    { headers: { 'User-Agent': 'Googlebot' } }), env, ctx)).text();
+  const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+  assert.match(main, /\/board-prizes"/);
+  assert.match(main, /\/standings"/);
+  assert.doesNotMatch(main, /\/(players|results|bracket|player-standings)"/);
+});
+
+test('event landing pages use only matching Games coverage and keep the original bootstrap', async () => {
+  const page = { ...detail, initialSection: 'about', coverage: [], tour: 'Open', edition: '2026' };
+  for (const change of [{}, { tour: 'Other' }, { edition: '2025' }, { card: { slug: 'other' } }, null]) {
+    const { calls, env } = fixture(request => {
+      if (!request.url.includes('section=games')) return Response.json(page);
+      if (!change) return new Response(null, { status: 503 });
+      return Response.json({ ...page, coverage: ['bracket', 'board-prizes', 'players'], ...change });
+    }, true);
+    const response = await worker.fetch(new Request(championship,
+      { headers: { 'User-Agent': 'Googlebot', Cookie: 'session=private' } }), env, ctx);
+    const html = await response.text();
+    assert.equal(calls.api.length, 2);
+    assert.equal(calls.api[1].headers.get('Cookie'), null);
+    assert.equal(calls.api[1].url, 'https://chessever.com/api/events/detail?slug=world-championship&section=games&tour=Open&edition=2026');
+    assert.deepEqual(JSON.parse(html.match(/id="events-bootstrap"[^>]*>([^<]+)<\/script>/)[1]), page);
+    for (const view of ['bracket', 'board-prizes', 'player-standings']) {
+      assert.equal(html.includes(`href="events/world-championship/${view}"`), !!change && !Object.keys(change).length);
+    }
+  }
+});
+
+test('player lists and coverage links keep their own canonical when Games supplies the metadata', async t => {
+  modelMetadata(t, championship + '/games', []);
+  const { env } = fixture(() => Response.json(detail), true, publicHtml);
+  for (const view of ['players', 'bracket', 'board-prizes', 'player-standings']) {
+    const url = championship + '/' + view;
+    const response = await worker.fetch(new Request(url, { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+    assert.equal(response.headers.get('Link'), `<${url}>; rel="canonical"`);
+    assert.ok((await response.text()).includes(`<link rel="canonical" href="${url}">`));
+  }
+});
 
 test('renders filtered directory links and pagination', async () => {
   const { calls, env } = fixture(() => Response.json({
@@ -161,7 +289,18 @@ test('directory bootstrap matches Flutter and keeps API switches out of visitor 
   }
 });
 
-test('a scheduled broadcast does not advertise an empty result or a duplicate player list', async () => {
+test('the upcoming directory links directly to broadcast standings', async () => {
+  const { env } = fixture(() => Response.json({
+    view: 'timeline', groups: [{ title: 'Upcoming', cards: [
+      { ...detail.card, state: 'upcoming', groupIds: ['cup'] },
+    ] }],
+  }), true);
+  const response = await worker.fetch(new Request('https://chessever.com/events?status=upcoming',
+    { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+  assert.match(await response.text(), /href="events\/world-championship\/standings">Event standings</);
+});
+
+test('a scheduled broadcast links Results and Standings outside the tab strip', async () => {
   const { env } = fixture(() => Response.json({
     ...detail, card: { ...detail.card, state: 'upcoming' },
     sections: [...detail.sections, 'results'], entries: [],
@@ -170,21 +309,62 @@ test('a scheduled broadcast does not advertise an empty result or a duplicate pl
   const response = await worker.fetch(new Request(url), env, ctx);
   const html = await response.text();
   assert.match(html, /href="events\/world-championship\/players">Players/);
-  assert.doesNotMatch(html, /href="events\/world-championship\/results|>Standings</);
+  const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+  assert.doesNotMatch(tabs, /\/standings|\/results/);
+  assert.match(html, /href="events\/world-championship\/results">View results</);
+  assert.match(html, /href="events\/world-championship\/standings">Event standings</);
   const direct = await worker.fetch(new Request(url + '/results'), env, ctx);
   assert.equal(direct.status, 200);
   assert.equal(direct.headers.get('Link'), `<${url}/results>; rel="canonical"`);
 });
 
-test('one participant URL follows the broadcast and only shows matching scores', async () => {
-  const url = 'https://chessever.com/events/world-championship/players';
-  for (const [state, roster, mismatch, label] of [
-    ['upcoming', false, false, 'Players'],
-    ['current', false, false, 'Players'],
-    ['live', false, false, 'Standings'],
-    ['past', false, false, 'Standings'],
-    ['live', false, true, 'Standings'],
-    ['live', true, false, 'Players'],
+test('published Results stay in navigation across sections with or without Standings', async () => {
+  for (const standings of [false, true]) {
+    const { env } = fixture(() => Response.json({
+      ...detail, sections: [...detail.sections, 'results'], coverage: standings ? ['standings'] : [],
+      hasPublishedResults: true, entries: [],
+    }), true);
+    for (const page of ['about', 'schedule', 'games', 'results']) {
+      const html = await (await worker.fetch(new Request(championship + '/' + page), env, ctx)).text();
+      const tabs = html.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+      assert.ok(tabs.includes('/results"'));
+      assert.equal(tabs.includes('aria-current="page">Results'), page === 'results');
+    }
+  }
+});
+
+test('upcoming standings are discoverable before rounds and keep their own canonical', async t => {
+  modelMetadata(t, championship + '/games', []);
+  const { env, calls } = fixture(() => Response.json({
+    ...detail, card: { ...detail.card, state: 'upcoming' }, coverage: [], rounds: [],
+    entries: [{ title: 'Unrelated row' }],
+  }), true, publicHtml);
+  const get = suffix => worker.fetch(new Request(championship + suffix,
+    { headers: { 'User-Agent': 'Googlebot' } }), env, ctx);
+  const about = await (await get('/about?edition=2026&tour=Open')).text();
+  assert.match(about, /href="events\/world-championship\/standings\?edition=2026&amp;tour=Open"/);
+  const response = await get('/standings');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Link'), `<${championship}/standings>; rel="canonical"`);
+  const html = await response.text();
+  assert.ok(html.includes(`<link rel="canonical" href="${championship}/standings">`));
+  const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+  assert.match(main, /Standings will be available after the event starts[.]/);
+  assert.match(main, /<svg aria-hidden="true"/);
+  assert.doesNotMatch(main, /Unrelated row/);
+  assert.deepEqual(calls.api.map(r => new URL(r.url).searchParams.get('section')), ['about', 'games', 'games', 'about', 'players', 'schedule']);
+});
+
+test('direct player lists stay separate from live and past standings', async () => {
+  const url = 'https://chessever.com/events/world-championship';
+  for (const [state, view, mismatch, label] of [
+    ['upcoming', 'players', false, 'Players'],
+    ['current', 'players', false, 'Players'],
+    ['live', 'players', false, 'Players'],
+    ['past', 'players', false, 'Players'],
+    ['live', 'standings', false, 'Standings'],
+    ['past', 'standings', false, 'Standings'],
+    ['live', 'standings', true, 'Standings'],
   ]) {
     const { env, calls } = fixture((request) => {
       const results = new URL(request.url).searchParams.get('section') === 'results';
@@ -196,18 +376,27 @@ test('one participant URL follows the broadcast and only shows matching scores',
           : [{ title: 'A', group: 'roster', description: '2500' }],
       });
     }, true);
-    const response = await worker.fetch(new Request(url + '?edition=2026&tour=Open' +
-      (roster ? '&tab=roster' : '')), env, ctx);
+    const target = url + '/' + view;
+    const response = await worker.fetch(new Request(target + '?edition=2026&tour=Open'), env, ctx);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('Link'), '<' + url + '?edition=2026&tour=Open>; rel="canonical"');
+    assert.equal(response.headers.get('Link'), '<' + target + '?edition=2026&tour=Open' + '>; rel="canonical"');
     const html = await response.text();
     const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
     assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
-    assert.equal(main.split('</aside>').at(-1).match(/aria-current="page"/g)?.length, 1);
-    assert.equal(calls.api.length, label === 'Standings' ? 2 : 1);
+    const tabs = main.match(/<nav aria-label="Event sections">(.*?)<\/nav>/)[1];
+    if (view === 'players' && ['live', 'past'].includes(state)) {
+      assert.match(main, /\/players\?edition=2026&amp;tour=Open" aria-current="page">View roster/);
+      assert.doesNotMatch(tabs, /aria-current="page"/);
+      assert.match(tabs, /\/standings\?.*?>Standings</);
+    } else {
+      assert.match(tabs, new RegExp(`aria-current="page">${label}<`));
+    }
+    assert.deepEqual(calls.api.map(r => new URL(r.url).searchParams.get('section')),
+      view === 'standings' ? ['games', 'results'] : ['players', 'games']);
     if (label === 'Standings' && !mismatch) assert.match(main, /<td>1<\/td><td>A<\/td><td>1½/);
     else {
-      assert.match(main, /2500/);
+      if (mismatch) assert.doesNotMatch(main, /2500/);
+      else assert.match(main, /2500/);
       assert.doesNotMatch(main, /<td>1<\/td>/);
     }
   }
@@ -216,7 +405,9 @@ test('one participant URL follows the broadcast and only shows matching scores',
 test('keeps the Flutter shell when the event API fails', async () => {
   const { env } = fixture(() => new Response('Unavailable', { status: 503 }));
   const response = await worker.fetch(new Request('https://app.chessever.com/events'), env, ctx);
-  assert.equal((await response.text()).replace(/ data-directory-api="[^"]+"/, ''), shell);
+  const html = await response.text();
+  assert.match(html, /property="og:title" content="Chess Events"/);
+  assert.equal(html.split('</head>')[1].replace(/ data-directory-api="[^"]+"/, ''), shell.split('</head>')[1]);
 });
 
 test('streams the Flutter loader while the catalog is still responding', { timeout: 2000 }, async () => {
@@ -417,7 +608,7 @@ test('standings use the public results of the same tour without changing the Gam
   const data = { ...detail, sections: ['games', 'results'], tour: 'tourid', edition: '2026', entries: [] };
   const { calls, env } = fixture(req => Response.json(req.url.includes('section=results')
     ? { ...data, entries: [{ group: 'standings', title: 'Player', cells: ['1', 'Player', '5.5'] }] } : data));
-  const url = 'https://app.chessever.com/events/world-championship/games?tab=standings';
+  const url = 'https://app.chessever.com/events/world-championship/standings';
   const html = await (await worker.fetch(new Request(url), env, ctx)).text();
   assert.match(calls.api[1].url, /section=results&tour=tourid&edition=2026/);
   assert.match(html, /<td>1<\/td><td>Player<\/td><td>5.5<\/td>/);
@@ -485,6 +676,76 @@ function modelMetadata(t, canonical, graph, robots = 'index, follow') {
 
 const publicHtml = () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
 
+const championship = 'https://chessever.com/events/world-championship';
+const tournament = {
+  '@type': 'SportsEvent', '@id': championship + '#event', url: championship, sport: 'Chess',
+  name: 'World $& <Open>', startDate: '2026-11-22', endDate: '2026-12-13',
+  location: { '@type': 'Place', name: 'Geneva & <Hall>' },
+  description: 'Final score 1-0', winner: 'Winner', eventStatus: 'https://schema.org/EventScheduled',
+  image: 'https://example.org/photo.jpg', subEvent: [{ name: 'Round 17' }],
+};
+
+test('browser tournament header uses only the matching public event and keeps the existing API preload', async t => {
+  const direct = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected fetch'); });
+  const graph = [{ '@type': 'BreadcrumbList' }, tournament];
+  for (const section of ['about', 'players', 'games']) {
+    const canonical = section === 'about' ? championship : championship + '/' + section;
+    const tour = section === 'games' ? '?tour=qfkdt8mn' : '';
+    modelMetadata(t, canonical, graph);
+    const reads = [];
+    const { calls, env } = fixture(() => Response.json(detail), true, input => {
+      reads.push(input);
+      return publicHtml();
+    });
+    const url = championship + '/' + section + tour;
+    const response = await worker.fetch(new Request(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Cookie: 'session=private', Authorization: 'private' },
+    }), env, ctx);
+    const html = await response.text();
+    assert.deepEqual(reads.map(input => input.url), [url]);
+    assert.equal(reads[0].headers.has('Authorization'), false);
+    assert.equal(reads[0].headers.has('Cookie'), false);
+    assert.equal(calls.api.length, 0);
+    assert.equal(response.headers.get('Link'), '<' + canonical + tour + '>; rel="canonical"');
+    assert.deepEqual(breadcrumbs(html)['@graph'], graph);
+    const api = 'https://chessever.com/api/events/detail?slug=world-championship&amp;section=' + section +
+      (tour ? '&amp;tour=qfkdt8mn' : '');
+    assert.ok(html.includes('<meta name="chessever-events-api" content="' + api + '">'));
+    const preview = html.split('<div id="public-page-preview">')[1];
+    assert.match(html, /<link rel="preload" href="ssr\.css" as="style">/);
+    assert.match(preview, /^<link rel="stylesheet" href="ssr\.css"><main>/);
+    assert.match(preview, /<h1>World \$&amp; &lt;Open&gt;<\/h1>/);
+    assert.match(preview, /<p>2026-11-22 – 2026-12-13 · Geneva &amp; &lt;Hall&gt;<\/p>/);
+    assert.match(preview, /href="events">All events<\/a>/);
+    assert.doesNotMatch(preview, /events-bootstrap|Round 17|1-0|Winner|EventScheduled|photo\.jpg|<Open>|<Hall>/);
+  }
+  assert.equal(direct.mock.calls.length, 0);
+});
+
+test('tournament header rejects mismatched metadata, invalid dates and unsupported queries', () => {
+  const summary = (suffix, schema = [tournament], override = {}) => {
+    const url = new URL(championship + suffix);
+    const event = eventDocument(new Request(url), url);
+    return eventSummary(event, url.searchParams, { head: '<title>Event</title>', canonical: event.canonical, schema, ...override });
+  };
+  for (const patch of [
+    { '@type': 'EventSeries' }, { sport: 'Tennis' }, { url: championship + '-other' },
+    { '@id': 'https://example.org/#event' }, { name: ' ' }, { name: {} },
+    { eventStatus: 'https://schema.org/EventPostponed' },
+    { startDate: '2026-02-30' }, { endDate: '2025-01-01' }, { endDate: '<script>' },
+  ]) assert.equal(summary('/about', [{ ...tournament, ...patch }]), '');
+  assert.equal(summary('/about', [tournament, tournament]), '');
+  assert.equal(summary('/players', [tournament], { canonical: championship }), '');
+  assert.equal(summary('/about', [tournament], { missing: true }), '');
+  for (const suffix of [
+    '/about?code=secret', '/players?tour=qfkdt8mn', '/results', '/games?tab=standings',
+    '/games?tour=qfkdt8mn&code=private', '/games?tour=qfkdt8mn&tour=qfkdt8mn', '/games?tour=bad',
+  ]) assert.equal(summary(suffix), '', suffix);
+  const single = summary('/about', [{ ...tournament, endDate: null, location: { name: 'Unverified' } }]);
+  assert.match(single, /<p>2026-11-22<\/p>/);
+  assert.doesNotMatch(single, /Unverified/);
+});
+
 test('event pages use Next metadata for browsers and crawlers with one escaped schema graph', async t => {
   for (const tab of ['', 'about', 'schedule', 'players', 'news', 'games', 'results']) {
     const root = 'https://chessever.com/events/world-championship';
@@ -507,18 +768,35 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
       assert.equal(reads.length, 1);
       assert.equal(reads[0].url, root + '/' + (tab || 'about') + '?edition=2026');
       assert.equal(reads[0].headers.get('Cookie'), null);
-      assert.equal(calls.api.length, ua === 'Googlebot' ? 1 : 0);
+      const sections = calls.api.map(r => new URL(r.url).searchParams.get('section'));
+      assert.deepEqual(sections, ua !== 'Googlebot' ? [] : tab === 'games' ? ['games'] : [tab || null, 'games']);
       assert.equal(response.headers.get('Link'), '<' + preferred + '>; rel="canonical"');
       assert.ok(head.includes('<link rel="canonical" href="' + preferred + '">'));
       assert.equal(head.match(/<title>/g).length, 1);
-      assert.ok(head.includes('<title>Rapid &amp; Blitz | ChessEver</title>'));
-      assert.ok(head.includes('Istanbul &quot;2026&quot; $&amp; &lt;script&gt;'));
-      assert.ok(head.includes('property="og:title" content="Rapid &amp; Blitz"'));
+      if (tab) {
+        const name = ua === 'Googlebot' ? 'World &lt;Championship&gt;' : 'World Championship';
+        const title = name + ' – ' + tab[0].toUpperCase() + tab.slice(1);
+        assert.ok(head.includes('<title>' + title + ' | ChessEver</title>'));
+        assert.ok(head.includes('property="og:title" content="' + title + '"'));
+        assert.ok(head.includes('name="twitter:title" content="' + title + '"'));
+        assert.equal(head.match(/name="description"/g).length, 1);
+        // About is the event page itself. It keeps the approved description everywhere.
+        for (const key of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
+          assert.equal(head.includes(key + ' content="Istanbul &quot;2026&quot; $&amp; &lt;script&gt;"'), tab === 'about', tab + key);
+        }
+      } else {
+        assert.ok(head.includes('<title>Rapid &amp; Blitz | ChessEver</title>'));
+        assert.ok(head.includes('Istanbul &quot;2026&quot; $&amp; &lt;script&gt;'));
+        assert.ok(head.includes('property="og:title" content="Rapid &amp; Blitz"'));
+      }
       assert.ok(head.includes('property="og:image" content="https://chessever.com/api/og/card?x=1&amp;y=2"'));
       assert.ok(head.includes('name="twitter:card" content="summary_large_image"'));
       assert.ok(head.includes('name="twitter:site" content="@chesseverapp"'));
-      assert.ok(head.includes('name="twitter:image" content="cover.jpg"'));
-      assert.ok(head.includes('name="googlebot" content="index, follow, max-image-preview:large"'));
+      assert.ok(head.includes('name="twitter:image" content="https://chessever.com/cover.jpg"'));
+      if (response.headers.has('X-Robots-Tag')) {
+        assert.ok(head.includes('name="robots" content="noindex, follow"'));
+        assert.doesNotMatch(head, /name="googlebot" content="index/);
+      } else assert.ok(head.includes('name="googlebot" content="index, follow, max-image-preview:large"'));
       assert.doesNotMatch(html, /discard-me|<script>alert|ChessEver in your browser/);
       assert.equal(html.match(/"@type":"BreadcrumbList"/g).length, 1);
       assert.deepEqual(breadcrumbs(head)['@graph'], graph);
@@ -565,7 +843,11 @@ test('directory pagination and event selections agree across HTML, GET and HEAD'
     ['/events?page=10000', '/events'],
     ['/events?page=3&q=private', '/events'],
     ['/events/cup/about?edition=tt-2026-12-01', '/events/cup?edition=tt-2026-12-01'],
-    ['/events/cup/games?tour=Open&round=R2&edition=2025&tab=standings', '/events/cup/games?edition=2025&tour=Open'],
+    ['/events/cup/games?tour=Open&round=R2&edition=2025', '/events/cup/games?edition=2025&tour=Open'],
+    ...['players', 'standings', 'player-standings', 'bracket', 'board-prizes'].map(view => [
+      '/events/cup/' + view + '?tour=Open&round=R2&edition=2025',
+      '/events/cup/' + view + '?edition=2025&tour=Open',
+    ]),
     ['/events/cup/games?edition=current&tour=bad%2Fid', '/events/cup/games'],
     ['/events/cup/results?edition=2024', '/events/cup/results?edition=2024'],
   ]) {
@@ -583,5 +865,162 @@ test('directory pagination and event selections agree across HTML, GET and HEAD'
         assert.ok(html.includes('<link rel="canonical" href="' + canonical.replaceAll('&', '&amp;') + '">'), path);
       }
     }
+  }
+});
+
+const eventSections = ['about', 'games', 'players', 'results', 'schedule', 'news'];
+const eventViews = [...eventSections, 'standings', 'bracket', 'player-standings', 'board-prizes'];
+const publishedEvent = {
+  ...detail, sections: eventSections, tour: 'Open', edition: '2026',
+  card: { ...detail.card, start: '2026-11-22' },
+  rounds: [{ id: 'R1', title: 'Round 1' }],
+  coverage: ['standings', 'bracket', 'players', 'board-prizes'],
+  entries: [],
+};
+
+async function readTab(env, view, agent = 'Googlebot', context = ctx) {
+  const response = await worker.fetch(new Request(championship + '/' + view, {
+    headers: { 'User-Agent': agent, Cookie: 'session=private' },
+  }), env, context);
+  const html = await response.text();
+  return {
+    head: html.split('</head>')[0], main: html.match(/<main>([\s\S]*?)<\/main>/)?.[1],
+    robots: response.headers.get('X-Robots-Tag'), canonical: response.headers.get('Link'),
+  };
+}
+
+test('all empty event tabs keep links and self canonicals but opt out of indexing', async t => {
+  t.mock.method(globalThis, 'fetch', async url => Response.json(url.endsWith('/players')
+    ? { items: [] } : { tour: { id: 'Open' }, round: { id: 'R1' }, games: [] }));
+  const { env } = fixture(() => Response.json(publishedEvent), true);
+  for (const view of eventViews) {
+    const { head, main, robots, canonical } = await readTab(env, view);
+    assert.equal(robots, 'noindex, follow', view);
+    assert.match(head, /name="robots" content="noindex, follow"/);
+    assert.match(main, /href="events\/world-championship\/games"/);
+    assert.equal(canonical, '<' + championship + (view === 'about' ? '' : '/' + view) + '>; rel="canonical"');
+  }
+});
+
+test('published event tabs render distinct searchable content, descriptions and social titles', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.deepEqual(options.headers, { Accept: 'application/json' });
+    assert.equal(options.redirect, 'manual');
+    assert.match(url, /^https:\/\/api\.broadcast\.chessever\.com\/api\/broadcast\/(Open\/players|round\/R1)$/);
+    return Response.json(url.endsWith('/players')
+      ? { items: [{ rank: 1, name: 'Individual <leader>', score: 4, played: 5 }] }
+      : { tour: { id: 'Open' }, round: { id: 'R1' }, games: [
+        { players: [{ name: 'White & Co' }, { name: 'Black' }], status: '1-0', pgn: 'private moves' },
+        { tourId: 'Other', players: [{ name: 'Wrong tour' }, { name: 'Black' }] },
+      ] });
+  });
+  const { env } = fixture(request => {
+    const section = new URL(request.url).searchParams.get('section');
+    const entries = {
+      about: [{ title: 'Format', description: 'Swiss', group: 'facts' }],
+      news: [{ title: 'Round report', href: '/news/report', group: 'news' }],
+      results: [{ title: 'Team A', cells: ['1', 'Team A', '10'], group: 'standings' },
+        { title: 'Final result', description: 'Team A wins' }],
+      schedule: [{ title: 'Round 1', group: 'schedule', cells: ['2026-11-22', '14:00 UTC', 'Round 1'] }],
+    };
+    return Response.json({ ...publishedEvent, hasPublishedResults: true, entries: entries[section] ?? [],
+      players: { sections: [{ players: [{ name: 'Announced player', rating: 2500 }] }] },
+      boardPrizes: { boards: [[{ name: 'Board leader', rank: 1, team: 'A', performance: 2800 }]] },
+    });
+  }, true);
+  const content = {
+    about: 'Swiss', news: 'Round report', results: 'Team A wins', schedule: '14:00 UTC',
+    standings: 'Team A', players: 'Announced player', games: 'White &amp; Co', bracket: 'White &amp; Co',
+    'player-standings': 'Individual &lt;leader&gt;', 'board-prizes': 'Board leader',
+  };
+  const descriptions = new Set();
+  for (const view of eventViews) {
+    const { head, main, robots, canonical } = await readTab(env, view);
+    assert.equal(robots, null, view);
+    assert.ok(main.includes(content[view]), view);
+    assert.doesNotMatch(main, /Wrong tour|private moves/);
+    if (view === 'standings') assert.doesNotMatch(main, /Team A wins/);
+    if (view === 'results') assert.doesNotMatch(main, /<td>Team A<\/td>/);
+    if (view === 'bracket') assert.match(main, /White &amp; Co vs Black/);
+    if (view === 'games') assert.match(main, /<th>White<\/th><th>Black<\/th>/);
+    const label = view.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join(' ');
+    const title = 'World &lt;Championship&gt; – ' + label;
+    assert.ok(head.includes('<title>' + title + ' | ChessEver</title>'));
+    assert.ok(head.includes('property="og:title" content="' + title + '"'));
+    descriptions.add(head.match(/name="description" content="([^"]+)"/)[1]);
+    assert.equal(canonical, '<' + championship + (view === 'about' ? '' : '/' + view) + '>; rel="canonical"');
+  }
+  assert.equal(descriptions.size, eventViews.length);
+});
+
+test('pre-event standings require context, and later-only panels wait for play', async t => {
+  const direct = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected request'); });
+  let announced = false;
+  const { env } = fixture(request => {
+    const section = new URL(request.url).searchParams.get('section');
+    const entries = {
+      about: [{ group: 'facts', title: 'Format', description: 'Round robin' }],
+      schedule: [{ group: 'schedule', title: 'Round 1', cells: ['12:00 UTC', 'Round 1'] }],
+      results: [{ title: 'Winner', description: 'Old winner' }],
+    };
+    return Response.json({ ...publishedEvent, card: { ...publishedEvent.card, state: 'upcoming' },
+      edition: announced || section === 'games' ? '2026' : '2025',
+      players: section === 'players' ? { named: 'Announced field' } : null,
+      entries: entries[section] ?? [], boardPrizes: { boards: [[{ name: 'Old winner', rank: 1 }]] },
+    });
+  }, true);
+  const empty = await readTab(env, 'standings');
+  assert.equal(empty.robots, 'noindex, follow');
+  assert.doesNotMatch(empty.main, /Announced field|Round robin|12:00 UTC/);
+  announced = true;
+  const preview = await readTab(env, 'standings');
+  assert.equal(preview.robots, null);
+  assert.match(preview.main, /2026-11-22.*Standings will be available.*Round robin.*Announced field.*12:00 UTC/s);
+  assert.match(preview.head, /starts on 2026-11-22/);
+  for (const view of ['results', 'player-standings', 'board-prizes']) {
+    const tab = await readTab(env, view);
+    assert.equal(tab.robots, 'noindex, follow');
+    assert.doesNotMatch(tab.main, /Old winner/);
+  }
+  assert.equal(direct.mock.calls.length, 0);
+});
+
+test('unavailable rankings and news do not trigger a new noindex decision', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const { env } = fixture(request => request.url.includes('section=results')
+    ? new Response(null, { status: 503 })
+    : Response.json({ ...publishedEvent, partnerNewsUnavailable: true }), true);
+  for (const view of ['standings', 'news', 'player-standings', 'bracket', 'games']) {
+    assert.equal((await readTab(env, view)).robots, null, view);
+  }
+});
+
+test('browser and HEAD reuse the latest tab verdict without loading event data', async t => {
+  const previous = globalThis.caches;
+  const store = new Map();
+  globalThis.caches = { default: {
+    async put(key, response) { store.set(key, response.clone()); },
+    async match(key) { return store.get(key)?.clone(); },
+  } };
+  t.after(() => { globalThis.caches = previous; });
+  const pending = [];
+  const context = { waitUntil(task) { pending.push(task); } };
+  let entries = [];
+  const { env, calls } = fixture(() => Response.json({ ...publishedEvent, entries }), true);
+  for (const published of [false, true]) {
+    if (published) entries = [{ title: 'Team A', group: 'standings', cells: ['1', 'Team A', '6'] }];
+    const bot = await readTab(env, 'results', 'Googlebot', context);
+    await Promise.all(pending);
+    const reads = calls.api.length;
+    const browser = await readTab(env, 'results', 'Mozilla/5.0', context);
+    const head = await worker.fetch(new Request(championship + '/results', { method: 'HEAD' }), env, context);
+    assert.equal(calls.api.length, reads);
+    assert.equal(bot.robots, published ? null : 'noindex, follow');
+    assert.equal(bot.canonical, '<' + championship + (published ? '/standings' : '/results') + '>; rel="canonical"');
+    assert.equal(browser.robots, bot.robots);
+    assert.equal(browser.canonical, bot.canonical);
+    assert.equal(head.headers.get('Link'), bot.canonical);
+    assert.equal(head.headers.get('X-Robots-Tag'), bot.robots);
+    assert.equal(browser.main, undefined);
   }
 });

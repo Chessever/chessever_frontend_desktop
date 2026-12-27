@@ -79,9 +79,14 @@ class EventCard extends ConsumerWidget {
         tourEventCardModel.eventSource == EventSource.lichessBroadcast &&
         tourEventCardModel.tourEventCategory != TourEventCategory.completed &&
         tourEventCardModel.tourEventCategory != TourEventCategory.live;
+    // Asked again later, the line keeps its last answer meanwhile.
     final nextRoundLoading =
         needsRound &&
-        ref.watch(eventNextRoundProvider(tourEventCardModel.id)).isLoading;
+        ref.watch(
+          eventNextRoundProvider(
+            tourEventCardModel.id,
+          ).select((next) => next.isLoading && !next.hasValue),
+        );
 
     final body =
         ResponsiveHelper.isTablet
@@ -915,7 +920,7 @@ class _StarWidget extends ConsumerWidget {
             ? _watchEventFavoritePlayers(context, ref)
             : const EventFavoritePlayers.empty();
 
-    // Priority: Star icon (user favorited) ALWAYS takes precedence
+    // Priority: Star icon (user favorited) always takes precedence
     // Heart icon shows ONLY when NOT starred but has favorite players
     final bool showHeart =
         showHeartIndicator && !isStarred && eventFavoritePlayers.hasFavorites;
@@ -1083,7 +1088,7 @@ final _eventCountdownTickProvider = StreamProvider.autoDispose<DateTime>((ref) {
 
 /// Third line of the event card: "Round N · {when}" for the nearest upcoming
 /// round. Hidden for completed events, community/calendar events, and when no
-/// round has a known future `starts_at`.
+/// next round has a known `starts_at`. A late round says "starting soon".
 class _NextRoundLine extends ConsumerWidget {
   const _NextRoundLine({required this.eventId, required this.category});
 
@@ -1107,35 +1112,41 @@ class _NextRoundLine extends ConsumerWidget {
 
     final nextRoundAsync = ref.watch(eventNextRoundProvider(eventId));
     final nextRound = nextRoundAsync.valueOrNull;
-    final isLoading = nextRoundAsync.isLoading;
+    final isLoading = nextRoundAsync.isLoading && !nextRoundAsync.hasValue;
 
-    // Once the fetch has settled with no future round, hide the line.
+    // Once the fetch has settled with no next round, hide the line.
     if (!isLoading && nextRound == null) return const SizedBox.shrink();
 
     // Placeholder values keep the shimmer skeleton the same shape/size as the
     // eventually-rendered line so the card doesn't reflow when data lands.
     final now = DateTime.now();
+    if (nextRound != null && !nextRound.isNextAt(now)) {
+      return const SizedBox.shrink();
+    }
     final resolvedStartsAt =
         nextRound?.startsAt ?? now.add(const Duration(hours: 4));
     final remaining = resolvedStartsAt.difference(now);
 
-    if (nextRound != null) {
-      if (!remaining.isNegative && remaining.inSeconds == 0) {
-        return const SizedBox.shrink();
-      }
-      if (remaining.isNegative) return const SizedBox.shrink();
-    }
-
-    final isCountdown = remaining < _countdownThreshold;
+    final isLate = nextRound != null && remaining <= Duration.zero;
+    final isCountdown = !isLate && remaining < _countdownThreshold;
 
     // Only subscribe to the 1Hz ticker when we're actually rendering a real
     // live countdown — far-out rounds and placeholder/shimmer states don't
     // need per-second rebuilds.
     if (isCountdown && nextRound != null) {
       ref.watch(_eventCountdownTickProvider);
+    } else if (nextRound != null) {
+      // The words still change: "tomorrow", the countdown, the end of a late
+      // round.
+      ref.watch(
+        _eventCountdownTickProvider.select((tick) => tick.valueOrNull?.minute),
+      );
     }
 
-    final label = _formatTrailing(resolvedStartsAt, isCountdown);
+    final label =
+        isLate
+            ? lateRoundLabel
+            : _formatTrailing(resolvedStartsAt, isCountdown);
     final roundName = (nextRound?.name ?? 'Round 1').trim();
     final showName = roundName.isNotEmpty;
 

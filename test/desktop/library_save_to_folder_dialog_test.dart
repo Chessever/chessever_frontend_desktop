@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever/desktop/services/library_folder_create_guard.dart';
 import 'package:chessever/desktop/services/local_library_game_updater.dart';
 import 'package:chessever/desktop/services/local_library_writer.dart';
-import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 
@@ -399,7 +398,10 @@ void main() {
         200,
         reason: 'one loaded page is what the old save offered',
       );
-      expect(librarySaveEntryTarget(gameCount: 1436, destinationCount: 2), 2872);
+      expect(
+        librarySaveEntryTarget(gameCount: 1436, destinationCount: 2),
+        2872,
+      );
       expect(librarySaveEntryTarget(gameCount: 1436, destinationCount: 0), 0);
       expect(librarySaveEntryTarget(gameCount: 0, destinationCount: 1), 0);
     });
@@ -416,20 +418,10 @@ void main() {
         1436,
         reason: 'every existing flow keeps counting its materialized list',
       );
-      expect(librarySaveDialogGameCount(materializedCount: 3, sourceTotal: null), 3);
-    });
-  });
-
-  group('local database cloud names', () {
-    test('derives the cloud database name from the file name', () {
       expect(
-        localChessDatabaseStemForPath(r'C:\Prep\Aadvik Prep.pgn'),
-        'Aadvik Prep',
+        librarySaveDialogGameCount(materializedCount: 3, sourceTotal: null),
+        3,
       );
-      expect(localChessDatabaseStemForLabel('Aadvik Prep.pgn'), 'Aadvik Prep');
-      expect(localChessDatabaseStemForLabel('NoExtension'), 'NoExtension');
-      expect(localChessDatabaseStemForLabel(''), '');
-      expect(localChessDatabaseStemForLabel('.pgn'), '.pgn');
     });
   });
 
@@ -517,13 +509,12 @@ void main() {
       final existing = _folder(id: 'existing', name: 'Aadvik Prep');
 
       expect(
-        libraryNewCloudDatabaseNameConflict(
-          'Aadvik Prep',
-          [existing],
-          saveInFlight: true,
-        ),
+        libraryNewCloudDatabaseNameConflict('Aadvik Prep', [
+          existing,
+        ], saveInFlight: true),
         isNull,
-        reason: 'a running save already had its name accepted before the first insert; only the pre-save guard can refuse it',
+        reason:
+            'a running save already had its name accepted before the first insert; only the pre-save guard can refuse it',
       );
       expect(
         libraryNewCloudDatabaseNameConflict('Aadvik Prep', [existing])?.id,
@@ -536,38 +527,32 @@ void main() {
       // UNIQUE (user_id, name) is case-sensitive and account-wide, and a
       // followed book belongs to another account, so it can never collide.
       expect(
-        libraryNewCloudDatabaseNameConflict(
-          'aadvik prep',
-          [_folder(id: 'a', name: 'Aadvik Prep')],
-        ),
+        libraryNewCloudDatabaseNameConflict('aadvik prep', [
+          _folder(id: 'a', name: 'Aadvik Prep'),
+        ]),
         isNull,
       );
       expect(
-        libraryNewCloudDatabaseNameConflict(
-          'Aadvik Prep',
-          [_folder(id: 'book', name: 'Aadvik Prep', isSubscribed: true)],
-        ),
+        libraryNewCloudDatabaseNameConflict('Aadvik Prep', [
+          _folder(id: 'book', name: 'Aadvik Prep', isSubscribed: true),
+        ]),
         isNull,
       );
       expect(
-        libraryNewCloudDatabaseNameConflict(
-          '  Aadvik Prep  ',
-          [_folder(id: 'a', name: 'Aadvik Prep')],
-        )?.id,
+        libraryNewCloudDatabaseNameConflict('  Aadvik Prep  ', [
+          _folder(id: 'a', name: 'Aadvik Prep'),
+        ])?.id,
         'a',
       );
       expect(
-        libraryNewCloudDatabaseNameConflict(
-          '',
-          [_folder(id: 'a', name: 'Aadvik Prep')],
-        ),
+        libraryNewCloudDatabaseNameConflict('', [
+          _folder(id: 'a', name: 'Aadvik Prep'),
+        ]),
         isNull,
       );
     });
   });
-
 }
-
 
 LibraryFolder _folder({
   required String id,

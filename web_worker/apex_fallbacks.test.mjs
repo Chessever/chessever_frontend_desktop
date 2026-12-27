@@ -4,9 +4,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './index.js';
+import { publicRedirect } from './public_routes.js';
+import { profileHeader } from './app_shell.js';
 
 const DETAIL = 'https://chessever.com/api/events/detail?slug=some-open-2026';
 const ctx = { waitUntil() {} };
+
+test('the Karakas memorial photo stays separate from the current holder of 704660', async () => {
+  const url = new URL('https://chessever.com/player/eva-karakas/704660');
+  const active = new URL('https://chessever.com/player/marcell-hajdu/704660');
+  const asset = '/images/memorial/players/eva-karakas.webp';
+  const header = profileHeader({ name: 'Éva Karakas' }, url, 'about', new Map());
+  assert.ok(header.includes(asset));
+  assert.ok(header.includes('Karakas_%C3%89va_2.jpg'));
+  assert.ok(!header.includes('/fide/704660.jpg'));
+  assert.ok(!profileHeader({ name: 'Marcell Hajdu' }, active, 'about', new Map()).includes(asset));
+  const env = apexEnv(() => assert.fail('unexpected upstream lookup'));
+  env.ASSETS.fetch = () => new Response('memorial', { headers: { 'Content-Type': 'image/webp' } });
+  const photo = await worker.fetch(new Request(new URL(asset, url)), env, ctx);
+  assert.equal(photo.headers.get('Content-Type'), 'image/webp');
+  const alias = await worker.fetch(new Request(url.href + '-reused/about'), env, ctx);
+  assert.equal(alias.headers.get('Location'), url.href + '/about');
+});
 
 function apexEnv(siteFetch) {
   return {
@@ -33,6 +52,16 @@ test('a cold Events API read that throws answers a retryable JSON 503', async ()
   assert.match(response.headers.get('Content-Type'), /application\/json/);
   assert.deepEqual(await response.json(),
     { error: 'Events are temporarily unavailable', retryable: true });
+});
+
+test('the globe is switched off inside the Events list, and only there', async () => {
+  const list = 'https://chessever.com/api/events/directory?status=current';
+  const env = apexEnv(() => Response.json({ view: 'timeline', groups: [] }));
+  const read = async (url) => (await worker.fetch(new Request(url), env, ctx)).json();
+  assert.deepEqual(await read(list), { view: 'timeline', groups: [] });
+  env.EVENTS_GLOBE = 'off';
+  assert.deepEqual(await read(list), { globe: false, view: 'timeline', groups: [] });
+  assert.deepEqual(await read(DETAIL), { view: 'timeline', groups: [] });
 });
 
 test('a working Events API read is relayed unchanged', async () => {
@@ -65,4 +94,77 @@ test('the use-case guides themselves are not redirected', async () => {
     headers: { Accept: 'text/html' },
   }), env, ctx);
   assert.notEqual(response.status, 301);
+});
+
+test('3D and immersive frames load the versioned board index with exact asset paths', async () => {
+  const root = 'https://chessever.com/board-3d/0123456789abcdef/';
+  const env = apexEnv(() => new Response('website 404', { status: 404 }));
+  const files = new Map([
+    [root + 'index.html', 'board frame'],
+    [root + 'board.js', 'renderer'],
+    [root + 'board.css', 'styles'],
+  ]);
+  env.ASSETS.fetch = request => files.has(request.url)
+    ? new Response(files.get(request.url))
+    : new Response('missing', { status: 404 });
+
+  for (const [url, body] of files) {
+    const request = new Request(url === root + 'index.html' ? root : url);
+    const response = await worker.fetch(request, env, ctx);
+    assert.equal(response.status, 200, request.url);
+    assert.equal(await response.text(), body);
+  }
+});
+
+test('bare /app chooses the phone store without caching or leaking query parameters', async () => {
+  const apple = 'https://apps.apple.com/app/id6752567269';
+  const play = 'https://play.google.com/store/apps/details?id=com.chessEver.app';
+  for (const [ua, target] of [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', apple],
+    ['Mozilla/5.0 (iPad; CPU OS 17_0)', apple],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X) Mobile/15E148', apple],
+    ['Mozilla/5.0 (Linux; Android 15; Pixel 8)', play],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', '/mobile'],
+    ['Mozilla/5.0 (Linux; Android 10) Googlebot', '/mobile'],
+    ['facebookexternalhit/1.1', '/mobile'],
+  ]) {
+    for (const method of ['GET', 'HEAD']) {
+      const path = method === 'GET' ? '/app' : '/app/';
+      const req = new Request('https://chessever.com' + path + (target === '/mobile' ? '' : '?utm_source=push'), {
+        method, headers: { 'User-Agent': ua },
+      });
+      const res = await worker.fetch(req, apexEnv(), ctx);
+      assert.equal(res.status, 302);
+      assert.equal(res.headers.get('location'), target);
+      assert.match(res.headers.get('cache-control'), /no-store/);
+      assert.equal(res.headers.get('vary'), 'User-Agent');
+    }
+  }
+});
+
+test('phone store redirects leave nested app links and non-navigation requests alone', () => {
+  const headers = { 'User-Agent': 'Mozilla/5.0 (iPhone)' };
+  for (const path of ['/app/inbox', '/app/events', '/app/collections/example']) {
+    const url = new URL(path, 'https://chessever.com');
+    const res = publicRedirect(new Request(url, { headers }), url, { apex: true });
+    assert.equal(res?.headers.get('Location'), path.includes('collections') ? '/collections/example' : undefined);
+  }
+  const url = new URL('https://chessever.com/app');
+  assert.equal(publicRedirect(new Request(url, { headers, method: 'POST' }), url, { apex: true }), null);
+});
+
+test('friend links forward only the original code to the click endpoint', async () => {
+  for (const code of ['k7m2pz94', 'abcd'.repeat(8), 'knight_23', 'zoe']) {
+    const env = apexEnv(request => Response.json({ url: request.url }));
+    const response = await worker.fetch(
+      new Request(`https://chessever.com/r/${code}?code=spoofed`), env, ctx);
+    assert.equal((await response.json()).url, `https://chessever.com/api/friends/click?code=${code}`);
+  }
+});
+
+test('a public profile resolves its path without creating a referral click', async () => {
+  const env = apexEnv(request => Response.json({ url: request.url }));
+  const response = await worker.fetch(
+    new Request('https://chessever.com/@Knight_23?username=someone'), env, ctx);
+  assert.equal((await response.json()).url, 'https://chessever.com/api/friends/profile?username=knight_23');
 });

@@ -140,6 +140,11 @@ export class ThreeBoardScene {
     if (!selected || selected === 'classic') return;
     this.setThemeStatus('loading');
     void this.themeLoad.run(async signal => {
+      if (selected === 'christmas') {
+        const { createChristmasTheme } = await import('./christmas-theme');
+        signal.throwIfAborted();
+        return createChristmasTheme(signal);
+      }
       const factory = selected === 'diwali'
         ? (await import('./diwali-theme')).createDiwaliTheme
         : (await import('./halloween-theme')).createHalloweenTheme;
@@ -462,7 +467,7 @@ export class ThreeBoardScene {
         item.userData.departing = true;
         item.traverse(o => { if (o.userData.contact) o.visible = next.studio?.lighting.shadows ?? true; });
       this.pieces.add(item);
-        if (capture?.victim === item.userData.square) this.seasonal?.capture(item, performance.now());
+        if (capture && capture.victim === item.userData.square) this.seasonal?.capture(item, performance.now(), capture, next.animMs);
         else this.motions.push({ object: item, from: item.position.clone(), to: item.position.clone().setY(-.5), fade: true });
       }
     this.seasonal?.retain(new Set(this.pieces.children));

@@ -19,7 +19,7 @@ final retainedLocalPgnHydratorProvider = Provider<
         game,
         recovery: LocalPgnSourceRecovery(
           // Re-indexing goes through the repository, so the rescan shares the
-          // single local-cache writer queue (AGENTS.md §3) and is single-flight
+          // single local-cache writer queue (a second writer gets SQLITE_BUSY) and is single-flight
           // per source path.
           reindexSource:
               (sourcePath) => ref

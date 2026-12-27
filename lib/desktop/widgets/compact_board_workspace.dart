@@ -131,7 +131,7 @@ class _CompactBoardWorkspaceState extends State<CompactBoardWorkspace> {
   Widget _surface(Widget? child) => child ?? const SizedBox.shrink();
 
   Widget _auxiliaryPage(String title, Widget child) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

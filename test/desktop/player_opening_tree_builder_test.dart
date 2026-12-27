@@ -459,6 +459,95 @@ void main() {
       expect(blackPrepMoves.every((move) => move.total == 1), isTrue);
     },
   );
+
+  group('filtered last played date', () {
+    const onlineBlitz = PlayerOpeningTreeFilterCriteria(
+      timeControl: TimeControl.blitz,
+      isOnline: true,
+    );
+    PlayerOpeningTreeMove move(Map<String, dynamic> buckets) =>
+        PlayerOpeningTreeMove.fromJson(<String, dynamic>{
+          'u': 'e2e4',
+          'c': 1,
+          'w': 9,
+          'b': 0,
+          'd': 0,
+          't': 9,
+          'lp': '2026-12-20',
+          ...buckets,
+        });
+    final dated = move(<String, dynamic>{
+      'fb': [
+        ['w', 'blitz', 1, 2, 2, 0, 0, '2026-01-15'],
+        ['b', 'blitz', 1, 3, 3, 0, 0, '2026-02-10'],
+        ['w', 'classical', 0, 4, 4, 0, 0, '2026-12-20'],
+        ['w', 'rapid', 1, 0, 0, 0, 0, '2026-11-01'],
+      ],
+    });
+
+    test('is the newest game among the matching buckets', () {
+      final both = dated.toMoveAggregate(filters: onlineBlitz);
+      expect(both.total, 5);
+      expect(both.lastPlayed, DateTime(2026, 2, 10));
+
+      final asWhite = dated.toMoveAggregate(
+        filters: const PlayerOpeningTreeFilterCriteria(
+          color: 'white',
+          timeControl: TimeControl.blitz,
+        ),
+      );
+      expect(asWhite.total, 2);
+      expect(asWhite.lastPlayed, DateTime(2026, 1, 15));
+
+      expect(dated.toMoveAggregate().lastPlayed, DateTime(2026, 12, 20));
+    });
+
+    test('is empty when no game matches', () {
+      for (final timeControl in [TimeControl.bullet, TimeControl.rapid]) {
+        final result = dated.toMoveAggregate(
+          filters: PlayerOpeningTreeFilterCriteria(timeControl: timeControl),
+        );
+        expect(result.total, 0);
+        expect(result.lastPlayed, isNull);
+      }
+    });
+
+    test('falls back to the move date for buckets without dates', () {
+      final old = move(<String, dynamic>{
+        'fb': [
+          ['w', 'blitz', 1, 2, 2, 0, 0],
+        ],
+      });
+      final match = old.toMoveAggregate(filters: onlineBlitz);
+      expect(match.total, 2);
+      expect(match.lastPlayed, DateTime(2026, 12, 20));
+
+      final noMatch = old.toMoveAggregate(
+        filters: const PlayerOpeningTreeFilterCriteria(color: 'black'),
+      );
+      expect(noMatch.lastPlayed, isNull);
+    });
+
+    test('reads dates from the legacy bucket map', () {
+      for (final key in ['lp', 'lastPlayed']) {
+        final legacy = move(<String, dynamic>{
+          'filterBuckets': {
+            'color=white|timeControl=blitz|isOnline=true': {
+              'white': 2,
+              'black': 0,
+              'draws': 0,
+              'total': 2,
+              key: '2026-02-03',
+            },
+          },
+        });
+        expect(
+          legacy.toMoveAggregate(filters: onlineBlitz).lastPlayed,
+          DateTime(2026, 2, 3),
+        );
+      }
+    });
+  });
 }
 
 Map<String, dynamic> _snapshotJson() {

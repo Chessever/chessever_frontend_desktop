@@ -1,6 +1,6 @@
 export type CameraPreset = "studio" | "white" | "black" | "overhead";
 export type LightingPreset = "studio" | "dramatic" | "soft";
-export type StudioTheme = 'classic' | 'halloween' | 'diwali';
+export type StudioTheme = 'classic' | 'halloween' | 'diwali' | 'christmas';
 
 export interface CameraSettings {
   preset: CameraPreset | null;
@@ -23,7 +23,7 @@ export const CAMERA_LABELS: Record<CameraPreset, string> = { studio: "Studio", w
 
 export const CAMERA_CYCLE: readonly CameraPreset[] = ["overhead", "studio", "white", "black"];
 
-export const STUDIO_THEME_LABELS: Record<StudioTheme, string> = { classic: 'Classic', halloween: 'Halloween', diwali: 'Diwali' };
+export const STUDIO_THEME_LABELS: Record<StudioTheme, string> = { classic: 'Classic', halloween: 'Halloween', diwali: 'Diwali', christmas: 'Christmas' };
 export function isStudioTheme(value: unknown): value is StudioTheme {
-  return value === 'classic' || value === 'halloween' || value === 'diwali';
+  return value === 'classic' || value === 'halloween' || value === 'diwali' || value === 'christmas';
 }

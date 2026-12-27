@@ -104,7 +104,7 @@ jobs:
     env:
       MACOS_RELEASE_ARCH: ${{ matrix.arch }}
       # Frozen names: Apple Silicon publishes under the bare `macos` slug,
-      # Intel is additive under `macos-x64`. See AGENTS.md before changing.
+      # Intel is additive under `macos-x64`. See docs/agents/release.md before changing.
       UPDATER_SLUG: ${{ matrix.arch == 'arm64' && 'macos' || 'macos-x64' }}
       NOTIFY_LABEL: ${{ matrix.arch == 'arm64' && 'macOS arm64' || 'macOS intel' }}${{ !inputs.publish && ' (dry run)' || '' }}
       CM_WORKFLOW_NAME: macOS Desktop Release (${{ matrix.arch == 'arm64' && 'Apple Silicon' || 'Intel' }})

@@ -1,18 +1,28 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
 import '../desktop_value_slider.dart';
 
-const studioSurface = Color(0xff202226);
-const studioText = Color(0xffc3c3c7);
-const studioHeading = Color(0xffeee7dc);
-const studioMuted = Color(0xff999da5);
-const studioAccent = Color(0xffe6d4b5);
-const studioRangeAccent = Color(0xffc7b591);
-const studioBorder = Color(0x15ffffff);
+/// Only the controls follow the app theme. The board renderer keeps the
+/// player's chosen lighting, pieces and materials.
+extension StudioColors on ChessColors {
+  Color get studioSurface => isLight ? panel : const Color(0xff202226);
+  Color get studioText => isLight ? secondary : const Color(0xffc3c3c7);
+  Color get studioHeading => isLight ? foreground : const Color(0xffeee7dc);
+  Color get studioMuted => isLight ? hint : const Color(0xff999da5);
+  Color get studioAccent => isLight ? accent : const Color(0xffe6d4b5);
+  Color get studioRangeAccent => isLight ? accent : const Color(0xffc7b591);
+  Color get studioBorder => isLight ? edge : const Color(0x15ffffff);
+  Color get studioOutline => isLight ? muted : const Color(0xff656159);
+  Color get studioPreset => isLight ? background : const Color(0xff17191c);
+  Color get studioTrack => isLight ? inactive : const Color(0xff53565c);
+  Color get studioDisabled => isLight ? divider : const Color(0xff6c6558);
+}
 
 FBaseButtonStyle studioButtonStyle(
-  FButtonStyle style, {
+  FButtonStyle style,
+  ChessColors colors, {
   bool selected = false,
   bool preset = false,
   bool outlined = false,
@@ -23,39 +33,43 @@ FBaseButtonStyle studioButtonStyle(
       WidgetState.hovered | WidgetState.pressed: BoxDecoration(
         color:
             emphasized
-                ? studioHeading
+                ? (colors.isLight ? colors.accentHover : colors.studioHeading)
                 : selected
-                ? const Color(0xff403a30)
-                : const Color(0x0bffffff),
-        border: outlined ? Border.all(color: studioRangeAccent) : null,
+                ? (colors.isLight
+                    ? colors.accent.withValues(alpha: .16)
+                    : const Color(0xff403a30))
+                : (colors.isLight ? colors.hover : const Color(0x0bffffff)),
+        border: outlined ? Border.all(color: colors.studioRangeAccent) : null,
       ),
       WidgetState.any: BoxDecoration(
         color:
             emphasized
-                ? studioAccent
+                ? colors.studioAccent
                 : selected
-                ? const Color(0xff35312a)
+                ? (colors.isLight
+                    ? colors.accent.withValues(alpha: .10)
+                    : const Color(0xff35312a))
                 : preset
-                ? const Color(0xff17191c)
+                ? colors.studioPreset
                 : const Color(0x00000000),
-        border: outlined ? Border.all(color: const Color(0xff656159)) : null,
+        border: outlined ? Border.all(color: colors.studioOutline) : null,
       ),
     }),
     contentStyle:
         (content) => content.copyWith(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           textStyle: FWidgetStateMap({
-            WidgetState.disabled: const TextStyle(
-              color: studioMuted,
+            WidgetState.disabled: TextStyle(
+              color: colors.studioMuted,
               fontSize: 12,
             ),
             WidgetState.any: TextStyle(
               color:
                   emphasized
-                      ? studioSurface
+                      ? colors.studioSurface
                       : selected
-                      ? studioAccent
-                      : studioText,
+                      ? colors.studioAccent
+                      : colors.studioText,
               fontSize: 12,
             ),
           }),
@@ -89,6 +103,7 @@ class Board3DStudioRange extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     final formatted =
         precision == null ? _number(value) : value.toStringAsFixed(precision!);
     return Padding(
@@ -107,8 +122,8 @@ class Board3DStudioRange extends StatelessWidget {
                   onChanged: onChanged!,
                 )
               else
-                Text(formatted, style: const TextStyle(color: studioAccent)),
-              Text(unit, style: const TextStyle(color: studioAccent)),
+                Text(formatted, style: TextStyle(color: colors.studioAccent)),
+              Text(unit, style: TextStyle(color: colors.studioAccent)),
             ],
           ),
           Semantics(
@@ -123,12 +138,13 @@ class Board3DStudioRange extends StatelessWidget {
               trackHitRegionCrossExtent: 24,
               style:
                   (style) => style.copyWith(
-                    activeColor: const FWidgetStateMap({
-                      WidgetState.disabled: Color(0xff6c6558),
-                      WidgetState.any: studioRangeAccent,
+                    activeColor: FWidgetStateMap({
+                      WidgetState.disabled: colors.studioDisabled,
+                      WidgetState.any: colors.studioRangeAccent,
                     }),
-                    inactiveColor: const FWidgetStateMap({
-                      WidgetState.any: Color(0xff53565c),
+                    inactiveColor: FWidgetStateMap({
+                      WidgetState.any:
+                          colors.isLight ? colors.divider : colors.studioTrack,
                     }),
                     crossAxisExtent: 4,
                     thumbSize: 13,
@@ -140,12 +156,12 @@ class Board3DStudioRange extends StatelessWidget {
                     thumbStyle:
                         (thumb) => thumb.copyWith(
                           borderWidth: 1,
-                          borderColor: const FWidgetStateMap({
-                            WidgetState.any: studioRangeAccent,
+                          borderColor: FWidgetStateMap({
+                            WidgetState.any: colors.studioRangeAccent,
                           }),
-                          color: const FWidgetStateMap({
-                            WidgetState.disabled: Color(0xff6c6558),
-                            WidgetState.any: studioRangeAccent,
+                          color: FWidgetStateMap({
+                            WidgetState.disabled: colors.studioDisabled,
+                            WidgetState.any: colors.studioRangeAccent,
                           }),
                         ),
                   ),

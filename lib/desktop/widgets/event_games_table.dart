@@ -15,14 +15,19 @@ import 'package:chessever/utils/match_time_control_segments.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
+
 import 'dart:async';
+
 import '../state/local_board_games.dart';
+
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+
 import '../state/event_player_board_games.dart';
+
 import 'dart:math' as math;
 
 import 'package:chessever/desktop/services/retained_local_pgn.dart';
@@ -31,7 +36,8 @@ import 'package:chessever/utils/awarded_points.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -46,6 +52,15 @@ import 'package:chessever/desktop/services/miniatures_access.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/reports/reports_open.dart'
+    show
+        reportInitialFenForStoryPly,
+        reportOpeningStoryPlies,
+        reportsQuerySingleType;
+import 'package:chessever/desktop/reports/reports_providers.dart'
+    show reportsFeedProvider, sortReportGames;
+import 'package:chessever/desktop/reports/saved_game_report.dart'
+    show hasSavedGameReport;
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/event_rail_games.dart';
@@ -55,16 +70,19 @@ import 'package:chessever/desktop/utils/desktop_smart_game_sections.dart';
 import 'package:chessever/desktop/widgets/adaptive_games_table.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
+import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/live_first_mark.dart';
+import 'package:chessever/desktop/widgets/desktop_underline_tab.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/round_header_card.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
 import 'package:chessever/desktop/widgets/tournament_standings_view.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/database_game_label.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
@@ -88,12 +106,14 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/event_rail_search.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 const Duration _kSidebarLiveActivityWindow = Duration(minutes: 120);
 
@@ -538,7 +558,11 @@ eventRailMatchPlaySegmentsForTesting(
     for (final group in groups)
       for (final segment in group.displaySegments)
         () {
-          final shown = _segmentGamesForDisplay(segment, liveFirst: liveFirst);
+          final shown = _segmentGamesForDisplay(
+            segment,
+            liveFirst: liveFirst,
+            eventRound: true,
+          );
           final anchors = segment.matchPlayAnchors;
           return (
             title: segment.title,
@@ -666,7 +690,15 @@ class EventGamesTable extends ConsumerStatefulWidget {
 class _EventGamesTableState extends ConsumerState<EventGamesTable>
     with WidgetsBindingObserver {
   static const double _databaseScrollPrefetchExtent = 360;
-  static const double _databaseGameRowExtent = 38;
+  static const double _databaseGameRowHeight = 44;
+
+  /// Above and below each row, so two games read apart and a game's two
+  /// players read together.
+  static const double _databaseGameRowGap = 3;
+
+  /// The step from one row to the next.
+  static const double _databaseGameRowExtent =
+      _databaseGameRowHeight + _databaseGameRowGap * 2;
   static const int _continuationInitialContextRadius = 30;
   static const int _continuationVisiblePageSize =
       _continuationInitialContextRadius * 2 + 1;
@@ -758,6 +790,11 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   LiveRoundBoardFollowState? _liveRoundBoardFollow;
   String? _liveRoundBoardFollowTabId;
 
+  /// Whether the reader watched the open game live to its end, which both
+  /// follow rules require; scoped to [_watchedGameTabId].
+  WatchedGame? _watchedGame;
+  String? _watchedGameTabId;
+
   /// A published pairing can precede play by days. Track rounds with a live
   /// board separately from the catalog and the current render window.
   String? _knownLiveRoundsScope;
@@ -767,17 +804,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// Ordered-row count behind the current window, so growth stops at the end
   /// of what is loaded instead of climbing forever.
   int _eventRailWindowTotal = 0;
-
-  /// The streamed/non-streamed identity of the rail's list in the last build,
-  /// plus the offset the user held when it changed.
-  ///
-  /// That identity is part of the [ListView]'s key, so changing it rebuilds the
-  /// list from scratch and a fresh [ScrollPosition] starts at zero — a
-  /// controller only restores a previous offset through `PageStorage`, which
-  /// needs a `PageStorageKey` this list deliberately does not have.
-  bool? _railStreamedListIdentity;
-  double? _railOffsetAcrossIdentityFlip;
-  int _railOffsetRestoreGeneration = 0;
 
   /// Rail entries by content id, reused across rebuilds while their signature
   /// still matches (see [_buildRoundGroupsList] and [_RailChunkSignature]).
@@ -816,6 +842,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final allowsStreaming = _lifecycleAllowsStreaming(state);
     if (_appLifecycleAllowsStreaming == allowsStreaming || !mounted) return;
+    // A hidden window or browser tab draws no frames, so build cannot see it.
+    if (!allowsStreaming) _watchedGame = watchedGameAfterHiding(_watchedGame);
     setState(() => _appLifecycleAllowsStreaming = allowsStreaming);
   }
 
@@ -955,6 +983,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final provider = eventRailGamesProvider(
       EventRailGamesProviderKey(ownerId: activeTabId, eventKey: eventKey),
     );
+    // After an error the safety refresh tries again, not every scroll.
+    if (!force && ref.read(provider).valueOrNull?.loadMoreError != null) return;
     await ref.read(provider.notifier).loadMore();
   }
 
@@ -1006,11 +1036,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// Rows the rail is willing to build right now — a prefix of the ordered
   /// games that grows as the user scrolls, never a page the user has to click
   /// through. Every round above the limit is still reachable by scrolling, and
-  /// the window always stretches far enough to contain the selected game.
+  /// the window always stretches far enough to contain the selected game and
+  /// every open round to its last board: the closed rounds above it count too,
+  /// and a wheel at the end of the list moves nothing that would ask for more.
+  /// The list itself builds and subscribes only the rows in view.
   _EventRailWindow _eventRailWindowFor({
     required String scope,
     required List<TournamentGameSummary> games,
     required String? selectedGameId,
+    required List<_EventRoundGroup> groups,
+    required Set<String> openRoundIds,
   }) {
     final normalizedSelectedId = selectedGameId?.trim();
     if (_eventRailPageScope != scope) {
@@ -1032,6 +1067,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ((selectedIndex + 1) / _eventRailRenderPageSize).ceil() *
             _eventRailRenderPageSize;
       }
+    }
+    var above = 0;
+    for (final group in groups) {
+      final count = group.games.length;
+      if (count > 0 && openRoundIds.contains(group.id)) {
+        final needed = above + count;
+        if (needed > _eventRailVisibleLimit) {
+          _eventRailVisibleLimit =
+              (needed / _eventRailRenderPageSize).ceil() *
+              _eventRailRenderPageSize;
+        }
+      }
+      above += count;
     }
 
     final limit =
@@ -1059,30 +1107,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         _eventRailVisibleLimit + _eventRailRenderPageSize,
         math.max(_eventRailRenderPageSize, _eventRailWindowTotal),
       );
-    });
-  }
-
-  /// Opening a Combined header is explicit demand for that round's first
-  /// page, even when its rows sit beyond the retained prefix. Never require a
-  /// scroll gesture before a collapsed, already-known round can be opened.
-  void _revealCombinedRound(
-    String roundKey,
-    List<TournamentGameSummary> games,
-  ) {
-    if (!hasCombinedTournamentSources(games.map((game) => game.tourId))) return;
-    final keyFor = _roundKeyResolverFor(games, combinedSources: true);
-    final start = games.indexWhere((game) => keyFor(game) == roundKey);
-    if (start < 0) return;
-    var end = start;
-    while (end < games.length &&
-        end < start + _eventRailRenderPageSize &&
-        keyFor(games[end]) == roundKey) {
-      end++;
-    }
-    if (end <= _eventRailVisibleLimit) return;
-    setState(() {
-      _eventRailVisibleLimit =
-          (end / _eventRailRenderPageSize).ceil() * _eventRailRenderPageSize;
     });
   }
 
@@ -1485,6 +1509,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           final segmentGames = _segmentGamesForDisplay(
             segment,
             liveFirst: liveFirst,
+            eventRound: isEventRail,
           );
           for (final game in segmentGames) {
             if (game.id == selectedGameId) return offset;
@@ -1822,8 +1847,14 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         selectedGameId: selectedGameId,
         visibleLimit: visibleLimit,
       );
+      final hasHiddenTrailingGames =
+          _hasHiddenTrailingContinuationProviderGames(
+            providerGames: providerGames,
+            selectedGameId: selectedGameId,
+            visibleLimit: visibleLimit,
+          );
 
-      if (hasHiddenLoadedGames) {
+      if (hasHiddenTrailingGames) {
         setState(() {
           _continuationVisibleLimits[loadKey] =
               visibleLimit + _continuationVisiblePageSize;
@@ -1834,8 +1865,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         return;
       }
 
-      if (!_canLoadMoreContinuation(continuation)) {
+      if (!_canLoadMoreContinuation(
+        ref.read,
+        continuation,
+        allowErrorRetry: force,
+      )) {
         setState(() {
+          if (hasHiddenLoadedGames) {
+            _continuationVisibleLimits[loadKey] =
+                visibleLimit + _continuationVisiblePageSize;
+          }
           if (_loadingContinuationKey == loadKey) {
             _loadingContinuationKey = null;
           }
@@ -1843,7 +1882,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         return;
       }
 
-      await _loadMoreContinuation(continuation);
+      await _loadMoreContinuation(ref, continuation, allowErrorRetry: force);
       if (!mounted) return;
       setState(() {
         _continuationVisibleLimits[loadKey] =
@@ -1925,7 +1964,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           error: state.error,
         );
       case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.watch(countrymenCombinedGamesProvider);
+        final state = ref.watch(
+          countrymenGamesFor(continuation.argument as String?),
+        );
         return snapshot(
           providerGames: _summariesFromGameModels(state.filteredGames),
           isLoading: state.isLoading,
@@ -1969,6 +2010,16 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   ? 'Could not load this page. Retry or reopen the database.'
                   : null,
         );
+      case BoardTabGamesContinuationKind.reports:
+        final key = continuation.argument;
+        if (key is! ReportsQuery) return null;
+        final state = ref.watch(reportsFeedProvider(key));
+        return snapshot(
+          providerGames: _summariesFromGameModels(sortReportGames(state.items)),
+          isLoading: state.isLoading,
+          providerHasMore: state.hasMore,
+          error: state.error,
+        );
     }
   }
 
@@ -1991,36 +2042,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
-  bool _canLoadMoreContinuation(BoardTabGamesContinuation continuation) {
-    switch (continuation.kind) {
-      case BoardTabGamesContinuationKind.localPgn:
-        return false;
-      case BoardTabGamesContinuationKind.smartGames:
-        final argument = continuation.argument;
-        if (argument is! PremiumGamesType) return false;
-        final async = ref.read(premiumGamesProvider(argument));
-        final state = async.valueOrNull;
-        return state != null &&
-            state.hasMore &&
-            !state.isLoadingMore &&
-            !async.isLoading;
-      case BoardTabGamesContinuationKind.favorites:
-        final state = ref.read(favoritesCombinedGamesProvider);
-        return state.hasMore && !state.isLoading;
-      case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.read(countrymenCombinedGamesProvider);
-        return state.hasMore && !state.isLoading;
-      case BoardTabGamesContinuationKind.playerProfile:
-        final argument = continuation.argument;
-        if (argument is! PlayerProfileKey) return false;
-        final state = ref.read(playerProfileGamesKeyProvider(argument));
-        return state.hasMorePages && !state.isLoading && !state.isLoadingMore;
-      case BoardTabGamesContinuationKind.twicDatabase:
-        final state = ref.read(gamebaseDatabaseGamesPaginatedProvider);
-        return state.hasMore && !state.isLoading;
-    }
-  }
-
   int _continuationVisibleLimit(
     String continuationKey, {
     required int fallbackCount,
@@ -2028,45 +2049,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final initial = math.max(fallbackCount, _continuationVisiblePageSize);
     final current = _continuationVisibleLimits[continuationKey];
     return current == null || current < initial ? initial : current;
-  }
-
-  Future<void> _loadMoreContinuation(
-    BoardTabGamesContinuation continuation,
-  ) async {
-    switch (continuation.kind) {
-      case BoardTabGamesContinuationKind.localPgn:
-        return;
-      case BoardTabGamesContinuationKind.smartGames:
-        final argument = continuation.argument;
-        if (argument is! PremiumGamesType) return;
-        await ref.read(premiumGamesProvider(argument).notifier).loadMore();
-      case BoardTabGamesContinuationKind.favorites:
-        final state = ref.read(favoritesCombinedGamesProvider);
-        final notifier = ref.read(favoritesCombinedGamesProvider.notifier);
-        if (state.isSearching) {
-          await notifier.loadMoreSearchResults();
-        } else {
-          await notifier.loadMoreGames();
-        }
-      case BoardTabGamesContinuationKind.countrymen:
-        final state = ref.read(countrymenCombinedGamesProvider);
-        final notifier = ref.read(countrymenCombinedGamesProvider.notifier);
-        if (state.isSearching) {
-          await notifier.loadMoreSearchResults();
-        } else {
-          await notifier.loadMoreGames();
-        }
-      case BoardTabGamesContinuationKind.playerProfile:
-        final argument = continuation.argument;
-        if (argument is! PlayerProfileKey) return;
-        await ref
-            .read(playerProfileGamesKeyProvider(argument).notifier)
-            .loadMore();
-      case BoardTabGamesContinuationKind.twicDatabase:
-        await ref
-            .read(gamebaseDatabaseGamesPaginatedProvider.notifier)
-            .loadNextPage();
-    }
   }
 
   /// Match-play focus-follow: when the board's game is finished and the next
@@ -2090,11 +2072,57 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
+  /// Records this look at the open game and answers whether the reader watched
+  /// it live to its end.
+  bool _sawFocusedGameEnd({
+    required String activeTabId,
+    required String? focusedGameId,
+    required bool watching,
+    required List<TournamentGameSummary> eventGames,
+    required BoardTabGameArgs? activeArgs,
+  }) {
+    if (_watchedGameTabId != activeTabId) {
+      _watchedGameTabId = activeTabId;
+      _watchedGame = null;
+    }
+    if (!watching) {
+      _watchedGame = watchedGameAfterHiding(_watchedGame);
+      return false;
+    }
+    final focusId = focusedGameId?.trim() ?? '';
+    final row = eventGames.where((game) => game.id == focusId).firstOrNull;
+    final current =
+        row == null
+            ? null
+            : _eventSummaryWithCurrentLiveUpdate(
+              ref,
+              row,
+              _railLatestLiveBatchKeys[row.id],
+            );
+    final source =
+        activeArgs?.gameId == focusId ? activeArgs?.sourceGame : null;
+    final rowMove = current?.lastMoveTime;
+    final sourceMove = source?.lastMoveTime;
+    _watchedGame = observeWatchedGame(
+      previous: _watchedGame,
+      gameId: focusId,
+      isFinished:
+          (current?.status.isFinished ?? false) ||
+          (source?.gameStatus.isFinished ?? false),
+      lastMoveTime:
+          rowMove == null || (sourceMove?.isAfter(rowMove) ?? false)
+              ? sourceMove
+              : rowMove,
+    );
+    return _watchedGame?.sawEnd ?? false;
+  }
+
   bool _followMatchPlayFocus({
     required List<_EventRoundGroup> groups,
     required String activeTabId,
     required String? focusedGameId,
     required bool watching,
+    required bool sawFocusedGameEnd,
     required List<TournamentGameSummary> eventGames,
     required String tournamentTitle,
     required BoardTabGameArgs? activeArgs,
@@ -2124,6 +2152,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       previous: _matchPlayFollow,
       focusedGameId: focusId,
       matchGames: chronology,
+      sawFocusedGameEnd: sawFocusedGameEnd,
       isUserAnalysing:
           () => boardTabHasUnsavedAnalysis(tabId: activeTabId, read: ref.read),
     );
@@ -2171,6 +2200,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required String expandedRoundScope,
     required String? focusedGameId,
     required bool watching,
+    required DateTime now,
+    required bool sawFocusedGameEnd,
     required List<TournamentGameSummary> eventGames,
     required String tournamentTitle,
     required BoardTabGameArgs? activeArgs,
@@ -2208,20 +2239,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                             activeSourceStatus.isFinished
                         ? activeSourceStatus
                         : current.status;
-                final isFinished = effectiveStatus.isFinished;
-                final isLive = effectiveStatus.isOngoing && !isFinished;
-                final isStarted =
-                    isLive ||
-                    isFinished ||
-                    current.hasStarted ||
-                    pgnHasMoves(current.pgn);
-                return LiveRoundBoardGameFacts(
+                return LiveRoundBoardGameFacts.fromStatus(
                   id: current.id,
                   boardNumber: current.boardNumber,
                   displayIndex: index + 1,
-                  isStarted: isStarted,
-                  isLive: isLive,
-                  isFinished: isFinished,
+                  status: effectiveStatus,
+                  // The streamed copy of a row drops `hasStarted`.
+                  hasMoves:
+                      raw.hasStarted ||
+                      current.hasStarted ||
+                      _hasPlayedPosition(raw) ||
+                      _hasPlayedPosition(current),
+                  roundHasStarted:
+                      group.startsAt != null && !group.startsAt!.isAfter(now),
                 );
               }(),
           ],
@@ -2231,6 +2261,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       previous: _liveRoundBoardFollow,
       focusedGameId: focusId,
       rounds: roundFacts,
+      sawFocusedGameEnd: sawFocusedGameEnd,
       isUserAnalysing:
           () => boardTabHasUnsavedAnalysis(tabId: activeTabId, read: ref.read),
     );
@@ -2704,6 +2735,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}';
     final gamesTab = isEventRail && eventView == _BoardEventRailView.games;
     final searchingGames = gamesTab && !_search.isEmpty;
+    final sawFocusedGameEnd = _sawFocusedGameEnd(
+      activeTabId: activeTabId,
+      focusedGameId: activeSelectedGameId,
+      watching: isForegroundTab,
+      eventGames: allOrderedGames,
+      activeArgs: effectiveArgs,
+    );
     var matchPlayFollowed = false;
     if (knockoutEvent) {
       matchPlayFollowed = _followMatchPlayFocus(
@@ -2711,6 +2749,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         activeTabId: activeTabId,
         focusedGameId: activeSelectedGameId,
         watching: isForegroundTab,
+        sawFocusedGameEnd: sawFocusedGameEnd,
         eventGames: allOrderedGames,
         tournamentTitle: resolved.title,
         activeArgs: effectiveArgs,
@@ -2728,6 +2767,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         expandedRoundScope: expandedRoundScope,
         focusedGameId: activeSelectedGameId,
         watching: isForegroundTab,
+        now: referenceNow,
+        sawFocusedGameEnd: sawFocusedGameEnd,
         eventGames: allOrderedGames,
         tournamentTitle: resolved.title,
         activeArgs: effectiveArgs,
@@ -2747,6 +2788,37 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                 )
                 .toList(growable: false)
             : allOrderedGames;
+    // Use the complete loaded round for its indicator. An event page or a
+    // player search can contain only the finished boards of a live round.
+    final liveRoundIds = <String>{
+      if (isEventRail)
+        for (final group in allRoundGroups)
+          if (group.status == RoundStatus.live) group.id,
+    };
+    final storedExpandedRoundIds =
+        isEventRail
+            ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
+            : null;
+    // Without a choice of the reader the selected game's round is open, or
+    // else the live one.
+    Set<String> expandedRoundIdsOf(
+      List<_EventRoundGroup> groups,
+    ) => _resolveExpandedEventRoundIds(
+      stored: storedExpandedRoundIds,
+      initialRoundId:
+          groups
+              .where(
+                (group) =>
+                    group.games.any((game) => game.id == activeSelectedGameId),
+              )
+              .firstOrNull
+              ?.id ??
+          groups
+              .where((g) => g.games.isNotEmpty && liveRoundIds.contains(g.id))
+              .firstOrNull
+              ?.id,
+      orderedRoundIds: <String>[for (final group in groups) group.id],
+    );
     final eventPage =
         resolved.kind == _GameListKind.event
             ? _eventRailWindowFor(
@@ -2754,6 +2826,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   '$activeTabId:${eventRailProviderKey?.eventKey.tourId.trim() ?? eventTourId ?? resolved.title}',
               games: pageGames,
               selectedGameId: searchingGames ? null : activeSelectedGameId,
+              // A search draws its matches from every round.
+              groups: searchingGames ? const [] : allRoundGroups,
+              openRoundIds: expandedRoundIdsOf(allRoundGroups),
             )
             : null;
     // A Board rail is intentionally page-bounded. Grouping every row and
@@ -2838,42 +2913,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         defaultExpandedByMatchupId: defaultExpandedByMatchupId,
       );
     }
-    final storedExpandedRoundIds =
-        isEventRail
-            ? ref.watch(_eventRailExpandedRoundsProvider(expandedRoundScope))
-            : null;
-    // Use the complete loaded round for its indicator. An event page or a
-    // player search can contain only the finished boards of a live round.
-    final liveRoundIds = <String>{
-      if (isEventRail)
-        for (final group in allRoundGroups)
-          if (group.status == RoundStatus.live) group.id,
-    };
     final expandedRoundIds =
-        isEventRail
-            ? _resolveExpandedEventRoundIds(
-              stored: storedExpandedRoundIds,
-              initialRoundId:
-                  roundGroups
-                      .where(
-                        (group) => group.games.any(
-                          (game) => game.id == activeSelectedGameId,
-                        ),
-                      )
-                      .firstOrNull
-                      ?.id ??
-                  roundGroups
-                      .where(
-                        (g) =>
-                            g.games.isNotEmpty && liveRoundIds.contains(g.id),
-                      )
-                      .firstOrNull
-                      ?.id,
-              orderedRoundIds: <String>[
-                for (final group in roundGroups) group.id,
-              ],
-            )
-            : const <String>{};
+        isEventRail ? expandedRoundIdsOf(roundGroups) : const <String>{};
     if (isEventRail && !searchingGames && isForegroundTab) {
       _autoExpandLiveRounds(
         scope: expandedRoundScope,
@@ -2905,6 +2946,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                         (segment) => _segmentGamesForDisplay(
                           segment,
                           liveFirst: liveFirst,
+                          eventRound: isEventRail,
                         ),
                       ),
                 )
@@ -2912,20 +2954,20 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final selectedGameId = resolved.selectedGameId;
     final activeSelectionId = _highlightedGameId ?? selectedGameId;
     _pruneRowKeys(orderedGames);
-    final liveBatchKeys =
+    // The rows keep their keys while the tab is hidden and stop watching them
+    // through [_RailLiveScope]; everything else reads live rows only on screen.
+    final railBatchKeyByGameId = <String, LiveGamesBatchKey>{
+      for (final batchKey in _eventRailLiveBatchKeys(
+        activeTabId: activeTabId,
+        games: orderedGames,
+        kind: resolved.kind,
+      ))
+        for (final gameId in batchKey.gameIds) gameId: batchKey,
+    };
+    final liveBatchKeyByGameId =
         shouldStreamVisibleRail
-            ? _eventRailLiveBatchKeys(
-              activeTabId: activeTabId,
-              games: orderedGames,
-              kind: resolved.kind,
-            )
-            : const <LiveGamesBatchKey>[];
-    final liveBatchKeyByGameId = <String, LiveGamesBatchKey>{};
-    for (final batchKey in liveBatchKeys) {
-      for (final gameId in batchKey.gameIds) {
-        liveBatchKeyByGameId[gameId] = batchKey;
-      }
-    }
+            ? railBatchKeyByGameId
+            : const <String, LiveGamesBatchKey>{};
 
     final scrollSelectionKey = [
       resolved.kind.index,
@@ -3077,7 +3119,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) => _railFocusNode.requestFocus(),
         child: Container(
-          decoration: const BoxDecoration(color: kBlack2Color),
+          decoration: BoxDecoration(color: context.chessColors.panel),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -3090,8 +3132,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                       pendingOpenLabel,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kPrimaryColor,
+                      style: TextStyle(
+                        color: context.chessColors.accent,
                         fontSize: 12,
                       ),
                     ),
@@ -3108,10 +3150,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                     if (isEventRail)
                       Container(
                         height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: const BoxDecoration(
+                        // The first label stands over the rows' flags.
+                        padding: const EdgeInsets.only(left: 11, right: 12),
+                        decoration: BoxDecoration(
                           border: Border(
-                            bottom: BorderSide(color: kDividerColor),
+                            bottom: BorderSide(
+                              color: context.chessColors.divider,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -3153,8 +3198,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                     : _railHeading(resolved.kind),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
                                   height: 1.15,
@@ -3166,8 +3211,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                             const SizedBox(width: 8),
                             Text(
                               countText,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: [FontFeature.tabularFigures()],
@@ -3221,8 +3266,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           child: DesktopSearchField(
                             key: const ValueKey('event-rail-search'),
                             controller: _searchController,
-                            fillColor: kBackgroundColor,
-                            hintColor: kWhiteColor.withValues(alpha: 0.60),
+                            fillColor: context.chessColors.background,
+                            hintColor: context.chessColors.subduedText(
+                              darkAlpha: 0.60,
+                            ),
                             focusNode: _searchFocus,
                             hintText: 'Search players or teams…',
                             onChanged: _updateSearch,
@@ -3354,7 +3401,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           expansionKeys: expansionKeys,
                           expandedByGroup: expandedByGroup,
                           selectedGameId: selectedGameId,
-                          liveBatchKeyByGameId: liveBatchKeyByGameId,
+                          railBatchKeyByGameId: railBatchKeyByGameId,
+                          streaming: shouldStreamVisibleRail,
                           eventGames:
                               resolved.kind == _GameListKind.event
                                   ? allOrderedGames
@@ -3376,23 +3424,22 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           hasEventRailPagination:
                               resolved.kind == _GameListKind.event &&
                               eventRailSnapshot != null,
-                          loadingRoundIds:
-                              eventRailValue?.loadingRoundIds ??
-                              const <String>{},
-                          failedRoundIds:
-                              eventRailValue?.failedRoundIds ??
-                              const <String>{},
-                          onLoadRoundGames:
+                          roundLoad:
+                              (roundIds) =>
+                                  eventRailValue?.roundLoad(roundIds) ??
+                                  // Without a rail of its own nothing more
+                                  // is on the way.
+                                  (eventRailAsync == null
+                                      ? EventRailRoundLoad.empty
+                                      : EventRailRoundLoad.unasked),
+                          onScreen: isForegroundTab,
+                          rail:
                               eventRailProviderKey != null &&
                                       _eventRailWasActivated
-                                  ? (roundIds) => unawaited(
-                                    ref
-                                        .read(
-                                          eventRailGamesProvider(
-                                            eventRailProviderKey,
-                                          ).notifier,
-                                        )
-                                        .loadRoundGames(roundIds),
+                                  ? ref.read(
+                                    eventRailGamesProvider(
+                                      eventRailProviderKey,
+                                    ).notifier,
                                   )
                                   : null,
                           isLoadingMoreContinuation: isLoadingMoreContinuation,
@@ -3540,7 +3587,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                                   _localScrollBoundary == 1) ||
                                               (label == 'Previous' &&
                                                   _localScrollBoundary == -1))
-                                      ? kPrimaryColor
+                                      ? context.chessColors.accent
                                       : null,
                             ),
                           ),
@@ -3551,8 +3598,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
         );
     return Container(
       key: const ValueKey('local-page-footer'),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         children: [
@@ -3600,42 +3647,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     );
   }
 
-  /// Keeps the user's scroll position when the rail's list identity changes.
-  ///
-  /// [streamedListIdentity] is the boolean in the rail [ListView]'s key. When
-  /// streaming pauses or resumes (window minimised/restored, Board tab hidden
-  /// or foregrounded, lifecycle change) the list is rebuilt under a new key,
-  /// its `ScrollPosition` is recreated at offset zero, and a user who was
-  /// reading board 300 of a long round is thrown back to the top. Capture the
-  /// offset while the outgoing list is still attached and restore it once the
-  /// replacement viewport exists — but only when the new list really did reset,
-  /// so a deliberate scroll or an already-preserved position is left alone.
-  void _preserveRailScrollAcrossIdentityFlip(bool streamedListIdentity) {
-    final previous = _railStreamedListIdentity;
-    _railStreamedListIdentity = streamedListIdentity;
-    if (previous == null || previous == streamedListIdentity) return;
-    if (!mounted || !_scrollController.hasClients) return;
-    final offset = _scrollController.offset;
-    if (offset <= 0.5) return;
-
-    final generation = ++_railOffsetRestoreGeneration;
-    _railOffsetAcrossIdentityFlip = offset;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || generation != _railOffsetRestoreGeneration) return;
-      final target = _railOffsetAcrossIdentityFlip;
-      _railOffsetAcrossIdentityFlip = null;
-      if (target == null || !_scrollController.hasClients) return;
-      final position = _scrollController.position;
-      if (position.pixels > 0.5) return;
-      final clamped =
-          target
-              .clamp(position.minScrollExtent, position.maxScrollExtent)
-              .toDouble();
-      if (clamped <= 0.5) return;
-      _scrollController.jumpTo(clamped);
-    });
-  }
-
   /// Lazily renders the round-grouped rail (event/favorites kinds).
   ///
   /// Uses [ListView.builder] so a tournament round with an arbitrary number
@@ -3650,7 +3661,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required Map<String, _EventRoundExpansionKey> expansionKeys,
     required Map<String, bool> expandedByGroup,
     required String? selectedGameId,
-    required Map<String, LiveGamesBatchKey> liveBatchKeyByGameId,
+    required Map<String, LiveGamesBatchKey> railBatchKeyByGameId,
+    required bool streaming,
     required List<TournamentGameSummary> eventGames,
     required List<TournamentGameSummary> orderedGames,
     required _ResolvedEventGames resolved,
@@ -3666,9 +3678,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required Map<String, bool> defaultExpandedByMatchupId,
     required _EventRailWindow? eventWindow,
     required bool hasEventRailPagination,
-    required Set<String> loadingRoundIds,
-    required Set<String> failedRoundIds,
-    required void Function(List<String> roundIds)? onLoadRoundGames,
+    required EventRailRoundLoad Function(List<String> roundIds) roundLoad,
+    required bool onScreen,
+    required EventRailGamesNotifier? rail,
     required bool isLoadingMoreContinuation,
     required bool continuationHasMore,
     required String? continuationLoadError,
@@ -3721,11 +3733,21 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // on the values it closed over. Same reason the web rail keeps
     // `onSelectRef.current = onSelect` (RoundGamesList.tsx:403).
     _railLatestOrderedGames = orderedGames;
+    if (isEventRail && onScreen && !searching && rail != null) {
+      final openRoundIds = {
+        for (final group in roundGroups)
+          if (expandedByGroup[group.id] == true) ...group.catalogRoundIds,
+      };
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) rail.setOpenRounds(openRoundIds);
+      });
+    }
     _railLatestScopeGames = eventGames;
     _railLatestArgs = effectiveArgs;
     _railLatestKind = resolved.kind;
     _railLatestTitle = resolved.title;
-    _railLatestLiveBatchKeys = liveBatchKeyByGameId;
+    _railLatestLiveBatchKeys =
+        streaming ? railBatchKeyByGameId : const <String, LiveGamesBatchKey>{};
     const rowChunkSize = 24;
     final allMatchupIds = <String>[
       for (final group in roundGroups)
@@ -3789,11 +3811,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           } else {
                             nextExpandedRoundIds.add(group.id);
                             _userCollapsedRoundIds.remove(group.id);
-                            _revealCombinedRound(group.id, eventGames);
-                            if (group.games.isEmpty &&
-                                group.catalogRoundIds.isNotEmpty) {
-                              onLoadRoundGames?.call(group.catalogRoundIds);
-                            }
                           }
                           ref
                               .read(
@@ -3817,21 +3834,25 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             ),
       );
       if (expanded) {
-        if (isEventRail && group.games.isEmpty) {
-          final roundIds = group.catalogRoundIds;
-          final isLoadingRound = roundIds.any(loadingRoundIds.contains);
-          final hasRoundError =
-              !isLoadingRound && roundIds.any(failedRoundIds.contains);
+        final roundIds = group.catalogRoundIds;
+        final load =
+            isEventRail && group.games.isEmpty
+                ? roundLoad(roundIds)
+                : EventRailRoundLoad.loaded;
+        if (load != EventRailRoundLoad.loaded) {
           entry(
             id: 'rail-empty-${group.id}',
             build:
                 () => _EmptyEventRoundStatusRow(
-                  loading: isLoadingRound,
-                  failed: hasRoundError,
+                  // Nothing is called empty before the server has said so.
+                  loading:
+                      load == EventRailRoundLoad.loading ||
+                      load == EventRailRoundLoad.unasked,
+                  failed: load == EventRailRoundLoad.failed,
                   upcoming: group.status == RoundStatus.upcoming,
                   onRefresh:
-                      roundIds.isNotEmpty && onLoadRoundGames != null
-                          ? () => onLoadRoundGames(roundIds)
+                      roundIds.isNotEmpty && rail != null
+                          ? () => unawaited(rail.rereadRounds(roundIds))
                           : null,
                 ),
           );
@@ -3876,6 +3897,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           final segmentGames = _segmentGamesForDisplay(
             segment,
             liveFirst: liveFirst,
+            eventRound: isEventRail,
           );
           final runs = _railTimeControlRuns(
             segmentGames,
@@ -3911,7 +3933,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   kind: resolved.kind,
                   start: start,
                   games: chunk,
-                  streaming: liveBatchKeyByGameId.isNotEmpty,
                   showBoardColumn: showBoardColumn,
                   selectedGameId: selectedGameId,
                   highlightedGameId: _highlightedGameId,
@@ -3940,7 +3961,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                 )
                                 ? selectedRowKey
                                 : null,
-                        liveBatchKeyByGameId: liveBatchKeyByGameId,
+                        liveBatchKeyByGameId: railBatchKeyByGameId,
                         showBoardColumn: showBoardColumn,
                         onHighlightGame: _highlightGame,
                         onRangeHighlightGame:
@@ -4020,17 +4041,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // Entries whose round is no longer rendered drop out of the cache.
     _railEntryCache.removeWhere((id, _) => !entryIds.contains(id));
 
-    // A lazy list can retain offscreen children across parent rebuilds. Give
-    // the streamed and non-streamed trees distinct identities so hiding the
-    // Board tab disposes every cached status-cell subscription, including
-    // rows outside the current viewport. Rebuilding the list under a new key
-    // also builds a fresh [ScrollPosition], and a controller's remembered
-    // offset is only restored from `PageStorage` (which needs a
-    // `PageStorageKey` this list does not have), so the user's position is
-    // carried across the identity change explicitly.
-    final streamedListIdentity = liveBatchKeyByGameId.isNotEmpty;
-    _preserveRailScrollAcrossIdentityFlip(streamedListIdentity);
-
+    // Hiding the Board tab keeps the list, its rows and its scroll position.
+    // [_RailLiveScope] reaches every mounted row, those kept outside the
+    // viewport too, and ends its live subscription.
     return Scrollbar(
       controller: _scrollController,
       // The rail is taller than its viewport on any real event (Round 1 and
@@ -4051,17 +4064,19 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             }
             return false;
           },
-          child: ListView.builder(
-            key: ValueKey<bool>(streamedListIdentity),
-            controller: _scrollController,
-            physics: const DesktopScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              // An entry hands back the SAME widget instance while its content
-              // is unchanged, and the delegate's element keeps it.
-              return entries[index].widget;
-            },
+          child: _RailLiveScope(
+            streaming: streaming,
+            child: ListView.builder(
+              controller: _scrollController,
+              physics: const DesktopScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                // An entry hands back the SAME widget instance while its
+                // content is unchanged, and the delegate's element keeps it.
+                return entries[index].widget;
+              },
+            ),
           ),
         ),
       ),
@@ -4528,8 +4543,98 @@ Future<void> _navigateActiveEventGameNow(
         delta: delta,
       );
     }
+  } else if (delta > 0 && nextIdx == currentIdx && activeArgs != null) {
+    final boundaryContinuation = _continuationForKind(
+      activeArgs,
+      resolved.kind,
+    );
+    if (boundaryContinuation != null &&
+        boundaryContinuation.kind != BoardTabGamesContinuationKind.localPgn) {
+      for (
+        var attempt = 0;
+        attempt < _kMaxContinuationBoundaryPages && nextIdx == currentIdx;
+        attempt++
+      ) {
+        if (boundaryContinuation.kind ==
+                BoardTabGamesContinuationKind.reports &&
+            boundaryContinuation.argument is ReportsQuery) {
+          final key = boundaryContinuation.argument! as ReportsQuery;
+          if (ref.read(reportsFeedProvider(key)).isLoading) {
+            await ref.read(reportsFeedProvider(key).notifier).waitForInFlight();
+            if (!context.mounted || isCurrentOwner?.call() == false) return;
+            activeArgs = _readNavigationBoardArgs(ref, activeTabId);
+            rail = _resolveGameRail(activeArgs, null);
+            final refreshed = rail.resolve(
+              _normalizeRailTab(
+                ref.read(_gameRailTabProvider(activeTabId)),
+                rail,
+              ),
+            );
+            if (refreshed == null || refreshed.games.isEmpty) return;
+            resolved = refreshed;
+            navigation = _navigationOrdering(
+              resolved,
+              activeArgs,
+              roundCatalog: navigationRoundCatalog,
+              knockoutEvent: _eventRailMatchPlayKnockoutFor(
+                ref,
+                activeArgs,
+                resolved.games,
+              ),
+            );
+            orderedGames =
+                liveOnly
+                    ? navigation.orderedGames
+                        .where((game) => game.status == GameStatus.ongoing)
+                        .toList(growable: false)
+                    : navigation.orderedGames;
+            groupsForOrdering = navigation.groups;
+            currentIdx = _navigationSelectedIndex(resolved, orderedGames);
+            nextIdx = _navigationNextIndex(
+              currentIndex: currentIdx,
+              gameCount: orderedGames.length,
+              delta: delta,
+            );
+            if (nextIdx != currentIdx) break;
+          }
+        }
+        if (!_canLoadMoreContinuation(ref.read, boundaryContinuation)) break;
+        await _loadMoreContinuation(ref, boundaryContinuation);
+        if (!context.mounted || isCurrentOwner?.call() == false) return;
+        activeArgs = _readNavigationBoardArgs(ref, activeTabId);
+        rail = _resolveGameRail(activeArgs, null);
+        final refreshed = rail.resolve(
+          _normalizeRailTab(ref.read(_gameRailTabProvider(activeTabId)), rail),
+        );
+        if (refreshed == null || refreshed.games.isEmpty) return;
+        resolved = refreshed;
+        navigation = _navigationOrdering(
+          resolved,
+          activeArgs,
+          roundCatalog: navigationRoundCatalog,
+          knockoutEvent: _eventRailMatchPlayKnockoutFor(
+            ref,
+            activeArgs,
+            resolved.games,
+          ),
+        );
+        orderedGames =
+            liveOnly
+                ? navigation.orderedGames
+                    .where((game) => game.status == GameStatus.ongoing)
+                    .toList(growable: false)
+                : navigation.orderedGames;
+        groupsForOrdering = navigation.groups;
+        currentIdx = _navigationSelectedIndex(resolved, orderedGames);
+        nextIdx = _navigationNextIndex(
+          currentIndex: currentIdx,
+          gameCount: orderedGames.length,
+          delta: delta,
+        );
+      }
+    }
   }
-  if (orderedGames.isEmpty || nextIdx == currentIdx) return;
+  if (resolved == null || orderedGames.isEmpty || nextIdx == currentIdx) return;
 
   final preserveEventInputOrder =
       resolved.kind == _GameListKind.event &&
@@ -5004,7 +5109,9 @@ List<TournamentGameSummary> _readContinuationProviderGames(
           const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.countrymen => _summariesFromGameModels(
-      read(countrymenCombinedGamesProvider)?.filteredGames ??
+      read(
+            countrymenGamesFor(continuation.argument as String?),
+          )?.filteredGames ??
           const <GamesTourModel>[],
     ),
     BoardTabGamesContinuationKind.playerProfile => () {
@@ -5021,7 +5128,164 @@ List<TournamentGameSummary> _readContinuationProviderGames(
       read(gamebaseDatabaseGamesPaginatedProvider)?.games ??
           const <GamesTourModel>[],
     ),
+    BoardTabGamesContinuationKind.reports => () {
+      final key = continuation.argument;
+      if (key is! ReportsQuery) return const <TournamentGameSummary>[];
+      final state = read(reportsFeedProvider(key));
+      if (state == null) return const <TournamentGameSummary>[];
+      return _summariesFromGameModels(sortReportGames(state.items));
+    }(),
   };
+}
+
+const int _kMaxContinuationBoundaryPages = 5;
+
+bool _canLoadMoreContinuation(
+  _ReadGameList read,
+  BoardTabGamesContinuation continuation, {
+  bool allowErrorRetry = false,
+}) {
+  switch (continuation.kind) {
+    case BoardTabGamesContinuationKind.localPgn:
+      return false;
+    case BoardTabGamesContinuationKind.smartGames:
+      final argument = continuation.argument;
+      if (argument is! PremiumGamesType) return false;
+      final async = read(premiumGamesProvider(argument));
+      final state = async?.valueOrNull;
+      return state != null &&
+          state.hasMore &&
+          !state.isLoadingMore &&
+          !(async?.isLoading ?? true);
+    case BoardTabGamesContinuationKind.favorites:
+      final state = read(favoritesCombinedGamesProvider);
+      return state != null && state.hasMore && !state.isLoading;
+    case BoardTabGamesContinuationKind.countrymen:
+      final state = read(countrymenGamesFor(continuation.argument as String?));
+      return state != null && state.hasMore && !state.isLoading;
+    case BoardTabGamesContinuationKind.playerProfile:
+      final argument = continuation.argument;
+      if (argument is! PlayerProfileKey) return false;
+      final state = read(playerProfileGamesKeyProvider(argument));
+      return state != null &&
+          state.hasMorePages &&
+          !state.isLoading &&
+          !state.isLoadingMore;
+    case BoardTabGamesContinuationKind.twicDatabase:
+      final state = read(gamebaseDatabaseGamesPaginatedProvider);
+      return state != null && state.hasMore && !state.isLoading;
+    case BoardTabGamesContinuationKind.reports:
+      final key = continuation.argument;
+      if (key is! ReportsQuery) return false;
+      final state = read(reportsFeedProvider(key));
+      if (state == null || state.isLoading || !state.hasMore) return false;
+      if (state.error != null) return allowErrorRetry;
+      return true;
+  }
+}
+
+bool _continuationHasMoreForPeek(
+  WidgetRef ref,
+  BoardTabGamesContinuation continuation,
+) {
+  T? readCached<T>(ProviderBase<T> provider) =>
+      ref.exists(provider) ? ref.read(provider) : null;
+  switch (continuation.kind) {
+    case BoardTabGamesContinuationKind.localPgn:
+      return false;
+    case BoardTabGamesContinuationKind.smartGames:
+      final argument = continuation.argument;
+      if (argument is! PremiumGamesType) return false;
+      final state = readCached(premiumGamesProvider(argument))?.valueOrNull;
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.favorites:
+      final state = readCached(favoritesCombinedGamesProvider);
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.countrymen:
+      final state = readCached(
+        countrymenGamesFor(continuation.argument as String?),
+      );
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.playerProfile:
+      final argument = continuation.argument;
+      if (argument is! PlayerProfileKey) return false;
+      final state = readCached(playerProfileGamesKeyProvider(argument));
+      return state == null || state.hasMorePages;
+    case BoardTabGamesContinuationKind.twicDatabase:
+      final state = readCached(gamebaseDatabaseGamesPaginatedProvider);
+      return state == null || state.hasMore;
+    case BoardTabGamesContinuationKind.reports:
+      final key = continuation.argument;
+      if (key is! ReportsQuery) return false;
+      final state = readCached(reportsFeedProvider(key));
+      return state == null || state.hasMore;
+  }
+}
+
+Future<void> _loadMoreContinuation(
+  WidgetRef ref,
+  BoardTabGamesContinuation continuation, {
+  bool allowErrorRetry = false,
+}) async {
+  switch (continuation.kind) {
+    case BoardTabGamesContinuationKind.localPgn:
+      return;
+    case BoardTabGamesContinuationKind.smartGames:
+      final argument = continuation.argument;
+      if (argument is! PremiumGamesType) return;
+      await ref.read(premiumGamesProvider(argument).notifier).loadMore();
+    case BoardTabGamesContinuationKind.favorites:
+      final state = ref.read(favoritesCombinedGamesProvider);
+      final notifier = ref.read(favoritesCombinedGamesProvider.notifier);
+      if (state.isSearching) {
+        await notifier.loadMoreSearchResults();
+      } else {
+        await notifier.loadMoreGames();
+      }
+    case BoardTabGamesContinuationKind.countrymen:
+      final provider = countrymenGamesFor(continuation.argument as String?);
+      final state = ref.read(provider);
+      final notifier = ref.read(provider.notifier);
+      if (state.isSearching) {
+        await notifier.loadMoreSearchResults();
+      } else {
+        await notifier.loadMoreGames();
+      }
+    case BoardTabGamesContinuationKind.playerProfile:
+      final argument = continuation.argument;
+      if (argument is! PlayerProfileKey) return;
+      await ref
+          .read(playerProfileGamesKeyProvider(argument).notifier)
+          .loadMore();
+    case BoardTabGamesContinuationKind.twicDatabase:
+      await ref
+          .read(gamebaseDatabaseGamesPaginatedProvider.notifier)
+          .loadNextPage();
+    case BoardTabGamesContinuationKind.reports:
+      final key = continuation.argument;
+      if (key is! ReportsQuery) return;
+      final provider = reportsFeedProvider(key);
+      final notifier = ref.read(provider.notifier);
+      final beforeCount = ref.read(provider).items.length;
+      if (allowErrorRetry && ref.read(provider).error != null) {
+        await notifier.retry();
+      } else {
+        await notifier.loadNextPage();
+      }
+      // A filtered report type (e.g. Missed Chance or Brilliant) can return a
+      // raw page where every candidate is skipped; keep advancing up to a
+      // bounded page cap so scrolling or Next Game still adds games.
+      for (var page = 1; page < _kMaxContinuationBoundaryPages; page++) {
+        final current = ref.read(provider);
+        if (current.items.length > beforeCount ||
+            !current.hasMore ||
+            current.error != null ||
+            current.isLoading) {
+          break;
+        }
+        await notifier.loadNextPage();
+      }
+  }
 }
 
 bool _hasHiddenContinuationProviderGames({
@@ -5033,6 +5297,25 @@ bool _hasHiddenContinuationProviderGames({
   final selected = selectedGameId?.trim();
   if (selected == null || selected.isEmpty) return true;
   return providerGames.any((game) => game.id == selected);
+}
+
+bool _hasHiddenTrailingContinuationProviderGames({
+  required List<TournamentGameSummary> providerGames,
+  required String? selectedGameId,
+  required int visibleLimit,
+}) {
+  if (providerGames.length <= visibleLimit) return false;
+  final limit = math.max(1, visibleLimit);
+  final selected = selectedGameId?.trim();
+  if (selected == null || selected.isEmpty) {
+    return providerGames.length > limit;
+  }
+  final selectedIndex = providerGames.indexWhere((game) => game.id == selected);
+  if (selectedIndex < 0) return false;
+  final before = (limit - 1) ~/ 2;
+  final start = math.max(0, selectedIndex - before);
+  final end = math.min(providerGames.length, start + limit);
+  return end < providerGames.length;
 }
 
 List<TournamentGameSummary> _windowContinuationGames({
@@ -5394,6 +5677,18 @@ class _EventRoundGroup {
 
   List<_EventRoundSegment> get displaySegments =>
       segments ?? [_EventRoundSegment(id: 'all', games: games)];
+
+  _EventRoundGroup withRoundIds(List<String> ids) => _EventRoundGroup(
+    id: id,
+    title: title,
+    status: status,
+    startsAt: startsAt,
+    games: games,
+    pairingOnly: pairingOnly,
+    catalogOnly: catalogOnly,
+    catalogRoundIds: ids,
+    segments: segments,
+  );
 }
 
 /// Keep every lightweight Combined header even when its boards are outside
@@ -5516,6 +5811,7 @@ _EventRoundGroup _matchPlayGroupInWindow(
     startsAt: full.startsAt,
     games: [for (final segment in segments) ...segment.games],
     pairingOnly: full.pairingOnly,
+    catalogRoundIds: full.catalogRoundIds,
     segments: segments,
   );
 }
@@ -5539,8 +5835,7 @@ class _EventRoundSegment {
   final String id;
   final String? title;
   final _MatchScore? score;
-  String? get scoreLabel =>
-      title == null ? null : score?.span.toPlainText() ?? '';
+  String? get scoreLabel => title == null ? null : score?.label ?? '';
   final List<TournamentGameSummary> games;
 
   /// Match-play knockout matches only (`lib/desktop/knockout/match_play.dart`):
@@ -5605,12 +5900,15 @@ _railTimeControlRuns(
 
 /// A segment's rows in render order. Match-play rows are already in match
 /// order (the game in play, finished newest first, then shells); a live-first
-/// or board re-sort would scramble the match.
+/// or board re-sort would scramble the match. Boards only number the games of
+/// one event round, so a list from anywhere else ([eventRound] false: Reports,
+/// Miniatures, a player's games) keeps its own order, the one prev/next takes.
 List<TournamentGameSummary> _segmentGamesForDisplay(
   _EventRoundSegment segment, {
   required bool liveFirst,
+  required bool eventRound,
 }) =>
-    segment.isMatchPlay
+    segment.isMatchPlay || !eventRound
         ? segment.games
         : orderEventRailGamesForDisplay(segment.games, liveFirst: liveFirst);
 
@@ -5865,7 +6163,7 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
     final matchPlay =
         knockoutEvent ? _matchPlayEventRoundGroup(key, rows, now: now) : null;
     if (matchPlay != null) {
-      ordered.add(matchPlay);
+      ordered.add(matchPlay.withRoundIds(catalogIds));
       continue;
     }
     final visible =
@@ -5881,7 +6179,7 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
         key,
         pairings.isEmpty ? rows : pairings,
         pairingOnly: visible.isEmpty && pairings.isNotEmpty,
-      ),
+      ).withRoundIds(catalogIds),
     );
   }
 
@@ -6244,19 +6542,25 @@ class _MatchScore {
   final double left;
   final double right;
 
-  TextSpan _side(double points, double opponent) {
-    final color = points > opponent ? kPrimaryColor : kRedColor;
+  TextSpan _side(BuildContext context, double points, double opponent) {
+    final color =
+        points > opponent
+            ? context.chessColors.accent
+            : context.chessColors.error;
     return TextSpan(
       text: _formatMatchPoints(points),
       style: points == opponent ? null : TextStyle(color: color),
     );
   }
 
-  TextSpan get span => TextSpan(
+  String get label =>
+      '${_formatMatchPoints(left)}–${_formatMatchPoints(right)}';
+
+  TextSpan span(BuildContext context) => TextSpan(
     children: [
-      _side(left, right),
+      _side(context, left, right),
       const TextSpan(text: '–'),
-      _side(right, left),
+      _side(context, right, left),
     ],
   );
 }
@@ -6406,10 +6710,26 @@ TournamentGameSummary _watchArbitratedEventSummary(
   );
 }
 
+/// Whether the rail's rows may watch live updates: off while the Board tab is
+/// hidden or streaming is paused.
+class _RailLiveScope extends InheritedWidget {
+  const _RailLiveScope({required this.streaming, required super.child});
+
+  final bool streaming;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_RailLiveScope>()?.streaming ??
+      true;
+
+  @override
+  bool updateShouldNotify(_RailLiveScope oldWidget) =>
+      streaming != oldWidget.streaming;
+}
+
 /// Realtime is deliberately consumed once per visible matchup, not at the rail
 /// or round level. One clock/status push therefore dirties one compact row leaf
 /// instead of rebuilding every board in a large event.
-class _EventGameMatchupCell extends ConsumerWidget {
+class _EventGameMatchupCell extends ConsumerStatefulWidget {
   const _EventGameMatchupCell({
     required this.game,
     required this.selected,
@@ -6427,8 +6747,35 @@ class _EventGameMatchupCell extends ConsumerWidget {
   final bool? matchPlayAnchorIsWhite;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final displayed = _watchArbitratedEventSummary(ref, game, liveBatchKey);
+  ConsumerState<_EventGameMatchupCell> createState() =>
+      _EventGameMatchupCellState();
+}
+
+class _EventGameMatchupCellState extends ConsumerState<_EventGameMatchupCell> {
+  /// The row as last shown, and the catalog row it was made from.
+  TournamentGameSummary? _shown;
+  TournamentGameSummary? _shownFor;
+
+  /// While the rail is paused the row watches nothing, which ends its live
+  /// subscription, and stays as it was instead of falling back to the older
+  /// catalog clocks.
+  TournamentGameSummary _displayedGame() {
+    final game = widget.game;
+    final streaming = _RailLiveScope.of(context);
+    final shown = _shown;
+    if (!streaming && shown != null && identical(_shownFor, game)) return shown;
+    _shownFor = game;
+    return _shown = _watchArbitratedEventSummary(
+      ref,
+      game,
+      streaming ? widget.liveBatchKey : null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    final displayed = _displayedGame();
     // Consultation pairs (`tours.info.consultationPairs`) of the game's tour.
     final pairs = watchConsultationPairs(
       ref,
@@ -6449,7 +6796,7 @@ class _EventGameMatchupCell extends ConsumerWidget {
             }
             : null;
 
-    final anchorIsWhite = matchPlayAnchorIsWhite;
+    final anchorIsWhite = widget.matchPlayAnchorIsWhite;
     final topIsWhite = anchorIsWhite ?? true;
     final showColorMarks = anchorIsWhite != null;
     return Row(
@@ -6514,16 +6861,17 @@ class _EventGamePlayerLine extends StatelessWidget {
     final clockSeconds =
         isWhite ? game.whiteClockSeconds : game.blackClockSeconds;
     final result = _eventGamePlayerResult(game.status, isWhite: isWhite);
+    final phone = isCompactWebLayout(context);
     final trailingStyle = TextStyle(
       color:
           result != null
-              ? _eventGameResultColor(result)
+              ? _eventGameResultColor(context.chessColors, result)
               : clockSeconds != null && clockActive
-              ? kPrimaryColor
-              : kWhiteColor70,
+              ? context.chessColors.accent
+              : context.chessColors.secondary,
       fontSize: 12.5,
       fontWeight:
-          result == null && clockSeconds != null && clockActive
+          result == '1' || result == null && clockSeconds != null && clockActive
               ? FontWeight.w700
               : FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -6543,6 +6891,7 @@ class _EventGamePlayerLine extends StatelessWidget {
             title: isWhite ? game.whiteTitle : game.blackTitle,
             rating: isWhite ? game.whiteRating : game.blackRating,
             selected: selected,
+            dimmed: !phone && result == '0',
             pair: pair,
           ),
         ),
@@ -6560,7 +6909,9 @@ class _EventGamePlayerLine extends StatelessWidget {
             key: Key(
               'event-game-${game.id}-${isWhite ? 'white' : 'black'}-trailing',
             ),
-            width: 64,
+            // Room for a clock while one can show. A finished game's score is
+            // a glyph or two, and the name gets the rest.
+            width: result != null ? 24 : 64,
             style: trailingStyle,
             child:
                 result != null
@@ -6642,12 +6993,12 @@ class _FixedLineSlot extends StatelessWidget {
   }
 }
 
-Color _eventGameResultColor(String result) {
+Color _eventGameResultColor(ChessColors palette, String result) {
   return switch (result) {
-    '1' => kPrimaryColor,
-    '0' => kRedColor,
-    '½' => kWhiteColor70,
-    _ => kLightGreyColor,
+    '1' => palette.accent,
+    '0' => palette.error,
+    '½' => palette.secondary,
+    _ => palette.muted,
   };
 }
 
@@ -7257,20 +7608,21 @@ Future<void> _openEventGame({
       ownerContainer.read(boardTabGameArgsByTabIdProvider)[ownerTabs.activeId];
   final ownerSession =
       ownerContainer.read(boardPaneSessionByTabIdProvider)[ownerTabs.activeId];
+  final inPlaceReplacement = !inNewTab && !inNewWindow;
   final phoneReplacement =
-      !inNewTab && !inNewWindow && isCompactWebLayout(ownerContext);
+      inPlaceReplacement && isCompactWebLayout(ownerContext);
   bool stillOwnsOpen() =>
       ownerContext.mounted &&
-      (!phoneReplacement ||
+      (!inPlaceReplacement ||
           (identical(_railOpenRequestByContainer[ownerContainer], request) &&
               ownerContainer.read(desktopTabsProvider).activeId ==
-                  ownerTabs.activeId &&
-              _selectedGameIdForArgs(
-                    ownerContainer.read(
-                      boardTabGameArgsByTabIdProvider,
-                    )[ownerTabs.activeId],
-                  ) ==
-                  _selectedGameIdForArgs(ownerArgs))) &&
+                  ownerTabs.activeId)) &&
+      (!phoneReplacement ||
+          _selectedGameIdForArgs(
+                ownerContainer.read(boardTabGameArgsByTabIdProvider)[ownerTabs
+                    .activeId],
+              ) ==
+              _selectedGameIdForArgs(ownerArgs)) &&
       (kind != _GameListKind.database ||
           inNewTab ||
           inNewWindow ||
@@ -7543,9 +7895,50 @@ Future<void> _openEventGame({
     return;
   }
 
+  final reportsContinuationKey =
+      kind == _GameListKind.source &&
+              activeArgs?.routeGamesContinuation?.kind ==
+                  BoardTabGamesContinuationKind.reports &&
+              activeArgs?.routeGamesContinuation?.argument is ReportsQuery
+          ? activeArgs!.routeGamesContinuation!.argument! as ReportsQuery
+          : null;
+  final isReportsSource =
+      kind == _GameListKind.source &&
+      (reportsContinuationKey != null ||
+          activeArgs?.revealReportOnOpen == true);
+  GamesTourModel? preloadedReportModel;
+  if (isReportsSource &&
+      reportsContinuationKey != null &&
+      ownerContainer.exists(reportsFeedProvider(reportsContinuationKey))) {
+    for (final item
+        in ownerContainer
+            .read(reportsFeedProvider(reportsContinuationKey))
+            .items) {
+      if (item.gameId == game.id) {
+        preloadedReportModel = item;
+        break;
+      }
+    }
+  }
+  final hasCompleteSavedReportSeed =
+      isReportsSource &&
+      game.status.isFinished &&
+      hasSavedGameReport(preloadedReportModel?.pgn ?? game.pgn);
+
   final openSeed =
       gameRepository == null
           ? _EventGameOpenSeed(game: localGame)
+          : hasCompleteSavedReportSeed
+          ? _EventGameOpenSeed(
+            game:
+                preloadedReportModel != null
+                    ? tournamentSummaryWithArbitratedLiveGame(
+                      structuralSummary: game,
+                      liveGame: preloadedReportModel,
+                    )
+                    : game,
+            sourceGame: preloadedReportModel,
+          )
           : await _resolveEventGameOpenSeed(
             gameRepository: gameRepository,
             game: game,
@@ -7615,6 +8008,11 @@ Future<void> _openEventGame({
               ? activeArgs?.gameCopyLevels
               : null) ??
           const <String, CollectionCopyLevel>{},
+      // And each game's own video, by the same id.
+      collectionVideos:
+          railAccess?.isCollectionContent ?? false
+              ? activeArgs?.collectionVideos
+              : null,
     );
 
     if (inNewWindow) {
@@ -7638,6 +8036,41 @@ Future<void> _openEventGame({
       _eventSeedForSourceGame(openGame, activeArgs),
       openGame,
     );
+    // Only the games whose story opens at its moment (Missed Chance,
+    // Brilliant) keep a landing ply; with several types each game's own
+    // story type decides.
+    final feedState =
+        reportsContinuationKey != null &&
+                ownerContainer.exists(
+                  reportsFeedProvider(reportsContinuationKey),
+                )
+            ? ownerContainer.read(reportsFeedProvider(reportsContinuationKey))
+            : null;
+    final feedStoryPlies =
+        feedState == null
+            ? const <String, int>{}
+            : reportOpeningStoryPlies(
+              storyPlies: feedState.storyPlies,
+              storyTypes: feedState.storyTypes,
+              fallbackType: reportsQuerySingleType(reportsContinuationKey!),
+            );
+    final mergedStoryPlies =
+        !isReportsSource
+            ? const <String, int>{}
+            : feedStoryPlies.isEmpty
+            ? (activeArgs?.reportStoryPlies ?? const <String, int>{})
+            : Map<String, int>.unmodifiable(<String, int>{
+              ...?activeArgs?.reportStoryPlies,
+              ...feedStoryPlies,
+            });
+    final nextInitialFen =
+        isReportsSource
+            ? reportInitialFenForStoryPly(
+              gameId: openGame.id,
+              pgn: pgn,
+              storyPlies: mergedStoryPlies,
+            )
+            : activeArgs?.initialFen;
     final args = BoardTabGameArgs(
       gameId: openGame.id,
       pgn: pgn,
@@ -7658,7 +8091,10 @@ Future<void> _openEventGame({
       whiteFideId: openGame.whiteFideId,
       blackFideId: openGame.blackFideId,
       fenSeed: openGame.fen,
-      initialFen: activeArgs?.initialFen ?? openGame.fen,
+      initialFen: nextInitialFen,
+      revealReportOnOpen:
+          isReportsSource ? (activeArgs?.revealReportOnOpen ?? false) : false,
+      reportStoryPlies: mergedStoryPlies,
       sourceGame: openSeed.sourceGame ?? fallbackSourceGameFor(openGame),
       eventBroadcastId: activeArgs?.eventBroadcastId,
       viewSource: activeArgs?.viewSource ?? ChessboardView.tour,
@@ -7680,8 +8116,8 @@ Future<void> _openEventGame({
       return;
     }
 
-    openBoardGameTab(
-      ref,
+    openBoardGameTabFromContainer(
+      ownerContainer,
       args,
       focus: focus || !inNewTab,
       reuseExisting: false,
@@ -7692,7 +8128,9 @@ Future<void> _openEventGame({
 
   final pgn = openGame.pgn?.trim() ?? '';
   if (!inNewTab && !inNewWindow && activeArgs?.eventPlayerScope == null) {
-    ref.read(tournamentGamesProvider.notifier).markActive(openGame.id);
+    ownerContainer
+        .read(tournamentGamesProvider.notifier)
+        .markActive(openGame.id);
   }
 
   final args = BoardTabGameArgs(
@@ -7735,8 +8173,8 @@ Future<void> _openEventGame({
     return;
   }
 
-  openBoardGameTab(
-    ref,
+  openBoardGameTabFromContainer(
+    ownerContainer,
     args,
     focus: focus || !inNewTab,
     reuseExisting: false,
@@ -8107,23 +8545,62 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
     return shiftPressed;
   }
 
+  Widget _playerLine(BuildContext context, {required bool isWhite}) {
+    final game = widget.game;
+    final result = _eventGamePlayerResult(game.status, isWhite: isWhite);
+    return Row(
+      children: [
+        Expanded(
+          child: _PlayerCell(
+            key: ValueKey(
+              'database-player-${isWhite ? 'white' : 'black'}-${game.id}',
+            ),
+            databaseSide: isWhite ? 'White' : 'Black',
+            name: isWhite ? game.whitePlayer : game.blackPlayer,
+            federation: isWhite ? game.whiteFederation : game.blackFederation,
+            fideId: isWhite ? game.whiteFideId : game.blackFideId,
+            title: isWhite ? game.whiteTitle : game.blackTitle,
+            rating: isWhite ? game.whiteRating : game.blackRating,
+            selected: widget.selected,
+          ),
+        ),
+        if (result != null) ...[
+          const SizedBox(width: 8),
+          Text(
+            desktopGamePointsLabel(game.status, isWhite: isWhite),
+            style: TextStyle(
+              color: _eventGameResultColor(context.chessColors, result),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final game = widget.game;
     final selected = widget.selected;
     final bg =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.18)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? context.chessColors.accent.withValues(alpha: 0.18)
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final border =
-        selected ? kPrimaryColor.withValues(alpha: 0.72) : Colors.transparent;
+        selected
+            ? context.chessColors.accent.withValues(alpha: 0.72)
+            : Colors.transparent;
 
     final payload = widget.dragPayload;
     Widget draggable(Widget row) =>
         payload == null ? row : GameDragSource(payload: payload, child: row);
     return draggable(
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: _EventGamesTableState._databaseGameRowGap,
+        ),
         child: ClickCursor(
           child: MouseRegion(
             onEnter: (_) {
@@ -8155,7 +8632,7 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 90),
                 curve: Curves.easeOutCubic,
-                height: _EventGamesTableState._databaseGameRowExtent,
+                height: _EventGamesTableState._databaseGameRowHeight,
                 // 10 px of side padding plus the 1 px all round a transparent
                 // layout border used to add. Padding gives the same inset
                 // without a transparent border stroke recorded per row and
@@ -8177,53 +8654,23 @@ class _DatabaseGameRowState extends State<_DatabaseGameRow> {
                       selected
                           ? [
                             BoxShadow(
-                              color: kPrimaryColor.withValues(alpha: 0.18),
+                              color: context.chessColors.accent.withValues(
+                                alpha: 0.18,
+                              ),
                               blurRadius: 14,
                               offset: const Offset(0, 3),
                             ),
                           ]
                           : null,
                 ),
-                child: Row(
+                // White over Black, as in the event list: side by side, each
+                // name had half the rail and lost most of itself.
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 1,
                   children: [
-                    ...[
-                      Expanded(
-                        child: _PlayerCell(
-                          key: ValueKey('database-player-white-${game.id}'),
-                          databaseSide: 'White',
-                          name: game.whitePlayer,
-                          federation: game.whiteFederation,
-                          fideId: game.whiteFideId,
-                          title: game.whiteTitle,
-                          rating: game.whiteRating,
-                          selected: selected,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _PlayerCell(
-                          key: ValueKey('database-player-black-${game.id}'),
-                          databaseSide: 'Black',
-                          name: game.blackPlayer,
-                          federation: game.blackFederation,
-                          fideId: game.blackFideId,
-                          title: game.blackTitle,
-                          rating: game.blackRating,
-                          selected: selected,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 38,
-                      child: Center(
-                        child: _StatusPill(
-                          status: game.status,
-                          isLive: false,
-                          hasStarted: game.hasStarted,
-                        ),
-                      ),
-                    ),
+                    _playerLine(context, isWhite: true),
+                    _playerLine(context, isWhite: false),
                   ],
                 ),
               ),
@@ -8442,22 +8889,24 @@ class _EventRoundTable extends StatelessWidget {
             rowDecorationBuilder: (game, hovered) {
               final selected = _isSelected(game);
               final hasFollowingGame = game.id != games.last.id;
-              final selection = kPrimaryColor.withValues(
+              final selection = context.chessColors.accent.withValues(
                 alpha: hovered ? 0.22 : 0.17,
               );
               return BoxDecoration(
                 color:
                     selected
                         ? null
-                        : (hovered ? kBlack3Color : Colors.transparent),
+                        : (hovered
+                            ? context.chessColors.hover
+                            : Colors.transparent),
                 gradient:
                     selected
                         ? LinearGradient(
                           begin: Alignment.centerLeft,
                           end: Alignment.centerRight,
                           colors: <Color>[
-                            kPrimaryColor,
-                            kPrimaryColor,
+                            context.chessColors.accent,
+                            context.chessColors.accent,
                             selection,
                             selection,
                           ],
@@ -8468,7 +8917,7 @@ class _EventRoundTable extends StatelessWidget {
                 border: Border(
                   bottom:
                       hasFollowingGame && !selected
-                          ? const BorderSide(color: kDividerColor)
+                          ? BorderSide(color: context.chessColors.divider)
                           : BorderSide.none,
                 ),
               );
@@ -8516,115 +8965,22 @@ class _BoardEventRailTabs extends StatelessWidget {
   final ValueChanged<_BoardEventRailView> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
       children: [
-        for (final view in _BoardEventRailView.values) ...[
-          if (view != _BoardEventRailView.games) const SizedBox(width: 8),
-          Flexible(
-            flex: view == _BoardEventRailView.games ? 4 : 5,
-            child: _BoardEventRailTab(
-              view: view,
-              selected: selected == view,
-              onPressed: () => onChanged(view),
-            ),
+        for (final view in _BoardEventRailView.values)
+          DesktopUnderlineTab(
+            label: switch (view) {
+              _BoardEventRailView.games => 'Games',
+              _BoardEventRailView.standings => 'Standings',
+            },
+            selected: selected == view,
+            onPress: () => onChanged(view),
           ),
-        ],
       ],
-    );
-  }
-}
-
-class _BoardEventRailTab extends StatefulWidget {
-  const _BoardEventRailTab({
-    required this.view,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final _BoardEventRailView view;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  State<_BoardEventRailTab> createState() => _BoardEventRailTabState();
-}
-
-class _BoardEventRailTabState extends State<_BoardEventRailTab> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  String get _label => switch (widget.view) {
-    _BoardEventRailView.games => 'Games',
-    _BoardEventRailView.standings => 'Standings',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final active = widget.selected || _hovered || _focused;
-    final weight = widget.selected ? FontWeight.w700 : FontWeight.w600;
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: _label,
-      child: Focus(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent) return KeyEventResult.ignored;
-          if (event.logicalKey == LogicalKeyboardKey.enter ||
-              event.logicalKey == LogicalKeyboardKey.space) {
-            widget.onPressed();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: ClickCursor(
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onPressed,
-              child: AnimatedContainer(
-                key: ValueKey('event-rail-fill-${widget.view.name}'),
-                duration: const Duration(milliseconds: 100),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 0),
-                decoration: BoxDecoration(
-                  color: _hovered ? kBlack3Color : Colors.transparent,
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 2,
-                      color:
-                          widget.selected || _focused
-                              ? kPrimaryColor
-                              : Colors.transparent,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: active ? kWhiteColor : kWhiteColor70,
-                        fontSize: 13.5,
-                        fontWeight: weight,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class _EmptyEventRoundStatusRow extends StatelessWidget {
@@ -8656,12 +9012,12 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
       child: Row(
         children: [
           if (loading) ...[
-            const SizedBox(
+            SizedBox(
               width: 12,
               height: 12,
               child: CircularProgressIndicator(
                 strokeWidth: 1.6,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             ),
             const SizedBox(width: 8),
@@ -8671,7 +9027,10 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+              ),
             ),
           ),
           if (!loading && onRefresh != null)
@@ -8687,8 +9046,8 @@ class _EmptyEventRoundStatusRow extends StatelessWidget {
                   ),
                   child: Text(
                     actionLabel,
-                    style: const TextStyle(
-                      color: kPrimaryColor,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -8780,7 +9139,7 @@ class _GamesPaginationSection extends StatelessWidget {
                     "Couldn't load more games",
                     key: const ValueKey('database-pagination-error'),
                     style: TextStyle(
-                      color: kRedColor.withValues(alpha: 0.82),
+                      color: context.chessColors.error.withValues(alpha: 0.82),
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -8794,20 +9153,22 @@ class _GamesPaginationSection extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (isLoading) ...[
-                        const SizedBox(
+                        SizedBox(
                           width: 13,
                           height: 13,
                           child: DesktopSpinner(
                             strokeWidth: 1.6,
-                            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                            valueColor: AlwaysStoppedAnimation(
+                              context.chessColors.accent,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                       ],
                       Text(
                         isLoading ? 'Loading more games' : 'More games below',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -8870,7 +9231,6 @@ class _RailChunkSignature {
     required this.kind,
     required this.start,
     required this.games,
-    required this.streaming,
     required this.showBoardColumn,
     required this.selectedGameId,
     required this.highlightedGameId,
@@ -8884,7 +9244,6 @@ class _RailChunkSignature {
   final _GameListKind kind;
   final int start;
   final List<TournamentGameSummary> games;
-  final bool streaming;
   final bool showBoardColumn;
   final String? selectedGameId;
   final String? highlightedGameId;
@@ -8907,7 +9266,6 @@ class _RailChunkSignature {
         other.groupId != groupId ||
         other.kind != kind ||
         other.start != start ||
-        other.streaming != streaming ||
         other.showBoardColumn != showBoardColumn ||
         other.selectedGameId != selectedGameId ||
         other.highlightedGameId != highlightedGameId ||
@@ -8929,7 +9287,6 @@ class _RailChunkSignature {
     groupId,
     kind,
     start,
-    streaming,
     selectedGameId,
     highlightedGameId,
     matchPlaySides,
@@ -8965,9 +9322,9 @@ class _LoadingRoundHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: const Row(
         children: [
@@ -8991,7 +9348,7 @@ class _LoadingGameRow extends StatelessWidget {
       height: 50,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.36),
+        color: context.chessColors.hover.withValues(alpha: 0.36),
         borderRadius: BorderRadius.circular(6),
       ),
       child: const Row(
@@ -9043,7 +9400,7 @@ class _ShimmerBlock extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
-        color: kWhiteColor.withValues(alpha: 0.08),
+        color: context.chessColors.foreground.withValues(alpha: 0.08),
       ),
     );
   }
@@ -9079,15 +9436,43 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
   bool _pressed = false;
   bool _toggleAllFocused = false;
 
+  void _toggleRound() {
+    final opening = !widget.expanded && !isCompactWebLayout(context);
+    widget.onToggle?.call();
+    if (!opening) return;
+
+    // Only a deliberate expansion near the bottom should move the list.
+    // Use this rail's position so the main board and outer scrollables stay put.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.expanded) return;
+      final position =
+          Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+      final header = context.findRenderObject();
+      if (position == null || header is! RenderBox || !header.hasSize) return;
+      final viewport = RenderAbstractViewport.maybeOf(header);
+      if (viewport == null) return;
+      final top =
+          viewport.getOffsetToReveal(header, 0).offset - position.pixels;
+      final space = position.viewportDimension - top - header.size.height;
+      // Leave at least three typical rows below the newly opened heading.
+      if (space < math.min(position.viewportDimension * .5, 3 * 57.0)) {
+        unawaited(position.ensureVisible(header, alignment: .1));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
+    final compact = isCompactWebLayout(context);
     final subtitle =
         group.startsAt == null
             ? ''
-            : DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal());
-
-    return ClickCursor(
+            : compact
+            ? DateFormat('d MMM HH:mm').format(group.startsAt!.toLocal())
+            : roundHeadingTime(group.startsAt);
+    final reduce = !compact && MediaQuery.disableAnimationsOf(context);
+    final header = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
           if (!scrollHoverSuppressed && !_hovered) {
@@ -9109,12 +9494,18 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onToggle,
+          onTap: widget.onToggle == null ? null : _toggleRound,
           onTapDown: (_) => setState(() => _pressed = true),
           onTapUp: (_) => setState(() => _pressed = false),
           onTapCancel: () => setState(() => _pressed = false),
           child: SingleMotionBuilder(
-            value: _pressed ? 0.985 : (_hovered ? 1.003 : 1.0),
+            active: !reduce,
+            value:
+                reduce
+                    ? 1.0
+                    : _pressed
+                    ? 0.985
+                    : (_hovered ? 1.003 : 1.0),
             motion: _pressed ? DesktopMotion.tap : DesktopMotion.hover,
             builder:
                 (context, scale, child) => Transform.scale(
@@ -9128,10 +9519,26 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                 ),
             // A neutral hover keeps cyan reserved for the selected game.
             child: SingleMotionBuilder(
+              active: compact,
               value: _hovered ? 1.0 : 0.0,
               motion: DesktopMotion.hover,
               builder: (context, h, child) {
-                final t = h.clamp(0.0, 1.0);
+                final t =
+                    compact
+                        ? h.clamp(0.0, 1.0)
+                        : _hovered
+                        ? 1.0
+                        : 0.0;
+                if (!compact) {
+                  return Container(
+                    padding: const EdgeInsets.fromLTRB(11, 8, 8, 8),
+                    decoration: BoxDecoration(
+                      color: _hovered ? context.chessColors.hover : null,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: child,
+                  );
+                }
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -9140,13 +9547,21 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                   decoration: BoxDecoration(
                     color: Color.lerp(
                       widget.expanded
-                          ? Color.lerp(kBlack3Color, kDividerColor, 0.4)
-                          : Color.lerp(kBlack2Color, kBlack3Color, 0.6),
-                      kDividerColor,
+                          ? Color.lerp(
+                            context.chessColors.hover,
+                            context.chessColors.divider,
+                            0.4,
+                          )
+                          : Color.lerp(
+                            context.chessColors.panel,
+                            context.chessColors.hover,
+                            0.6,
+                          ),
+                      context.chessColors.divider,
                       t,
                     ),
                     borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: kDividerColor),
+                    border: Border.all(color: context.chessColors.divider),
                   ),
                   child: child,
                 );
@@ -9172,34 +9587,23 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 group.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
-                                  fontSize: 13,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
+                                  fontSize: compact ? 13 : 14,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
                             if (widget.live) ...[
-                              const SizedBox(width: 6),
-                              Semantics(
-                                label: showLiveLabel ? null : 'Live',
-                                child: const LiveFirstMark(
-                                  size: 16,
-                                  color: kRedColor,
-                                ),
-                              ),
-                              if (showLiveLabel) ...[
-                                const SizedBox(width: 3),
-                                const Text(
-                                  'LIVE',
-                                  style: TextStyle(
-                                    color: kRedColor,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.35,
+                              const SizedBox(width: 7),
+                              showLiveLabel
+                                  ? const LiveIndicator.label(
+                                    key: kEventRoundLiveIndicatorKey,
+                                    fontSize: 11,
+                                  )
+                                  : const LiveIndicator.dot(
+                                    key: kEventRoundLiveIndicatorKey,
                                   ),
-                                ),
-                              ],
                             ],
                           ],
                         );
@@ -9214,7 +9618,9 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                 subtitle,
                                 maxLines: 1,
                                 style: TextStyle(
-                                  color: kWhiteColor.withValues(alpha: 0.63),
+                                  color: context.chessColors.subduedText(
+                                    darkAlpha: 0.63,
+                                  ),
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w500,
                                   fontFeatures: const [
@@ -9292,8 +9698,8 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                                   color:
                                       widget.allMatchupsExpanded &&
                                               !_toggleAllFocused
-                                          ? kWhiteColor70
-                                          : kPrimaryColor,
+                                          ? context.chessColors.secondary
+                                          : context.chessColors.accent,
                                 ),
                               ),
                             ),
@@ -9304,27 +9710,42 @@ class _EventRoundHeaderState extends State<_EventRoundHeader> {
                   ],
                   if (widget.reserveMatchupSlot) const SizedBox(width: 6 + 28),
                   const SizedBox(width: 6),
-                  SingleMotionBuilder(
-                    value: widget.expanded ? 1.0 : 0.0,
-                    motion: DesktopMotion.layout,
-                    builder:
-                        (context, t, child) => Transform.rotate(
-                          angle: t * 3.14159,
-                          filterQuality: _chevronTurnQuality(t),
-                          child: child,
-                        ),
-                    child: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 17,
-                      color: kWhiteColor70,
+                  if (!compact)
+                    RoundDisclosureIcon(expanded: widget.expanded, size: 17)
+                  else
+                    SingleMotionBuilder(
+                      value: widget.expanded ? 1.0 : 0.0,
+                      motion: DesktopMotion.layout,
+                      builder:
+                          (context, t, child) => Transform.rotate(
+                            angle: t * 3.14159,
+                            filterQuality: _chevronTurnQuality(t),
+                            child: child,
+                          ),
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 17,
+                        color: context.chessColors.secondary,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+    // The matchup variant already contains its own focusable disclosure.
+    // Keep it independent of the keyboard action for an ordinary round.
+    if (widget.onToggle == null ||
+        widget.onToggleAllMatchups != null ||
+        compact) {
+      return header;
+    }
+    return DesktopGestureFocus(
+      expanded: widget.expanded,
+      onActivate: _toggleRound,
+      child: header,
     );
   }
 }
@@ -9406,7 +9827,7 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                   decoration: BoxDecoration(
                     color:
                         _hovered || _focused
-                            ? kBlack3Color
+                            ? context.chessColors.hover
                             : Colors.transparent,
                     borderRadius: BorderRadius.circular(5),
                   ),
@@ -9421,10 +9842,10 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                               filterQuality: _chevronTurnQuality(t),
                               child: child,
                             ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.keyboard_arrow_down_rounded,
                           size: 15,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                       ),
                       const SizedBox(width: 3),
@@ -9433,8 +9854,8 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                           widget.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.2,
@@ -9444,10 +9865,10 @@ class _EventMatchupHeaderState extends State<_EventMatchupHeader> {
                       if (score != null) ...[
                         const SizedBox(width: 8),
                         Text.rich(
-                          score.span,
+                          score.span(context),
                           maxLines: 1,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                             fontFeatures: [FontFeature.tabularFigures()],
@@ -9483,7 +9904,10 @@ class _BoardBadge extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: selected ? kPrimaryColor : kWhiteColor70,
+        color:
+            selected
+                ? context.chessColors.accent
+                : context.chessColors.secondary,
         fontSize: 11,
         fontWeight: FontWeight.w800,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -9522,9 +9946,12 @@ class _PlayerCell extends StatelessWidget {
     required this.title,
     required this.rating,
     required this.selected,
+    this.dimmed = false,
     this.pair,
   });
 
+  /// The side that lost, a step behind the winner.
+  final bool dimmed;
   final String? databaseSide;
   final String name;
   final String federation;
@@ -9548,12 +9975,17 @@ class _PlayerCell extends StatelessWidget {
     final ratingText = rating > 0 ? rating.toString() : '';
     final pair = this.pair;
     final nameStyle = TextStyle(
-      color: selected ? kWhiteColor : kWhiteColor.withValues(alpha: 0.94),
+      color:
+          dimmed
+              ? context.chessColors.subduedText(darkAlpha: selected ? .7 : .58)
+              : selected
+              ? context.chessColors.foreground
+              : context.chessColors.foreground.withValues(alpha: 0.94),
       fontSize: 13,
       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
     );
-    const titleStyle = TextStyle(
-      color: kPrimaryColor,
+    final titleStyle = TextStyle(
+      color: context.chessColors.accent,
       fontSize: 11,
       fontWeight: FontWeight.w700,
     );
@@ -9604,12 +10036,19 @@ class _PlayerCell extends StatelessWidget {
                       const SizedBox(width: 4),
                     ],
                     Flexible(
-                      child: Text(
-                        playerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: nameStyle,
-                      ),
+                      child:
+                          databaseSide == null && !isCompactWebLayout(context)
+                              ? DesktopCompactPlayerNameText(
+                                name: name,
+                                style: nameStyle,
+                                writtenFirst: true,
+                              )
+                              : Text(
+                                playerName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: nameStyle,
+                              ),
                     ),
                   ],
                 ),
@@ -9623,7 +10062,7 @@ class _PlayerCell extends StatelessWidget {
                 overflow: TextOverflow.fade,
                 softWrap: false,
                 style: TextStyle(
-                  color: kWhiteColor.withValues(alpha: 0.60),
+                  color: context.chessColors.subduedText(darkAlpha: 0.60),
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -9637,123 +10076,8 @@ class _PlayerCell extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.status,
-    required this.isLive,
-    required this.hasStarted,
-  });
-
-  final GameStatus status;
-  final bool isLive;
-  final bool hasStarted;
-
-  @override
-  Widget build(BuildContext context) {
-    if (isLive) {
-      return const _LiveBadge();
-    }
-    if (status.isFinished) {
-      return _ResultText(status: status);
-    }
-    if (status.isOngoing && hasStarted) {
-      // Started but not classified as live (e.g. stale stream) — surface the
-      // raw status text in the muted treatment so it reads as "in progress"
-      // without competing with finished results.
-      final txt = status.displayText.trim();
-      final displayText = desktopTableDisplayValue(txt);
-      if (displayText.isEmpty) return const SizedBox.shrink();
-      return Text(
-        displayText,
-        maxLines: 1,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: kWhiteColor.withValues(alpha: 0.55),
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-}
-
-class _LiveBadge extends StatelessWidget {
-  const _LiveBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Text(
-      'LIVE',
-      style: TextStyle(
-        color: kPrimaryColor,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.35,
-        height: 1,
-      ),
-    );
-  }
-}
-
-class _ResultText extends StatelessWidget {
-  const _ResultText({required this.status});
-
-  final GameStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (whiteLabel, blackLabel, outcome) = switch (status) {
-      GameStatus.whiteWins => ('1', '0', _ResultOutcome.white),
-      GameStatus.blackWins => ('0', '1', _ResultOutcome.black),
-      GameStatus.draw => ('½', '½', _ResultOutcome.draw),
-      _ => ('', '', _ResultOutcome.none),
-    };
-    if (outcome == _ResultOutcome.none) {
-      return const SizedBox.shrink();
-    }
-    const base = TextStyle(
-      fontSize: 12,
-      fontFeatures: [FontFeature.tabularFigures()],
-      height: 1.0,
-    );
-    final strong = base.copyWith(
-      color: kPrimaryColor,
-      fontWeight: FontWeight.w700,
-    );
-    final weak = base.copyWith(color: kRedColor, fontWeight: FontWeight.w700);
-    final neutral = base.copyWith(
-      color: kWhiteColor.withValues(alpha: 0.62),
-      fontWeight: FontWeight.w600,
-    );
-    final sep = base.copyWith(color: kWhiteColor.withValues(alpha: 0.28));
-    final whiteStyle = switch (outcome) {
-      _ResultOutcome.white => strong,
-      _ResultOutcome.black => weak,
-      _ResultOutcome.draw => neutral,
-      _ResultOutcome.none => base,
-    };
-    final blackStyle = switch (outcome) {
-      _ResultOutcome.white => weak,
-      _ResultOutcome.black => strong,
-      _ResultOutcome.draw => neutral,
-      _ResultOutcome.none => base,
-    };
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: whiteLabel, style: whiteStyle),
-          TextSpan(text: '–', style: sep),
-          TextSpan(text: blackLabel, style: blackStyle),
-        ],
-      ),
-      maxLines: 1,
-    );
-  }
-}
-
-enum _ResultOutcome { white, black, draw, none }
+/// The round header's Live indicator, distinct from the game rows' own.
+const kEventRoundLiveIndicatorKey = ValueKey<String>('event-round-live');
 
 class _GameRailCloseButton extends StatefulWidget {
   const _GameRailCloseButton({required this.onClose});
@@ -9769,28 +10093,24 @@ class _GameRailCloseButtonState extends State<_GameRailCloseButton> {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopTooltip(
-      message: 'Hide games',
-      child: ClickCursor(
+    return DesktopKeyboardAction(
+      label: 'Hide games',
+      onPress: widget.onClose,
+      focusRingRadius: 6,
+      child: DesktopTooltip(
+        message: 'Hide games',
         child: MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onClose,
-            child: SizedBox(
-              width: 22,
-              height: 22,
-              child: Center(
-                child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: _hover ? kWhiteColor : kWhiteColor70),
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  builder:
-                      (context, color, _) =>
-                          Icon(FIcons.panelLeftClose, size: 15, color: color),
-                ),
-              ),
+          child: SizedBox.square(
+            dimension: 28,
+            child: Icon(
+              FIcons.panelLeftClose,
+              size: 16,
+              color:
+                  _hover
+                      ? context.chessColors.foreground
+                      : context.chessColors.secondary,
             ),
           ),
         ),
@@ -9874,8 +10194,18 @@ PeekedEventGame? peekActiveEventGame(
     delta: delta,
   );
   if (current < 0) return const PeekedEventGame.unknown();
+  final continuation =
+      activeArgs == null
+          ? null
+          : _continuationForKind(activeArgs, resolved.kind);
+  final continuationHasMore =
+      delta > 0 &&
+      continuation != null &&
+      _continuationHasMoreForPeek(ref, continuation);
   if (next == current) {
-    return partial ? const PeekedEventGame.unknown() : null;
+    return (partial || continuationHasMore)
+        ? const PeekedEventGame.unknown()
+        : null;
   }
   final game = ordered[next];
   if (partial) {

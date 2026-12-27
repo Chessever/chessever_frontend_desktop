@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -9,14 +10,19 @@ import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/models/player_source_label.dart'
+    show playerSourceGameCountLabel;
 import 'package:chessever/desktop/models/player_stats.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/desktop/services/play/play_profile_repository.dart'
     show PlayRatingPoint;
 import 'package:chessever/desktop/state/player_stats_provider.dart';
+import 'package:chessever/desktop/state/prepare_location.dart'
+    show PlayerStatsWindow;
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/desktop_selector_segment.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/play_rating_chart.dart';
 import 'package:chessever/desktop/widgets/phone_profile_performance.dart';
@@ -77,9 +83,22 @@ class PlayerStatsSource {
   final String? unclassifiedTimeControlCategory;
 }
 
-/// A relative date window applied to the whole dashboard, resolved against the
-/// player's most recent game so it stays meaningful for historical players.
-enum PlayerStatsWindow { all, year, sixMonths, ninetyDays, thirtyDays }
+/// The filters the page owns: they travel with its address.
+@immutable
+class PlayerStatsScope {
+  const PlayerStatsScope({
+    this.sourcePath,
+    this.window = PlayerStatsWindow.all,
+    this.timeControl,
+  });
+
+  /// Null = the first source.
+  final String? sourcePath;
+  final PlayerStatsWindow window;
+
+  /// Null = all time controls; otherwise a canonical category.
+  final String? timeControl;
+}
 
 extension on PlayerStatsWindow {
   String get label => switch (this) {
@@ -108,13 +127,8 @@ extension on PlayerStatsWindow {
   };
 }
 
-/// Locally-computed statistics dashboard for one workspace player, rendered in
-/// the same visual language as the Play profile (panels, tinted-square icons,
-/// tabular numbers, the reused animated rating chart).
-///
-/// A filter toolbar lets the user pick which source database and date window
-/// feed every metric — the "prep" surface for scouting one opponent across
-/// merged sources.
+/// Locally computed statistics for one player. Source, date and time
+/// control scope the record, the rating chart and the lists together.
 class PlayerStatsDashboard extends ConsumerStatefulWidget {
   const PlayerStatsDashboard({
     super.key,
@@ -125,8 +139,12 @@ class PlayerStatsDashboard extends ConsumerStatefulWidget {
     this.onDownloadGames,
     this.onOverviewFilter,
     this.phoneGames,
+    this.scope = const PlayerStatsScope(),
+    required this.onScope,
   });
 
+  final PlayerStatsScope scope;
+  final ValueChanged<PlayerStatsScope> onScope;
   final List<PlayerStatsSource> sources;
   final List<String> aliases;
   final String? playerFideId;
@@ -150,13 +168,23 @@ class PlayerStatsDashboard extends ConsumerStatefulWidget {
 }
 
 class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
-  int _sourceIndex = 0;
-  PlayerStatsWindow _window = PlayerStatsWindow.all;
-
-  /// null = All (the complete source); otherwise canonical category.
-  String? _timeControl;
   PlayerStatsOutcomeFilter _outcome = PlayerStatsOutcomeFilter.all;
   String? _playerColor; // 'w' | 'b' | null
+
+  /// The last numbers shown. They stay, dimmed, while a filter is counted, so
+  /// the page keeps its height and scroll position instead of blinking out.
+  PlayerStatsSnapshot? _shown;
+
+  PlayerStatsWindow get _window => widget.scope.window;
+
+  @override
+  void didUpdateWidget(PlayerStatsDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scope.sourcePath != widget.scope.sourcePath) {
+      _outcome = PlayerStatsOutcomeFilter.all;
+      _playerColor = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -167,15 +195,29 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
         title: 'No games to analyze yet',
         subtitle:
             'Download this player\'s games from a connected source, then the '
-            'full statistics dashboard appears here — computed locally.',
+            'full statistics appear here, computed on this device.',
         actionLabel: widget.onDownloadGames == null ? null : 'Go to Accounts',
         onAction: widget.onDownloadGames,
       );
     }
-    final index = _sourceIndex.clamp(0, sources.length - 1);
+    final index = math.max(
+      0,
+      sources.indexWhere((s) => s.path == widget.scope.sourcePath),
+    );
     final source = sources[index];
     // The source preference selects the rating ladder, not game scope.
-    final timeControl = _timeControl;
+    final timeControl = widget.scope.timeControl;
+    void scope({
+      String? path,
+      PlayerStatsWindow? window,
+      required String? timeControl,
+    }) => widget.onScope(
+      PlayerStatsScope(
+        sourcePath: path ?? widget.scope.sourcePath,
+        window: window ?? _window,
+        timeControl: timeControl,
+      ),
+    );
     final shared = widget.phoneGames;
     final outcome =
         shared == null
@@ -204,24 +246,20 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
     final request = makeRequest();
     final async = ref.watch(playerStatsProvider(request));
 
-    // Toolbar scrolls with the dashboard body (not a sticky/pinned header).
+    final snapshot = async.valueOrNull ?? (async.hasError ? null : _shown);
+    if (async.hasValue) _shown = async.value;
+
+    // The filters scroll with the page: they are its first row.
     final toolbar = _PrepToolbar(
       sources: sources,
       selectedIndex: index,
       window: _window,
       timeControl: timeControl,
-      timeControls: async.asData?.value.timeControls ?? const [],
+      timeControls: snapshot?.timeControls ?? const [],
       loading: async.isLoading,
-      onSource: (i) {
-        setState(() {
-          _sourceIndex = i;
-          _timeControl = null;
-          _outcome = PlayerStatsOutcomeFilter.all;
-          _playerColor = null;
-        });
-      },
-      onWindow: (w) => setState(() => _window = w),
-      onTimeControl: (tc) => setState(() => _timeControl = tc),
+      onSource: (i) => scope(path: sources[i].path, timeControl: null),
+      onWindow: (w) => scope(window: w, timeControl: timeControl),
+      onTimeControl: (tc) => scope(timeControl: tc),
     );
 
     if (isCompactWebLayout(context)) {
@@ -268,83 +306,79 @@ class _PlayerStatsDashboardState extends ConsumerState<PlayerStatsDashboard> {
         onOutcome: (value) => select(value, side),
         onSide: (value) => select(outcome, value),
         onReset: () {
-          setState(() {
-            _window = PlayerStatsWindow.all;
-            _timeControl = null;
-          });
+          scope(window: PlayerStatsWindow.all, timeControl: null);
           select(PlayerStatsOutcomeFilter.all, null);
         },
         onFilter: widget.onOverviewFilter,
       );
     }
 
-    return async.when(
-      loading:
-          () => _scrollableWithToolbar(
-            toolbar: toolbar,
-            body: const _StatsMessage(spinner: true),
-          ),
-      error:
-          (error, _) => _scrollableWithToolbar(
-            toolbar: toolbar,
-            body: _StatsMessage(
-              icon: Icons.error_outline_rounded,
-              title: 'Could not compute statistics',
-              subtitle: '$error',
-            ),
-          ),
-      data: (snapshot) {
-        if (snapshot.isEmpty) {
-          final hasScopedChips =
-              _outcome != PlayerStatsOutcomeFilter.all || _playerColor != null;
-          return _scrollableWithToolbar(
-            toolbar: toolbar,
-            body: _StatsMessage(
-              icon: Icons.filter_alt_off_outlined,
-              title: 'No games in this view',
-              subtitle:
-                  'No games match ${source.description}'
-                  '${timeControl == null ? '' : ' · ${_titleCase(timeControl)}'}'
-                  '${_outcome == PlayerStatsOutcomeFilter.all ? '' : ' · ${_outcomeLabel(_outcome)}'}'
-                  '${_playerColor == null ? '' : (_playerColor == 'w' ? ' · As White' : ' · As Black')}'
-                  ' in the ${_window.label} window.',
-              actionLabel:
-                  hasScopedChips ? 'Clear result & colour filters' : null,
-              onAction:
-                  hasScopedChips
-                      ? () => setState(() {
-                        _outcome = PlayerStatsOutcomeFilter.all;
-                        _playerColor = null;
-                      })
-                      : null,
-              secondaryActionLabel:
-                  timeControl != null || _window != PlayerStatsWindow.all
-                      ? 'Reset time control & range'
-                      : null,
-              onSecondaryAction:
-                  timeControl != null || _window != PlayerStatsWindow.all
-                      ? () => setState(() {
-                        _timeControl = null;
-                        _window = PlayerStatsWindow.all;
-                        _outcome = PlayerStatsOutcomeFilter.all;
-                        _playerColor = null;
-                      })
-                      : null,
-            ),
-          );
-        }
-        return _StatsBody(
-          toolbar: toolbar,
-          snapshot: snapshot,
-          sourceGameCount: source.gameCount,
-          sourcePath: source.path,
-          outcome: _outcome,
-          playerColor: _playerColor,
-          onOutcome: (next) => setState(() => _outcome = next),
-          onPlayerColor: (next) => setState(() => _playerColor = next),
-          onOverviewFilter: widget.onOverviewFilter,
-        );
-      },
+    if (async.hasError) {
+      return _scrollableWithToolbar(
+        toolbar: toolbar,
+        body: _StatsMessage(
+          icon: Icons.error_outline_rounded,
+          title: 'Could not compute statistics',
+          subtitle: '${async.error}',
+        ),
+      );
+    }
+    if (snapshot == null) {
+      return _scrollableWithToolbar(
+        toolbar: toolbar,
+        body: const _StatsMessage(spinner: true),
+      );
+    }
+    if (snapshot.isEmpty) {
+      final hasScopedChips =
+          _outcome != PlayerStatsOutcomeFilter.all || _playerColor != null;
+      return _scrollableWithToolbar(
+        toolbar: toolbar,
+        body: _StatsMessage(
+          icon: Icons.filter_alt_off_outlined,
+          title: 'No games in this view',
+          subtitle:
+              'No games match ${source.description}'
+              '${timeControl == null ? '' : ' · ${_titleCase(timeControl)}'}'
+              '${_outcome == PlayerStatsOutcomeFilter.all ? '' : ' · ${_outcomeLabel(_outcome)}'}'
+              '${_playerColor == null ? '' : (_playerColor == 'w' ? ' · As White' : ' · As Black')}'
+              ' in the ${_window.label} window.',
+          actionLabel: hasScopedChips ? 'Clear result & colour filters' : null,
+          onAction:
+              hasScopedChips
+                  ? () => setState(() {
+                    _outcome = PlayerStatsOutcomeFilter.all;
+                    _playerColor = null;
+                  })
+                  : null,
+          secondaryActionLabel:
+              timeControl != null || _window != PlayerStatsWindow.all
+                  ? 'Reset time control & range'
+                  : null,
+          onSecondaryAction:
+              timeControl != null || _window != PlayerStatsWindow.all
+                  ? () {
+                    setState(() {
+                      _outcome = PlayerStatsOutcomeFilter.all;
+                      _playerColor = null;
+                    });
+                    scope(window: PlayerStatsWindow.all, timeControl: null);
+                  }
+                  : null,
+        ),
+      );
+    }
+    return _StatsBody(
+      toolbar: toolbar,
+      snapshot: snapshot,
+      loading: async.isLoading,
+      sourceGameCount: source.gameCount,
+      sourcePath: source.path,
+      outcome: _outcome,
+      playerColor: _playerColor,
+      onOutcome: (next) => setState(() => _outcome = next),
+      onPlayerColor: (next) => setState(() => _playerColor = next),
+      onOverviewFilter: widget.onOverviewFilter,
     );
   }
 }
@@ -400,106 +434,85 @@ class _PrepToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tcChips = _overviewTimeControlChips(timeControls);
+    // The page's inset is applied here: the scroll view spans the pane.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 2),
-      child: _Panel(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const _Eyebrow('Source'),
-                const SizedBox(width: 8),
-                if (loading)
-                  const SizedBox(
-                    width: 11,
-                    height: 11,
-                    child: DesktopSpinner(
-                      strokeWidth: 1.6,
-                      color: kPrimaryColor,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 9),
-            PlayerSourceSelector(
+      padding: EdgeInsets.fromLTRB(
+        PageInset.of(context),
+        0,
+        PageInset.of(context),
+        PageGrid.space5,
+      ),
+      child: Wrap(
+        key: const ValueKey('player-overview-filters'),
+        spacing: PageGrid.space3,
+        runSpacing: PageGrid.space2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (sources.length > 1)
+            PlayerSourceTabs(
               sources: sources,
               selectedIndex: selectedIndex,
               onSelected: onSource,
             ),
-            const SizedBox(height: 12),
-            const _Eyebrow('Date range'),
-            const SizedBox(height: 9),
-            _SegmentRow(
-              label: 'Date range',
-              children: [
+          _FilterGroup(
+            label: 'Date range',
+            child: DesktopSegmentedTabs<PlayerStatsWindow>(
+              selected: window,
+              onChanged: onWindow,
+              tabs: [
                 for (final w in PlayerStatsWindow.values)
-                  DesktopSelectorSegment(
-                    label: w.label,
-                    tooltip: w.description,
-                    selected: w == window,
-                    onTap: () => onWindow(w),
-                  ),
+                  DesktopSegmentedTab(value: w, label: w.label),
               ],
             ),
-            const SizedBox(height: 12),
-            const _Eyebrow('Time control'),
-            const SizedBox(height: 9),
-            _SegmentRow(
-              label: 'Time control',
-              children: [
-                DesktopSelectorSegment(
-                  label: 'All',
-                  semanticLabel: 'All time controls',
-                  selected: timeControl == null,
-                  onTap: () => onTimeControl(null),
-                ),
-                for (final chip in tcChips)
-                  DesktopSelectorSegment(
-                    label: chip.label,
-                    selected: timeControl == chip.key,
-                    onTap: () => onTimeControl(chip.key),
-                    // The tempo glyph is the mark, drawn bare like a
-                    // platform mark; selection is the shared tint, not a
-                    // colour per time control.
-                    leading: TempoIcon(
-                      key: ValueKey<String>(
-                        'player-overview-tempo-${chip.key}',
-                      ),
-                      category: chip.key,
-                      size: 16,
-                    ),
-                  ),
+          ),
+          _FilterGroup(
+            label: 'Time control',
+            child: DesktopSegmentedTabs<String?>(
+              selected: timeControl,
+              onChanged: onTimeControl,
+              tabs: [
+                const DesktopSegmentedTab(value: null, label: 'All'),
+                for (final chip in _overviewTimeControlChips(timeControls))
+                  DesktopSegmentedTab(value: chip.key, label: chip.label),
               ],
             ),
-          ],
-        ),
+          ),
+          SizedBox.square(
+            dimension: 14,
+            child:
+                loading
+                    ? DesktopSpinner(
+                      strokeWidth: 1.6,
+                      color: context.chessColors.accent,
+                    )
+                    : null,
+          ),
+        ],
       ),
     );
   }
 }
 
-/// One labelled group of [DesktopSelectorSegment]s that wraps on a narrow
-/// pane. Its label reaches screen readers as the group's name.
-class _SegmentRow extends StatelessWidget {
-  const _SegmentRow({required this.label, required this.children});
+/// Names a row of choices for screen readers; on screen the choices say what
+/// they are. A row wider than the pane scrolls sideways instead of clipping.
+class _FilterGroup extends StatelessWidget {
+  const _FilterGroup({required this.label, required this.child});
 
   final String label;
-  final List<Widget> children;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: label,
-      child: FocusTraversalGroup(
-        child: Wrap(spacing: 6, runSpacing: 6, children: children),
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: label,
+    child: FocusTraversalGroup(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: child,
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Standard overview TC chips always present; extras from the database follow.
@@ -562,6 +575,7 @@ class _StatsBody extends StatelessWidget {
   const _StatsBody({
     required this.toolbar,
     required this.snapshot,
+    required this.loading,
     required this.sourceGameCount,
     required this.sourcePath,
     required this.outcome,
@@ -575,6 +589,9 @@ class _StatsBody extends StatelessWidget {
   /// as the metrics so it scrolls away instead of sticking.
   final Widget toolbar;
   final PlayerStatsSnapshot snapshot;
+
+  /// [snapshot] is still the previous filter's.
+  final bool loading;
   final int sourceGameCount;
   final String sourcePath;
   final PlayerStatsOutcomeFilter outcome;
@@ -614,67 +631,89 @@ class _StatsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopScrollHost(
-      child: ListView(
-        // Toolbar carries its own outer padding; metrics keep the previous
-        // 18px inset so layout under the strip matches the old fixed header.
-        padding: EdgeInsets.zero,
-        children: [
-          toolbar,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _HeroStripe(
-                  snapshot: snapshot,
-                  sourceGameCount: sourceGameCount,
-                ),
-                const SizedBox(height: 14),
-                _ScorePanel(
-                  snapshot: snapshot,
-                  outcome: outcome,
-                  onWins: () => _toggleOutcome(PlayerStatsOutcomeFilter.win),
-                  onDraws: () => _toggleOutcome(PlayerStatsOutcomeFilter.draw),
-                  onLosses: () => _toggleOutcome(PlayerStatsOutcomeFilter.loss),
-                ),
-                if (snapshot.ratingSeries.length >= 2) ...[
-                  const SizedBox(height: 14),
-                  _RatingSection(
-                    spots: snapshot.ratingSeries,
-                    timeControlCategory: snapshot.ratingTimeControlCategory,
+    final sections = [
+      _ScoreSummary(
+        snapshot: snapshot,
+        sourceGameCount: sourceGameCount,
+        outcome: outcome,
+        onOutcome: _toggleOutcome,
+      ),
+      _SectionPair(
+        first:
+            snapshot.ratingSeries.length >= 2
+                ? _RatingSection(
+                  spots: snapshot.ratingSeries,
+                  timeControlCategory: snapshot.ratingTimeControlCategory,
+                )
+                : null,
+        second: _ColorComparison(
+          snapshot: snapshot,
+          selectedColor: playerColor,
+          onColor: _toggleColor,
+        ),
+        firstFlex: 2,
+      ),
+      if (snapshot.openings.isNotEmpty || snapshot.opponents.isNotEmpty)
+        _SectionPair(
+          first:
+              snapshot.openings.isEmpty
+                  ? null
+                  : _RankedResults(
+                    title: 'Top openings',
+                    rows:
+                        (wide) => [
+                          for (final opening in snapshot.openings)
+                            _ResultsRow(
+                              wide: wide,
+                              code: opening.eco.trim(),
+                              title:
+                                  opening.name?.trim().isNotEmpty == true
+                                      ? opening.name!.trim()
+                                      : 'Unknown opening',
+                              tally: opening.tally,
+                              tooltip: 'Show games with ${opening.eco}',
+                              onTap:
+                                  onOverviewFilter == null
+                                      ? null
+                                      : () => _emitGames(
+                                        PlayerOverviewFilterFacet.eco,
+                                        eco: opening.eco,
+                                      ),
+                            ),
+                        ],
                   ),
-                ],
-                const SizedBox(height: 14),
-                _ColorSplitRow(
-                  snapshot: snapshot,
-                  selectedColor: playerColor,
-                  onAsWhite: () => _toggleColor('w'),
-                  onAsBlack: () => _toggleColor('b'),
-                ),
-                if (snapshot.openings.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _OpeningsPanel(
-                    openings: snapshot.openings,
-                    onOpening:
-                        (eco) =>
-                            _emitGames(PlayerOverviewFilterFacet.eco, eco: eco),
+          second:
+              snapshot.opponents.isEmpty
+                  ? null
+                  : _RankedResults(
+                    title: 'Most-played opponents',
+                    rows:
+                        (wide) => [
+                          for (final opponent in snapshot.opponents)
+                            _ResultsRow(
+                              wide: wide,
+                              title: _shortName(opponent.name),
+                              tally: opponent.tally,
+                              averageRating: opponent.averageRating,
+                              tooltip:
+                                  'Show games vs ${_shortName(opponent.name)}',
+                              onTap:
+                                  onOverviewFilter == null
+                                      ? null
+                                      : () => _emitGames(
+                                        PlayerOverviewFilterFacet.opponent,
+                                        opponent: opponent.name,
+                                      ),
+                            ),
+                        ],
                   ),
-                ],
-                if (snapshot.opponents.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  _OpponentsPanel(
-                    opponents: snapshot.opponents,
-                    onOpponent:
-                        (name) => _emitGames(
-                          PlayerOverviewFilterFacet.opponent,
-                          opponent: name,
-                        ),
-                  ),
-                ],
-                if (snapshot.years.length >= 2) ...[
-                  const SizedBox(height: 14),
-                  _YearsPanel(
+        ),
+      if (snapshot.years.length >= 2 || _hasLengths(snapshot.lengthBuckets))
+        _SectionPair(
+          first:
+              snapshot.years.length < 2
+                  ? null
+                  : _YearsPanel(
                     years: snapshot.years,
                     timeControls: snapshot.timeControls,
                     onYear:
@@ -686,15 +725,41 @@ class _StatsBody extends StatelessWidget {
                           tc: cat,
                         ),
                   ),
-                ],
-                if (_hasLengths(snapshot.lengthBuckets)) ...[
-                  const SizedBox(height: 14),
-                  _LengthPanel(buckets: snapshot.lengthBuckets),
-                ],
-              ],
+          second:
+              _hasLengths(snapshot.lengthBuckets)
+                  ? _LengthPanel(buckets: snapshot.lengthBuckets)
+                  : null,
+          firstFlex: 2,
+          // The years keep the whole width until all of a long career fits.
+          stackBelow: 1100,
+        ),
+    ];
+    final inset = PageInset.of(context);
+    return DesktopScrollHost(
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: PageGrid.space8),
+        itemCount: sections.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) return toolbar;
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: context.chessColors.divider),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: PageGrid.space6),
+                child: AnimatedOpacity(
+                  opacity: loading ? 0.55 : 1,
+                  duration: const Duration(milliseconds: 160),
+                  child: sections[index - 1],
+                ),
+              ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -703,318 +768,286 @@ class _StatsBody extends StatelessWidget {
       buckets.any((b) => b.count > 0);
 }
 
-// ---------------------------------------------------------------------------
-// Hero stat stripe
-// ---------------------------------------------------------------------------
+/// Keep related data side by side on desktop, and let either section use the
+/// full width when its counterpart has no data or the pane gets narrow.
+class _SectionPair extends StatelessWidget {
+  const _SectionPair({
+    required this.first,
+    required this.second,
+    this.firstFlex = 1,
+    this.stackBelow = 900,
+  });
 
-class _HeroStripe extends StatelessWidget {
-  const _HeroStripe({required this.snapshot, required this.sourceGameCount});
-
-  final PlayerStatsSnapshot snapshot;
-  final int sourceGameCount;
+  final Widget? first;
+  final Widget? second;
+  final int firstFlex;
+  final double stackBelow;
 
   @override
   Widget build(BuildContext context) {
-    final winRate = snapshot.overall.scorePercent;
-    final ratingCategory = snapshot.ratingTimeControlCategory;
-    final ratingNowLabel =
-        ratingCategory == null ? 'Now' : '${_titleCase(ratingCategory)} now';
-    final cards = <Widget>[
-      _StatCard(
-        icon: Icons.sports_score_outlined,
-        accent: kPrimaryColor,
-        value: _formatInt(snapshot.games),
-        label: 'Games analyzed',
-        sub:
-            '${_formatInt(snapshot.games)} of ${_formatInt(sourceGameCount)} games',
+    if (first == null) return second!;
+    if (second == null) return first!;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < stackBelow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              first!,
+              Divider(height: 40, color: context.chessColors.divider),
+              second!,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: firstFlex, child: first!),
+            const SizedBox(width: 32),
+            Expanded(child: second!),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Record and ratings
+// ---------------------------------------------------------------------------
+
+class _ScoreSummary extends StatelessWidget {
+  const _ScoreSummary({
+    required this.snapshot,
+    required this.sourceGameCount,
+    required this.outcome,
+    required this.onOutcome,
+  });
+
+  final PlayerStatsSnapshot snapshot;
+  final int sourceGameCount;
+  final PlayerStatsOutcomeFilter outcome;
+  final ValueChanged<PlayerStatsOutcomeFilter> onOutcome;
+
+  String get _gameCount {
+    final total = playerSourceGameCountLabel(sourceGameCount);
+    if (snapshot.games != sourceGameCount) {
+      return '${_formatInt(snapshot.games)} of $total';
+    }
+    return sourceGameCount == 1 ? total : 'All $total';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tally = snapshot.overall;
+    final ladder = snapshot.ratingTimeControlCategory;
+    final ratings = [
+      _Metric(
+        label:
+            ladder == null
+                ? 'Latest rating'
+                : '${_tempoChipLabel(ladder)} rating',
+        value: snapshot.latestRating?.toString() ?? '—',
       ),
-      _StatCard(
-        icon: Icons.emoji_events_outlined,
-        accent: _scoreColor(winRate),
-        value: winRate == null ? '—' : '${winRate.round()}%',
-        label: 'Score',
-        subWidget: _ResultBreakdownChips(
-          tally: snapshot.overall,
-          includeScore: false,
-        ),
-      ),
-      _StatCard(
-        icon: Icons.trending_up_rounded,
-        accent: const Color(0xFFE9A23B),
-        value: snapshot.peakRating?.toString() ?? '—',
+      _Metric(
         label: 'Peak rating',
-        sub:
-            snapshot.latestRating == null
-                ? 'No classified rated games'
-                : '$ratingNowLabel ${snapshot.latestRating}',
+        value: snapshot.peakRating?.toString() ?? '—',
       ),
-      _StatCard(
-        icon: Icons.military_tech_outlined,
-        accent: const Color(0xFF5AA9E6),
-        value: snapshot.performanceRating?.toString() ?? '—',
+      _Metric(
         label: 'Performance',
-        sub:
-            snapshot.averageOpponentRating == null
-                ? 'Opponents unrated'
-                : 'vs avg ${snapshot.averageOpponentRating}',
+        value: snapshot.performanceRating?.toString() ?? '—',
+      ),
+      _Metric(
+        label: 'Avg. opponent',
+        value: snapshot.averageOpponentRating?.toString() ?? '—',
       ),
     ];
-    return Row(
+    // Every label sits on one line across the strip, with its value under it.
+    final record = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var i = 0; i < cards.length; i++) ...[
-          if (i > 0) const SizedBox(width: 12),
-          Expanded(child: cards[i]),
-        ],
+        _Metric(label: 'Score', value: _percent(tally), prominent: true),
+        const SizedBox(width: 28),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                children: [
+                  Text(_gameCount, style: _captionStyle(context)),
+                  if (snapshot.decisiveRate != null)
+                    Text(
+                      '${snapshot.decisiveRate!.round()}% decisive',
+                      style: _captionStyle(context),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              PlayerScoreBar(tally: tally, height: 8),
+              const SizedBox(height: 4),
+              // The hover fill's own padding sits outside the bar's edge, so
+              // the dots line up with where the bar starts.
+              Transform.translate(
+                offset: const Offset(-8, 0),
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    for (final result in [
+                      (PlayerStatsOutcomeFilter.win, tally.wins, _kWin),
+                      (PlayerStatsOutcomeFilter.draw, tally.draws, _kDraw),
+                      (PlayerStatsOutcomeFilter.loss, tally.losses, _kLoss),
+                    ])
+                      _ResultFilter(
+                        count: result.$2,
+                        label: _outcomeLabel(result.$1),
+                        color: result.$3,
+                        selected: outcome == result.$1,
+                        onTap: () => onOutcome(result.$1),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 980;
+        final ratingRow = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [for (final rating in ratings) Expanded(child: rating)],
+        );
+        if (wide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: record),
+              const SizedBox(width: 28),
+              SizedBox(
+                height: 60,
+                child: VerticalDivider(
+                  width: 1,
+                  color: context.chessColors.divider,
+                ),
+              ),
+              const SizedBox(width: 28),
+              Expanded(child: ratingRow),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            record,
+            const SizedBox(height: 12),
+            if (constraints.maxWidth >= 440)
+              ratingRow
+            else
+              Wrap(
+                runSpacing: 12,
+                children: [
+                  for (final rating in ratings)
+                    SizedBox(width: constraints.maxWidth / 2, child: rating),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({
+    required this.label,
+    required this.value,
+    this.prominent = false,
+  });
+
+  final String label;
+  final String value;
+  final bool prominent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: _captionStyle(context)),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            color: context.chessColors.foreground,
+            fontSize: prominent ? 34 : 26,
+            height: 1.15,
+            letterSpacing: -0.4,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ],
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.accent,
-    required this.value,
-    required this.label,
-    this.sub,
-    this.subWidget,
-  });
-
-  final IconData icon;
-  final Color accent;
-  final String value;
-  final String label;
-  final String? sub;
-  final Widget? subWidget;
-
-  @override
-  Widget build(BuildContext context) {
-    return _Panel(
-      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _IconSquare(icon: icon, accent: accent),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label.toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
-              fontSize: 10,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1,
-            ),
-          ),
-          if (subWidget != null) ...[
-            const SizedBox(height: 6),
-            subWidget!,
-          ] else if (sub != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              sub!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Overall score panel — big W/D/L bar
-// ---------------------------------------------------------------------------
-
-class _ScorePanel extends StatelessWidget {
-  const _ScorePanel({
-    required this.snapshot,
-    required this.outcome,
-    this.onWins,
-    this.onDraws,
-    this.onLosses,
-  });
-
-  final PlayerStatsSnapshot snapshot;
-  final PlayerStatsOutcomeFilter outcome;
-  final VoidCallback? onWins;
-  final VoidCallback? onDraws;
-  final VoidCallback? onLosses;
-
-  @override
-  Widget build(BuildContext context) {
-    final tally = snapshot.overall;
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const _Eyebrow('Overall record'),
-              const Spacer(),
-              if (outcome != PlayerStatsOutcomeFilter.all)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    'Filtered · ${_outcomeLabel(outcome)}',
-                    style: TextStyle(
-                      color: kPrimaryColor.withValues(alpha: 0.9),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              _Legend(tally: tally),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _ScoreBar(tally: tally, height: 12),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _RecordChunk(
-                count: tally.wins,
-                label: 'Wins',
-                color: _kWin,
-                selected: outcome == PlayerStatsOutcomeFilter.win,
-                onTap: onWins,
-              ),
-              _RecordChunk(
-                count: tally.draws,
-                label: 'Draws',
-                color: _kDraw,
-                selected: outcome == PlayerStatsOutcomeFilter.draw,
-                onTap: onDraws,
-              ),
-              _RecordChunk(
-                count: tally.losses,
-                label: 'Losses',
-                color: _kLoss,
-                selected: outcome == PlayerStatsOutcomeFilter.loss,
-                onTap: onLosses,
-              ),
-              if (snapshot.decisiveRate != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, top: 6),
-                  child: Text(
-                    '${snapshot.decisiveRate!.round()}% decisive',
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecordChunk extends StatelessWidget {
-  const _RecordChunk({
+class _ResultFilter extends StatelessWidget {
+  const _ResultFilter({
     required this.count,
     required this.label,
     required this.color,
-    this.selected = false,
-    this.onTap,
+    required this.selected,
+    required this.onTap,
   });
 
   final int count;
   final String label;
   final Color color;
   final bool selected;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final chip = _SelectionFade(
+    return Semantics(
       selected: selected,
-      builder:
-          (context, t, _) => Container(
-            // The selected border is 0.4 px wider; the padding gives that
-            // back so the chip keeps one size and its label never shifts.
-            padding: EdgeInsets.symmetric(
-              horizontal: 10 - 0.4 * t,
-              vertical: 7 - 0.4 * t,
-            ),
+      child: DesktopTooltip(
+        message:
+            selected ? 'Show all results' : 'Show only ${label.toLowerCase()}',
+        child: DesktopTappable(
+          onPress: onTap,
+          hoverColor: context.chessColors.hover,
+          borderRadius: BorderRadius.circular(6),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.fromLTRB(5, 6, 8, 6),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.10 + 0.12 * t),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: color.withValues(alpha: 0.32 + 0.43 * t),
-                width: 1 + 0.4 * t,
-              ),
+              color: selected ? color.withValues(alpha: 0.12) : null,
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
+                SizedBox.square(
+                  dimension: 14,
+                  child: Icon(
+                    selected ? Icons.close_rounded : Icons.circle,
+                    size: selected ? 14 : 8,
                     color: color,
-                    shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Text(
-                  _formatInt(count),
-                  style: TextStyle(
-                    color: kWhiteColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: Color.lerp(kSecondaryTextColor, kWhiteColor, t),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+                const SizedBox(width: 6),
+                Text(_formatInt(count), style: _numberStyle(context)),
+                const SizedBox(width: 4),
+                Text(label, style: _captionStyle(context)),
               ],
             ),
           ),
-    );
-    if (onTap == null) return chip;
-    return ClickCursor(
-      child: DesktopTooltip(
-        message:
-            selected
-                ? 'Clear $label filter (show all results)'
-                : 'Scope overview to $label only',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: chip,
         ),
       ),
     );
@@ -1022,8 +1055,8 @@ class _RecordChunk extends StatelessWidget {
 }
 
 /// Rounded stacked W/D/L bar.
-class _ScoreBar extends StatelessWidget {
-  const _ScoreBar({required this.tally, this.height = 10});
+class PlayerScoreBar extends StatelessWidget {
+  const PlayerScoreBar({super.key, required this.tally, this.height = 10});
 
   final PlayerResultTally tally;
   final double height;
@@ -1033,7 +1066,7 @@ class _ScoreBar extends StatelessWidget {
     if (tally.games == 0) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(999),
-        child: Container(height: height, color: kDividerColor),
+        child: Container(height: height, color: context.chessColors.divider),
       );
     }
     return ClipRRect(
@@ -1041,6 +1074,7 @@ class _ScoreBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Row(
+          spacing: 1.5,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tally.wins > 0)
@@ -1056,17 +1090,6 @@ class _ScoreBar extends StatelessWidget {
   }
 }
 
-class _Legend extends StatelessWidget {
-  const _Legend({required this.tally});
-
-  final PlayerResultTally tally;
-
-  @override
-  Widget build(BuildContext context) {
-    return _ResultBreakdownChips(tally: tally, includeScore: false);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Rating progression (reuses the Play profile chart)
 // ---------------------------------------------------------------------------
@@ -1079,52 +1102,23 @@ class _RatingSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final points = _toPoints(spots);
-    final latest = spots.last.rating;
-    final peak = spots.map((s) => s.rating).reduce((a, b) => a > b ? a : b);
-    final title =
-        timeControlCategory == null
-            ? 'Rating progression'
-            : '${_titleCase(timeControlCategory!)} rating progression';
-    return _Panel(
-      accent: kPrimaryColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _Eyebrow(title),
-              const Spacer(),
-              Text(
-                '$latest',
-                style: const TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'peak $peak',
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // The date-range window is driven globally by the prep toolbar, so the
-          // chart plots the full (already-scoped) series.
-          PlayRatingChart(
-            points: points,
-            accent: kPrimaryColor,
-            range: PlayRatingChartRange.allTime,
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionTitle(
+          timeControlCategory == null
+              ? 'Rating history'
+              : '${_tempoChipLabel(timeControlCategory!)} rating history',
+        ),
+        const SizedBox(height: 12),
+        // The dashboard window is already applied to these points.
+        PlayRatingChart(
+          points: _toPoints(spots),
+          axisFontFamily: DefaultTextStyle.of(context).style.fontFamily,
+          accent: context.chessColors.accent,
+          range: PlayRatingChartRange.allTime,
+        ),
+      ],
     );
   }
 
@@ -1152,484 +1146,402 @@ class _RatingSection extends StatelessWidget {
 // Color split
 // ---------------------------------------------------------------------------
 
-class _ColorSplitRow extends StatelessWidget {
-  const _ColorSplitRow({
+class _ColorComparison extends StatelessWidget {
+  const _ColorComparison({
     required this.snapshot,
-    this.selectedColor,
-    this.onAsWhite,
-    this.onAsBlack,
+    required this.selectedColor,
+    required this.onColor,
   });
 
   final PlayerStatsSnapshot snapshot;
   final String? selectedColor;
-  final VoidCallback? onAsWhite;
-  final VoidCallback? onAsBlack;
+  final ValueChanged<String> onColor;
 
   @override
   Widget build(BuildContext context) {
-    // Wrapped in IntrinsicHeight because this Row is a direct child of a
-    // ListView (unbounded height); CrossAxisAlignment.stretch would otherwise
-    // force an infinite height onto the cards. IntrinsicHeight gives the Row a
-    // finite height (the taller card), so stretch equalizes both cards.
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _ColorCard(
-              label: 'As White',
-              icon: Icons.circle_outlined,
-              tally: snapshot.asWhite,
-              selected: selectedColor == 'w',
-              onTap: onAsWhite,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: _ColorCard(
-              label: 'As Black',
-              icon: Icons.circle,
-              tally: snapshot.asBlack,
-              selected: selectedColor == 'b',
-              onTap: onAsBlack,
-            ),
-          ),
-        ],
-      ),
+    final white = _ColorResult(
+      white: true,
+      tally: snapshot.asWhite,
+      selected: selectedColor == 'w',
+      onTap: () => onColor('w'),
+    );
+    final black = _ColorResult(
+      white: false,
+      tally: snapshot.asBlack,
+      selected: selectedColor == 'b',
+      onTap: () => onColor('b'),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionTitle('Results by colour'),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 600) {
+              return Column(
+                children: [
+                  white,
+                  Divider(height: 16, color: context.chessColors.divider),
+                  black,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: white),
+                const SizedBox(width: 24),
+                Expanded(child: black),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
 
-class _ColorCard extends StatelessWidget {
-  const _ColorCard({
-    required this.label,
-    required this.icon,
+class _ColorResult extends StatelessWidget {
+  const _ColorResult({
+    required this.white,
     required this.tally,
-    this.selected = false,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final bool white;
+  final PlayerResultTally tally;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = white ? 'As White' : 'As Black';
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => _Bleed(
+            width: constraints.maxWidth,
+            child: DesktopTooltip(
+              message:
+                  selected
+                      ? 'Show both colours'
+                      : 'Show games ${label.toLowerCase()}',
+              child: Semantics(
+                selected: selected,
+                child: DesktopTappable(
+                  onPress: onTap,
+                  borderRadius: BorderRadius.circular(8),
+                  hoverColor: context.chessColors.hover,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.all(_Bleed.by),
+                    decoration: BoxDecoration(
+                      color:
+                          selected
+                              ? context.chessColors.accent.withValues(
+                                alpha: 0.10,
+                              )
+                              : null,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 13,
+                              height: 13,
+                              decoration: BoxDecoration(
+                                color: white ? kWhiteColor : kBlackColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: context.chessColors.secondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                label,
+                                style: _numberStyle(context),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (selected) ...[
+                              Icon(
+                                Icons.close_rounded,
+                                color: context.chessColors.accent,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Text(
+                              _percent(tally),
+                              style: _numberStyle(
+                                context,
+                              ).copyWith(fontSize: 18),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        PlayerScoreBar(tally: tally, height: 6),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              playerSourceGameCountLabel(tally.games),
+                              style: _captionStyle(context),
+                            ),
+                            _ResultCounts(tally: tally),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Openings and opponents
+// ---------------------------------------------------------------------------
+
+class _RankedResults extends StatelessWidget {
+  const _RankedResults({required this.title, required this.rows});
+
+  final String title;
+
+  /// Built with whether the list has room for the counts on the name's line:
+  /// measured once here, not in every row.
+  final List<Widget> Function(bool wide) rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 600;
+        final children = rows(wide);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: _SectionTitle(title)),
+                // Each row says its results in full to a screen reader.
+                if (wide) const ExcludeSemantics(child: _ResultHeadings()),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _Bleed(
+              width: constraints.maxWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: _Bleed.by,
+                        endIndent: _Bleed.by,
+                        color: context.chessColors.divider,
+                      ),
+                    children[i],
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Names the columns of [_ResultsRow] once, above the list.
+class _ResultHeadings extends StatelessWidget {
+  const _ResultHeadings();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _captionStyle(
+      context,
+    ).copyWith(color: context.chessColors.hint);
+    return Row(
+      children: [
+        for (final label in const ['Won', 'Drawn', 'Lost'])
+          SizedBox(
+            width: _grown(context, _ResultCounts.column),
+            child: Text(label, textAlign: TextAlign.right, style: style),
+          ),
+        SizedBox(
+          width: 16 + 72 + 48,
+          child: Text('Score', textAlign: TextAlign.right, style: style),
+        ),
+      ],
+    );
+  }
+}
+
+class _ResultsRow extends StatelessWidget {
+  const _ResultsRow({
+    required this.wide,
+    this.code,
+    required this.title,
+    required this.tally,
+    required this.tooltip,
+    this.averageRating,
     this.onTap,
   });
 
-  final String label;
-  final IconData icon;
+  final bool wide;
+
+  /// An opening's ECO code, in a column of its own.
+  final String? code;
+  final String title;
   final PlayerResultTally tally;
-  final bool selected;
+  final String tooltip;
+  final int? averageRating;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final score = tally.scorePercent;
-    final panel = _SelectionFade(
-      selected: selected,
-      builder:
-          (context, t, _) => Container(
-            decoration: BoxDecoration(
-              color: kBlack2Color,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color:
-                    Color.lerp(
-                      kDividerColor,
-                      kPrimaryColor.withValues(alpha: 0.65),
-                      t,
-                    )!,
-                width: 1 + 0.4 * t,
+    // In a narrower list the counts go under the name, so the name of an
+    // opening keeps the width.
+    final counts = _ResultCounts(tally: tally, columns: true, headed: wide);
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _Bleed.by, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (code case final code?)
+            SizedBox(
+              width: _grown(context, 44),
+              child: Text(
+                code,
+                maxLines: 1,
+                style: _numberStyle(
+                  context,
+                ).copyWith(color: context.chessColors.secondary),
               ),
             ),
-            // Gives back the wider selected border so the panel content holds
-            // still when the colour filter toggles.
-            padding: EdgeInsets.all(16 - 0.4 * t),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _numberStyle(context),
+                ),
+                const SizedBox(height: 4),
                 Row(
                   children: [
-                    Icon(
-                      icon,
-                      size: 14,
-                      color: Color.lerp(kWhiteColor70, kPrimaryColor, t),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      label.toUpperCase(),
-                      style: TextStyle(
-                        color: Color.lerp(
-                          kSecondaryTextColor,
-                          kPrimaryColor,
-                          t,
-                        ),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1,
+                    Expanded(
+                      child: Text(
+                        [
+                          playerSourceGameCountLabel(tally.games),
+                          if (averageRating != null) 'avg $averageRating',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _captionStyle(context),
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      score == null ? '—' : '${score.round()}%',
-                      style: TextStyle(
-                        color: _scoreColor(score),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 11),
-                _ScoreBar(tally: tally, height: 9),
-                const SizedBox(height: 9),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '${_formatInt(tally.games)} games',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    _ResultBreakdownChips(tally: tally, includeScore: false),
+                    if (!wide) counts,
                   ],
                 ),
               ],
             ),
           ),
-    );
-    if (onTap == null) return panel;
-    return ClickCursor(
-      child: DesktopTooltip(
-        message:
-            selected
-                ? 'Clear colour filter'
-                : 'Scope overview to games played $label',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: panel,
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Openings
-// ---------------------------------------------------------------------------
-
-class _OpeningsPanel extends StatelessWidget {
-  const _OpeningsPanel({required this.openings, this.onOpening});
-
-  final List<PlayerOpeningStat> openings;
-  final ValueChanged<String>? onOpening;
-
-  @override
-  Widget build(BuildContext context) {
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const _Eyebrow('Top openings'),
-          const SizedBox(height: 12),
-          for (var i = 0; i < openings.length; i++) ...[
-            if (i > 0) const Divider(height: 14, color: kDividerColor),
-            _OpeningRow(
-              opening: openings[i],
-              onTap:
-                  onOpening == null ? null : () => onOpening!(openings[i].eco),
+          if (wide) ...[const SizedBox(width: 12), counts],
+          const SizedBox(width: 16),
+          SizedBox(width: 72, child: PlayerScoreBar(tally: tally, height: 6)),
+          SizedBox(
+            width: 48,
+            child: Text(
+              _percent(tally),
+              textAlign: TextAlign.right,
+              style: _numberStyle(context),
             ),
-          ],
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _OpeningRow extends StatelessWidget {
-  const _OpeningRow({required this.opening, this.onTap});
-
-  final PlayerOpeningStat opening;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final score = opening.tally.scorePercent;
-    final row = Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _openingTitle(opening),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              _ResultBreakdownChips(tally: opening.tally, score: score),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(width: 96, child: _ScoreBar(tally: opening.tally, height: 7)),
-        if (onTap != null) ...[
-          const SizedBox(width: 4),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 18,
-            color: kWhiteColor.withValues(alpha: 0.35),
-          ),
-        ],
-      ],
     );
     if (onTap == null) return row;
-    return ClickCursor(
-      child: DesktopTooltip(
-        message: 'Show games with ${opening.eco}',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: kWhiteColor.withValues(alpha: 0.04),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-              child: row,
-            ),
-          ),
-        ),
+    return DesktopTooltip(
+      message: tooltip,
+      child: DesktopTappable(
+        onPress: onTap,
+        borderRadius: BorderRadius.circular(6),
+        hoverColor: context.chessColors.hover,
+        child: row,
       ),
     );
   }
 }
 
-String _openingTitle(PlayerOpeningStat opening) {
-  final name = opening.name?.trim();
-  final eco = opening.eco.trim();
-  if (name != null && name.isNotEmpty) return '$name ($eco)';
-  return 'Unknown opening ($eco)';
-}
-
-// ---------------------------------------------------------------------------
-// Opponents
-// ---------------------------------------------------------------------------
-
-class _OpponentsPanel extends StatelessWidget {
-  const _OpponentsPanel({required this.opponents, this.onOpponent});
-
-  final List<PlayerOpponentStat> opponents;
-  final ValueChanged<String>? onOpponent;
-
-  @override
-  Widget build(BuildContext context) {
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const _Eyebrow('Most-played opponents'),
-          const SizedBox(height: 12),
-          for (var i = 0; i < opponents.length; i++) ...[
-            if (i > 0) const Divider(height: 14, color: kDividerColor),
-            _OpponentRow(
-              opponent: opponents[i],
-              onTap:
-                  onOpponent == null
-                      ? null
-                      : () => onOpponent!(opponents[i].name),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _OpponentRow extends StatelessWidget {
-  const _OpponentRow({required this.opponent, this.onTap});
-
-  final PlayerOpponentStat opponent;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final score = opponent.tally.scorePercent;
-    final row = Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      _shortName(opponent.name),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _ResultBreakdownChips(tally: opponent.tally, score: score),
-                ],
-              ),
-              const SizedBox(height: 3),
-              Text(
-                opponent.averageRating == null
-                    ? '${_formatInt(opponent.tally.games)} games'
-                    : '${_formatInt(opponent.tally.games)} games · avg ${opponent.averageRating}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (onTap != null) ...[
-          const SizedBox(width: 8),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 18,
-            color: kWhiteColor.withValues(alpha: 0.35),
-          ),
-        ],
-        const SizedBox(width: 4),
-        SizedBox(width: 96, child: _ScoreBar(tally: opponent.tally, height: 7)),
-      ],
-    );
-    if (onTap == null) return row;
-    return ClickCursor(
-      child: DesktopTooltip(
-        message: 'Show games vs ${_shortName(opponent.name)}',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: kWhiteColor.withValues(alpha: 0.04),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-              child: row,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ResultBreakdownChips extends StatelessWidget {
-  const _ResultBreakdownChips({
+class _ResultCounts extends StatelessWidget {
+  const _ResultCounts({
     required this.tally,
-    this.score,
-    this.includeScore = true,
+    this.columns = false,
+    this.headed = false,
   });
+
+  static const double column = 52;
 
   final PlayerResultTally tally;
-  final double? score;
-  final bool includeScore;
+
+  /// Right-aligned in fixed columns, so the counts line up down a list.
+  final bool columns;
+
+  /// The columns are named above the list, so a row shows bare numbers.
+  final bool headed;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _ResultStatChip(label: 'W', value: tally.wins, color: _kWin),
-        const SizedBox(width: 4),
-        _ResultStatChip(label: 'D', value: tally.draws, color: _kDraw),
-        const SizedBox(width: 4),
-        _ResultStatChip(label: 'L', value: tally.losses, color: _kLoss),
-        if (includeScore) ...[
-          const SizedBox(width: 6),
-          _ResultScoreChip(score: score),
-        ],
-      ],
-    );
-  }
-}
-
-class _ResultStatChip extends StatelessWidget {
-  const _ResultStatChip({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final int value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 19,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.11),
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: color.withValues(alpha: 0.26)),
-      ),
-      child: Text(
-        '$label ${_formatInt(value)}',
-        style: TextStyle(
-          color: color,
-          fontSize: 9.5,
-          fontWeight: FontWeight.w900,
-          fontFeatures: const [FontFeature.tabularFigures()],
-          letterSpacing: 0.1,
+    if (columns) {
+      return Semantics(
+        label:
+            '${tally.wins} wins, ${tally.draws} draws, ${tally.losses} losses',
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (label, count) in [
+                ('W', tally.wins),
+                ('D', tally.draws),
+                ('L', tally.losses),
+              ])
+                SizedBox(
+                  width: _grown(context, headed ? column : 42),
+                  child: Text(
+                    headed ? _formatInt(count) : '$label ${_formatInt(count)}',
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: _captionStyle(context),
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class _ResultScoreChip extends StatelessWidget {
-  const _ResultScoreChip({required this.score});
-
-  final double? score;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _scoreColor(score);
-    return Container(
-      height: 19,
-      padding: const EdgeInsets.symmetric(horizontal: 7),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: score == null ? 0.06 : 0.11),
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(
-          color: color.withValues(alpha: score == null ? 0.16 : 0.28),
-        ),
-      ),
-      child: Text(
-        score == null ? '—' : '${score!.round()}%',
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
+      );
+    }
+    return Text(
+      '${_formatInt(tally.wins)} won   ${_formatInt(tally.draws)} drawn   ${_formatInt(tally.losses)} lost',
+      semanticsLabel:
+          '${tally.wins} wins, ${tally.draws} draws, ${tally.losses} losses',
+      style: _captionStyle(context),
     );
   }
 }
@@ -1662,7 +1574,7 @@ class _YearsPanelState extends State<_YearsPanel> {
   static const double _kChartHeight = 200;
   static const double _kAxisWidth = 40;
   static const double _kLabelBand = 22;
-  static const double _kMinSlot = 36;
+  static const double _kMinSlot = 24;
 
   final ScrollController _chartScrollController = DesktopScrollController();
   int? _hoveredYear;
@@ -1698,187 +1610,189 @@ class _YearsPanelState extends State<_YearsPanel> {
       }
     }
 
-    return _Panel(
-      accent: kPrimaryColor,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const _Eyebrow('Games by year'),
-              const Spacer(),
-              Text(
-                '${_formatInt(totalGames)} total',
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 16,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const _SectionTitle('Games by year'),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${_formatInt(totalGames)} total',
+                  style: _captionStyle(context),
                 ),
-              ),
-              const SizedBox(width: 12),
-              const _ResultLegend(),
-            ],
-          ),
-          if (widget.timeControls.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _TimeControlChips(
+                const SizedBox(width: 20),
+                const _ResultLegend(),
+              ],
+            ),
+          ],
+        ),
+        if (widget.timeControls.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          // The hover fill's own padding sits outside the title's edge.
+          Transform.translate(
+            offset: const Offset(-8, 0),
+            child: _TimeControlChips(
               timeControls: widget.timeControls,
               onTap: widget.onTimeControl,
             ),
-          ],
-          const SizedBox(height: 14),
-          SizedBox(
-            height: _kChartHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: _kAxisWidth,
-                  child: _YearAxisLabels(
-                    ticks: ticks,
-                    axisMax: axisMax,
-                    labelBand: _kLabelBand,
-                  ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        SizedBox(
+          height: _kChartHeight,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: _kAxisWidth,
+                child: _YearAxisLabels(
+                  ticks: ticks,
+                  axisMax: axisMax,
+                  labelBand: _kLabelBand,
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final n = series.isEmpty ? 1 : series.length;
-                      final width = math.max(
-                        constraints.maxWidth,
-                        n * _kMinSlot,
-                      );
-                      final double overlayWidth =
-                          math
-                              .min(
-                                280.0,
-                                math.max(0.0, constraints.maxWidth - 16),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final n = series.isEmpty ? 1 : series.length;
+                    final width = math.max(constraints.maxWidth, n * _kMinSlot);
+                    final double overlayWidth =
+                        math
+                            .min(
+                              280.0,
+                              math.max(0.0, constraints.maxWidth - 16),
+                            )
+                            .toDouble();
+                    double overlayLeftFor(double? viewportX) {
+                      final double pointerX =
+                          (viewportX ?? 8)
+                              .clamp(
+                                8.0,
+                                math.max(8.0, constraints.maxWidth - 8),
                               )
                               .toDouble();
-                      double overlayLeftFor(double? viewportX) {
-                        final double pointerX =
-                            (viewportX ?? 8)
-                                .clamp(
-                                  8.0,
-                                  math.max(8.0, constraints.maxWidth - 8),
-                                )
-                                .toDouble();
-                        final fitsOnRight =
-                            pointerX + 12 + overlayWidth <=
-                            constraints.maxWidth - 8;
-                        // Whole pixels keep the card's text crisp while it
-                        // follows the cursor.
-                        return (fitsOnRight
-                                ? pointerX + 12
-                                : math.max(8.0, pointerX - 12 - overlayWidth))
-                            .roundToDouble();
-                      }
+                      final fitsOnRight =
+                          pointerX + 12 + overlayWidth <=
+                          constraints.maxWidth - 8;
+                      // Whole pixels keep the card's text crisp while it
+                      // follows the cursor.
+                      return (fitsOnRight
+                              ? pointerX + 12
+                              : math.max(8.0, pointerX - 12 - overlayWidth))
+                          .roundToDouble();
+                    }
 
-                      return Stack(
-                        key: const ValueKey<String>(
-                          'player-games-by-year-chart',
-                        ),
-                        clipBehavior: Clip.hardEdge,
-                        children: [
-                          Positioned.fill(
-                            child: ScrollConfiguration(
-                              behavior: ScrollConfiguration.of(
-                                context,
-                              ).copyWith(scrollbars: true),
-                              child: SingleChildScrollView(
-                                controller: _chartScrollController,
-                                scrollDirection: Axis.horizontal,
-                                child: SizedBox(
-                                  width: width,
-                                  height: constraints.maxHeight,
-                                  child: MouseRegion(
-                                    onHover: (event) {
+                    return Stack(
+                      key: const ValueKey<String>('player-games-by-year-chart'),
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        Positioned.fill(
+                          child: ScrollConfiguration(
+                            behavior: ScrollConfiguration.of(
+                              context,
+                            ).copyWith(scrollbars: true),
+                            child: SingleChildScrollView(
+                              controller: _chartScrollController,
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                width: width,
+                                height: constraints.maxHeight,
+                                child: MouseRegion(
+                                  onHover: (event) {
+                                    final year = _yearAt(
+                                      series,
+                                      width,
+                                      event.localPosition.dx,
+                                    );
+                                    final scrollOffset =
+                                        _chartScrollController.hasClients
+                                            ? _chartScrollController.offset
+                                            : 0.0;
+                                    final viewportX =
+                                        event.localPosition.dx - scrollOffset;
+                                    _hoverViewportX.value = viewportX;
+                                    if (year != _hoveredYear) {
+                                      setState(() => _hoveredYear = year);
+                                    }
+                                  },
+                                  onExit: (_) {
+                                    _hoverViewportX.value = null;
+                                    if (_hoveredYear != null) {
+                                      setState(() => _hoveredYear = null);
+                                    }
+                                  },
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTapUp: (details) {
                                       final year = _yearAt(
                                         series,
                                         width,
-                                        event.localPosition.dx,
+                                        details.localPosition.dx,
                                       );
-                                      final scrollOffset =
-                                          _chartScrollController.hasClients
-                                              ? _chartScrollController.offset
-                                              : 0.0;
-                                      final viewportX =
-                                          event.localPosition.dx - scrollOffset;
-                                      _hoverViewportX.value = viewportX;
-                                      if (year != _hoveredYear) {
-                                        setState(() => _hoveredYear = year);
+                                      if (year != null) {
+                                        widget.onYear?.call(year);
                                       }
                                     },
-                                    onExit: (_) {
-                                      _hoverViewportX.value = null;
-                                      if (_hoveredYear != null) {
-                                        setState(() => _hoveredYear = null);
-                                      }
-                                    },
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTapUp: (details) {
-                                        final year = _yearAt(
-                                          series,
-                                          width,
-                                          details.localPosition.dx,
-                                        );
-                                        if (year != null) {
-                                          widget.onYear?.call(year);
-                                        }
-                                      },
-                                      child: CustomPaint(
-                                        painter: _GamesByYearChartPainter(
-                                          series: series,
-                                          axisMax: axisMax,
-                                          ticks: ticks,
-                                          hoveredYear: _hoveredYear,
-                                          labelBand: _kLabelBand,
-                                          winColor: _kWin,
-                                          drawColor: _kDraw,
-                                          lossColor: _kLoss,
-                                          unclassifiedColor: _kUnclassified,
-                                          gridColor: kDividerColor,
-                                          labelColor: kSecondaryTextColor,
-                                          hoverLabelColor: kWhiteColor,
-                                        ),
-                                        size: Size(
-                                          width,
-                                          constraints.maxHeight,
-                                        ),
+                                    child: CustomPaint(
+                                      painter: _GamesByYearChartPainter(
+                                        palette: context.chessColors,
+                                        fontFamily:
+                                            DefaultTextStyle.of(
+                                              context,
+                                            ).style.fontFamily,
+                                        series: series,
+                                        axisMax: axisMax,
+                                        ticks: ticks,
+                                        hoveredYear: _hoveredYear,
+                                        labelBand: _kLabelBand,
+                                        winColor: _kWin,
+                                        drawColor: _kDraw,
+                                        lossColor: _kLoss,
+                                        unclassifiedColor: _kUnclassified,
+                                        gridColor: context.chessColors.divider,
+                                        labelColor: context.chessColors.hint,
+                                        hoverLabelColor:
+                                            context.chessColors.foreground,
                                       ),
+                                      size: Size(width, constraints.maxHeight),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                          if (hovered != null && overlayWidth >= 160)
-                            ValueListenableBuilder<double?>(
-                              valueListenable: _hoverViewportX,
-                              builder:
-                                  (context, viewportX, child) => Positioned(
-                                    left: overlayLeftFor(viewportX),
-                                    top: 8,
-                                    width: overlayWidth,
-                                    child: child!,
-                                  ),
-                              child: IgnorePointer(
-                                child: _YearHoverOverlay(point: hovered),
-                              ),
+                        ),
+                        if (hovered != null && overlayWidth >= 160)
+                          ValueListenableBuilder<double?>(
+                            valueListenable: _hoverViewportX,
+                            builder:
+                                (context, viewportX, child) => Positioned(
+                                  left: overlayLeftFor(viewportX),
+                                  top: 8,
+                                  width: overlayWidth,
+                                  child: child!,
+                                ),
+                            child: IgnorePointer(
+                              child: _YearHoverOverlay(point: hovered),
                             ),
-                        ],
-                      );
-                    },
-                  ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1898,11 +1812,11 @@ class _ResultLegend extends StatelessWidget {
     return const Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _LegendDot(color: _kWin, label: 'W'),
-        SizedBox(width: 8),
-        _LegendDot(color: _kDraw, label: 'D'),
-        SizedBox(width: 8),
-        _LegendDot(color: _kLoss, label: 'L'),
+        _LegendDot(color: _kWin, label: 'Won'),
+        SizedBox(width: 12),
+        _LegendDot(color: _kDraw, label: 'Drawn'),
+        SizedBox(width: 12),
+        _LegendDot(color: _kLoss, label: 'Lost'),
       ],
     );
   }
@@ -1920,22 +1834,15 @@ class _LegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 7,
-          height: 7,
+          width: 8,
+          height: 8,
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        const SizedBox(width: 6),
+        Text(label, style: _captionStyle(context)),
       ],
     );
   }
@@ -1982,85 +1889,34 @@ class _TimeControlChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = _timeControlAccent(category);
     final pct = (share * 100).round();
-    final chip = Container(
-      padding: const EdgeInsets.fromLTRB(9, 5, 9, 5),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent.withValues(alpha: 0.38)),
-      ),
+    final title = _tempoChipLabel(category);
+    final child = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-          ),
+          Text(title, style: _captionStyle(context)),
           const SizedBox(width: 6),
-          Text(
-            _titleCase(category),
-            style: TextStyle(
-              color: accent,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$pct%',
-            style: TextStyle(
-              color: kWhiteColor.withValues(alpha: 0.72),
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          Text('$pct%', style: _numberStyle(context)),
         ],
       ),
     );
     return DesktopTooltip(
       message:
           onTap == null
-              ? '${_titleCase(category)} · ${_formatInt(count)} games · $pct% of activity'
-              : 'Show ${_titleCase(category)} games · ${_formatInt(count)} · $pct%',
+              ? '$title · ${_formatInt(count)} games · $pct% of activity'
+              : 'Show $title games · ${_formatInt(count)} · $pct%',
       child:
           onTap == null
-              ? chip
-              : ClickCursor(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onTap,
-                  child: chip,
-                ),
+              ? child
+              : DesktopTappable(
+                onPress: onTap,
+                hoverColor: context.chessColors.hover,
+                borderRadius: BorderRadius.circular(6),
+                child: child,
               ),
     );
-  }
-}
-
-Color _timeControlAccent(String category) {
-  switch (category.trim().toLowerCase()) {
-    case 'classical':
-    case 'standard':
-      return const Color(0xFF60A5FA);
-    case 'rapid':
-      return const Color(0xFF34D399);
-    case 'blitz':
-      return const Color(0xFFFBBF24);
-    case 'bullet':
-      return const Color(0xFF38BDF8);
-    case 'ultrabullet':
-    case 'ultra_bullet':
-    case 'ultra-bullet':
-    case 'ultra bullet':
-      return const Color(0xFFF472B6);
-    case 'correspondence':
-    case 'daily':
-      return const Color(0xFFA78BFA);
-    default:
-      return kPrimaryColor;
   }
 }
 
@@ -2096,7 +1952,7 @@ class _YearAxisLabels extends StatelessWidget {
                     _formatInt(tick),
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.42),
+                      color: context.chessColors.subduedText(darkAlpha: 0.42),
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -2114,7 +1970,10 @@ class _YearAxisLabels extends StatelessWidget {
 /// Paints grid, stacked W/D/L bars, and year labels in one pass so geometry
 /// cannot drift between separate layout widgets.
 class _GamesByYearChartPainter extends CustomPainter {
+  final ChessColors palette;
   _GamesByYearChartPainter({
+    required this.palette,
+    required this.fontFamily,
     required this.series,
     required this.axisMax,
     required this.ticks,
@@ -2129,6 +1988,8 @@ class _GamesByYearChartPainter extends CustomPainter {
     required this.hoverLabelColor,
   });
 
+  /// A [TextPainter] has no inherited font of its own.
+  final String? fontFamily;
   final List<PlayerYearChartPoint> series;
   final int axisMax;
   final List<int> ticks;
@@ -2220,7 +2081,13 @@ class _GamesByYearChartPainter extends CustomPainter {
               Paint()
                 ..color = seg.color.withValues(alpha: hovered ? 1 : 0.9)
                 ..style = PaintingStyle.fill;
-          canvas.drawRect(Rect.fromLTWH(left, top, barWidth, h + 0.5), paint);
+          // A sliver of page between results; one too thin for it keeps all
+          // its height.
+          final gap = drawn > 0 && h > 5 ? 1.5 : 0.0;
+          canvas.drawRect(
+            Rect.fromLTWH(left, top, barWidth, h - gap + (gap == 0 ? 0.5 : 0)),
+            paint,
+          );
           drawn += h;
         }
         canvas.restore();
@@ -2228,7 +2095,7 @@ class _GamesByYearChartPainter extends CustomPainter {
           canvas.drawRRect(
             barRect,
             Paint()
-              ..color = kWhiteColor.withValues(alpha: 0.22)
+              ..color = palette.foreground.withValues(alpha: 0.22)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.2,
           );
@@ -2244,6 +2111,7 @@ class _GamesByYearChartPainter extends CustomPainter {
         text: TextSpan(
           text: label,
           style: TextStyle(
+            fontFamily: fontFamily,
             color:
                 hovered ? hoverLabelColor : labelColor.withValues(alpha: 0.92),
             fontSize: dense ? 9 : 10,
@@ -2265,6 +2133,10 @@ class _GamesByYearChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GamesByYearChartPainter oldDelegate) {
+    if (oldDelegate.palette != palette ||
+        oldDelegate.fontFamily != fontFamily) {
+      return true;
+    }
     return oldDelegate.axisMax != axisMax ||
         oldDelegate.hoveredYear != hoveredYear ||
         oldDelegate.labelBand != labelBand ||
@@ -2287,9 +2159,11 @@ class _YearHoverOverlay extends StatelessWidget {
       key: const ValueKey<String>('player-games-by-year-hover-overlay'),
       padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
       decoration: BoxDecoration(
-        color: kBlack2Color.withValues(alpha: 0.97),
+        color: context.chessColors.panel.withValues(alpha: 0.97),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.16)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.16),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -2306,8 +2180,8 @@ class _YearHoverOverlay extends StatelessWidget {
             children: [
               Text(
                 '${point.year}',
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w900,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -2316,8 +2190,8 @@ class _YearHoverOverlay extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 '${_formatInt(point.games)} games',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -2328,11 +2202,23 @@ class _YearHoverOverlay extends StatelessWidget {
           const SizedBox(height: 7),
           Row(
             children: [
-              _HoverResultChip(label: 'W', value: point.wins, color: _kWin),
+              _HoverResultChip(
+                label: 'W',
+                value: point.wins,
+                color: context.chessColors.accent,
+              ),
               const SizedBox(width: 5),
-              _HoverResultChip(label: 'D', value: point.draws, color: _kDraw),
+              _HoverResultChip(
+                label: 'D',
+                value: point.draws,
+                color: context.chessColors.draw,
+              ),
               const SizedBox(width: 5),
-              _HoverResultChip(label: 'L', value: point.losses, color: _kLoss),
+              _HoverResultChip(
+                label: 'L',
+                value: point.losses,
+                color: context.chessColors.error,
+              ),
             ],
           ),
           if (point.sources.isNotEmpty) ...[
@@ -2376,8 +2262,8 @@ class _HoverDetailLine extends StatelessWidget {
           width: 48,
           child: Text(
             label,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
             ),
@@ -2389,8 +2275,8 @@ class _HoverDetailLine extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -2449,22 +2335,76 @@ class _LengthPanel extends StatelessWidget {
     final maxCount = buckets
         .map((b) => b.count)
         .fold<int>(1, (a, b) => a > b ? a : b);
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final total = buckets.fold<int>(0, (sum, bucket) => sum + bucket.count);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionTitle('Game length in moves'),
+        const SizedBox(height: 8),
+        for (final bucket in buckets)
+          _LengthRow(
+            bucket: bucket,
+            share: bucket.count / math.max(total, 1),
+            fill: bucket.count / maxCount,
+          ),
+      ],
+    );
+  }
+}
+
+/// `21–30 ▇▇▇▇▇▇  781  18%`: read down like the lists above it.
+class _LengthRow extends StatelessWidget {
+  const _LengthRow({
+    required this.bucket,
+    required this.share,
+    required this.fill,
+  });
+
+  final PlayerLengthBucket bucket;
+  final double share;
+  final double fill;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: _grown(context, 36),
+      child: Row(
         children: [
-          const _Eyebrow('Game length (moves)'),
-          const SizedBox(height: 14),
           SizedBox(
-            height: 116,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final bucket in buckets)
-                  Expanded(
-                    child: _HistogramBar(bucket: bucket, maxCount: maxCount),
+            width: _grown(context, 56),
+            child: Text(bucket.label, style: _captionStyle(context)),
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: bucket.count == 0 ? 0 : fill.clamp(0.01, 1.0),
+                child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: context.chessColors.accent,
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(4),
+                    ),
                   ),
-              ],
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _grown(context, 52),
+            child: Text(
+              _formatInt(bucket.count),
+              textAlign: TextAlign.right,
+              style: _numberStyle(context),
+            ),
+          ),
+          SizedBox(
+            width: _grown(context, 44),
+            child: Text(
+              '${(share * 100).round()}%',
+              textAlign: TextAlign.right,
+              style: _captionStyle(context),
             ),
           ),
         ],
@@ -2473,6 +2413,7 @@ class _LengthPanel extends StatelessWidget {
   }
 }
 
+/// The phone page's column in its own game-length chart.
 class _HistogramBar extends StatelessWidget {
   const _HistogramBar({required this.bucket, required this.maxCount});
 
@@ -2489,8 +2430,8 @@ class _HistogramBar extends StatelessWidget {
         children: [
           Text(
             _formatInt(bucket.count),
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w800,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -2508,8 +2449,8 @@ class _HistogramBar extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        kPrimaryColor.withValues(alpha: 0.9),
-                        kPrimaryColor.withValues(alpha: 0.45),
+                        context.chessColors.accent.withValues(alpha: 0.9),
+                        context.chessColors.accent.withValues(alpha: 0.45),
                       ],
                     ),
                     borderRadius: BorderRadius.circular(4),
@@ -2521,8 +2462,8 @@ class _HistogramBar extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             bucket.label,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 10,
               fontWeight: FontWeight.w700,
             ),
@@ -2537,69 +2478,62 @@ class _HistogramBar extends StatelessWidget {
 // Shared primitives
 // ---------------------------------------------------------------------------
 
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child, this.accent, this.padding});
+/// A column [width] that grows with the reader's text size, so its figures
+/// stay whole when the browser enlarges text.
+double _grown(BuildContext context, double width) =>
+    width * math.max(1, MediaQuery.textScalerOf(context).scale(12) / 12);
 
+TextStyle _captionStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.secondary,
+  fontSize: 12,
+  fontWeight: FontWeight.w500,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+TextStyle _numberStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
+  fontSize: 13,
+  fontWeight: FontWeight.w600,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+/// Lets a row's hover fill run [by] past the grid on both sides, so its text
+/// still starts and ends on the same edges as the titles and dividers.
+class _Bleed extends StatelessWidget {
+  const _Bleed({required this.width, required this.child});
+
+  static const double by = 10;
+
+  /// The width on the grid, before the overhang.
+  final double width;
   final Widget child;
-  final Color? accent;
-  final EdgeInsets? padding;
 
   @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color:
-              accent == null ? kDividerColor : accent!.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Padding(
-        padding: padding ?? const EdgeInsets.all(16),
-        child: child,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => OverflowBox(
+    fit: OverflowBoxFit.deferToChild,
+    minWidth: width + 2 * by,
+    maxWidth: width + 2 * by,
+    child: child,
+  );
 }
 
-class _Eyebrow extends StatelessWidget {
-  const _Eyebrow(this.text);
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
 
   final String text;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text.toUpperCase(),
-      style: const TextStyle(
-        color: kSecondaryTextColor,
-        fontSize: 11,
-        fontWeight: FontWeight.w900,
-        letterSpacing: 1.2,
+    return Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: TextStyle(
+          color: context.chessColors.foreground,
+          fontSize: PageTitleRow.sectionStyle.fontSize,
+          fontWeight: FontWeight.w600,
+        ),
       ),
-    );
-  }
-}
-
-class _IconSquare extends StatelessWidget {
-  const _IconSquare({required this.icon, required this.accent});
-
-  final IconData icon;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 30,
-      height: 30,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: accent.withValues(alpha: 0.28)),
-      ),
-      child: Icon(icon, size: 16, color: accent),
     );
   }
 }
@@ -2628,11 +2562,14 @@ class _StatsMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (spinner) {
-      return const Center(
+      return Center(
         child: SizedBox(
           width: 22,
           height: 22,
-          child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          child: DesktopSpinner(
+            strokeWidth: 2,
+            color: context.chessColors.accent,
+          ),
         ),
       );
     }
@@ -2649,20 +2586,20 @@ class _StatsMessage extends StatelessWidget {
                 height: 52,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: kPrimaryColor.withValues(alpha: 0.12),
+                  color: context.chessColors.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: kPrimaryColor.withValues(alpha: 0.30),
+                    color: context.chessColors.accent.withValues(alpha: 0.30),
                   ),
                 ),
-                child: Icon(icon, color: kPrimaryColor, size: 24),
+                child: Icon(icon, color: context.chessColors.accent, size: 24),
               ),
               const SizedBox(height: 14),
               Text(
                 title ?? '',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                 ),
@@ -2672,8 +2609,8 @@ class _StatsMessage extends StatelessWidget {
                 Text(
                   subtitle!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12.5,
                     height: 1.4,
                   ),
@@ -2691,16 +2628,20 @@ class _StatsMessage extends StatelessWidget {
                         vertical: 9,
                       ),
                       decoration: BoxDecoration(
-                        color: kPrimaryColor.withValues(alpha: 0.16),
+                        color: context.chessColors.accent.withValues(
+                          alpha: 0.16,
+                        ),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: kPrimaryColor.withValues(alpha: 0.55),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.55,
+                          ),
                         ),
                       ),
                       child: Text(
                         actionLabel!,
-                        style: const TextStyle(
-                          color: kPrimaryColor,
+                        style: TextStyle(
+                          color: context.chessColors.accent,
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                         ),
@@ -2720,11 +2661,14 @@ class _StatsMessage extends StatelessWidget {
                       secondaryActionLabel!,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: kWhiteColor.withValues(alpha: 0.72),
+                        color: context.chessColors.foreground.withValues(
+                          alpha: 0.72,
+                        ),
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         decoration: TextDecoration.underline,
-                        decorationColor: kWhiteColor.withValues(alpha: 0.35),
+                        decorationColor: context.chessColors.foreground
+                            .withValues(alpha: 0.35),
                       ),
                     ),
                   ),
@@ -2742,12 +2686,8 @@ class _StatsMessage extends StatelessWidget {
 // Formatting
 // ---------------------------------------------------------------------------
 
-Color _scoreColor(double? percent) {
-  if (percent == null) return kWhiteColor;
-  if (percent >= 55) return kPrimaryColor;
-  if (percent < 45) return kRedColor;
-  return kWhiteColor;
-}
+String _percent(PlayerResultTally tally) =>
+    tally.games == 0 ? '—' : '${tally.scorePercent!.round()}%';
 
 String _shortName(String name) {
   final trimmed = name.trim();
@@ -2775,24 +2715,4 @@ String _formatInt(int value) {
     if (remaining > 1 && remaining % 3 == 1) buffer.write(',');
   }
   return buffer.toString();
-}
-
-/// Drives a chip's or panel's selected look from one eased 0..1 value, so
-/// fill, border and label colour cross-fade together instead of the box
-/// fading while its text snaps. Mounting starts at rest (no animation).
-class _SelectionFade extends StatelessWidget {
-  const _SelectionFade({required this.selected, required this.builder});
-
-  final bool selected;
-  final ValueWidgetBuilder<double> builder;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: selected ? 1 : 0),
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOutCubic,
-      builder: builder,
-    );
-  }
 }

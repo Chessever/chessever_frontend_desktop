@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:chessground/chessground.dart' as cg;
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
@@ -12,10 +13,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/state/board_annotations.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
+import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 
@@ -25,6 +28,10 @@ import 'board_3d_settings.dart';
 import 'board_3d_studio_controls.dart';
 
 enum BoardPresentation { flat, threeD }
+
+/// Whether the board may follow the reader's head through the camera. The Mac
+/// App Store edition has no camera entitlement, so it never offers this.
+bool get board3DUsesCamera => kIsWeb || !isMacAppStore;
 
 enum _BoardViewOption { flat, threeD, immersive }
 
@@ -119,7 +126,7 @@ class DesktopBoardViewSelector extends ConsumerWidget {
     return Semantics(
       label: failed ? 'Retry 3D' : 'Board view',
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: SizedBox(
           width: 128,
           child: FSelect<_BoardViewOption>.rich(
@@ -190,9 +197,10 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
   @override
   Widget build(BuildContext context) {
     final active = widget.view == _BoardViewOption.threeD;
-    final ink = active ? kPrimaryColor : kWhiteColor70;
+    final ink =
+        active ? context.chessColors.accent : context.chessColors.secondary;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         childAnchor: Alignment.topCenter,
@@ -226,18 +234,18 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
                                                   _BoardViewOption.threeD
                                           ? 'Retry 3D'
                                           : entry.value,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
-                                        color: Colors.white,
+                                        color: context.chessColors.foreground,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
                                   ),
                                   if (widget.view == entry.key)
-                                    const Icon(
+                                    Icon(
                                       Icons.check,
                                       size: 15,
-                                      color: kPrimaryColor,
+                                      color: context.chessColors.accent,
                                     ),
                                 ],
                               ),
@@ -262,12 +270,12 @@ class _BoardViewMenuState extends State<_BoardViewMenu>
               child: Material(
                 color:
                     active
-                        ? kPrimaryColor.withValues(alpha: .10)
+                        ? context.chessColors.accent.withValues(alpha: .10)
                         : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  hoverColor: kBlack3Color,
+                  hoverColor: context.chessColors.hover,
                   onTap: _controller.toggle,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -412,6 +420,7 @@ class _DesktopBoardPresentationState
   bool _ownsFullScreen = false;
   bool _enteringFullScreen = false;
   late final VoidCallback _removeFullscreenListener;
+  late final VoidCallback _removePageFocusListener;
   bool _foreground = true;
   bool _windowFocused = true;
   bool _ready = false;
@@ -450,6 +459,7 @@ class _DesktopBoardPresentationState
     _removeFullscreenListener = listenForBoard3DFullScreenExit(
       onWindowLeaveFullScreen,
     );
+    _removePageFocusListener = listenForBoard3DPageFocus(_setForeground);
     _settings.addListener(_settingsChanged);
     _studioPopover.addListener(_studioPopoverChanged);
     unawaited(_settings.load());
@@ -466,8 +476,16 @@ class _DesktopBoardPresentationState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final foreground = state == AppLifecycleState.resumed;
-    if (_foreground == foreground) return;
+    // On the website a press on the 3D board moves the focus into its frame,
+    // which Flutter reports as inactive although the visitor is still here.
+    _setForeground(
+      state == AppLifecycleState.resumed ||
+          (state == AppLifecycleState.inactive && board3DPageHasFocus()),
+    );
+  }
+
+  void _setForeground(bool foreground) {
+    if (!mounted || _foreground == foreground) return;
     setState(() => _foreground = foreground);
     if (!foreground) _stopCamera();
   }
@@ -618,7 +636,12 @@ class _DesktopBoardPresentationState
   }
 
   void _startCamera() {
-    if (!_ready || _camera || MediaQuery.disableAnimationsOf(context)) return;
+    if (!board3DUsesCamera ||
+        !_ready ||
+        _camera ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
     final workspace = widget.workspace;
     unawaited(
       _withModal(
@@ -633,8 +656,10 @@ class _DesktopBoardPresentationState
                     style:
                         (style) => style.copyWith(
                           decoration: BoxDecoration(
-                            color: studioSurface,
-                            border: Border.all(color: const Color(0xff656159)),
+                            color: dialogContext.chessColors.studioSurface,
+                            border: Border.all(
+                              color: dialogContext.chessColors.studioOutline,
+                            ),
                             boxShadow: const [
                               BoxShadow(
                                 color: Color(0x88000000),
@@ -649,19 +674,20 @@ class _DesktopBoardPresentationState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Your camera stays private',
                                 style: TextStyle(
-                                  color: studioHeading,
+                                  color:
+                                      dialogContext.chessColors.studioHeading,
                                   fontSize: 20,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              const Text(
+                              Text(
                                 'Hologram uses your camera to adjust the board as you move your head. Video and face tracking are processed locally on your device. Nothing is recorded or transmitted to a server.',
                                 style: TextStyle(
-                                  color: studioText,
+                                  color: dialogContext.chessColors.studioText,
                                   fontSize: 14,
                                   height: 1.6,
                                 ),
@@ -669,8 +695,8 @@ class _DesktopBoardPresentationState
                               const SizedBox(height: 12),
                               Text(
                                 '$board3DCameraPermissionPrompt You can stop the camera at any time using the Depth View switch.',
-                                style: const TextStyle(
-                                  color: studioText,
+                                style: TextStyle(
+                                  color: dialogContext.chessColors.studioText,
                                   fontSize: 14,
                                   height: 1.6,
                                 ),
@@ -1164,7 +1190,11 @@ class _DesktopBoardPresentationState
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: DefaultTextStyle.merge(
-          style: const TextStyle(color: studioText, fontSize: 12, height: 1.35),
+          style: TextStyle(
+            color: context.chessColors.studioText,
+            fontSize: 12,
+            height: 1.35,
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -1175,9 +1205,11 @@ class _DesktopBoardPresentationState
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      camera ? 'Camera' : 'Lighting',
-                      style: const TextStyle(
-                        color: studioHeading,
+                      camera
+                          ? (board3DUsesCamera ? 'Camera' : 'View')
+                          : 'Lighting',
+                      style: TextStyle(
+                        color: context.chessColors.studioHeading,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
@@ -1185,7 +1217,9 @@ class _DesktopBoardPresentationState
                     Semantics(
                       label:
                           camera
-                              ? 'Close camera options'
+                              ? (board3DUsesCamera
+                                  ? 'Close camera options'
+                                  : 'Close view options')
                               : 'Close lighting options',
                       button: true,
                       onTap: _closeStudio,
@@ -1275,10 +1309,40 @@ class _DesktopBoardPresentationState
   ];
 
   List<Widget> _cameraOptions() => [
-    const Text(
+    if (board3DUsesCamera) ..._hologramOptions(),
+    _presets(
+      _cameraLabels,
+      _cameraPreset,
+      (choice) => setState(() => _setCameraPreset(choice)),
+    ),
+    if (board3DUsesCamera) ..._trackingOptions(),
+    Board3DStudioRange(
+      label: 'Perspective',
+      value: _fov,
+      min: 25,
+      max: 65,
+      divisions: 40,
+      unit: '°',
+      precision: 0,
+      onChanged: (value) => setState(() => _fov = value),
+    ),
+    _check(
+      'Auto-rotate',
+      _autoRotate,
+      _camera || MediaQuery.disableAnimationsOf(context)
+          ? null
+          : (value) => setState(() => _autoRotate = value),
+    ),
+    _help(
+      'Drag pieces to move. Drag empty space or hold Alt to rotate. Scroll or pinch to zoom.',
+    ),
+  ];
+
+  List<Widget> _hologramOptions() => [
+    Text(
       'Virtual Hologram',
       style: TextStyle(
-        color: studioHeading,
+        color: context.chessColors.studioHeading,
         fontSize: 14,
         fontWeight: FontWeight.w600,
       ),
@@ -1322,11 +1386,9 @@ class _DesktopBoardPresentationState
                   ? const SizedBox.shrink()
                   : _help('Relative distance: ${distance.toStringAsFixed(2)}×'),
     ),
-    _presets(
-      _cameraLabels,
-      _cameraPreset,
-      (choice) => setState(() => _setCameraPreset(choice)),
-    ),
+  ];
+
+  List<Widget> _trackingOptions() => [
     _depthTuning(),
     _check(
       'Show camera & diagnostics',
@@ -1339,8 +1401,16 @@ class _DesktopBoardPresentationState
         builder:
             (_, info, _) => Container(
               decoration: BoxDecoration(
-                color: const Color(0xff1b201f),
-                border: Border.all(color: const Color(0xff455148)),
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.background
+                        : const Color(0xff1b201f),
+                border: Border.all(
+                  color:
+                      context.chessColors.isLight
+                          ? context.chessColors.edge
+                          : const Color(0xff455148),
+                ),
               ),
               padding: const EdgeInsets.all(10),
               child: Column(
@@ -1356,26 +1426,6 @@ class _DesktopBoardPresentationState
               ),
             ),
       ),
-    Board3DStudioRange(
-      label: 'Perspective',
-      value: _fov,
-      min: 25,
-      max: 65,
-      divisions: 40,
-      unit: '°',
-      precision: 0,
-      onChanged: (value) => setState(() => _fov = value),
-    ),
-    _check(
-      'Auto-rotate',
-      _autoRotate,
-      _camera || MediaQuery.disableAnimationsOf(context)
-          ? null
-          : (value) => setState(() => _autoRotate = value),
-    ),
-    _help(
-      'Drag pieces to move. Drag empty space or hold Alt to rotate. Scroll or pinch to zoom.',
-    ),
   ];
 
   Widget _depthTuning() {
@@ -1416,10 +1466,10 @@ class _DesktopBoardPresentationState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Depth tuning',
             style: TextStyle(
-              color: studioAccent,
+              color: context.chessColors.studioAccent,
               fontSize: 15,
               fontWeight: FontWeight.w500,
             ),
@@ -1616,10 +1666,10 @@ class _DesktopBoardPresentationState
           if (_showStudioSettings)
             SelectableText(
               _studioSettingsJson,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontFamily: 'monospace',
-                color: studioAccent,
+                color: context.chessColors.studioAccent,
               ),
             ),
         ],
@@ -1661,7 +1711,7 @@ class _DesktopBoardPresentationState
     key: ValueKey(title),
     title: Text(
       title,
-      style: const TextStyle(color: studioAccent, fontSize: 13),
+      style: TextStyle(color: context.chessColors.studioAccent, fontSize: 13),
     ),
     initiallyExpanded: initiallyExpanded,
     child: Column(
@@ -1674,7 +1724,11 @@ class _DesktopBoardPresentationState
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Text(
       text,
-      style: const TextStyle(color: studioMuted, fontSize: 12, height: 1.6),
+      style: TextStyle(
+        color: context.chessColors.studioMuted,
+        fontSize: 12,
+        height: 1.6,
+      ),
     ),
   );
 
@@ -1689,18 +1743,20 @@ class _DesktopBoardPresentationState
                   (style) => style.copyWith(
                     size: 14,
                     decoration: FWidgetStateMap({
-                      WidgetState.selected: const BoxDecoration(
-                        color: studioRangeAccent,
+                      WidgetState.selected: BoxDecoration(
+                        color: context.chessColors.studioRangeAccent,
                       ),
                       WidgetState.any: BoxDecoration(
-                        color: const Color(0xff17191c),
-                        border: Border.all(color: studioMuted),
+                        color: context.chessColors.studioPreset,
+                        border: Border.all(
+                          color: context.chessColors.studioMuted,
+                        ),
                       ),
                     }),
-                    iconStyle: const FWidgetStateMap({
+                    iconStyle: FWidgetStateMap({
                       WidgetState.any: IconThemeData(
                         size: 11,
-                        color: studioSurface,
+                        color: context.chessColors.studioSurface,
                       ),
                     }),
                   ),
@@ -1749,6 +1805,7 @@ class _DesktopBoardPresentationState
     style:
         (style) => studioButtonStyle(
           style,
+          context.chessColors,
           selected: selected,
           preset: preset,
           outlined: outlined,
@@ -1838,9 +1895,9 @@ class _DesktopBoardPresentationState
         ),
       );
 
-  static final _studioDecoration = BoxDecoration(
-    color: studioSurface,
-    border: Border.all(color: studioBorder),
+  BoxDecoration get _studioDecoration => BoxDecoration(
+    color: context.chessColors.studioSurface,
+    border: Border.all(color: context.chessColors.studioBorder),
     boxShadow: const [
       BoxShadow(color: Color(0x33000000), blurRadius: 20, offset: Offset(0, 4)),
     ],
@@ -1860,6 +1917,7 @@ class _DesktopBoardPresentationState
       style:
           (style) => studioButtonStyle(
             style,
+            context.chessColors,
             selected: selected,
             outlined: iconAfterLabel,
           ),
@@ -1892,13 +1950,15 @@ class _DesktopBoardPresentationState
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 color:
                     selected
-                        ? const Color(0xffae9160)
-                        : const Color(0xff53565c),
+                        ? (context.chessColors.isLight
+                            ? context.chessColors.accent
+                            : const Color(0xffae9160))
+                        : context.chessColors.studioTrack,
                 alignment:
                     selected ? Alignment.centerRight : Alignment.centerLeft,
-                child: const DecoratedBox(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: kWhiteColor,
+                    color: Colors.white,
                     shape: BoxShape.circle,
                   ),
                   child: SizedBox.square(dimension: 8),
@@ -1925,7 +1985,7 @@ class _DesktopBoardPresentationState
     final anchor = themeOpen ? Alignment.bottomLeft : Alignment.bottomRight;
     return FTheme(
       key: _studioFooterKey,
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _studioPopover,
         style:
@@ -1933,8 +1993,16 @@ class _DesktopBoardPresentationState
               decoration:
                   themeOpen
                       ? BoxDecoration(
-                        color: const Color(0xff201e26),
-                        border: Border.all(color: const Color(0xff625b68)),
+                        color:
+                            context.chessColors.isLight
+                                ? context.chessColors.popup
+                                : const Color(0xff201e26),
+                        border: Border.all(
+                          color:
+                              context.chessColors.isLight
+                                  ? context.chessColors.edge
+                                  : const Color(0xff625b68),
+                        ),
                         borderRadius: BorderRadius.circular(4),
                       )
                       : _studioDecoration,
@@ -1964,10 +2032,10 @@ class _DesktopBoardPresentationState
   }
 
   Widget _toolbar() {
-    const divider = SizedBox(
+    final divider = SizedBox(
       width: 1,
       height: 18,
-      child: ColoredBox(color: kDividerColor),
+      child: ColoredBox(color: context.chessColors.divider),
     );
     final jump = widget.onJump;
     final step = widget.onStep;
@@ -1988,11 +2056,14 @@ class _DesktopBoardPresentationState
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 6, right: 4),
                     child: Text(
                       'Theme',
-                      style: TextStyle(fontSize: 12, color: kWhiteColor70),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.chessColors.secondary,
+                      ),
                     ),
                   ),
                   _toolbarAction(
@@ -2003,6 +2074,23 @@ class _DesktopBoardPresentationState
                     selected: _studioPanel == _StudioPanel.theme,
                     iconAfterLabel: true,
                   ),
+                  if (_theme == 'classic' && seasonLookOn(DateTime.now()))
+                    _toolbarAction(
+                      FIcons.snowflake,
+                      'Holiday pieces',
+                      _ready
+                          ? () {
+                            _closeStudio();
+                            setState(() => _immersiveUsesClassic = false);
+                            unawaited(
+                              _settings.change(
+                                () => _settings.theme = 'christmas',
+                              ),
+                            );
+                          }
+                          : null,
+                      showLabel: true,
+                    ),
                 ],
               ),
               if (_immersive)
@@ -2073,20 +2161,21 @@ class _DesktopBoardPresentationState
                 selected: _studioPanel == _StudioPanel.lighting,
               ),
               _toolbarAction(
-                FIcons.camera,
-                _camera ? 'Camera ●' : 'Camera',
+                board3DUsesCamera ? FIcons.camera : FIcons.eye,
+                board3DUsesCamera ? (_camera ? 'Camera ●' : 'Camera') : 'View',
                 _ready ? () => _toggleStudio(_StudioPanel.camera) : null,
                 showLabel: true,
                 selected: _studioPanel == _StudioPanel.camera,
               ),
-              _toolbarAction(
-                FIcons.scanFace,
-                'Depth View',
-                _depthAction,
-                showLabel: true,
-                selected: _camera,
-                depthSwitch: true,
-              ),
+              if (board3DUsesCamera)
+                _toolbarAction(
+                  FIcons.scanFace,
+                  'Depth View',
+                  _depthAction,
+                  showLabel: true,
+                  selected: _camera,
+                  depthSwitch: true,
+                ),
               if (_immersive) divider,
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -2205,7 +2294,7 @@ class _DesktopBoardPresentationState
                                     : Align(
                                       alignment: Alignment.bottomRight,
                                       child: ColoredBox(
-                                        color: kBackgroundColor,
+                                        color: context.chessColors.background,
                                         child: Padding(
                                           padding: const EdgeInsets.all(6),
                                           child: Text(
@@ -2253,9 +2342,12 @@ class _DesktopBoardPresentationState
         overlayLocation: OverlayChildLocation.rootOverlay,
         controller: _overlay,
         overlayChildBuilder:
-            (_) => ColoredBox(
-              color: kBackgroundColor,
-              child: FTheme(data: FThemes.zinc.dark, child: _scene()),
+            (overlayContext) => ColoredBox(
+              color: overlayContext.chessColors.background,
+              child: FTheme(
+                data: overlayContext.chessColors.forui,
+                child: _scene(),
+              ),
             ),
         child: Stack(
           fit: StackFit.expand,
@@ -2282,6 +2374,7 @@ class _DesktopBoardPresentationState
     _loading?.cancel();
     _stopCamera();
     _removeFullscreenListener();
+    _removePageFocusListener();
     _leaveFullScreen();
     unawaited(_commands.close());
     _focus.dispose();

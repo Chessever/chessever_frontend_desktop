@@ -55,6 +55,8 @@ function matchEdge(side: 'left' | 'right') {
 }
 
 let pointer: { id: number; from: string; x: number; y: number; revision: number; annotation: boolean; moved: boolean } | null = null;
+// When the browser last ended a mouse capture with the button already up.
+let earlyRelease = -Infinity;
 const touchPoints = new Map<number, [number, number]>();
 let pinchDistance: number | null = null;
 
@@ -80,6 +82,18 @@ function release() {
   if (host.hasPointerCapture(id)) host.releasePointerCapture(id);
   scene.setOrbitEnabled(true);
   paint();
+}
+
+function finish(event: PointerEvent) {
+  if (!pointer || event.pointerId !== pointer.id) return;
+  const { from, revision, annotation, moved } = pointer;
+  const to = scene.squareAt(event.clientX, event.clientY, annotation || moved);
+  release();
+  if (annotation) {
+    if (to) emit('annotation', { from, to, revision, shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+  } else {
+    emit('square', { from, to, revision, drag: moved });
+  }
 }
 
 function paint(x?: number, y?: number) {
@@ -247,6 +261,14 @@ function attach() {
       }
     }
     if (!pointer || event.pointerId !== pointer.id) return;
+    // Chrome on macOS reports the released button in a move of its own, just
+    // before pointerup (flutter/flutter#198698). That move is the release. One
+    // that comes later was released out of sight, so it must not play a move.
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      if (event.timeStamp - earlyRelease < 100) finish(event);
+      else release();
+      return;
+    }
     if (Math.hypot(event.movementX, event.movementY) > 2 ||
         Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 4) pointer.moved = true;
     if (pointer.moved) {
@@ -261,17 +283,13 @@ function attach() {
       if (touchPoints.size < 2) stopPinch();
       return;
     }
-    if (!pointer || event.pointerId !== pointer.id) return;
-    const { from, revision, annotation, moved } = pointer;
-    const to = scene.squareAt(event.clientX, event.clientY, annotation || moved);
-    release();
-    if (annotation) {
-      if (to) emit('annotation', { from, to, revision, shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
-    } else {
-      emit('square', { from, to, revision, drag: moved });
-    }
+    finish(event);
   });
-  host.addEventListener('lostpointercapture', release);
+  host.addEventListener('lostpointercapture', event => {
+    // The mouse button is already up: the event behind this one ends the press.
+    if (event.pointerType === 'mouse' && event.buttons === 0) earlyRelease = event.timeStamp;
+    else release();
+  });
   host.addEventListener('pointercancel', event => {
     touchPoints.delete(event.pointerId);
     if (pinchDistance !== null) stopPinch();

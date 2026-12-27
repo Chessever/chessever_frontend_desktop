@@ -23,6 +23,41 @@ void main() {
     expect(points[1].games, isNull);
   });
 
+  test('the archive fills the months before the recent history', () {
+    final archived =
+        parseArchivedRatingHistory([
+          {
+            'time_control': 'standard',
+            'valid_from': '2016-11-01',
+            'valid_until': '2017-02-01',
+            'rating': 2853,
+            'games': 9,
+          },
+          {
+            'time_control': 'standard',
+            'valid_from': '2017-02-01',
+            'valid_until': null,
+            'rating': 2838,
+            'games': 13,
+          },
+        ], now: DateTime.utc(2017, 3, 20))[FideRatingHistoryType.classical]!;
+    expect(archived.map((point) => point.rating), [
+      2853, 2853, 2853, 2838, 2838, //
+    ]);
+
+    final recent = [
+      FideRatingHistoryPoint(month: DateTime.utc(2017), rating: 2840, games: 5),
+    ];
+    final whole = withEarlierRatings(recent, archived);
+    expect(whole.map((point) => point.month), [
+      DateTime.utc(2016, 11),
+      DateTime.utc(2016, 12),
+      DateTime.utc(2017),
+    ]);
+    expect(whole.last.rating, 2840);
+    expect(withEarlierRatings(const [], archived), archived);
+  });
+
   test('rating card trend follows the website twelve-month window', () {
     final points = <FideRatingHistoryPoint>[];
     for (var index = 0; index < 13; index++) {

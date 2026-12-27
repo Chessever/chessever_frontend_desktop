@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/services/player_games_location.dart';
+import 'friend_attribution.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
@@ -398,6 +399,10 @@ DesktopIncomingLink? parseDesktopIncomingLink(Uri uri) {
           _ => PlayerProfileSection.about,
         };
       }
+      // Only the historical slug refers to Karakas. The number was reassigned.
+      if (segment == '704660' && i > 0 && path[i - 1] == 'eva-karakas') {
+        return '704660-reused';
+      }
       if (segment.startsWith('memorial-') || segment.endsWith('-reused')) {
         return segment;
       }
@@ -603,12 +608,17 @@ class DesktopDeepLinkRouter {
     Uri uri,
     ProviderContainer container, {
     bool browserNavigation = false,
+    bool directEntry = false,
     void Function(String tabId)? onContentOpened,
   }) async {
     // Browser history is an explicit revisit, including a tab just closed.
     // Keep the native duplicate-delivery guard for app links and OS events.
     if (browserNavigation) {
       _lastHandledUri = null;
+    }
+    if (!browserNavigation && FriendAttribution.capture(uri)) {
+      container.read(desktopTabsProvider.notifier).open(TabKind.userProfile);
+      return true;
     }
     final link = parseDesktopIncomingLink(uri);
     if (link == null) {
@@ -627,7 +637,13 @@ class DesktopDeepLinkRouter {
         openCommunityLikesLink(link.likes!, container);
         return true;
       case DesktopIncomingLinkTarget.game:
-        return _handleGame(uri, link.game!, container, onContentOpened);
+        return _handleGame(
+          uri,
+          link.game!,
+          container,
+          onContentOpened,
+          directEntry: directEntry,
+        );
       case DesktopIncomingLinkTarget.broadcast:
         return _handleBroadcast(
           uri,
@@ -1036,8 +1052,9 @@ class DesktopDeepLinkRouter {
     Uri uri,
     DesktopGameDeepLink game,
     ProviderContainer container,
-    void Function(String tabId)? onOpened,
-  ) async {
+    void Function(String tabId)? onOpened, {
+    required bool directEntry,
+  }) async {
     if (_shouldIgnoreDuplicateOrBusy(uri)) {
       _trackDeepLink(
         'Desktop Deep Link Ignored',
@@ -1054,7 +1071,7 @@ class DesktopDeepLinkRouter {
     _markRouting(uri);
 
     try {
-      final id = await _openGame(game, container);
+      final id = await _openGame(game, container, directEntry: directEntry);
       if (id != null && id.isNotEmpty) onOpened?.call(id);
       _trackDeepLink(
         'Desktop Deep Link Completed',
@@ -1226,10 +1243,15 @@ class DesktopDeepLinkRouter {
 
   Future<String?> _openGame(
     DesktopGameDeepLink link,
-    ProviderContainer container,
-  ) async {
+    ProviderContainer container, {
+    required bool directEntry,
+  }) async {
     if (link.fromGamebase) {
-      final gamebase = await _tryOpenGamebaseGame(link, container);
+      final gamebase = await _tryOpenGamebaseGame(
+        link,
+        container,
+        directEntry: directEntry,
+      );
       if (gamebase.tabId != null || gamebase.accessDenied) {
         return gamebase.tabId;
       }
@@ -1237,20 +1259,32 @@ class DesktopDeepLinkRouter {
       // with a src=gamebase tag (or whose Gamebase row has gone) may only
       // exist in the games table, so try that before telling the reader no.
       try {
-        return await _openBroadcastGame(link, container);
+        return await _openBroadcastGame(
+          link,
+          container,
+          directEntry: directEntry,
+        );
       } catch (_) {
         _notify("Couldn't find that game.", error: true);
         return null;
       }
     }
     try {
-      return await _openBroadcastGame(link, container);
+      return await _openBroadcastGame(
+        link,
+        container,
+        directEntry: directEntry,
+      );
     } catch (e) {
       // The mirror case: an archive UUID shared without its src tag (or
       // with the tag stripped) has no games-table row, but the Gamebase
       // API resolves the same UUID.
       if (!_sharedGameUuidPattern.hasMatch(link.id.trim())) rethrow;
-      final gamebase = await _tryOpenGamebaseGame(link, container);
+      final gamebase = await _tryOpenGamebaseGame(
+        link,
+        container,
+        directEntry: directEntry,
+      );
       if (gamebase.tabId != null || gamebase.accessDenied) {
         return gamebase.tabId;
       }
@@ -1264,14 +1298,16 @@ class DesktopDeepLinkRouter {
   /// a refused gate is final and never falls back.
   Future<({String? tabId, bool accessDenied})> _tryOpenGamebaseGame(
     DesktopGameDeepLink link,
-    ProviderContainer container,
-  ) async {
+    ProviderContainer container, {
+    required bool directEntry,
+  }) async {
     const access = DesktopAccessContext(
       feature: DesktopFeature.gamebase,
       action: DesktopAction.openContent,
       origin: DesktopDiscoveryOrigin.gamebase,
     );
-    if (!await requireDesktopAction(container, access, surface: 'game_link')) {
+    if (!directEntry &&
+        !await requireDesktopAction(container, access, surface: 'game_link')) {
       return (tabId: null, accessDenied: true);
     }
     final game = await container
@@ -1296,18 +1332,29 @@ class DesktopDeepLinkRouter {
         blackName: black,
         whiteRating: game.whiteElo ?? 0,
         blackRating: game.blackElo ?? 0,
+        whiteFideId: game.whiteFideId,
+        blackFideId: game.blackFideId,
+        archivePlayerIds: (
+          white: game.whitePlayerId,
+          black: game.blackPlayerId,
+        ),
         tournamentTitle: game.event ?? '',
         accessContext: access,
         initialFen: link.fen,
       ),
+      admission:
+          directEntry
+              ? DesktopBoardAdmission.directLink
+              : DesktopBoardAdmission.interactive,
     );
     return (tabId: tabId, accessDenied: false);
   }
 
   Future<String?> _openBroadcastGame(
     DesktopGameDeepLink link,
-    ProviderContainer container,
-  ) async {
+    ProviderContainer container, {
+    required bool directEntry,
+  }) async {
     final gameRow = await container
         .read(gameRepositoryProvider)
         .getGameByAnyId(link.id)
@@ -1323,7 +1370,8 @@ class DesktopDeepLinkRouter {
         origin: DesktopDiscoveryOrigin.deepLink,
       ),
     );
-    if (!await requireDesktopAction(container, access, surface: 'game_link')) {
+    if (!directEntry &&
+        !await requireDesktopAction(container, access, surface: 'game_link')) {
       return null;
     }
 
@@ -1369,6 +1417,10 @@ class DesktopDeepLinkRouter {
     return openBoardGameTabFromContainer(
       container,
       args,
+      admission:
+          directEntry
+              ? DesktopBoardAdmission.directLink
+              : DesktopBoardAdmission.interactive,
       focus: true,
       reuseExisting: true,
       replaceActive: false,

@@ -1,9 +1,11 @@
 import 'dart:async';
+
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
 import 'package:chessever/desktop/auth/desktop_play_access.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+
 import 'dart:math';
 
 import 'package:chessever/widgets/raster_country_flag.dart';
@@ -34,6 +36,7 @@ import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/desktop_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_play_from_here_button.dart';
 import 'package:chessever/desktop/widgets/desktop_player_title_chip.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
@@ -47,6 +50,7 @@ import 'package:chessever/desktop/widgets/play_setup_layout.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// Engine-tournament browser shown when the user flips the Play pane's
 /// segmented tab into Tournaments mode.
@@ -418,12 +422,12 @@ class _ConsoleCard extends StatelessWidget {
     return DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         borderRadius: radius,
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: ColoredBox(color: kBlack2Color, child: child),
+        child: ColoredBox(color: context.chessColors.panel, child: child),
       ),
     );
   }
@@ -448,7 +452,7 @@ class _TournamentConsoleTabs extends StatelessWidget {
             ? _ResourceBadge(assessment: snapshot.resourceAssessment)
             : null;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Narrow pages wrap the tabs instead of squeezing them.
@@ -497,11 +501,11 @@ class _TournamentHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = state.snapshot;
     final indicator = switch (state.status) {
-      TournamentServerStatus.running => kPrimaryColor,
+      TournamentServerStatus.running => context.chessColors.accent,
       TournamentServerStatus.starting ||
-      TournamentServerStatus.stopping => kLightGreyColor,
-      TournamentServerStatus.error => kRedColor,
-      TournamentServerStatus.stopped => kSecondaryTextColor,
+      TournamentServerStatus.stopping => context.chessColors.muted,
+      TournamentServerStatus.error => context.chessColors.error,
+      TournamentServerStatus.stopped => context.chessColors.hint,
     };
     final identity = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -526,7 +530,9 @@ class _TournamentHeader extends ConsumerWidget {
                     : '${snapshot.config.title}: ${snapshot.isRunning ? 'Streaming' : 'Stopped'}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: PageTitleRow.sectionStyle,
+                style: PageTitleRow.sectionStyle.copyWith(
+                  color: context.chessColors.foreground,
+                ),
               ),
               const SizedBox(height: PageGrid.space1),
               Text(
@@ -536,7 +542,10 @@ class _TournamentHeader extends ConsumerWidget {
                     ? _arenaStatusMessage(state.status)
                     : _snapshotStatusMessage(snapshot),
                 style: TextStyle(
-                  color: state.error != null ? kRedColor : kWhiteColor70,
+                  color:
+                      state.error != null
+                          ? context.chessColors.error
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.4,
                 ),
@@ -552,7 +561,7 @@ class _TournamentHeader extends ConsumerWidget {
         _TournamentAbortControl(state: state),
         FButton(
           mainAxisSize: MainAxisSize.min,
-          style: playSecondaryActionButtonStyle(),
+          style: playSecondaryActionButtonStyle(context),
           prefix: const Icon(Icons.add_circle_outline_rounded),
           onPress:
               state.status == TournamentServerStatus.starting ||
@@ -564,7 +573,7 @@ class _TournamentHeader extends ConsumerWidget {
       ],
     ];
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: LayoutBuilder(
         builder: (context, constraints) {
           // The controls share the name's row when it keeps room to read;
@@ -615,8 +624,8 @@ class _TournamentRunControl extends ConsumerWidget {
     final isRunning = snapshot?.isRunning == true;
     final style =
         isRunning
-            ? playDangerActionButtonStyle()
-            : playPrimaryActionButtonStyle();
+            ? playDangerActionButtonStyle(context)
+            : playPrimaryActionButtonStyle(context);
     final icon =
         snapshot == null
             ? Icons.add_circle_outline_rounded
@@ -670,7 +679,7 @@ class _TournamentAbortControl extends ConsumerWidget {
     final completed = snapshot != null && _snapshotCompleted(snapshot);
     return FButton(
       mainAxisSize: MainAxisSize.min,
-      style: playDangerActionButtonStyle(),
+      style: playDangerActionButtonStyle(context),
       prefix: const Icon(Icons.cancel_outlined),
       onPress:
           busy || snapshot == null || completed
@@ -765,7 +774,7 @@ Future<bool> _launchTournament(
 }
 
 Future<void> _stopTournamentStream(BuildContext context, WidgetRef ref) async {
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(
@@ -777,13 +786,13 @@ Future<void> _stopTournamentStream(BuildContext context, WidgetRef ref) async {
           ),
           actions: [
             FButton(
-              style: playSecondaryActionButtonStyle(),
+              style: playSecondaryActionButtonStyle(context),
               prefix: const Icon(Icons.close_rounded),
               onPress: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
             FButton(
-              style: playDangerActionButtonStyle(),
+              style: playDangerActionButtonStyle(context),
               prefix: const Icon(Icons.stop_circle_outlined),
               onPress: () => Navigator.of(ctx).pop(true),
               child: const Text('Stop'),
@@ -797,7 +806,7 @@ Future<void> _stopTournamentStream(BuildContext context, WidgetRef ref) async {
 }
 
 Future<void> _abortTournamentStream(BuildContext context, WidgetRef ref) async {
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(
@@ -809,13 +818,13 @@ Future<void> _abortTournamentStream(BuildContext context, WidgetRef ref) async {
           ),
           actions: [
             FButton(
-              style: playSecondaryActionButtonStyle(),
+              style: playSecondaryActionButtonStyle(context),
               prefix: const Icon(Icons.close_rounded),
               onPress: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
             FButton(
-              style: playDangerActionButtonStyle(),
+              style: playDangerActionButtonStyle(context),
               prefix: const Icon(Icons.cancel_outlined),
               onPress: () => Navigator.of(ctx).pop(true),
               child: const Text('Abort'),
@@ -839,7 +848,7 @@ Future<void> _restartTournamentStream(
   WidgetRef ref,
 ) async {
   if (!_admitTournament(context, DesktopAction.recompute)) return;
-  final ok = await showFDialog<bool>(
+  final ok = await showDesktopFDialog<bool>(
     context: context,
     builder:
         (ctx, _, animation) => FDialog(
@@ -851,13 +860,13 @@ Future<void> _restartTournamentStream(
           ),
           actions: [
             FButton(
-              style: playSecondaryActionButtonStyle(),
+              style: playSecondaryActionButtonStyle(context),
               prefix: const Icon(Icons.close_rounded),
               onPress: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
             FButton(
-              style: playPrimaryActionButtonStyle(),
+              style: playPrimaryActionButtonStyle(context),
               prefix: const Icon(Icons.restart_alt_rounded),
               onPress: () => Navigator.of(ctx).pop(true),
               child: const Text('Restart'),
@@ -1010,9 +1019,9 @@ class _LiveGamesRail extends StatelessWidget {
       );
     }
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: ScrollEdgeArrows(
-        background: kBlack2Color,
+        background: context.chessColors.panel,
         child: ListView.separated(
           padding: const EdgeInsets.all(10),
           itemCount: rounds.length,
@@ -1106,18 +1115,18 @@ class _LiveRoundCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = _roundRailStatus(snapshot, round);
+    final status = _roundRailStatus(context.chessColors, snapshot, round);
     final color = status.color;
     final gameLabel =
         round.games.length == 1 ? '1 game' : '${round.games.length} games';
     return Container(
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         border: Border.all(
           color:
               round.round == snapshot.currentRound
                   ? color.withValues(alpha: 0.28)
-                  : kDividerColor,
+                  : context.chessColors.divider,
         ),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -1127,29 +1136,35 @@ class _LiveRoundCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.13),
-                  border: Border.all(color: color.withValues(alpha: 0.38)),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  status.label,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0,
+              if (round.live > 0)
+                const LiveIndicator.chip(fontSize: 9)
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.13),
+                    border: Border.all(color: color.withValues(alpha: 0.38)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    status.label,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Round ${round.round}',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1158,8 +1173,8 @@ class _LiveRoundCard extends StatelessWidget {
               ),
               Text(
                 '$gameLabel • ${round.finished}/${round.games.length}',
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
+                style: TextStyle(
+                  color: context.chessColors.hint,
                   fontSize: 10,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -1183,17 +1198,19 @@ class _LiveRoundCard extends StatelessWidget {
 }
 
 ({String label, Color color}) _roundRailStatus(
+  ChessColors palette,
   TournamentSnapshot snapshot,
   _LiveRoundGroup round,
 ) {
-  if (round.live > 0) return (label: 'LIVE', color: kPrimaryColor);
+  // Drawn as the shared LiveIndicator; the colour still tints the border.
+  if (round.live > 0) return (label: 'Live', color: palette.accent);
   if (round.finished == round.games.length) {
-    return (label: 'DONE', color: kLightGreyColor);
+    return (label: 'DONE', color: palette.muted);
   }
   if (round.round == snapshot.currentRound) {
-    return (label: 'NOW', color: kWhiteColor70);
+    return (label: 'NOW', color: palette.secondary);
   }
-  return (label: 'NEXT', color: kSecondaryTextColor);
+  return (label: 'NEXT', color: palette.hint);
 }
 
 class _StatusDot extends StatelessWidget {
@@ -1203,9 +1220,9 @@ class _StatusDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (status) {
-      TournamentGameStatus.inProgress => kPrimaryColor,
-      TournamentGameStatus.scheduled => kSecondaryTextColor,
-      TournamentGameStatus.finished => kWhiteColor70,
+      TournamentGameStatus.inProgress => context.chessColors.accent,
+      TournamentGameStatus.scheduled => context.chessColors.hint,
+      TournamentGameStatus.finished => context.chessColors.secondary,
     };
     return Container(
       width: 7,
@@ -1232,7 +1249,7 @@ class _PairingLine extends StatelessWidget {
               part == null || part.identity.countryCode.isEmpty
                   ? ClipRRect(
                     borderRadius: BorderRadius.circular(2),
-                    child: Container(color: kBlack3Color),
+                    child: Container(color: context.chessColors.hover),
                   )
                   : RasterCountryFlag(
                     part.identity.countryCode,
@@ -1247,7 +1264,7 @@ class _PairingLine extends StatelessWidget {
           height: 9,
           decoration: BoxDecoration(
             color: isWhite ? kWhiteColor : kBlackColor,
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             shape: BoxShape.circle,
           ),
         ),
@@ -1265,8 +1282,8 @@ class _PairingLine extends StatelessWidget {
               Expanded(
                 child: Text(
                   part?.identity.fullName ?? 'TBD',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1280,8 +1297,8 @@ class _PairingLine extends StatelessWidget {
           const SizedBox(width: 7),
           Text(
             '${part.identity.elo}',
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -1530,8 +1547,8 @@ class _FocusedGameViewState extends ConsumerState<_FocusedGameView> {
               if (game.ecoLine != null)
                 Text(
                   '${game.ecoLine}',
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1540,7 +1557,10 @@ class _FocusedGameViewState extends ConsumerState<_FocusedGameView> {
                 const SizedBox(height: 6),
                 Text(
                   '${game.result ?? ''} • ${game.endReason}',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 12,
+                  ),
                 ),
               ],
               if (snapshot.isHumanGame(game) &&
@@ -1590,25 +1610,30 @@ class _HumanTournamentGameAction extends ConsumerWidget {
     final install = ref.watch(engineInstallProvider(opponent.engine));
     final ready = engineReady(install);
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
         decoration: BoxDecoration(
-          color: kPrimaryColor.withValues(alpha: 0.10),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.36)),
+          color: context.chessColors.accent.withValues(alpha: 0.10),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.36),
+          ),
           borderRadius: BorderRadius.circular(8),
         ),
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            const Icon(Icons.sports_esports_outlined, color: kPrimaryColor),
+            Icon(
+              Icons.sports_esports_outlined,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 ready
                     ? 'This is your board against ${opponent.identity.displayName}.'
                     : '${opponent.engine.displayName} must finish installing before this board can start.',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.35,
                 ),
@@ -1616,7 +1641,7 @@ class _HumanTournamentGameAction extends ConsumerWidget {
             ),
             const SizedBox(width: 12),
             FButton(
-              style: playPrimaryActionButtonStyle(),
+              style: playPrimaryActionButtonStyle(context),
               prefix: const Icon(Icons.play_arrow_rounded),
               onPress:
                   ready
@@ -1756,7 +1781,7 @@ class _ParticipantRow extends StatelessWidget {
               participant == null || participant!.identity.countryCode.isEmpty
                   ? ClipRRect(
                     borderRadius: BorderRadius.circular(3),
-                    child: Container(color: kBlack3Color),
+                    child: Container(color: context.chessColors.hover),
                   )
                   : RasterCountryFlag(
                     participant!.identity.countryCode,
@@ -1782,8 +1807,8 @@ class _ParticipantRow extends StatelessWidget {
                   Flexible(
                     child: Text(
                       participant?.identity.fullName ?? 'Unknown',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1794,8 +1819,8 @@ class _ParticipantRow extends StatelessWidget {
                   if (participant != null)
                     Text(
                       '(${participant!.identity.elo})',
-                      style: const TextStyle(
-                        color: kSecondaryTextColor,
+                      style: TextStyle(
+                        color: context.chessColors.hint,
                         fontSize: 12,
                       ),
                     ),
@@ -1805,8 +1830,8 @@ class _ParticipantRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '@${participant!.identity.nickname}',
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.hint,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1868,16 +1893,23 @@ class _LiveClockBadge extends ConsumerWidget {
             : clockMillis;
     final color =
         isActive
-            ? (displayMillis < 10000 ? kRedColor : kPrimaryColor)
-            : kWhiteColor70;
+            ? (displayMillis < 10000
+                ? context.chessColors.error
+                : context.chessColors.accent)
+            : context.chessColors.secondary;
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: horizontalPadding,
         vertical: verticalPadding,
       ),
       decoration: BoxDecoration(
-        color: isActive ? color.withValues(alpha: 0.12) : kBlack3Color,
-        border: Border.all(color: isActive ? color : kDividerColor),
+        color:
+            isActive
+                ? color.withValues(alpha: 0.12)
+                : context.chessColors.hover,
+        border: Border.all(
+          color: isActive ? color : context.chessColors.divider,
+        ),
         borderRadius: BorderRadius.circular(7),
       ),
       child: Text(
@@ -1910,10 +1942,10 @@ class _EmptyFocus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Text(
         'Pick a game from the rail to watch',
-        style: TextStyle(color: kSecondaryTextColor, fontSize: 13),
+        style: TextStyle(color: context.chessColors.hint, fontSize: 13),
       ),
     );
   }
@@ -1963,7 +1995,7 @@ class _StandingsRailState extends State<_StandingsRail> {
   Widget build(BuildContext context) {
     final standings = widget.snapshot.standings;
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1974,8 +2006,8 @@ class _StandingsRailState extends State<_StandingsRail> {
               children: [
                 Text(
                   widget.snapshot.config.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1984,18 +2016,18 @@ class _StandingsRailState extends State<_StandingsRail> {
                 Text(
                   '${widget.snapshot.config.format.displayName} • '
                   'Round ${widget.snapshot.currentRound}/${widget.snapshot.totalRounds}',
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.hint,
                     fontSize: 12,
                   ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
           Expanded(
             child: ScrollEdgeArrows(
-              background: kBlack2Color,
+              background: context.chessColors.panel,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SizedBox(
@@ -2055,7 +2087,10 @@ class _AnimatedStandingRow extends StatelessWidget {
     final delta = previousRank - rank;
     final highlight =
         delta > 0
-            ? const Color(0xFF34C759).withValues(alpha: 0.18)
+            ? (context.chessColors.isLight
+                    ? context.chessColors.positive
+                    : const Color(0xFF34C759))
+                .withValues(alpha: 0.18)
             : delta < 0
             ? const Color(0xFFFF3B30).withValues(alpha: 0.15)
             : Colors.transparent;
@@ -2170,8 +2205,8 @@ class _StandingRowContent extends StatelessWidget {
                           child: Text(
                             '#$rank',
                             key: ValueKey<int>(rank),
-                            style: const TextStyle(
-                              color: kSecondaryTextColor,
+                            style: TextStyle(
+                              color: context.chessColors.hint,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               fontFeatures: [FontFeature.tabularFigures()],
@@ -2184,8 +2219,8 @@ class _StandingRowContent extends StatelessWidget {
                   Expanded(
                     child: Text(
                       participant?.identity.displayName ?? 'Unknown',
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2199,14 +2234,16 @@ class _StandingRowContent extends StatelessWidget {
                       color:
                           delta > 0
                               ? const Color(0xFF34C759)
-                              : const Color(0xFFFF3B30),
+                              : (context.chessColors.isLight
+                                  ? context.chessColors.error
+                                  : const Color(0xFFFF3B30)),
                     ),
                     const SizedBox(width: 2),
                   ],
                   Text(
                     points,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -2215,8 +2252,8 @@ class _StandingRowContent extends StatelessWidget {
                   const SizedBox(width: 6),
                   Text(
                     '(${standing.played})',
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 11,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -2225,7 +2262,7 @@ class _StandingRowContent extends StatelessWidget {
               ),
             ),
           ),
-          const Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
         ],
       ),
     );
@@ -2279,7 +2316,12 @@ class _BracketBoard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Round $round', style: PageTitleRow.sectionStyle),
+                Text(
+                  'Round $round',
+                  style: PageTitleRow.sectionStyle.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Expanded(
                   child: ScrollEdgeArrows(
@@ -2324,10 +2366,10 @@ class _StreamBoard extends StatelessWidget {
     final action = _InfoPanel(
       title: 'Live action',
       children: [
-        const Text(
+        Text(
           'ChessEver keeps moves, clocks, standings, and watched games live while the tournament runs.',
           style: TextStyle(
-            color: kSecondaryTextColor,
+            color: context.chessColors.hint,
             fontSize: 12,
             height: 1.5,
           ),
@@ -2338,7 +2380,10 @@ class _StreamBoard extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               move,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+              ),
             ),
           ),
       ],
@@ -2352,7 +2397,7 @@ class _StreamBoard extends StatelessWidget {
           '${snapshot.config.participants.length} players • '
           '${snapshot.resourceAssessment.recommendedConcurrency} games at once • '
           'this computer',
-          style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 12),
         ),
       ],
     );
@@ -2399,8 +2444,8 @@ class _InfoPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: kBlack2Color,
-        border: Border.all(color: kDividerColor),
+        color: context.chessColors.panel,
+        border: Border.all(color: context.chessColors.divider),
         borderRadius: BorderRadius.circular(8),
       ),
       padding: const EdgeInsets.all(16),
@@ -2408,7 +2453,12 @@ class _InfoPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: PageTitleRow.sectionStyle),
+          Text(
+            title,
+            style: PageTitleRow.sectionStyle.copyWith(
+              color: context.chessColors.foreground,
+            ),
+          ),
           const SizedBox(height: 12),
           ...children,
         ],
@@ -2436,15 +2486,23 @@ class _LiveGameCard extends StatelessWidget {
     final black = snapshot.participantById(game.blackId);
     final turn = _turnForGame(game);
     final border = switch (game.status) {
-      TournamentGameStatus.inProgress => kPrimaryColor.withValues(alpha: 0.52),
-      TournamentGameStatus.finished => kWhiteColor70.withValues(alpha: 0.20),
-      TournamentGameStatus.scheduled => kDividerColor,
+      TournamentGameStatus.inProgress => context.chessColors.accent.withValues(
+        alpha: 0.52,
+      ),
+      TournamentGameStatus.finished => context.chessColors.secondary.withValues(
+        alpha: 0.20,
+      ),
+      TournamentGameStatus.scheduled => context.chessColors.divider,
     };
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FButton.raw(
         onPress: onTap,
-        style: _liveGameCardButtonStyle(selected: selected, border: border),
+        style: _liveGameCardButtonStyle(
+          context,
+          selected: selected,
+          border: border,
+        ),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -2457,8 +2515,8 @@ class _LiveGameCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       game.tiebreakLabel ?? 'Round ${game.round}',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                       ),
@@ -2466,8 +2524,8 @@ class _LiveGameCard extends StatelessWidget {
                   ),
                   Text(
                     game.result ?? '*',
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       fontFamily: 'monospace',
@@ -2507,8 +2565,8 @@ class _LiveGameCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   'Last move ${game.lastMoveUci}',
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.hint,
                     fontSize: 11,
                   ),
                 ),
@@ -2517,8 +2575,8 @@ class _LiveGameCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   game.ecoLine!,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
@@ -2554,7 +2612,10 @@ class _MiniClockPill extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              color: active ? kPrimaryColor : kSecondaryTextColor,
+              color:
+                  active
+                      ? context.chessColors.accent
+                      : context.chessColors.hint,
               fontSize: 10,
               fontWeight: FontWeight.w900,
             ),
@@ -2585,7 +2646,8 @@ Side _turnForGame(TournamentGame game) {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _liveGameCardButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _liveGameCardButtonStyle(
+  BuildContext context, {
   required bool selected,
   required Color border,
 }) {
@@ -2594,20 +2656,27 @@ FBaseButtonStyle Function(FButtonStyle style) _liveGameCardButtonStyle({
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
           color:
-              selected ? kPrimaryColor.withValues(alpha: 0.14) : kBlack2Color,
+              selected
+                  ? context.chessColors.accent.withValues(alpha: 0.14)
+                  : context.chessColors.panel,
           border: Border.all(
             color:
                 selected
-                    ? kPrimaryColor.withValues(alpha: 0.84)
-                    : kWhiteColor.withValues(alpha: 0.16),
+                    ? context.chessColors.accent.withValues(alpha: 0.84)
+                    : context.chessColors.foreground.withValues(alpha: 0.16),
           ),
           borderRadius: BorderRadius.circular(8),
         ),
         WidgetState.any: BoxDecoration(
           color:
-              selected ? kPrimaryColor.withValues(alpha: 0.10) : kBlack3Color,
+              selected
+                  ? context.chessColors.accent.withValues(alpha: 0.10)
+                  : context.chessColors.hover,
           border: Border.all(
-            color: selected ? kPrimaryColor.withValues(alpha: 0.72) : border,
+            color:
+                selected
+                    ? context.chessColors.accent.withValues(alpha: 0.72)
+                    : border,
           ),
           borderRadius: BorderRadius.circular(8),
         ),
@@ -2626,9 +2695,9 @@ class _ResourceBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (assessment.level) {
-      TournamentResourceWarningLevel.ok => kGreenColor,
-      TournamentResourceWarningLevel.caution => kPrimaryColor,
-      TournamentResourceWarningLevel.unsuitable => kRedColor,
+      TournamentResourceWarningLevel.ok => context.chessColors.statusGreen,
+      TournamentResourceWarningLevel.caution => context.chessColors.accent,
+      TournamentResourceWarningLevel.unsuitable => context.chessColors.error,
     };
     return DesktopTooltip(
       message: assessment.message,
@@ -2666,8 +2735,8 @@ class _ResourceSummary extends StatelessWidget {
       style: TextStyle(
         color:
             assessment.level == TournamentResourceWarningLevel.unsuitable
-                ? kRedColor
-                : kWhiteColor70,
+                ? context.chessColors.error
+                : context.chessColors.secondary,
         fontSize: 12,
         height: 1.45,
       ),
@@ -2755,7 +2824,7 @@ class _TournamentSetupScreenState
     final title =
         _title.text.trim().isEmpty ? 'ChessEver Cup' : _title.text.trim();
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: PlaySetupPage(
         left: [
           PlaySetupCard(
@@ -2920,6 +2989,7 @@ class _TournamentSetupScreenState
                   ? null
                   : FButton(
                     style: playSecondaryActionButtonStyle(
+                      context,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 6,
@@ -2932,6 +3002,7 @@ class _TournamentSetupScreenState
                   ),
           primaryAction: FButton(
             style: playPrimaryActionButtonStyle(
+              context,
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
             ),
             mainAxisSize: MainAxisSize.min,
@@ -3130,9 +3201,9 @@ class _TournamentSetupScreenState
 
   Widget _resourcePreview(TournamentResourceAssessment resource) {
     final color = switch (resource.level) {
-      TournamentResourceWarningLevel.ok => kGreenColor,
-      TournamentResourceWarningLevel.caution => kPrimaryColor,
-      TournamentResourceWarningLevel.unsuitable => kRedColor,
+      TournamentResourceWarningLevel.ok => context.chessColors.statusGreen,
+      TournamentResourceWarningLevel.caution => context.chessColors.accent,
+      TournamentResourceWarningLevel.unsuitable => context.chessColors.error,
     };
     return Container(
       decoration: BoxDecoration(
@@ -3194,14 +3265,16 @@ class _CountPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.12),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.38)),
+        color: context.chessColors.accent.withValues(alpha: 0.12),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.38),
+        ),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: kPrimaryColor,
+        style: TextStyle(
+          color: context.chessColors.accent,
           fontSize: 11,
           fontWeight: FontWeight.w800,
         ),
@@ -3223,11 +3296,11 @@ class _ParticipantsField extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Participants',
                 style: TextStyle(
-                  color: kSecondaryTextColor,
+                  color: context.chessColors.hint,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -3261,12 +3334,12 @@ class _IncludeUserSwitch extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         border: Border.all(
           color:
               selected
-                  ? kPrimaryColor.withValues(alpha: 0.46)
-                  : kWhiteColor.withValues(alpha: 0.10),
+                  ? context.chessColors.accent.withValues(alpha: 0.46)
+                  : context.chessColors.foreground.withValues(alpha: 0.10),
         ),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -3275,17 +3348,20 @@ class _IncludeUserSwitch extends StatelessWidget {
           Icon(
             Icons.person_pin_circle_outlined,
             size: 16,
-            color: selected ? kPrimaryColor : kSecondaryTextColor,
+            color:
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.hint,
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Include me',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -3294,7 +3370,7 @@ class _IncludeUserSwitch extends StatelessWidget {
                 Text(
                   'Your pairings open a playable board in this Play tab.',
                   style: TextStyle(
-                    color: kSecondaryTextColor,
+                    color: context.chessColors.hint,
                     fontSize: 11,
                     height: 1.25,
                   ),
@@ -3320,19 +3396,25 @@ class _ScheduleMathPreview extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: kBlack3Color,
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.10)),
+        color: context.chessColors.hover,
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.10),
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
-          const Icon(Icons.functions_rounded, size: 16, color: kPrimaryColor),
+          Icon(
+            Icons.functions_rounded,
+            size: 16,
+            color: context.chessColors.accent,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               summary.label,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -3341,8 +3423,8 @@ class _ScheduleMathPreview extends StatelessWidget {
           const SizedBox(width: 12),
           Text(
             'max ${summary.maxGamesPerRound} boards',
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 11,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -3371,12 +3453,12 @@ class _EngineSwitchRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         border: Border.all(
           color:
               selected
-                  ? kPrimaryColor.withValues(alpha: 0.46)
-                  : kWhiteColor.withValues(alpha: 0.10),
+                  ? context.chessColors.accent.withValues(alpha: 0.46)
+                  : context.chessColors.foreground.withValues(alpha: 0.10),
         ),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -3389,7 +3471,10 @@ class _EngineSwitchRow extends StatelessWidget {
               BotEngineKind.maia => FIcons.userRound,
             },
             size: 16,
-            color: selected ? kPrimaryColor : kSecondaryTextColor,
+            color:
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.hint,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -3398,8 +3483,8 @@ class _EngineSwitchRow extends StatelessWidget {
               children: [
                 Text(
                   engine.displayName,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -3407,8 +3492,8 @@ class _EngineSwitchRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   engine.tagline,
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.hint,
                     fontSize: 11,
                     height: 1.25,
                   ),
@@ -3440,9 +3525,9 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final w = FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FButton(
-        style: _tournamentChipButtonStyle(selected: selected),
+        style: _tournamentChipButtonStyle(context, selected: selected),
         onPress: onTap,
         mainAxisSize: MainAxisSize.min,
         child: Text(label),
@@ -3453,7 +3538,8 @@ class _Chip extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _tournamentChipButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _tournamentChipButtonStyle(
+  BuildContext context, {
   required bool selected,
 }) {
   return FButtonStyle.ghost(
@@ -3461,19 +3547,28 @@ FBaseButtonStyle Function(FButtonStyle style) _tournamentChipButtonStyle({
       decoration: FWidgetStateMap({
         WidgetState.hovered | WidgetState.pressed: BoxDecoration(
           color:
-              selected ? kPrimaryColor.withValues(alpha: 0.18) : kBlack2Color,
+              selected
+                  ? context.chessColors.accent.withValues(alpha: 0.18)
+                  : context.chessColors.panel,
           border: Border.all(
             color:
-                selected ? kPrimaryColor : kWhiteColor.withValues(alpha: 0.16),
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.foreground.withValues(alpha: 0.16),
             width: selected ? 1.4 : 1,
           ),
           borderRadius: BorderRadius.circular(999),
         ),
         WidgetState.any: BoxDecoration(
           color:
-              selected ? kPrimaryColor.withValues(alpha: 0.14) : kBlack3Color,
+              selected
+                  ? context.chessColors.accent.withValues(alpha: 0.14)
+                  : context.chessColors.hover,
           border: Border.all(
-            color: selected ? kPrimaryColor : kDividerColor,
+            color:
+                selected
+                    ? context.chessColors.accent
+                    : context.chessColors.divider,
             width: selected ? 1.4 : 1,
           ),
           borderRadius: BorderRadius.circular(999),
@@ -3484,13 +3579,19 @@ FBaseButtonStyle Function(FButtonStyle style) _tournamentChipButtonStyle({
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             textStyle: FWidgetStateMap({
               WidgetState.hovered | WidgetState.pressed: TextStyle(
-                color: selected ? kPrimaryColor : kWhiteColor,
+                color:
+                    selected
+                        ? context.chessColors.accent
+                        : context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0,
               ),
               WidgetState.any: TextStyle(
-                color: selected ? kPrimaryColor : kWhiteColor,
+                color:
+                    selected
+                        ? context.chessColors.accent
+                        : context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0,
@@ -3693,9 +3794,9 @@ class _TimePresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FButton(
-        style: _tournamentChipButtonStyle(selected: selected),
+        style: _tournamentChipButtonStyle(context, selected: selected),
         mainAxisSize: MainAxisSize.min,
         onPress: onTap,
         child: Text(preset.shorthand),
@@ -3728,8 +3829,8 @@ class _SliderField extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(
-                color: kSecondaryTextColor,
+              style: TextStyle(
+                color: context.chessColors.hint,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.3,
@@ -3738,8 +3839,8 @@ class _SliderField extends StatelessWidget {
             const Spacer(),
             Text(
               '$value',
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -3760,8 +3861,8 @@ class _SliderField extends StatelessWidget {
           children: [
             Text(
               '$min',
-              style: const TextStyle(
-                color: kTertiaryTextColor,
+              style: TextStyle(
+                color: context.chessColors.tertiary,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -3769,8 +3870,8 @@ class _SliderField extends StatelessWidget {
             const Spacer(),
             Text(
               '$max',
-              style: const TextStyle(
-                color: kTertiaryTextColor,
+              style: TextStyle(
+                color: context.chessColors.tertiary,
                 fontSize: 11,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),

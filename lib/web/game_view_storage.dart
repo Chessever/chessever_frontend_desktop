@@ -36,6 +36,12 @@ class GameViewAllowance {
     return _seen.length < limit;
   }
 
+  /// How many distinct games this visitor has watched so far. Read only.
+  int get viewed {
+    canOpen();
+    return _seen.length;
+  }
+
   void record(String id) {
     if (!_valid(id) || !canOpen() || !_seen.add(id)) return;
     try {

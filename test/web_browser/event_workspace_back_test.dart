@@ -1,6 +1,9 @@
 @TestOn('browser')
 library;
 
+// test-bundle: alone (Chrome ignores history calls after 200 in ten seconds on one page)
+// This file comes close to that: put new history tests in another file.
+
 import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ import 'package:web/web.dart' as web;
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -187,6 +191,48 @@ void main() {
     },
   );
 
+  // One size: the page's 50 history entries have to last for the whole file.
+  for (final size in [const Size(390, 664)]) {
+    test(
+      'country profile keeps its canonical slug across game and event Back at $size',
+      () async {
+        const ranking = '/chess-players/country/poland';
+        const player = '/player/jose-garcia/42';
+        history.replaceState(null, '', ranking);
+        await WebUrlSync.start(container, viewport: () => size);
+        final profile = openPlayerProfileFromContainer(
+          container,
+          const PlayerProfileArgs(
+            playerName: 'García, José',
+            fideId: 42,
+            canonicalPath: player,
+          ),
+        );
+        await flush();
+        expect(path(), '$player/overview');
+        container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+          profile: PlayerProfileSection.games,
+        };
+        await flush();
+        expect(path(), '$player/games');
+        final game = await showGame('UKMTO5qg');
+        await play(game, 1);
+        await headerBack();
+        expect(path(), '$player/games');
+        container.read(playerProfileSectionByTabIdProvider.notifier).state = {
+          profile: PlayerProfileSection.events,
+        };
+        await flush();
+        expect(path(), '$player/events');
+        await visit('/events/cup/games?round=R7');
+        await headerBack();
+        expect(path(), '$player/events');
+        await headerBack();
+        expect(path(), ranking);
+      },
+    );
+  }
+
   test('wide search opening keeps one clean game entry across moves', () async {
     final search =
         Uri(
@@ -238,16 +284,14 @@ void main() {
       const players = '/app/likes/week?view=players';
       expect(path(), players);
       await visit('/app/reports/brilliant?date=2026-10-20');
-      container.read(reportsGameTypeProvider.notifier).state = null;
-      container.read(reportsDateProvider.notifier).state = null;
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery.empty;
       await flush();
       expect(path(), '/app/reports');
       await traverse(() => history.back());
       expect(path(), players);
       await traverse(() => history.forward());
       expect(path(), '/app/reports');
-      expect(container.read(reportsGameTypeProvider), isNull);
-      expect(container.read(reportsDateProvider), isNull);
+      expect(container.read(reportsQueryProvider).isDefault, isTrue);
       await headerBack();
       expect(path(), players);
       await headerBack();
@@ -290,7 +334,9 @@ void main() {
     'a shared report still has a Home fallback after changing filters',
     () async {
       await start('/app/reports/brilliant?date=2026-10-20');
-      container.read(reportsDateProvider.notifier).state = null;
+      container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+        types: const ['brilliant'],
+      );
       await flush();
       expect(path(), '/app/reports/brilliant');
       expect(WebUrlSync.goBackFromWorkspace(), isFalse);
@@ -301,13 +347,16 @@ void main() {
     test('event Back keeps $filter while sections replace in place', () async {
       final directory = '/events?filter=fide&status=past&q=London&$filter';
       const games = '/events/cup/games';
-      const standings = '/events/cup/games?round=R1&tab=standings';
+      const panel = '/events/cup/board-prizes?round=R1';
       const players = '/events/cup/players';
       await start(directory);
       final directoryTab = container.read(desktopTabsProvider).activeId;
       await visit(games);
-      await visit(standings);
-      await visit(players);
+      await visit(panel);
+      final link = filter.startsWith('date') ? players : '/events/cup/roster';
+      expect(await openDesktopWebLocation(Uri.parse(link), container), isTrue);
+      await flush();
+      expect(path(), players);
       // Switching sections inside one event does not trap Back.
       await traverse(() => history.back());
       expect(path(), directory);
@@ -349,7 +398,11 @@ void main() {
       restoreWebAuthReturnLocation();
       expect(path(), destination);
       await WebUrlSync.start(container);
-      expect(path(), destination);
+      await flush();
+      expect(
+        path(),
+        '/events/cup/standings?edition=2026&tour=open&round=R1&combined=1',
+      );
       final id = container.read(desktopTabsProvider).activeId;
       expect(
         container.read(eventLocationByTabProvider)[id],

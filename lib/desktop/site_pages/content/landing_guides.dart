@@ -23,11 +23,11 @@ const kOpeningTrainingPage = SitePageDocument(
       ),
       SiteFact(
         "Premium",
-        "ChessEver is free to download on iOS and Android. ChessEver Premium is a paid subscription that unlocks advanced search, unlimited favorites, opponent preparation, desktop access, web access, and library features.",
+        "ChessEver is free on iOS, Android, the web, and desktop. ChessEver Premium is an optional subscription that unlocks advanced search, unlimited favorites, opponent preparation, expanded library storage, and an ad-free experience.",
       ),
       SiteFact(
         "Supported platforms",
-        "ChessEver is available on iOS and Android as a free mobile app. ChessEver Desktop is available for macOS, Windows, and Debian/Ubuntu Linux as part of ChessEver Premium.",
+        "ChessEver is available on iOS and Android as a free mobile app and on the web at chessever.com. ChessEver Desktop is free to download for macOS, Windows, and Debian/Ubuntu Linux; some features require ChessEver Premium.",
       ),
       SiteFact(
         "Company and contact",
@@ -76,7 +76,7 @@ const kOpeningTrainingPage = SitePageDocument(
       ]),
       SiteFaq("Is opening training free?", [
         SiteSpan(
-          "The mobile app is free, while the deeper desktop workflow for PGN import, database search, and preparation is part of ChessEver Premium.",
+          "Yes, you can start for free on mobile, the web, and desktop. Some deeper tools for PGN libraries, database search, and player preparation require ChessEver Premium.",
         ),
       ]),
     ]),
@@ -122,11 +122,11 @@ const kGameAnalysisPage = SitePageDocument(
       ),
       SiteFact(
         "Premium",
-        "ChessEver is free to download on iOS and Android. ChessEver Premium is a paid subscription that unlocks advanced search, unlimited favorites, opponent preparation, desktop access, web access, and library features.",
+        "ChessEver is free on iOS, Android, the web, and desktop. ChessEver Premium is an optional subscription that unlocks advanced search, unlimited favorites, opponent preparation, expanded library storage, and an ad-free experience.",
       ),
       SiteFact(
         "Supported platforms",
-        "ChessEver is available on iOS and Android as a free mobile app. ChessEver Desktop is available for macOS, Windows, and Debian/Ubuntu Linux as part of ChessEver Premium.",
+        "ChessEver is available on iOS and Android as a free mobile app and on the web at chessever.com. ChessEver Desktop is free to download for macOS, Windows, and Debian/Ubuntu Linux; some features require ChessEver Premium.",
       ),
       SiteFact(
         "Company and contact",

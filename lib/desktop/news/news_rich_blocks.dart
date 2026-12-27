@@ -33,8 +33,8 @@ const TextStyle kNewsBodyStyle = TextStyle(
   height: 1.62,
 );
 
-const TextStyle _smallStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _smallStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 13,
   height: 1.45,
 );
@@ -45,90 +45,122 @@ const TextStyle _smallStyle = TextStyle(
 
 /// One run of article prose, rendered as markdown at reading size.
 class NewsMarkdown extends StatelessWidget {
-  const NewsMarkdown({super.key, required this.markdown, required this.onLink});
+  const NewsMarkdown({
+    super.key,
+    required this.markdown,
+    required NewsLinkHandler this.onLink,
+  }) : onMove = null,
+       _lead = false;
+
+  /// Prose told over a board: its moves (`newsMovesMarkdown`) stand out from
+  /// the names, and a tap passes on what the link says as well.
+  const NewsMarkdown.story({
+    super.key,
+    required this.markdown,
+    required void Function(Uri uri, String text) this.onMove,
+  }) : onLink = null,
+       _lead = false;
+
+  /// The quieter line under a story's headline.
+  const NewsMarkdown.lead({
+    super.key,
+    required this.markdown,
+    required NewsLinkHandler this.onLink,
+  }) : onMove = null,
+       _lead = true;
 
   final String markdown;
-  final NewsLinkHandler onLink;
+  final NewsLinkHandler? onLink;
+  final void Function(Uri uri, String text)? onMove;
+  final bool _lead;
 
-  static MarkdownStyleSheet? _sheet;
+  void _open(Uri uri, [String text = '']) =>
+      onMove == null ? onLink!(uri) : onMove!(uri, text);
 
-  /// Built once: the sheet holds only constant styles.
-  static MarkdownStyleSheet _styleSheet(BuildContext context) =>
-      _sheet ??= MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-        p: kNewsBodyStyle,
-        a: kNewsBodyStyle.copyWith(
-          color: kPrimaryColor,
-          decoration: TextDecoration.underline,
-          decorationColor: kPrimaryColor.withValues(alpha: 0.45),
+  static MarkdownStyleSheet _styleSheet(BuildContext context) {
+    final body =
+        context.chessColors.isLight
+            ? kNewsBodyStyle.copyWith(color: context.chessColors.foreground)
+            : kNewsBodyStyle;
+    final link =
+        context.chessColors.isLight
+            ? context.chessColors.active
+            : context.chessColors.accent;
+    return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+      p: body,
+      a: body.copyWith(
+        color: link,
+        decoration: TextDecoration.underline,
+        decorationColor: link.withValues(alpha: 0.45),
+      ),
+      strong: body.copyWith(fontWeight: FontWeight.w700),
+      em: body.copyWith(fontStyle: FontStyle.italic),
+      del: body.copyWith(decoration: TextDecoration.lineThrough),
+      h1: body.copyWith(fontSize: 22, fontWeight: FontWeight.w600, height: 1.3),
+      h2: body.copyWith(
+        fontSize: 19,
+        fontWeight: FontWeight.w600,
+        height: 1.35,
+      ),
+      h3: body.copyWith(
+        fontSize: 16.5,
+        fontWeight: FontWeight.w600,
+        height: 1.4,
+      ),
+      h4: body.copyWith(fontWeight: FontWeight.w600),
+      h5: body.copyWith(fontWeight: FontWeight.w600),
+      h6: body.copyWith(fontWeight: FontWeight.w600),
+      h1Padding: const EdgeInsets.only(top: 12),
+      h2Padding: const EdgeInsets.only(top: 10),
+      h3Padding: const EdgeInsets.only(top: 8),
+      blockSpacing: 10,
+      pPadding: const EdgeInsets.only(bottom: 8),
+      listIndent: 22,
+      listBullet: body.copyWith(color: context.chessColors.secondary),
+      blockquote: body.copyWith(
+        color: context.chessColors.foreground,
+        fontWeight: FontWeight.w500,
+      ),
+      blockquotePadding: const EdgeInsets.fromLTRB(24, 20, 22, 20),
+      blockquoteDecoration: BoxDecoration(
+        color:
+            context.chessColors.isLight
+                ? context.chessColors.hover
+                : const Color(0xFF1A2023),
+        border: Border(
+          left: BorderSide(color: context.chessColors.accent, width: 3),
         ),
-        strong: kNewsBodyStyle.copyWith(fontWeight: FontWeight.w700),
-        em: kNewsBodyStyle.copyWith(fontStyle: FontStyle.italic),
-        del: kNewsBodyStyle.copyWith(decoration: TextDecoration.lineThrough),
-        h1: kNewsBodyStyle.copyWith(
-          fontSize: 22,
-          fontWeight: FontWeight.w600,
-          height: 1.3,
-        ),
-        h2: kNewsBodyStyle.copyWith(
-          fontSize: 19,
-          fontWeight: FontWeight.w600,
-          height: 1.35,
-        ),
-        h3: kNewsBodyStyle.copyWith(
-          fontSize: 16.5,
-          fontWeight: FontWeight.w600,
-          height: 1.4,
-        ),
-        h4: kNewsBodyStyle.copyWith(fontWeight: FontWeight.w600),
-        h5: kNewsBodyStyle.copyWith(fontWeight: FontWeight.w600),
-        h6: kNewsBodyStyle.copyWith(fontWeight: FontWeight.w600),
-        h1Padding: const EdgeInsets.only(top: 12),
-        h2Padding: const EdgeInsets.only(top: 10),
-        h3Padding: const EdgeInsets.only(top: 8),
-        blockSpacing: 10,
-        pPadding: const EdgeInsets.only(bottom: 8),
-        listIndent: 22,
-        listBullet: kNewsBodyStyle.copyWith(color: kWhiteColor70),
-        blockquote: kNewsBodyStyle.copyWith(
-          color: kWhiteColor,
-          fontWeight: FontWeight.w500,
-        ),
-        blockquotePadding: const EdgeInsets.fromLTRB(24, 20, 22, 20),
-        blockquoteDecoration: const BoxDecoration(
-          color: Color(0xFF1A2023),
-          border: Border(left: BorderSide(color: kPrimaryColor, width: 3)),
-          borderRadius: BorderRadius.horizontal(
-            right: Radius.circular(_radius),
-          ),
-        ),
-        code: _smallStyle.copyWith(
-          fontFamily: 'monospace',
-          backgroundColor: kBlack2Color,
-        ),
-        codeblockPadding: const EdgeInsets.all(14),
-        codeblockDecoration: BoxDecoration(
-          color: kBlack2Color,
-          borderRadius: BorderRadius.circular(_radius),
-        ),
-        tableHead: _smallStyle.copyWith(fontWeight: FontWeight.w600),
-        tableBody: _smallStyle,
-        tableHeadAlign: TextAlign.left,
-        tableColumnWidth: const IntrinsicColumnWidth(),
-        tableCellsPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
-        tableHeadCellsDecoration: const BoxDecoration(color: kBlack2Color),
-        tableBorder: const TableBorder(
-          horizontalInside: BorderSide(color: kDividerColor),
-          bottom: BorderSide(color: kDividerColor),
-        ),
-        tableScrollbarThumbVisibility: false,
-        horizontalRuleDecoration: BoxDecoration(
-          color: kDividerColor,
-          borderRadius: BorderRadius.circular(1),
-        ),
-      );
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(_radius)),
+      ),
+      code: _smallStyle(context).copyWith(
+        fontFamily: 'monospace',
+        backgroundColor: context.chessColors.panel,
+      ),
+      codeblockPadding: const EdgeInsets.all(14),
+      codeblockDecoration: BoxDecoration(
+        color: context.chessColors.panel,
+        borderRadius: BorderRadius.circular(_radius),
+      ),
+      tableHead: _smallStyle(context).copyWith(fontWeight: FontWeight.w600),
+      tableBody: _smallStyle(context),
+      tableHeadAlign: TextAlign.left,
+      tableColumnWidth: const IntrinsicColumnWidth(),
+      tableCellsPadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 8,
+      ),
+      tableHeadCellsDecoration: BoxDecoration(color: context.chessColors.panel),
+      tableBorder: TableBorder(
+        horizontalInside: BorderSide(color: context.chessColors.divider),
+        bottom: BorderSide(color: context.chessColors.divider),
+      ),
+      tableScrollbarThumbVisibility: false,
+      horizontalRuleDecoration: BoxDecoration(
+        color: context.chessColors.divider,
+        borderRadius: BorderRadius.circular(1),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => MarkdownBody(
@@ -136,12 +168,57 @@ class NewsMarkdown extends StatelessWidget {
     softLineBreak: true,
     onTapLink: (text, href, title) {
       final uri = resolveNewsHref(href);
-      if (uri != null) onLink(uri);
+      if (uri != null) _open(uri, text);
     },
     imageBuilder:
-        (uri, title, alt) => _MarkdownImage(uri: uri, alt: alt, onLink: onLink),
-    styleSheet: _styleSheet(context),
+        (uri, title, alt) => _MarkdownImage(uri: uri, alt: alt, onLink: _open),
+    styleSheet:
+        onMove == null && !_lead
+            ? _styleSheet(context)
+            : _storySheet(context, _styleSheet(context)),
   );
+
+  MarkdownStyleSheet _storySheet(
+    BuildContext context,
+    MarkdownStyleSheet sheet,
+  ) {
+    final colors = context.chessColors;
+    final body = sheet.p!.copyWith(
+      fontSize: 17,
+      color: _lead ? colors.secondary : null,
+      height: _lead ? 1.5 : null,
+    );
+    final figures = body.copyWith(
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return sheet.copyWith(
+      p: body,
+      a: body.copyWith(
+        color:
+            _lead
+                ? colors.foreground
+                : colors.isLight
+                ? colors.active
+                : colors.accent,
+        decoration: TextDecoration.none,
+      ),
+      strong: figures.copyWith(
+        color: colors.foreground,
+        decoration: TextDecoration.underline,
+        decorationColor: colors.accent.withValues(alpha: 0.6),
+      ),
+      code: figures.copyWith(
+        color: colors.isLight ? Colors.white : const Color(0xFF0C0C0E),
+        backgroundColor: colors.isLight ? colors.active : colors.accent,
+        decoration: TextDecoration.none,
+        // Named, or the package's own monospace shows through.
+        fontFamily:
+            body.fontFamily ??
+            Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      ),
+    );
+  }
 }
 
 /// Whether an inline picture at [uri] may load on its own: the desktop's
@@ -203,10 +280,10 @@ class _MarkdownImage extends StatelessWidget {
               (_, child, frame, synchronous) =>
                   frame != null || synchronous
                       ? child
-                      : const SizedBox(
+                      : SizedBox(
                         width: 240,
                         height: 135,
-                        child: ColoredBox(color: kBlack2Color),
+                        child: ColoredBox(color: context.chessColors.panel),
                       ),
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
@@ -248,13 +325,16 @@ class _ImageLink extends StatelessWidget {
                         TextSpan(
                           text: label,
                           style: TextStyle(
-                            color: hovered ? kWhiteColor : kWhiteColor70,
+                            color:
+                                hovered
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         TextSpan(
                           text: '  ${uri.host}',
-                          style: const TextStyle(color: kSecondaryTextColor),
+                          style: TextStyle(color: context.chessColors.hint),
                         ),
                       ],
                     ),
@@ -265,7 +345,10 @@ class _ImageLink extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 NewsOutArrow(
-                  color: hovered ? kWhiteColor : kWhiteColor70,
+                  color:
+                      hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   size: 12,
                 ),
               ],
@@ -291,8 +374,8 @@ class NewsSectionHeading extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Text(
         text,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 21,
           fontWeight: FontWeight.w600,
           height: 1.3,
@@ -327,7 +410,10 @@ class NewsYoutubeCard extends StatelessWidget {
       builder:
           (hovered) => DecoratedBox(
             decoration: BoxDecoration(
-              color: hovered ? kBlack3Color : kBlack2Color,
+              color:
+                  hovered
+                      ? context.chessColors.hover
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(_radius),
             ),
             child: Column(
@@ -352,14 +438,20 @@ class NewsYoutubeCard extends StatelessWidget {
                         child: Text(
                           'Play on YouTube',
                           style: TextStyle(
-                            color: hovered ? kWhiteColor : kWhiteColor70,
+                            color:
+                                hovered
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                       NewsOutArrow(
-                        color: hovered ? kWhiteColor : kWhiteColor70,
+                        color:
+                            hovered
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                       ),
                     ],
                   ),
@@ -559,8 +651,8 @@ class _StructuredFrame extends StatelessWidget {
           header: true,
           child: Text(
             title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 17,
               fontWeight: FontWeight.w600,
               height: 1.3,
@@ -568,7 +660,10 @@ class _StructuredFrame extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(hint, style: const TextStyle(color: kWhiteColor70, fontSize: 13)),
+        Text(
+          hint,
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 13),
+        ),
         const SizedBox(height: 12),
         for (var i = 0; i < matches.length; i++) ...[
           if (i > 0) const SizedBox(height: 4),
@@ -595,14 +690,20 @@ class _StructuredFrame extends StatelessWidget {
                               if (lastUpdate != null) 'updated $lastUpdate',
                             ].join(', '),
                             style: TextStyle(
-                              color: hovered ? kWhiteColor : kWhiteColor70,
+                              color:
+                                  hovered
+                                      ? context.chessColors.foreground
+                                      : context.chessColors.secondary,
                               fontSize: 12,
                             ),
                           ),
                         ),
                         const SizedBox(width: 6),
                         NewsOutArrow(
-                          color: hovered ? kWhiteColor : kWhiteColor70,
+                          color:
+                              hovered
+                                  ? context.chessColors.foreground
+                                  : context.chessColors.secondary,
                           size: 11,
                         ),
                       ],
@@ -669,7 +770,10 @@ class _ExpandableMatchState extends State<_ExpandableMatch>
                         constraints: const BoxConstraints(minHeight: 52),
                         padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
                         decoration: BoxDecoration(
-                          color: hovered || _open ? kBlack3Color : kBlack2Color,
+                          color:
+                              hovered || _open
+                                  ? context.chessColors.hover
+                                  : context.chessColors.panel,
                           borderRadius: BorderRadius.vertical(
                             top: const Radius.circular(_radius),
                             bottom: Radius.circular(t > 0 ? 0 : _radius),
@@ -683,9 +787,11 @@ class _ExpandableMatchState extends State<_ExpandableMatch>
                               child: Center(
                                 child: Transform.rotate(
                                   angle: t * 3.141592653589793,
-                                  child: const CustomPaint(
+                                  child: CustomPaint(
                                     size: Size(12, 8),
-                                    painter: _ChevronPainter(kWhiteColor70),
+                                    painter: _ChevronPainter(
+                                      context.chessColors.secondary,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -696,8 +802,8 @@ class _ExpandableMatchState extends State<_ExpandableMatch>
                 ),
                 if (t > 0.001)
                   DecoratedBox(
-                    decoration: const BoxDecoration(
-                      color: kBlack3Color,
+                    decoration: BoxDecoration(
+                      color: context.chessColors.hover,
                       borderRadius: BorderRadius.vertical(
                         bottom: Radius.circular(_radius),
                       ),
@@ -767,17 +873,18 @@ _Outcome _outcome(String mine, String theirs) {
   return _Outcome.draw;
 }
 
-TextStyle _scoreStyle(_Outcome outcome, double size) => TextStyle(
-  fontSize: size,
-  height: 1.2,
-  fontFeatures: const [FontFeature.tabularFigures()],
-  color: switch (outcome) {
-    _Outcome.win => kWhiteColor,
-    _Outcome.loss => kSecondaryTextColor,
-    _Outcome.draw => kWhiteColor70,
-  },
-  fontWeight: outcome == _Outcome.win ? FontWeight.w700 : FontWeight.w500,
-);
+TextStyle _scoreStyle(BuildContext context, _Outcome outcome, double size) =>
+    TextStyle(
+      fontSize: size,
+      height: 1.2,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: switch (outcome) {
+        _Outcome.win => context.chessColors.foreground,
+        _Outcome.loss => context.chessColors.hint,
+        _Outcome.draw => context.chessColors.secondary,
+      },
+      fontWeight: outcome == _Outcome.win ? FontWeight.w700 : FontWeight.w500,
+    );
 
 class _TeamName extends StatelessWidget {
   const _TeamName({required this.team, this.end = false});
@@ -793,8 +900,8 @@ class _TeamName extends StatelessWidget {
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         textAlign: end ? TextAlign.right : TextAlign.left,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 13.5,
           fontWeight: FontWeight.w500,
           height: 1.25,
@@ -831,8 +938,8 @@ class _MatchNumber extends StatelessWidget {
     width: 28,
     child: Text(
       '$number',
-      style: const TextStyle(
-        color: kSecondaryTextColor,
+      style: TextStyle(
+        color: context.chessColors.hint,
         fontSize: 12,
         fontFeatures: [FontFeature.tabularFigures()],
       ),
@@ -868,15 +975,15 @@ class _ResultsMatchTile extends StatelessWidget {
                 children: [
                   TextSpan(
                     text: labelA,
-                    style: _scoreStyle(_outcome(scoreA, scoreB), 15),
+                    style: _scoreStyle(context, _outcome(scoreA, scoreB), 15),
                   ),
                   TextSpan(
                     text: '  –  ',
-                    style: _scoreStyle(_Outcome.loss, 15),
+                    style: _scoreStyle(context, _Outcome.loss, 15),
                   ),
                   TextSpan(
                     text: labelB,
-                    style: _scoreStyle(_outcome(scoreB, scoreA), 15),
+                    style: _scoreStyle(context, _outcome(scoreB, scoreA), 15),
                   ),
                 ],
               ),
@@ -910,11 +1017,11 @@ class _PairingsMatchTile extends StatelessWidget {
       children: [
         _MatchNumber(number),
         Expanded(child: _TeamName(team: match.teamA)),
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Text(
             'vs',
-            style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
+            style: TextStyle(color: context.chessColors.hint, fontSize: 12),
           ),
         ),
         Expanded(child: _TeamName(team: match.teamB, end: true)),
@@ -923,12 +1030,15 @@ class _PairingsMatchTile extends StatelessWidget {
     body:
         (context) =>
             match.games.isEmpty
-                ? const Padding(
+                ? Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: Text(
                     'Boards pending',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 13,
+                    ),
                   ),
                 )
                 : Column(
@@ -979,8 +1089,8 @@ class _PlayerCell extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           textAlign: align,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 13,
             fontWeight: FontWeight.w500,
             height: 1.25,
@@ -991,8 +1101,8 @@ class _PlayerCell extends StatelessWidget {
           Text(
             details!,
             textAlign: align,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 11.5,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -1024,7 +1134,7 @@ class _BoardFrame extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBackgroundColor,
+          color: context.chessColors.background,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Padding(
@@ -1069,20 +1179,23 @@ class _ResultBoardRow extends StatelessWidget {
         children: [
           Text.rich(
             notPlayed
-                ? TextSpan(text: '–', style: _scoreStyle(_Outcome.draw, 14))
+                ? TextSpan(
+                  text: '–',
+                  style: _scoreStyle(context, _Outcome.draw, 14),
+                )
                 : TextSpan(
                   children: [
                     TextSpan(
                       text: newsScoreLabel(a),
-                      style: _scoreStyle(_outcome(a, b), 14),
+                      style: _scoreStyle(context, _outcome(a, b), 14),
                     ),
                     TextSpan(
                       text: ' – ',
-                      style: _scoreStyle(_Outcome.loss, 14),
+                      style: _scoreStyle(context, _Outcome.loss, 14),
                     ),
                     TextSpan(
                       text: newsScoreLabel(b),
-                      style: _scoreStyle(_outcome(b, a), 14),
+                      style: _scoreStyle(context, _outcome(b, a), 14),
                     ),
                   ],
                 ),
@@ -1093,7 +1206,10 @@ class _ResultBoardRow extends StatelessWidget {
             Text(
               status,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 10.5),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 10.5,
+              ),
             ),
           ],
         ],
@@ -1123,10 +1239,10 @@ class _PairingBoardRow extends StatelessWidget {
       name: game.playerA,
       details: _playerDetails(game.colorA, game.titleA, game.ratingA),
     ),
-    middle: const Text(
+    middle: Text(
       'vs',
       textAlign: TextAlign.center,
-      style: TextStyle(color: kSecondaryTextColor, fontSize: 12),
+      style: TextStyle(color: context.chessColors.hint, fontSize: 12),
     ),
     right: _PlayerCell(
       name: game.playerB,
@@ -1157,15 +1273,18 @@ class _TeamGroup extends StatelessWidget {
     children: [
       Text(
         title,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 14.5,
           fontWeight: FontWeight.w600,
         ),
       ),
       if (note != null) ...[
         const SizedBox(height: 2),
-        Text(note!, style: const TextStyle(color: kWhiteColor70, fontSize: 12)),
+        Text(
+          note!,
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 12),
+        ),
       ],
       const SizedBox(height: 8),
       for (final team in teams)
@@ -1177,8 +1296,8 @@ class _TeamGroup extends StatelessWidget {
               if (team.seed != null)
                 Text(
                   'Seed ${team.seed}',
-                  style: const TextStyle(
-                    color: kSecondaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.hint,
                     fontSize: 12,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),

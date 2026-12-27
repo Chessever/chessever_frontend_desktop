@@ -70,14 +70,48 @@ class DesktopEventsPane extends HookConsumerWidget {
       EventDirectoryFilter? filter,
       EventPeriod? period,
       int page = 0,
-    }) => (
-      filter: filter ?? selection.filter,
-      period: period ?? selection.period,
+    }) {
+      final next = filter ?? selection.filter;
+      final chesscom = next == EventDirectoryFilter.chesscom;
+      return (
+        filter: next,
+        period: period ?? selection.period,
+        query: String.fromCharCodes(search.text.trim().runes.take(100)),
+        date: period == null ? selection.date : null,
+        month: period == null ? selection.month : months.value[period],
+        page: page,
+        series: chesscom ? selection.series : null,
+        leaderboard: chesscom && period == null && selection.leaderboard,
+        year: chesscom && period == null ? selection.year : null,
+      );
+    }
+
+    EventDirectorySelection leaderboard({String? year}) => (
+      filter: EventDirectoryFilter.chesscom,
+      period: EventPeriod.current,
       query: String.fromCharCodes(search.text.trim().runes.take(100)),
-      date: period == null ? selection.date : null,
-      month: period == null ? selection.month : months.value[period],
-      page: page,
+      date: null,
+      month: null,
+      page: 0,
+      series: selection.series,
+      leaderboard: true,
+      year: year,
     );
+
+    void selectSeries(String? series) {
+      final next = change();
+      apply((
+        filter: next.filter,
+        period: next.period,
+        query: next.query,
+        date: next.date,
+        month: next.month,
+        page: 0,
+        series: series,
+        leaderboard: next.leaderboard,
+        year: next.year,
+      ));
+    }
 
     void selectMonth(String? month) {
       months.value[selection.period] = month;
@@ -90,7 +124,7 @@ class DesktopEventsPane extends HookConsumerWidget {
       final id =
           openEventLocation(ProviderScope.containerOf(context, listen: false), (
             slug: card.slug,
-            section: null,
+            section: card.section,
             edition: card.edition,
             tour: null,
             round: null,
@@ -107,13 +141,16 @@ class DesktopEventsPane extends HookConsumerWidget {
       apply(change());
     }
 
+    final chesscom = selection.filter == EventDirectoryFilter.chesscom;
+    final searchHint =
+        selection.leaderboard ? 'Search players' : 'Search events';
     final searchField = Row(
       children: [
         Expanded(
           child: FTextField(
             controller: search,
             focusNode: focus,
-            hint: 'Search events',
+            hint: searchHint,
             inputFormatters: [LengthLimitingTextInputFormatter(100)],
             onChange: (_) {
               pendingSearch.value?.cancel();
@@ -143,7 +180,7 @@ class DesktopEventsPane extends HookConsumerWidget {
     final wideSearch = DesktopSearchField(
       controller: search,
       focusNode: focus,
-      hintText: 'Search events',
+      hintText: searchHint,
       inputFormatters: [LengthLimitingTextInputFormatter(100)],
       onChanged: (_) {
         pendingSearch.value?.cancel();
@@ -158,7 +195,34 @@ class DesktopEventsPane extends HookConsumerWidget {
       onClear: closeSearch,
     );
 
+    void openSearch() {
+      searching.value = true;
+      if (fold.phase == CollapsingHeaderPhase.expanded) {
+        focus.requestFocus();
+      } else {
+        // A folded header excludes focus: show it, then focus.
+        fold.reveal(focus: focus);
+      }
+    }
+
     Widget results(EventDirectorySelection value, {bool preview = false}) {
+      final onSearch = compact && !searchVisible ? openSearch : null;
+      if (value.leaderboard) {
+        final list = ChesscomLeaderboard(
+          key: ValueKey((tabId, 'leaderboard')),
+          series: value.series,
+          year: value.year,
+          query: value.query,
+          onYear: (year) => apply(leaderboard(year: year)),
+        );
+        return compact
+            ? _PhoneDirectoryFrame(
+              page: (tabId, 'leaderboard'),
+              onSearch: preview ? null : onSearch,
+              child: PageInset(value: 0, child: list),
+            )
+            : list;
+      }
       return _DirectoryResults(
         key: ValueKey((tabId, value)),
         tabId: tabId,
@@ -168,22 +232,50 @@ class DesktopEventsPane extends HookConsumerWidget {
         byActivity: value.period == EventPeriod.current && byActivity.value,
         onLive: toggleLive,
         onClearDay: () => selectMonth(null),
+        onBrowseAll:
+            value.filter == EventDirectoryFilter.all
+                ? () => apply(change(filter: EventDirectoryFilter.fide))
+                : null,
+        onClearSearch: value.query.isEmpty ? null : closeSearch,
+        onPast:
+            value.filter == EventDirectoryFilter.chesscom
+                ? () => apply(change(period: EventPeriod.past))
+                : null,
         now: now.value,
         onPrevious: () => apply(change(page: value.page - 1)),
         onOpen: open,
-        onSearch:
-            compact && !searchVisible
-                ? () {
-                  searching.value = true;
-                  if (fold.phase == CollapsingHeaderPhase.expanded) {
-                    focus.requestFocus();
-                  } else {
-                    // A folded header excludes focus: show it, then focus.
-                    fold.reveal(focus: focus);
-                  }
-                }
-                : null,
+        onSearch: onSearch,
       );
+    }
+
+    final globeOn =
+        eventGlobeSupported &&
+        !selection.leaderboard &&
+        ref.watch(
+          eventDirectoryPageProvider(
+            selection,
+          ).select((page) => page.valueOrNull?.globe ?? true),
+        );
+    // A list that could not load says so itself, with its own Retry.
+    final listFailed =
+        globeOn &&
+        ref.watch(
+          eventDirectoryPageProvider(
+            selection,
+          ).select((page) => page.hasError && !page.hasValue),
+        );
+    final globe =
+        globeOn &&
+        !listFailed &&
+        ref.watch(
+          eventGlobeByTabProvider.select((tabs) => tabs[tabId] ?? false),
+        );
+    void toggleGlobe() {
+      // A page of its own for Back, like opening an event.
+      ref.read(desktopWebPushNextLocationProvider.notifier).state = kIsWeb;
+      ref
+          .read(eventGlobeByTabProvider.notifier)
+          .update((tabs) => {...tabs, tabId: !globe});
     }
 
     final categories = _DirectoryCategories(
@@ -192,11 +284,22 @@ class DesktopEventsPane extends HookConsumerWidget {
       today: today,
       onFilter: (filter) => apply(change(filter: filter)),
       onMonth: selectMonth,
+      onSeries: selectSeries,
+      globe: globe,
+      onGlobe: globeOn ? toggleGlobe : null,
     );
-    final list =
-        compact
-            ? PhoneEventBody(child: results(selection))
+    final body =
+        globe
+            ? EventGlobe(
+              key: ValueKey((tabId, 'globe')),
+              selection: selection,
+              compact: compact,
+              now: now.value,
+              onOpen: (card) => open(card, card),
+              onClose: toggleGlobe,
+            )
             : results(selection);
+    final list = compact ? PhoneEventBody(child: body) : body;
     // The pinned strip of the phone's three lists. The full header and the
     // bar it folds into each build their own.
     Widget phoneTitles() => Builder(
@@ -204,8 +307,14 @@ class DesktopEventsPane extends HookConsumerWidget {
         final motion = PhoneEventSwipe.maybeOf(context)!;
         return PhoneSectionTitles(
           controller: motion.page,
-          labels: [for (final period in EventPeriod.values) period.label],
-          selected: selection.period.index,
+          labels: [
+            for (final period in EventPeriod.values) period.label,
+            if (chesscom) 'Leaderboard',
+          ],
+          selected:
+              selection.leaderboard
+                  ? EventPeriod.values.length
+                  : selection.period.index,
           position: () => motion.page.value,
           onTap: (index) {
             WebEvent.sectionSelect.track(WebPlacement.event);
@@ -215,21 +324,27 @@ class DesktopEventsPane extends HookConsumerWidget {
         );
       },
     );
-    // The three lists as the app's segmented tabs.
-    Widget periodTabs() => DesktopSegmentedTabs<EventPeriod>(
+    // The three lists as the app's segmented tabs, and the leaderboard
+    // (null) beside them for Chess.com.
+    Widget periodTabs() => DesktopSegmentedTabs<EventPeriod?>(
       tabs: [
         for (final p in EventPeriod.values)
           DesktopSegmentedTab(value: p, label: p.label),
+        if (chesscom)
+          const DesktopSegmentedTab(value: null, label: 'Leaderboard'),
       ],
-      selected: selection.period,
-      onChanged: (period) => apply(switchTo(period)),
+      selected: selection.leaderboard ? null : selection.period,
+      onChanged:
+          (period) => apply(period == null ? leaderboard() : switchTo(period)),
     );
     // Live first is on the row for every list, so the tabs after it never
     // move; only Current has live events to bring first.
+    final currentList =
+        selection.period == EventPeriod.current && !selection.leaderboard;
     Widget liveFirst() => DesktopLiveFirstButton(
       segment: true,
-      pressed: selection.period == EventPeriod.current && byActivity.value,
-      onPress: selection.period == EventPeriod.current ? toggleLive : null,
+      pressed: currentList && byActivity.value,
+      onPress: currentList ? toggleLive : null,
       subject: 'events',
       height: PageGrid.controlHeight,
     );
@@ -240,8 +355,9 @@ class DesktopEventsPane extends HookConsumerWidget {
       children: [liveFirst(), periodTabs()],
     );
     // Every control of the page on one toolbar row, in reading order: the
-    // scope, the Chess.com archive, Live first, the lists, the month, and
-    // search taking the rest of the row.
+    // scope, Live first, the lists, Chess.com's series, the month, and search
+    // taking the rest of the row. A choice only adds controls after the ones
+    // already there, so none of them moves.
     List<Widget> toolbarControls() => [
       DesktopSegmentedTabs<EventDirectoryFilter>(
         tabs: [
@@ -251,21 +367,24 @@ class DesktopEventsPane extends HookConsumerWidget {
         selected: selection.filter,
         onChanged: (filter) => apply(change(filter: filter)),
       ),
-      Builder(
-        builder:
-            (context) => DesktopSegmentButton(
-              label: 'Chess.com',
-              semanticsLabel: 'Chess.com events',
-              tooltip: 'Open the Chess.com events archive',
-              onPress:
-                  () => openDesktopWebLocation(
-                    Uri.parse('/events/chesscom'),
-                    ProviderScope.containerOf(context, listen: false),
-                  ),
-            ),
-      ),
       liveFirst(),
       periodTabs(),
+      if (globeOn)
+        DesktopSegmentIconButton(
+          key: const ValueKey('event-globe'),
+          icon: FIcons.globe,
+          label: globe ? 'Back to the list' : 'See them on the globe',
+          selected: globe,
+          toggle: true,
+          height: PageGrid.controlHeight,
+          onPress: toggleGlobe,
+        ),
+      if (chesscom)
+        _SeriesFilter(
+          series: selection.series,
+          compact: false,
+          onChanged: selectSeries,
+        ),
       if (selection.period != EventPeriod.current)
         EventMonthFilter(
           month: selection.month,
@@ -296,9 +415,17 @@ class DesktopEventsPane extends HookConsumerWidget {
                 for (final period in EventPeriod.values)
                   PhoneEventTab(
                     label: period.label,
-                    selected: selection.period == period,
+                    selected:
+                        selection.period == period && !selection.leaderboard,
                     open: () => apply(switchTo(period)),
                     preview: (_) => results(switchTo(period), preview: true),
+                  ),
+                if (chesscom)
+                  PhoneEventTab(
+                    label: 'Leaderboard',
+                    selected: selection.leaderboard,
+                    open: () => apply(leaderboard()),
+                    preview: (_) => results(leaderboard(), preview: true),
                   ),
               ],
               child: folding(
@@ -306,7 +433,9 @@ class DesktopEventsPane extends HookConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: chesscom ? PageGrid.compactGutter : 8,
+                      ),
                       child: phoneTitles(),
                     ),
                     Padding(
@@ -339,22 +468,23 @@ class DesktopEventsPane extends HookConsumerWidget {
                   navigation: phoneTitles(),
                   scrollNavigation: false,
                   searchFocus: searchVisible ? focus : null,
-                  searchTooltip: 'Search events',
+                  searchTooltip: searchHint,
                 ),
                 body: list,
               ),
             )
             : null;
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child:
             phone ??
             // The app's page: one title, every control on one toolbar row
             // under it, the list on the page grid. It folds into one line
             // while the list scrolls.
             PageScaffold(
+              // A wall of posters uses the room a big screen has.
               title: 'Events',
               controller: fold,
               collapsible: true,
@@ -364,7 +494,7 @@ class DesktopEventsPane extends HookConsumerWidget {
               search: wideSearch,
               collapsedNavigation: (_) => periods(),
               searchFocus: focus,
-              searchTooltip: 'Search events',
+              searchTooltip: searchHint,
               revealLabel: 'Show event filters',
               body: list,
             ),
@@ -380,12 +510,20 @@ class _DirectoryCategories extends StatelessWidget {
     required this.today,
     required this.onFilter,
     required this.onMonth,
+    required this.onSeries,
+    required this.globe,
+    required this.onGlobe,
   });
   final EventDirectorySelection selection;
   final bool compact;
   final String today;
   final ValueChanged<EventDirectoryFilter> onFilter;
   final ValueChanged<String?> onMonth;
+  final ValueChanged<String?> onSeries;
+  final bool globe;
+
+  /// Null where there is no globe.
+  final VoidCallback? onGlobe;
 
   Future<void> _choose(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
@@ -404,6 +542,7 @@ class _DirectoryCategories extends StatelessWidget {
                     : switch (item) {
                       EventDirectoryFilter.all => FIcons.trophy,
                       EventDirectoryFilter.fide => FIcons.globe,
+                      EventDirectoryFilter.chesscom => FIcons.zap,
                     },
           ),
       ],
@@ -414,7 +553,7 @@ class _DirectoryCategories extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final month =
-        selection.period == EventPeriod.current
+        selection.period == EventPeriod.current || selection.leaderboard
             ? null
             : EventMonthFilter(
               month: selection.month,
@@ -423,46 +562,6 @@ class _DirectoryCategories extends StatelessWidget {
               compact: compact,
               onChanged: onMonth,
             );
-    final narrow =
-        compact && MediaQuery.sizeOf(context).width < 365 && month != null;
-    final archive = FButton.raw(
-      style: _eventButtonStyle(border: kDividerColor, radius: 8),
-      onPress:
-          () => openDesktopWebLocation(
-            Uri.parse('/events/chesscom'),
-            ProviderScope.containerOf(context, listen: false),
-          ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal:
-              narrow
-                  ? 6
-                  : compact
-                  ? 10
-                  : 14,
-        ),
-        child: SizedBox(
-          height: compact ? 42 : 36,
-          child: Center(
-            widthFactor: 1,
-            child: Text(
-              'Chess.com',
-              semanticsLabel: 'Chess.com events',
-              style: TextStyle(
-                fontSize:
-                    narrow
-                        ? 12
-                        : compact
-                        ? 13
-                        : 14,
-                fontWeight: FontWeight.w600,
-                color: kWhiteColor,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
     final label = selection.filter.label;
     return Row(
       children: [
@@ -484,8 +583,8 @@ class _DirectoryCategories extends StatelessWidget {
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 label,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 15,
                                 ),
@@ -493,10 +592,10 @@ class _DirectoryCategories extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 5),
-                          const Icon(
+                          Icon(
                             FIcons.chevronDown,
                             size: 16,
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                           ),
                         ],
                       ),
@@ -505,10 +604,85 @@ class _DirectoryCategories extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 4),
-        archive,
+        if (selection.filter == EventDirectoryFilter.chesscom) ...[
+          const SizedBox(width: 4),
+          _SeriesFilter(
+            series: selection.series,
+            compact: compact,
+            onChanged: onSeries,
+          ),
+        ],
         if (month != null) ...[const SizedBox(width: 6), month],
+        if (onGlobe case final onGlobe?)
+          PhoneEventButton(
+            label: globe ? 'Back to the list' : 'See them on the globe',
+            icon: Icon(
+              FIcons.globe,
+              color: globe ? context.chessColors.accent : null,
+            ),
+            onPress: onGlobe,
+          ),
       ],
+    );
+  }
+}
+
+/// Narrows Chess.com to one of its series.
+class _SeriesFilter extends StatelessWidget {
+  const _SeriesFilter({
+    required this.series,
+    required this.compact,
+    required this.onChanged,
+  });
+
+  final String? series;
+  final bool compact;
+  final ValueChanged<String?> onChanged;
+
+  Future<void> _choose(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox;
+    // The menu returns null when it is dismissed, so "All" is a value.
+    const all = '';
+    final chosen = await showDesktopContextMenu<String>(
+      context: context,
+      width: 230,
+      position: box.localToGlobal(Offset(0, box.size.height)),
+      entries: [
+        for (final (id, label) in [
+          (all, 'All series'),
+          for (final entry in chesscomCompetitions.entries)
+            (entry.key, entry.value),
+        ])
+          DesktopContextMenuItem(
+            value: id,
+            label: label,
+            icon: id == (series ?? all) ? FIcons.check : FIcons.trophy,
+          ),
+      ],
+    );
+    if (context.mounted && chosen != null) {
+      onChanged(chosen == all ? null : chosen);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = chesscomCompetitions[series];
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? 136 : 230),
+      child: Builder(
+        builder:
+            (anchor) => EventFilterButton(
+              label: name ?? 'Series',
+              semanticsLabel:
+                  name == null
+                      ? 'Filter events by series'
+                      : 'Filter events by series, $name',
+              active: series != null,
+              compact: compact,
+              onPress: () => _choose(anchor),
+            ),
+      ),
     );
   }
 }
@@ -528,6 +702,7 @@ List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
   }
   final broadcasts = Map<GroupEventCardModel, EventCardData>.identity();
   final calendar = <EventCardData>[];
+  final liveIds = ref.watch(liveEventIdsProvider);
   for (final card in cards) {
     if (card.groupIds.isEmpty) {
       calendar.add(card);
@@ -549,7 +724,7 @@ List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
       pinnedAt: card.pinnedAt,
       timeUntilStart: '',
       tourEventCategory:
-          card.state == 'live'
+          card.isLiveAmong(liveIds)
               ? TourEventCategory.live
               : TourEventCategory.ongoing,
       timeControl: '',
@@ -572,6 +747,7 @@ List<EventCardData> _rankCurrent(WidgetRef ref, Iterable<EventCardData> cards) {
 
 // Match the directory's UTC date fields. An event spanning two months
 // belongs once, under the month it finishes in Past or starts in Upcoming.
+// Events pinned by admins lead Upcoming in their own section, newest pin first.
 Map<String, List<EventCardData>> _monthSections(
   EventPeriod period,
   Iterable<EventCardData> cards,
@@ -579,7 +755,12 @@ Map<String, List<EventCardData>> _monthSections(
   final past = period == EventPeriod.past;
   final dated = <DateTime, List<EventCardData>>{};
   final undated = <EventCardData>[];
+  final pinned = <EventCardData>[];
   for (final card in cards) {
+    if (!past && card.pinnedAt != null) {
+      pinned.add(card);
+      continue;
+    }
     final start = card.start ?? card.startsAt;
     final raw = past ? card.end ?? start : start ?? card.end;
     final day = raw == null ? null : DateTime.tryParse(raw.split('T').first);
@@ -589,9 +770,11 @@ Map<String, List<EventCardData>> _monthSections(
       (dated[DateTime.utc(day.year, day.month)] ??= []).add(card);
     }
   }
+  pinned.sort((a, b) => b.pinnedAt!.compareTo(a.pinnedAt!));
   final months = dated.keys.toList()..sort();
   final label = DateFormat.yMMMM('en_US');
   return {
+    if (pinned.isNotEmpty) 'Pinned': pinned,
     for (final month in past ? months.reversed : months)
       label.format(month): dated[month]!,
     if (undated.isNotEmpty) 'Dates to be confirmed': undated,
@@ -651,6 +834,9 @@ class _DirectoryResults extends HookConsumerWidget {
     required this.byActivity,
     required this.onLive,
     required this.onClearDay,
+    required this.onBrowseAll,
+    required this.onClearSearch,
+    required this.onPast,
     required this.now,
     required this.onPrevious,
     required this.onOpen,
@@ -664,6 +850,11 @@ class _DirectoryResults extends HookConsumerWidget {
   final bool byActivity;
   final VoidCallback onLive;
   final VoidCallback onClearDay;
+  final VoidCallback? onBrowseAll;
+  final VoidCallback? onClearSearch;
+
+  /// Opens the finished events, where a quiet list points to them.
+  final VoidCallback? onPast;
   final DateTime now;
   final VoidCallback onPrevious;
   final void Function(EventCardData card, EventCardData? preview) onOpen;
@@ -827,6 +1018,9 @@ class _DirectoryResults extends HookConsumerWidget {
           date: selection.date,
           month: selection.month,
           page: next,
+          series: selection.series,
+          leaderboard: false,
+          year: selection.year,
         ));
         if (!context.mounted) return;
         more.value = [...more.value, page];
@@ -849,12 +1043,32 @@ class _DirectoryResults extends HookConsumerWidget {
       }
     }
     final current = selection.period == EventPeriod.current;
+    // The shared Live rule: the server's `live` or a live group id.
+    final liveIds =
+        current ? ref.watch(liveEventIdsProvider) : const <String>{};
     if (current && groups.isNotEmpty) {
-      final cards = groups.values.expand((list) => list);
-      final ordered =
-          byActivity
-              ? currentEventGroups(cards, now)
-              : {EventPeriod.current.label: _rankCurrent(ref, cards)};
+      // A quiet Chess.com list continues with the next starts and the latest
+      // results, after everything that is on now.
+      final coming = <EventCardData>[], finished = <EventCardData>[];
+      final cards = <EventCardData>[];
+      for (final card in groups.values.expand((list) => list)) {
+        (onPast == null || card.isLiveAmong(liveIds)
+                ? cards
+                : switch (card.state) {
+                  'upcoming' => coming,
+                  'past' => finished,
+                  _ => cards,
+                })
+            .add(card);
+      }
+      final ordered = {
+        if (byActivity)
+          ...currentEventGroups(cards, now, liveEventIds: liveIds)
+        else if (cards.isNotEmpty)
+          EventPeriod.current.label: _rankCurrent(ref, cards),
+        if (coming.isNotEmpty) 'Coming up': coming,
+        if (finished.isNotEmpty) 'Latest results': finished,
+      };
       groups
         ..clear()
         ..addAll(ordered);
@@ -868,6 +1082,7 @@ class _DirectoryResults extends HookConsumerWidget {
         ..clear()
         ..addAll(sections);
     }
+    final latestResults = groups.containsKey('Latest results');
     final showMore = next != null;
     final tools =
         compact &&
@@ -890,9 +1105,74 @@ class _DirectoryResults extends HookConsumerWidget {
         builder: (context, bounds) {
           // Wide pages span the pane and keep the cards on the page grid.
           final inset = compact ? 0.0 : PageInset.of(context);
+          final gap = compact ? 9.0 : PageGrid.space4;
+          final width = bounds.maxWidth - 2 * inset;
+          // Posters as wide as they stay easy to read: four to a regular page,
+          // and larger ones, five or more, past it.
+          final minPoster = width > _kLargePosterWidth ? 320.0 : 264.0;
           final columns =
-              !compact && bounds.maxWidth - 2 * inset >= 760 ? 2 : 1;
-          final gap = compact ? 9.0 : 14.0;
+              compact ? 1 : math.max(1, (width + gap) ~/ (minPoster + gap));
+          final posterWidth =
+              columns == 1 ? null : (width - gap * (columns - 1)) / columns;
+          Widget rows(List<EventCardData> cards, {bool spread = false}) {
+            // The few left over share the whole line. One alone takes two
+            // columns, or half of a wide page.
+            final across = spread ? math.max(2, cards.length) : columns;
+            final spreadWidth =
+                !spread
+                    ? null
+                    : columns < 4
+                    ? posterWidth! * 2 + gap
+                    : (width - gap * (across - 1)) / across;
+            return SliverList.builder(
+              addAutomaticKeepAlives: false,
+              itemCount: (cards.length / across).ceil(),
+              itemBuilder:
+                  (context, index) => Padding(
+                    padding: EdgeInsets.only(bottom: gap),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: gap,
+                        children: [
+                          for (final card in cards
+                              .skip(index * across)
+                              .take(across))
+                            SizedBox(
+                              width: spreadWidth ?? posterWidth ?? width,
+                              child: EventDirectoryCard(
+                                card: card,
+                                live: card.isLiveAmong(liveIds),
+                                compact: compact,
+                                posterWidth: posterWidth,
+                                spreadWidth: spreadWidth,
+                                now: now,
+                                onOpen: () => select(card),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+            );
+          }
+
+          // Whole rows of posters, then the few left over as wide cards that
+          // share the last line, so none is left half empty. A list still
+          // [growing] keeps them single: its next page fills the line.
+          List<Widget> section(
+            List<EventCardData> cards, {
+            required bool growing,
+          }) {
+            final left = cards.length % columns;
+            final spread = left > 0 && left * 2 <= columns && !growing;
+            final whole = spread ? cards.length - left : cards.length;
+            return [
+              if (whole > 0) rows(cards.sublist(0, whole)),
+              if (spread) rows(cards.sublist(whole), spread: true),
+            ];
+          }
+
           return CustomScrollView(
             key: PageStorageKey((tabId, selection, byActivity)),
             controller: scroll,
@@ -914,6 +1194,20 @@ class _DirectoryResults extends HookConsumerWidget {
                           ),
                         ),
                       ),
+                    if (selection.year case final year?)
+                      SliverPadding(
+                        padding: const EdgeInsets.only(bottom: PageGrid.space2),
+                        sliver: SliverToBoxAdapter(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: _directoryPill(
+                              label: 'Clear $year',
+                              icon: FIcons.x,
+                              onPress: onClearDay,
+                            ),
+                          ),
+                        ),
+                      ),
                     if (selection.page > 0)
                       SliverToBoxAdapter(
                         child: Align(
@@ -925,22 +1219,56 @@ class _DirectoryResults extends HookConsumerWidget {
                           ),
                         ),
                       ),
-                    if (first.hasError && !first.hasValue)
+                    if (first.hasError && !first.hasValue && !first.isLoading)
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: _EventsMessage(
-                          'Events could not be loaded.',
+                          'Couldn’t load ${selection.filter.label}',
                           onRetry: retry,
+                          action:
+                              onBrowseAll == null
+                                  ? null
+                                  : DesktopDialogButton(
+                                    icon: FIcons.globe,
+                                    label: 'Browse All Events',
+                                    onPress: onBrowseAll,
+                                  ),
                         ),
                       )
                     else if (pages.isEmpty)
-                      const SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: _EventsLoading(),
+                      SliverFillRemaining(
+                        child: _DirectoryLoading(
+                          compact: compact,
+                          columns: columns,
+                          posterWidth: posterWidth,
+                          gap: gap,
+                        ),
                       )
                     else if (groups.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: _EventsMessage('No events match these filters.'),
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _EventsMessage(
+                          onPast != null &&
+                                  selection.period == EventPeriod.upcoming &&
+                                  selection.query.isEmpty
+                              ? 'No upcoming Chess.com events are announced yet.'
+                              : 'No events match these filters.',
+                          action:
+                              onClearSearch != null
+                                  ? DesktopDialogButton(
+                                    icon: FIcons.x,
+                                    label: 'Clear search',
+                                    onPress: onClearSearch,
+                                  )
+                                  : onPast != null &&
+                                      selection.period != EventPeriod.past
+                                  ? DesktopDialogButton(
+                                    icon: FIcons.trophy,
+                                    label: 'See past events',
+                                    onPress: onPast,
+                                  )
+                                  : null,
+                        ),
                       ),
                     for (final MapEntry(:key, :value) in groups.entries) ...[
                       if (key != selection.period.label)
@@ -956,45 +1284,32 @@ class _DirectoryResults extends HookConsumerWidget {
                               key,
                               style:
                                   compact
-                                      ? const TextStyle(
+                                      ? TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w600,
-                                        color: kWhiteColor,
+                                        color: context.chessColors.foreground,
                                       )
-                                      : PageTitleRow.sectionStyle,
+                                      : PageTitleRow.sectionStyle.copyWith(
+                                        color: context.chessColors.foreground,
+                                      ),
                             ),
                           ),
                         ),
-                      SliverList.builder(
-                        addAutomaticKeepAlives: false,
-                        itemCount: (value.length / columns).ceil(),
-                        itemBuilder:
-                            (context, index) => Padding(
-                              padding: EdgeInsets.only(bottom: gap),
-                              child: Row(
-                                spacing: gap,
-                                children: [
-                                  for (
-                                    int i = index * columns;
-                                    i < (index + 1) * columns;
-                                    i++
-                                  )
-                                    Expanded(
-                                      child:
-                                          i >= value.length
-                                              ? const SizedBox.shrink()
-                                              : EventDirectoryCard(
-                                                card: value[i],
-                                                compact: compact,
-                                                now: now,
-                                                onOpen: () => select(value[i]),
-                                              ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                      ...section(
+                        value,
+                        growing: showMore && key == groups.keys.last,
                       ),
                     ],
+                    if (latestResults)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: _directoryPill(
+                            label: 'All past events',
+                            icon: FIcons.arrowRight,
+                            onPress: onPast,
+                          ),
+                        ),
+                      ),
                     if (showMore)
                       SliverToBoxAdapter(
                         child: Center(
@@ -1030,9 +1345,102 @@ class _DirectoryResults extends HookConsumerWidget {
       ),
     );
     if (!compact) return content;
+    return _PhoneDirectoryFrame(
+      page: (tabId, selection, byActivity),
+      onSearch: tools ? onSearch : null,
+      live: current && (groups.isNotEmpty || byActivity) ? byActivity : null,
+      onLive: onLive,
+      child: content,
+    );
+  }
+}
+
+/// The outline of the list that is coming: a heading and the first cards, so
+/// the page never opens on an empty screen.
+class _DirectoryLoading extends StatelessWidget {
+  const _DirectoryLoading({
+    required this.compact,
+    required this.columns,
+    required this.posterWidth,
+    required this.gap,
+  });
+
+  final bool compact;
+  final int columns;
+  final double? posterWidth;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading events',
+    child: ExcludeSemantics(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Skeletonizer(
+          effect: ShimmerEffect(
+            baseColor: context.chessColors.hover,
+            highlightColor: context.chessColors.raised,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 2 : 0,
+                  compact ? 9 : PageGrid.space3,
+                  0,
+                  compact ? 12 : PageGrid.space4,
+                ),
+                child: const Bone(width: 128, height: 16, uniRadius: 4),
+              ),
+              for (var row = 0; row < (columns == 1 ? 8 : 4); row++)
+                Padding(
+                  padding: EdgeInsets.only(bottom: gap),
+                  child: Row(
+                    spacing: gap,
+                    children: [
+                      for (var column = 0; column < columns; column++)
+                        Expanded(
+                          child: EventDirectoryCardPending(
+                            compact: compact,
+                            posterWidth: posterWidth,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A phone list with its floating Live first ([live], null without one) and
+/// search buttons.
+class _PhoneDirectoryFrame extends StatelessWidget {
+  const _PhoneDirectoryFrame({
+    required this.page,
+    required this.child,
+    required this.onSearch,
+    this.live,
+    this.onLive,
+  });
+
+  final Object page;
+  final Widget child;
+  final VoidCallback? onSearch;
+  final bool? live;
+  final VoidCallback? onLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final tools =
+        onSearch != null && !PhoneWebActions.keyboardVisibleOf(context);
     return PhoneScrollScope(
       enabled: tools,
-      page: (tabId, selection, byActivity),
+      page: page,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1040,7 +1448,7 @@ class _DirectoryResults extends HookConsumerWidget {
             padding: const EdgeInsets.symmetric(
               horizontal: PageGrid.compactGutter,
             ),
-            child: content,
+            child: child,
           ),
           if (tools)
             PositionedDirectional(
@@ -1055,13 +1463,12 @@ class _DirectoryResults extends HookConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
                   children: [
-                    if (current && (groups.isNotEmpty || byActivity))
+                    if (live case final live?)
                       PhoneGlassButton(
-                        label:
-                            byActivity ? 'Turn off Live first' : 'Live first',
-                        liveFirst: byActivity,
+                        label: live ? 'Turn off Live first' : 'Live first',
+                        liveFirst: live,
                         disc: 50,
-                        onPress: onLive,
+                        onPress: onLive!,
                       ),
                     PhoneGlassButton(
                       label: 'Search events',
@@ -1108,3 +1515,6 @@ Widget _directoryPill({
 
 /// The header controls share the app's segmented-tab height (Home's too).
 const double _kDirectoryControlHeight = 38;
+
+/// Past this content width the posters get larger.
+const double _kLargePosterWidth = 1320;

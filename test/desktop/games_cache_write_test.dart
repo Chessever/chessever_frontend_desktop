@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -121,6 +122,31 @@ void main() {
       );
       expect(sameGamesCacheSnapshot(base, base.take(1).toList()), isFalse);
     });
+  });
+
+  test('the browser entry written in slices is the same entry', () async {
+    final games = [_game('a', fen: 'f1', status: '*'), _game('b "é"')];
+    expect(
+      await encodeGamesInSlices(
+        games,
+        cancelled: () => false,
+        slice: Duration.zero,
+      ),
+      json.encode([for (final game in games) json.encode(game.toJson())]),
+    );
+    expect(
+      await encodeGamesInSlices(const [], cancelled: () => false),
+      json.encode(const <String>[]),
+    );
+    // A newer list took over between two slices.
+    expect(
+      await encodeGamesInSlices(
+        games,
+        cancelled: () => true,
+        slice: Duration.zero,
+      ),
+      isNull,
+    );
   });
 
   test('an unchanged refetch does not rewrite the cache', () async {

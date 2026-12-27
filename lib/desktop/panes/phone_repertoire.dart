@@ -10,6 +10,7 @@ class _PhoneRepertoire extends ConsumerStatefulWidget {
     required this.selected,
     required this.subscribed,
     required this.unionOpen,
+    required this.notation,
     required this.onSelect,
     required this.onRemove,
     required this.onRemoveMany,
@@ -21,6 +22,7 @@ class _PhoneRepertoire extends ConsumerStatefulWidget {
   final RepertoireEntry? selected;
   final bool subscribed;
   final bool unionOpen;
+  final RepertoireNotation notation;
   final ValueChanged<String?> onSelect;
   final Future<void> Function(RepertoireEntry entry, {bool ask}) onRemove;
   final ValueChanged<List<RepertoireEntry>> onRemoveMany;
@@ -34,7 +36,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       widget.entries.isNotEmpty && widget.unionOpen && widget.selected == null;
   late bool _opened = _games;
   bool _awaitingInitialEntries = true;
-  bool _asking = false;
   bool _editing = false;
 
   @override
@@ -46,55 +47,31 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
   @override
   void didUpdateWidget(_PhoneRepertoire oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.entries.isEmpty || !widget.unionOpen) {
+    if (widget.entries.isEmpty) {
       _games = _opened = false;
     } else if (widget.selected != null) {
       _games = false;
-    } else if (_awaitingInitialEntries) {
+    } else if (_awaitingInitialEntries && widget.unionOpen) {
       // The first account sync can arrive after the pane has mounted.
       _games = _opened = true;
     }
     if (widget.entries.isNotEmpty) _awaitingInitialEntries = false;
   }
 
-  Future<bool> _requestGames() async {
-    if (_asking) return false;
-    _asking = true;
-    try {
-      await ref.read(repertoirePremiumPromptProvider)(
-        context,
-        RepertoirePremiumAsk.games,
-      );
-      return mounted && ref.read(repertoireOpeningAccessProvider);
-    } finally {
-      _asking = false;
+  void _switch(bool games) {
+    if (games == _games || widget.entries.isEmpty || widget.selected != null) {
+      return;
     }
-  }
-
-  Future<void> _switch(bool games) async {
-    if (games == _games) return;
-    if (games && !widget.unionOpen && !await _requestGames()) return;
-    if (!mounted || widget.entries.isEmpty || widget.selected != null) return;
     setState(() {
       _games = games;
       if (games) _opened = true;
     });
   }
 
-  Future<void> _open(RepertoireEntry entry) async {
-    final open = repertoireEntryGamesOpen(
-      isOpening: entry.isOpening,
-      subscribed: ref.read(repertoireOpeningAccessProvider),
-    );
-    if (!open && !await _requestGames()) return;
-    if (!mounted || !widget.entries.any((e) => e.id == entry.id)) return;
-    widget.onSelect(entry.id);
-  }
-
   void _showSavedGame(String id) {
     if (!mounted) return;
     final entry = widget.entries.where((item) => item.id == id).firstOrNull;
-    if (entry != null) unawaited(_open(entry));
+    if (entry != null) widget.onSelect(entry.id);
   }
 
   Future<void> _add({required bool opening}) async {
@@ -107,7 +84,12 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       if (opening) {
         await addRepertoireOpening(context, ref, onSeeGames: _showSavedGame);
       } else {
-        await addRepertoirePosition(context, ref, onSeeGames: _showSavedGame);
+        await addRepertoirePosition(
+          context,
+          ref,
+          notation: widget.notation,
+          onSeeGames: _showSavedGame,
+        );
       }
     } finally {
       _editing = false;
@@ -157,12 +139,12 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
           ),
           middle: Semantics(
             header: true,
-            child: const Text(
+            child: Text(
               'Repertoire',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -196,14 +178,14 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
                                     width: 17,
                                     height: 17,
                                     alignment: Alignment.center,
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: kPrimaryColor,
+                                      color: context.chessColors.accent,
                                     ),
                                     child: Text(
                                       '$count',
-                                      style: const TextStyle(
-                                        color: kBackgroundColor,
+                                      style: TextStyle(
+                                        color: context.chessColors.background,
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -231,7 +213,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
   Widget _saved() => PhoneRepertoireSaved(
     entries: widget.entries,
     subscribed: widget.subscribed,
-    onSelect: _open,
+    onSelect: (entry) => widget.onSelect(entry.id),
     onRemove: widget.onRemove,
     onRemoveMany: widget.onRemoveMany,
     onAdd: _chooseAdd,
@@ -245,9 +227,9 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
       semanticsLabel: 'Add to Repertoire',
       onPress: _chooseAdd,
       borderRadius: BorderRadius.circular(28),
-      child: const DecoratedBox(
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
@@ -259,7 +241,11 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
         ),
         child: SizedBox.square(
           dimension: 54,
-          child: Icon(FIcons.plus, size: 27, color: kBackgroundColor),
+          child: Icon(
+            FIcons.plus,
+            size: 27,
+            color: context.chessColors.background,
+          ),
         ),
       ),
     ),
@@ -293,21 +279,20 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (widget.unionOpen)
-                PhoneRetainedPage(
-                  index: 0,
-                  selected: _games,
-                  opened: _opened,
-                  child: RepertoireFeedView.whole(
-                    key: const ValueKey('repertoire_whole'),
-                    account: widget.account,
-                    entries: widget.entries,
-                    filters: widget.filters,
-                    active: _games && detail == null,
-                    open: widget.unionOpen,
-                    onOpenSaved: () => _switch(false),
-                  ),
+              PhoneRetainedPage(
+                index: 0,
+                selected: _games,
+                opened: _opened,
+                child: RepertoireFeedView.whole(
+                  key: const ValueKey('repertoire_whole'),
+                  account: widget.account,
+                  entries: widget.entries,
+                  filters: widget.filters,
+                  active: _games && detail == null,
+                  open: widget.unionOpen,
+                  onOpenSaved: () => _switch(false),
                 ),
+              ),
               PhoneRetainedPage(
                 index: 1,
                 selected: !_games,
@@ -327,12 +312,7 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
           offstage: detail != null,
           child: TickerMode(
             enabled: detail == null,
-            // Without access a tap on Games asks first. A drag must never
-            // reveal or request that feed.
-            child:
-                widget.unionOpen
-                    ? PhoneEventSwipe(tabs: tabs, child: pages)
-                    : pages,
+            child: PhoneEventSwipe(tabs: tabs, child: pages),
           ),
         ),
         if (detail != null)
@@ -342,7 +322,6 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
             entry: detail,
             filters: widget.filters,
             open: repertoireEntryGamesOpen(
-              isOpening: detail.isOpening,
               subscribed: ref.watch(repertoireOpeningAccessProvider),
             ),
             onRemove: () => widget.onRemove(detail, ask: true),
@@ -353,16 +332,9 @@ class _PhoneRepertoireState extends ConsumerState<_PhoneRepertoire> {
 
   @override
   Widget build(BuildContext context) {
-    final detail = widget.selected;
-    final controls =
-        detail == null
-            ? _games && widget.unionOpen
-            : repertoireEntryGamesOpen(
-              isOpening: detail.isOpening,
-              subscribed: ref.watch(repertoireOpeningAccessProvider),
-            );
+    final controls = widget.selected != null || _games;
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [_header(controls: controls), Expanded(child: _body())],
       ),
@@ -394,7 +366,7 @@ class _PhoneRepertoireFiltersState extends State<_PhoneRepertoireFilters> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 18),
-      Text(title, style: RepertoireType.heading),
+      Text(title, style: RepertoireType.heading(context)),
       const SizedBox(height: 9),
       Wrap(
         spacing: 8,
@@ -416,18 +388,21 @@ class _PhoneRepertoireFiltersState extends State<_PhoneRepertoireFilters> {
                     border: Border.all(
                       color:
                           item.key == selected
-                              ? kPrimaryColor.withValues(alpha: .4)
-                              : kDividerColor,
+                              ? context.chessColors.accent.withValues(alpha: .4)
+                              : context.chessColors.divider,
                     ),
                     color:
                         item.key == selected
-                            ? kPrimaryColor.withValues(alpha: .1)
-                            : kBlack3Color,
+                            ? context.chessColors.accent.withValues(alpha: .1)
+                            : context.chessColors.hover,
                   ),
                   child: Text(
                     item.value,
-                    style: RepertoireType.body.copyWith(
-                      color: item.key == selected ? kPrimaryColor : kWhiteColor,
+                    style: RepertoireType.body(context).copyWith(
+                      color:
+                          item.key == selected
+                              ? context.chessColors.accent
+                              : context.chessColors.foreground,
                     ),
                   ),
                 ),

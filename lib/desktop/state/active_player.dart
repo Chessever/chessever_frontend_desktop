@@ -16,6 +16,7 @@ class PlayerProfileArgs {
   const PlayerProfileArgs({
     required this.playerName,
     this.fideId,
+    this.canonicalPath,
     this.title,
     this.federation,
     this.rating,
@@ -27,6 +28,9 @@ class PlayerProfileArgs {
 
   final String playerName;
   final int? fideId;
+
+  /// Public profile path without the section, when supplied by a ranking.
+  final String? canonicalPath;
   final String? title;
   final String? federation;
   final int? rating;

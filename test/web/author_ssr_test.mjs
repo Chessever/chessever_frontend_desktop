@@ -36,6 +36,10 @@ test('published account and credit profiles share canonical metadata and public 
       assert.equal(response.headers.get('Link'), '<' + site + path + '>; rel="canonical"', variant);
       const html = await response.text();
       assert.ok(html.includes('<link rel="canonical" href="' + site + path + '">'));
+      assert.match(html, /property="og:type" content="profile"/);
+      for (const key of ['og:image', 'twitter:image']) {
+        assert.ok(html.includes(key + '" content="' + site + '/api/og/card?kind=brand"'));
+      }
       assert.match(html, /name="robots" content="index, follow"/);
       assert.match(html, /<h1>A &amp; B<\/h1>/);
       assert.match(html, /href="collections\/games-1">A &amp; B games/);

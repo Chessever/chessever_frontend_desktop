@@ -7,30 +7,18 @@ class _PrepLayout extends StatelessWidget {
     super.key,
     required this.tabId,
     required this.profile,
-    required this.sources,
     required this.embedded,
-    required this.onLocalBack,
   });
   final _PlayerWorkspaceMain profile;
   final String? tabId;
-  final _PlayerSourceRail sources;
+  _PlayerSourceRail get sources => profile.sources;
   final bool embedded;
-  final VoidCallback? onLocalBack;
+  VoidCallback? get onLocalBack => profile.onLocalBack;
 
   @override
   Widget build(BuildContext context) {
     if (isCompactWebLayout(context)) return _PhonePrepProfile(layout: this);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: 330, child: sources),
-          const SizedBox(width: 16),
-          Expanded(child: profile),
-        ],
-      ),
-    );
+    return profile;
   }
 }
 
@@ -44,16 +32,16 @@ class _PhonePrepProfile extends ConsumerStatefulWidget {
 class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
   _PlayerWorkspaceMain get profile => widget.layout.profile;
   PlayerWorkspacePlayer get player => profile.player;
-  bool get _sources => profile.selectedTab == _PlayerWorkspaceTab.accounts;
-  bool get _tree => profile.selectedTab == _PlayerWorkspaceTab.buildTree;
+  bool get _sources => profile.selectedTab == PrepareTab.accounts;
+  bool get _tree => profile.selectedTab == PrepareTab.buildTree;
   int? get _fideId {
     if (widget.layout.embedded) return null;
     final id = int.tryParse(player.fideId ?? '');
     return id != null && id > 0 ? id : null;
   }
 
-  _PlayerWorkspaceTab? _returnTo;
-  _PlayerWorkspaceTab? _treeReturn;
+  PrepareTab? _returnTo;
+  PrepareTab? _treeReturn;
   final _visited = <PlayerProfileSection>{};
   PlayerProfileSection _section = PlayerProfileSection.overview;
   String? _path;
@@ -64,13 +52,22 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
   @override
   void initState() {
     super.initState();
+    _path = _viewPath();
     _rememberSection();
+  }
+
+  /// The source this page's address names, if it has local games here.
+  String? _viewPath() {
+    final view = ref.read(prepareViewByTabIdProvider)[profile.viewId];
+    return view == null || view.playerId != player.id
+        ? null
+        : prepareSourceKeys(player)[view.source];
   }
 
   void _rememberSection() {
     if (_tree || _sources) return;
     _section =
-        profile.selectedTab == _PlayerWorkspaceTab.games
+        profile.selectedTab == PrepareTab.games
             ? PlayerProfileSection.games
             : PlayerProfileSection.overview;
     _visited.add(_section);
@@ -82,7 +79,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget.layout.profile;
     if (profile.gamesFilterNonce != old.gamesFilterNonce) {
-      _path = profile.gamesSourcePath;
+      _path = _viewPath();
       _event = null;
     }
     if (_fideId == null && _section == PlayerProfileSection.events) {
@@ -92,17 +89,17 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     if (_sources) {
       _returnTo = old.selectedTab;
     } else if (_tree) {
-      if (old.selectedTab != _PlayerWorkspaceTab.accounts) {
+      if (old.selectedTab != PrepareTab.accounts) {
         _treeReturn = old.selectedTab;
       }
     } else if (_section != PlayerProfileSection.events ||
-        (old.selectedTab != _PlayerWorkspaceTab.accounts &&
-            old.selectedTab != _PlayerWorkspaceTab.buildTree)) {
+        (old.selectedTab != PrepareTab.accounts &&
+            old.selectedTab != PrepareTab.buildTree)) {
       _rememberSection();
     }
   }
 
-  Future<void> _pick(_PlayerWorkspaceTab tab) async {
+  Future<void> _pick(PrepareTab tab) async {
     if (_asking) return;
     _asking = true;
     final from = profile.selectedTab;
@@ -130,8 +127,8 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     if (section != PlayerProfileSection.events) {
       profile.onTabChanged(
         section == PlayerProfileSection.games
-            ? _PlayerWorkspaceTab.games
-            : _PlayerWorkspaceTab.overview,
+            ? PrepareTab.games
+            : PrepareTab.overview,
       );
     }
   }
@@ -143,6 +140,13 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
       _event = null;
       _folded = false;
     });
+    // The public profile and an account with no games have no key: null.
+    updatePrepareView(
+      ref.read(prepareViewByTabIdProvider.notifier),
+      profile.viewId,
+      player.id,
+      (view) => view.withSource(prepareSourceKeyForPath(player, path)),
+    );
     profile.onGamesFilterChanged(LocalChessGameFilter.empty);
   }
 
@@ -162,9 +166,17 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
       PhoneEventAction(
         label: 'Build Tree',
         icon: Icons.account_tree_outlined,
-        onPress: () => _pick(_PlayerWorkspaceTab.buildTree),
+        onPress: () => _pick(PrepareTab.buildTree),
       ),
-      if (!layout.embedded) ...[
+      if (layout.embedded)
+        PhoneEventAction(
+          label: 'Use another prep profile',
+          icon: Icons.swap_horiz_rounded,
+          onPress:
+              () =>
+                  unawaited(ref.read(myPrepPlayerIdProvider.notifier).unlink()),
+        )
+      else ...[
         PhoneEventAction(
           label: 'Rename profile',
           icon: Icons.edit_outlined,
@@ -221,8 +233,8 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
                   : playerWorkspaceDisplayName(player),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -245,19 +257,25 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
 
   Widget _treeButton() => DesktopTappable(
     semanticsLabel: 'Build Tree',
-    onPress: () => _pick(_PlayerWorkspaceTab.buildTree),
+    onPress: () => _pick(PrepareTab.buildTree),
     child: Container(
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: .10),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: .24)),
+        color: context.chessColors.accent.withValues(alpha: .10),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: .24),
+        ),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.account_tree_outlined, size: 16, color: kPrimaryColor),
+          Icon(
+            Icons.account_tree_outlined,
+            size: 16,
+            color: context.chessColors.accent,
+          ),
           SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -265,11 +283,15 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
               ),
             ),
           ),
-          Icon(FIcons.chevronRight, size: 16, color: kPrimaryColor),
+          Icon(
+            FIcons.chevronRight,
+            size: 16,
+            color: context.chessColors.accent,
+          ),
         ],
       ),
     ),
@@ -300,7 +322,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
           path: _public,
           gameCount: totalGames ?? 0,
           kind: PlayerWorkspaceSource.chessever,
-          accent: kPrimaryColor,
+          accent: context.chessColors.accent,
         ),
       for (final s in local)
         if (s.kind != PlayerWorkspaceSource.combined)
@@ -324,7 +346,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
             path: 'account:${account.identityKey}',
             gameCount: 0,
             kind: account.source,
-            accent: _sourceAccentColor(account.source),
+            accent: _sourceAccentColor(context, account.source),
           ),
     ];
     final selected =
@@ -376,6 +398,9 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
           playerFideId: player.fideId,
           revision: player.lastSyncAtMs ?? player.totalGames,
           onOverviewFilter: profile.onOverviewFilter,
+          scope: _watchStatsScope(ref, profile.viewId, player),
+          onScope:
+              (scope) => _setStatsScope(ref, profile.viewId, player, scope),
           phoneGames: (
             filter: profile.gamesFilter,
             update: profile.onGamesFilterChanged,
@@ -396,18 +421,32 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
     }
 
     final compact = short || _folded;
+    // The user's own profile page already shows this name above.
+    final named = widget.layout.embedded && _isOwnName(ref, player);
     return PhoneEventSwipe(
       tabs: tabs,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
+          if (!named) header,
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PhoneEventStrip(tabs: tabs),
+                if (named)
+                  Row(
+                    children: [
+                      Expanded(child: PhoneEventStrip(tabs: tabs)),
+                      PhoneEventButton(
+                        label: 'Profile options',
+                        icon: const Icon(Icons.more_horiz_rounded),
+                        onPress: _options,
+                      ),
+                    ],
+                  )
+                else
+                  PhoneEventStrip(tabs: tabs),
                 if (!compact &&
                     _section != PlayerProfileSection.events &&
                     (_section == PlayerProfileSection.overview || !fide))
@@ -474,7 +513,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
   Widget _sharedProfile() => LayoutBuilder(
     builder: (context, box) {
       final short = box.maxHeight < 475;
-      final local = _statsSources(player);
+      final local = _statsSources(context, player);
       final download =
           local
               .where((s) => s.kind == PlayerWorkspaceSource.chessever)
@@ -559,7 +598,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
                 _treeReturn != null ||
                 _sources &&
                     _returnTo != null &&
-                    _returnTo != _PlayerWorkspaceTab.buildTree))
+                    _returnTo != PrepareTab.buildTree))
           Offstage(
             offstage: !showRoot,
             child: TickerMode(enabled: showRoot, child: _sharedProfile()),
@@ -609,7 +648,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
                     label: 'Open profile',
                     icon: Icons.person_outline,
                     fillWidth: true,
-                    onPress: () => _pick(_PlayerWorkspaceTab.overview),
+                    onPress: () => _pick(PrepareTab.overview),
                   ),
                 ),
             ],
@@ -650,25 +689,28 @@ class _PrepNeedsGames extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.account_tree_outlined,
             size: 32,
-            color: kWhiteColor70,
+            color: context.chessColors.secondary,
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'No games yet',
             style: TextStyle(
               fontSize: 18,
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Download games from a connected account or import a PGN file.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: kWhiteColor70),
+            style: TextStyle(
+              fontSize: 14,
+              color: context.chessColors.secondary,
+            ),
           ),
           const SizedBox(height: 18),
           DesktopDialogButton(
@@ -701,12 +743,12 @@ class _PhoneTrees extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Opening trees',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 17,
                 ),
               ),
@@ -741,14 +783,18 @@ class _PhoneTrees extends StatelessWidget {
                         decoration: BoxDecoration(
                           color:
                               side == option
-                                  ? kPrimaryColor.withValues(alpha: .13)
-                                  : kBlack2Color,
+                                  ? context.chessColors.accent.withValues(
+                                    alpha: .13,
+                                  )
+                                  : context.chessColors.panel,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color:
                                 side == option
-                                    ? kPrimaryColor.withValues(alpha: .52)
-                                    : kDividerColor,
+                                    ? context.chessColors.accent.withValues(
+                                      alpha: .52,
+                                    )
+                                    : context.chessColors.divider,
                           ),
                         ),
                         child: Text(
@@ -757,7 +803,10 @@ class _PhoneTrees extends StatelessWidget {
                               : _prepSideLabel(option),
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: side == option ? kPrimaryColor : kWhiteColor,
+                            color:
+                                side == option
+                                    ? context.chessColors.accent
+                                    : context.chessColors.foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -801,8 +850,8 @@ class _PhoneTreeCard extends StatelessWidget {
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
@@ -810,7 +859,10 @@ class _PhoneTreeCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 subtitle,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -820,7 +872,7 @@ class _PhoneTreeCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(12),
       ),
       child: LayoutBuilder(

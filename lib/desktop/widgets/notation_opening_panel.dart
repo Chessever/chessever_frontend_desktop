@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
@@ -12,7 +14,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:motor/motor.dart';
 
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart'
@@ -37,6 +38,7 @@ import 'package:chessever/desktop/widgets/phone_engine_analysis_page.dart';
 import 'package:chessever/desktop/widgets/phone_scroll_drag_handoff.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
+import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
 import 'package:chessever/screens/gamebase/models/move_aggregate.dart';
@@ -129,6 +131,13 @@ const double desktopEngineRightRailPaneMinimum = 120;
 @visibleForTesting
 const double desktopNotationRailFloor = 72;
 
+/// How many hidden boards keep their Explorer tables, and for how long, so
+/// going back and forth between a few boards builds nothing.
+@visibleForTesting
+const int maxHiddenExplorers = 3;
+@visibleForTesting
+const Duration hiddenExplorerKeepFor = Duration(minutes: 2);
+
 final localOpeningTreeCatalogProvider =
     FutureProvider.autoDispose<List<LocalOpeningTreeCatalogEntry>>((ref) async {
       ref.watch(localChessLibraryProvider.select((state) => state.treeBuilds));
@@ -214,6 +223,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.enginePanel,
     this.showEngine = true,
     this.showExplorer = true,
+    this.inFront = true,
     this.explorerOpenByDefault = false,
     this.explorerDefaultVisible = true,
     this.onRestoreEngine,
@@ -313,6 +323,12 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// Whether the opening explorer (and its toolbar button and `O` key) is
   /// offered. Play turns it off unless the player chose it as live help.
   final bool showExplorer;
+
+  /// Whether this board has the front of the workspace. Behind it, the
+  /// Explorer stays as it was and is told nothing new, so a live move, a
+  /// replay or another board's show/hide choice never makes a hidden board
+  /// ask the server. It catches up once, on the way back.
+  final bool inFront;
   final bool explorerOpenByDefault;
 
   /// What [explorerOpenByDefault] opens to while the reader has no stored
@@ -417,6 +433,44 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   late int _page = _readStoredPage();
   bool _buildExplorerPage = false;
+
+  /// The Explorer as last built in front; null while it is closed or dropped.
+  bool _explorerShown = false;
+  Widget? _explorerPage;
+  Timer? _dropExplorerTimer;
+
+  /// Hidden boards that still hold their Explorer tables, longest away first.
+  static final List<_NotationOpeningPanelState> _hiddenExplorers = [];
+
+  void _leftFront() {
+    if (_explorerPage == null) return;
+    _hiddenExplorers
+      ..remove(this)
+      ..add(this);
+    _dropExplorerTimer?.cancel();
+    _dropExplorerTimer = Timer(hiddenExplorerKeepFor, _dropHiddenExplorer);
+    if (_hiddenExplorers.length <= maxHiddenExplorers) return;
+    final oldest = _hiddenExplorers.removeAt(0);
+    // This runs while the tree builds; the other panel changes after it.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => oldest._dropHiddenExplorer(),
+    );
+  }
+
+  void _forgetHiddenExplorer() {
+    _dropExplorerTimer?.cancel();
+    _dropExplorerTimer = null;
+    _hiddenExplorers.remove(this);
+  }
+
+  /// Lets go of a hidden board's Explorer tables. The space stays, so the
+  /// notation is not laid out again; the way back builds and syncs them.
+  void _dropHiddenExplorer() {
+    if (!mounted || widget.inFront) return;
+    _forgetHiddenExplorer();
+    if (_explorerPage != null) setState(() => _explorerPage = null);
+  }
+
   int _pageRestoreToken = 0;
 
   String get _storeKey => widget.tabId ?? '__none__';
@@ -638,6 +692,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   @override
   void didUpdateWidget(covariant NotationOpeningPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.inFront != widget.inFront) {
+      widget.inFront ? _forgetHiddenExplorer() : _leftFront();
+    }
     if (!identical(oldWidget.phoneExplorer, widget.phoneExplorer)) {
       oldWidget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
       _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
@@ -700,6 +757,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   @override
   void dispose() {
+    _forgetHiddenExplorer();
     widget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
     _phonePages.dispose();
     _explorerSourceController.dispose();
@@ -894,11 +952,18 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       final page = next.clamp(0, 2);
       if (page != _page) _go(page, persist: false);
     });
-    final explorerVisible = _isExplorerVisible(
-      widget.explorerOpenByDefault && widget.showExplorer
-          ? _explorerPreference(ref.watch(_boardExplorerVisibilityProvider))
-          : null,
-    );
+    // A sign-in or a membership change can unlock what a hidden Explorer
+    // shows: it is read again on the way back, not from behind.
+    ref.listen(webVisitorProvider, (_, _) => _dropHiddenExplorer());
+    ref.listen(subscriptionProvider, (_, _) => _dropHiddenExplorer());
+    if (widget.inFront) {
+      _explorerShown = _isExplorerVisible(
+        widget.explorerOpenByDefault && widget.showExplorer
+            ? _explorerPreference(ref.watch(_boardExplorerVisibilityProvider))
+            : null,
+      );
+    }
+    final explorerVisible = _explorerShown;
     final buildExplorerPage =
         explorerVisible || (widget.phoneLayout && _phoneExplorerPeek);
     final notationPane = FocusScope(
@@ -914,9 +979,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
         child: widget.notationChild,
       ),
     );
-    final explorerPane = FocusScope(
-      node: _pageScopes[1],
-      child:
+    if (widget.inFront) {
+      _explorerPage =
           buildExplorerPage
               ? _OpeningExplorerPage(
                 tabId: widget.tabId,
@@ -951,7 +1015,11 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                 exactFenSearch: !_isInitialPositionFen(widget.startingFen),
                 phoneLayout: widget.phoneLayout,
               )
-              : const ColoredBox(color: kBlack2Color),
+              : null;
+    }
+    final explorerPane = FocusScope(
+      node: _pageScopes[1],
+      child: _explorerPage ?? ColoredBox(color: context.chessColors.panel),
     );
     // Source and filters belong to the explorer, even when its tables are
     // independently resized. A phone keeps these actions in its own footer.
@@ -966,10 +1034,10 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                 child: Row(
                   spacing: 4,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.menu_book_rounded,
                       size: 16,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     ),
                     if (_explorerSourceController.available)
                       Expanded(
@@ -981,13 +1049,13 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                         ),
                       )
                     else
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Opening explorer',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1125,7 +1193,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       return Focus(
         onKeyEvent: _handleRailKey,
         child: ColoredBox(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1166,7 +1234,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     return Focus(
       onKeyEvent: _handleRailKey,
       child: Container(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1305,7 +1373,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
                               // drag target for revealing more analysis rows.
                               gutterThickness:
                                   desktopEngineRightRailGutterThickness,
-                              gutterColor: kLightGreyColor,
+                              gutterColor: context.chessColors.muted,
                               children: _railSplitChildren(
                                 constraints.maxHeight,
                                 width: constraints.maxWidth,
@@ -1553,32 +1621,38 @@ class _ExplorerSourceButton extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 68, maxWidth: 220),
         padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
-          color: kPrimaryColor.withValues(alpha: 0.12),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.42)),
+          color: context.chessColors.accent.withValues(alpha: 0.12),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.42),
+          ),
           borderRadius: BorderRadius.circular(7),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.storage_rounded, size: 20, color: kPrimaryColor),
+            Icon(
+              Icons.storage_rounded,
+              size: 20,
+              color: context.chessColors.accent,
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
                 controller.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               Icons.expand_more_rounded,
               size: 20,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
           ],
         ),
@@ -1711,9 +1785,9 @@ class _SegmentBar extends ConsumerWidget {
       return Container(
         key: const ValueKey('phone-notation-footer'),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: const BoxDecoration(
-          color: kBlack2Color,
-          border: Border(top: BorderSide(color: kDividerColor)),
+        decoration: BoxDecoration(
+          color: context.chessColors.panel,
+          border: Border(top: BorderSide(color: context.chessColors.divider)),
         ),
         child: ListenableBuilder(
           listenable: sourceController,
@@ -1782,7 +1856,7 @@ class _SegmentBar extends ConsumerWidget {
           ),
           selected: explorerOpen,
           onTap: onToggleExplorer,
-          width: 54,
+          width: 46,
           height: 40,
           glyphSize: 19,
           boxed: true,
@@ -1832,9 +1906,9 @@ class _SegmentBar extends ConsumerWidget {
         horizontal: phoneActions == null ? 14 : 10,
         vertical: phoneActions == null ? 8 : 4,
       ),
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1842,10 +1916,10 @@ class _SegmentBar extends ConsumerWidget {
             padding: EdgeInsets.symmetric(
               horizontal: constraints.maxWidth < 290 ? 4 : 9,
             ),
-            child: const SizedBox(
+            child: SizedBox(
               width: 1,
               height: 20,
-              child: ColoredBox(color: kDividerColor),
+              child: ColoredBox(color: context.chessColors.divider),
             ),
           );
           final reportWidth = onFullWidthChanged;
@@ -1892,7 +1966,7 @@ class _SegmentBar extends ConsumerWidget {
                           maxWidth:
                               navigation == null
                                   ? constraints.maxWidth
-                                  : constraints.maxWidth * .34,
+                                  : math.max(98, constraints.maxWidth * .34),
                           maxHeight: 40,
                         ),
                         child: FittedBox(
@@ -2075,15 +2149,16 @@ class _ExplorerNavigationCluster extends StatelessWidget {
       autoReplayShortcutLabel;
   @override
   Widget build(BuildContext context) {
-    final buttonHeight = compact ? 40.0 : 44.0;
-    final glyphSize = compact ? 20.0 : null;
+    // The strip's own edge takes two pixels.
+    final buttonHeight = compact ? 38.0 : 42.0;
+    final glyphSize = compact ? 21.0 : 25.0;
     final controls = <Widget>[
       _RailIconButton(
         icon: Icons.first_page_rounded,
         tooltip: _tooltipWithShortcut('First move', firstMoveShortcutLabel),
         enabled: canGoBack && onFirstMove != null,
         onTap: onFirstMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2096,7 +2171,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         ),
         enabled: canGoBack && onPreviousMove != null,
         onTap: onPreviousMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2109,7 +2184,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         ),
         enabled: onPlayPause != null && (canGoForward || isPlaying),
         onTap: onPlayPause ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2119,7 +2194,7 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         tooltip: _tooltipWithShortcut('Next move', nextMoveShortcutLabel),
         enabled: (canStepForward ?? canGoForward) && onNextMove != null,
         onTap: onNextMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
@@ -2140,20 +2215,28 @@ class _ExplorerNavigationCluster extends StatelessWidget {
         selected: onReturnLive != null,
         enabled: onReturnLive != null || (canGoForward && onLastMove != null),
         onTap: onReturnLive ?? onLastMove ?? () {},
-        boxed: true,
+        segment: true,
         width: double.infinity,
         height: buttonHeight,
         glyphSize: glyphSize,
         showLiveDot: hasUnseenLiveMove,
       ),
     ];
-    return Row(
-      children: [
-        for (var i = 0; i < controls.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(child: controls[i]),
-        ],
-      ],
+    final colors = context.chessColors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.isLight ? colors.panel : const Color(0xFF24262A),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: colors.isLight ? colors.divider : const Color(0xFF35373E),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Row(
+          children: [for (final control in controls) Expanded(child: control)],
+        ),
+      ),
     );
   }
 }
@@ -2175,9 +2258,13 @@ class _RailIconButton extends StatefulWidget {
     this.width = 40,
     this.height = 40,
     this.boxed = false,
+    this.segment = false,
     this.showLiveDot = false,
     this.glyphSize,
   });
+
+  /// One part of a strip that draws the frame for all of them.
+  final bool segment;
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
@@ -2193,9 +2280,11 @@ class _RailIconButtonState extends State<_RailIconButton>
     with DeferredPointerStateMixin<_RailIconButton> {
   bool _hovered = false;
   bool _focused = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
     final active = widget.enabled && (widget.selected || _hovered || _focused);
     return DesktopTooltip(
       message: widget.tooltip,
@@ -2233,12 +2322,33 @@ class _RailIconButtonState extends State<_RailIconButton>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.enabled ? widget.onTap : null,
-              // Fill and foreground fade on the shared hover spring
-              // rather than swapping instantly on enter/exit.
-              child: SingleMotionBuilder(
-                value: active ? 1.0 : 0.0,
-                motion: DesktopMotion.hover,
-                builder: (context, a, _) => _buildBody(a.clamp(0.0, 1.0)),
+              onTapDown:
+                  widget.enabled
+                      ? (_) => setState(() => _pressed = true)
+                      : null,
+              onTapCancel:
+                  widget.enabled
+                      ? () => setState(() => _pressed = false)
+                      : null,
+              onTapUp:
+                  widget.enabled
+                      ? (_) => setState(() => _pressed = false)
+                      : null,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(
+                  end: widget.enabled && _pressed && !reduce ? .95 : 1,
+                ),
+                duration:
+                    reduce
+                        ? Duration.zero
+                        : _pressed
+                        ? DesktopMotion.pressDuration
+                        : DesktopMotion.feedbackDuration,
+                curve: DesktopMotion.smoothOut,
+                builder:
+                    (_, scale, child) =>
+                        MotionScale(scale: reduce ? 1 : scale, child: child),
+                child: _buildBody(active),
               ),
             ),
           ),
@@ -2247,18 +2357,25 @@ class _RailIconButtonState extends State<_RailIconButton>
     );
   }
 
-  Widget _buildBody(double a) {
+  Widget _buildBody(bool active) {
     final play =
-        widget.icon == Icons.play_arrow_rounded ||
-        widget.icon == Icons.pause_rounded;
+        !widget.segment &&
+        (widget.icon == Icons.play_arrow_rounded ||
+            widget.icon == Icons.pause_rounded);
     final foreground =
         !widget.enabled
             ? const Color(0xFF6A6D73)
             : widget.selected
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : play
-            ? const Color(0xFFACEBFF)
-            : Color.lerp(const Color(0xFFD8DCE2), kWhiteColor, a)!;
+            ? (context.chessColors.isLight
+                ? context.chessColors.accent
+                : const Color(0xFFACEBFF))
+            : active
+            ? context.chessColors.foreground
+            : (context.chessColors.isLight
+                ? context.chessColors.secondary
+                : const Color(0xFFD8DCE2));
     final icon = Icon(
       widget.icon,
       size: widget.glyphSize ?? (widget.boxed ? 26 : 21),
@@ -2271,35 +2388,49 @@ class _RailIconButtonState extends State<_RailIconButton>
       decoration: BoxDecoration(
         color:
             !widget.enabled && widget.boxed
-                ? const Color(0xFF1D1E21)
+                ? (context.chessColors.isLight
+                    ? context.chessColors.panel
+                    : const Color(0xFF1D1E21))
                 : widget.selected
-                ? kPrimaryColor.withValues(alpha: 0.14)
+                ? context.chessColors.accent.withValues(alpha: 0.14)
                 : play && widget.enabled
-                ? Color.lerp(
-                  const Color(0xFF30414B),
-                  const Color(0xFF385665),
-                  a,
-                )
+                ? active
+                    ? (context.chessColors.isLight
+                        ? context.chessColors.accent.withAlpha(52)
+                        : const Color(0xFF385665))
+                    : (context.chessColors.isLight
+                        ? context.chessColors.accent.withAlpha(30)
+                        : const Color(0xFF30414B))
                 : widget.boxed
-                ? Color.lerp(
-                  const Color(0xFF24262A),
-                  const Color(0xFF30343A),
-                  a,
-                )
-                : kPrimaryColor.withValues(alpha: 0.16 * a),
+                ? active
+                    ? (context.chessColors.isLight
+                        ? context.chessColors.hover
+                        : const Color(0xFF30343A))
+                    : (context.chessColors.isLight
+                        ? context.chessColors.panel
+                        : const Color(0xFF24262A))
+                : context.chessColors.accent.withValues(
+                  alpha: active ? 0.16 : 0,
+                ),
         borderRadius: BorderRadius.circular(7),
         border: Border.all(
           color:
               _focused
-                  ? kPrimaryColor
+                  ? context.chessColors.accent
                   : widget.selected
-                  ? kPrimaryColor.withValues(alpha: 0.55)
+                  ? context.chessColors.accent.withValues(alpha: 0.55)
                   : play && widget.enabled
-                  ? const Color(0xFF3E5662)
+                  ? (context.chessColors.isLight
+                      ? context.chessColors.accent
+                      : const Color(0xFF3E5662))
                   : widget.boxed && widget.enabled
-                  ? const Color(0xFF35373E)
+                  ? (context.chessColors.isLight
+                      ? context.chessColors.divider
+                      : const Color(0xFF35373E))
                   : widget.boxed
-                  ? const Color(0xFF25262A)
+                  ? (context.chessColors.isLight
+                      ? context.chessColors.divider
+                      : const Color(0xFF25262A))
                   : Colors.transparent,
         ),
       ),
@@ -2314,8 +2445,8 @@ class _RailIconButtonState extends State<_RailIconButton>
               child: Container(
                 width: 6,
                 height: 6,
-                decoration: const BoxDecoration(
-                  color: kPrimaryColor,
+                decoration: BoxDecoration(
+                  color: context.chessColors.accent,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -3335,7 +3466,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
         focusNode: _focusNode,
         onKeyEvent: _handleKey,
         child: ColoredBox(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           child: LayoutBuilder(
             builder:
                 (context, constraints) => ScrollDragHandoff(
@@ -3380,7 +3511,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
           // notation mode. A notation move click activates that mode explicitly.
           onTap: () => _focusNode.requestFocus(),
           child: ColoredBox(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

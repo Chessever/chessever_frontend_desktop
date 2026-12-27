@@ -7,6 +7,7 @@ import 'package:chessever/web/shims/window_manager.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_window_geometry.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/utils/host_platform.dart';
 
 /// Window-manager bootstrap for desktop platforms.
@@ -40,6 +41,10 @@ class DesktopWindow {
   static const Size pictureInPictureDefaultSize = pictureInPictureMinSize;
   static String get windowTitle => DesktopBuildIdentity.current.displayName;
 
+  /// The displays [initialize] read, for the window-state restore that
+  /// follows it at launch. Null when they could not be read.
+  static List<DesktopDisplayArea>? startupDisplays;
+
   static Future<void> initialize({bool pictureInPicture = false}) async {
     if (!(hostIsMacOS || hostIsWindows || hostIsLinux)) {
       return;
@@ -68,7 +73,11 @@ class DesktopWindow {
       alwaysOnTop: pictureInPicture ? true : null,
       fullScreen: pictureInPicture ? false : null,
       title: windowTitle,
-      backgroundColor: kBackgroundColor,
+      backgroundColor:
+          ((await readThemeMode()).resolvesToLight
+                  ? ChessColors.light
+                  : ChessColors.dark)
+              .background,
       skipTaskbar: pictureInPicture,
       // PiP becomes truly frameless in the ready callback. Passing a title
       // style here would restore native framing after setAsFrameless().
@@ -119,6 +128,7 @@ class DesktopWindow {
         for (final display in await screenRetriever.getAllDisplays())
           DesktopDisplayArea.fromDisplay(display),
       ];
+      if (displays.isNotEmpty) startupDisplays = displays;
       final cursorPosition = await screenRetriever.getCursorScreenPoint();
       final perMonitorScaling = desktopUsesPerMonitorScaling;
       final windowScale = windowManager.getDevicePixelRatio();

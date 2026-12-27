@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, ScrollCacheExtent;
 import 'package:flutter/services.dart';
@@ -20,6 +22,8 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_reader.dart';
+import 'package:chessever/desktop/news/news_repository.dart';
+import 'package:chessever/desktop/news/news_rich_blocks.dart';
 import 'package:chessever/desktop/news/phone_news_card.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -37,8 +41,40 @@ import 'package:chessever/theme/app_theme.dart';
 /// Below this width the list and the reader take turns.
 const double kNewsSplitBreakpoint = 900;
 
-/// Every story row is this tall, so the list lays out without measuring.
+/// Every story row is this tall, so the list lays out without measuring. A
+/// day's group adds its earlier stories below ([_groupExtent]).
 const double kNewsRowExtent = 96;
+
+/// One earlier story of a group: up to two lines of headline.
+const double _groupStoryExtent = 54;
+const double _groupMoreExtent = 42;
+
+/// The edges of the stack under a group, and the space to the next row.
+const double _groupStackExtent = 22;
+
+/// Earlier stories a group shows before "Show all".
+const int _groupPreview = 5;
+
+bool _isGrouped(FeedNews news) =>
+    news.groupArticleCount > 1 && !news.publisher.isPartner;
+
+/// How many earlier stories the group's row makes room for.
+int _groupStories(FeedNews news, bool expanded) => math.min(
+  news.groupArticleCount - 1,
+  expanded ? NewsGroupRepository.pageSize : _groupPreview,
+);
+
+/// The height of a story's row, known from its count alone so that nothing
+/// moves when the earlier stories arrive.
+double _storyExtent(FeedNews news, bool expanded) =>
+    !_isGrouped(news)
+        ? kNewsRowExtent
+        : kNewsRowExtent +
+            _groupStories(news, expanded) * _groupStoryExtent +
+            (news.groupArticleCount - 1 > _groupPreview
+                ? _groupMoreExtent
+                : 0) +
+            _groupStackExtent;
 
 /// A story row's width beside the reader, its hover fill included.
 const double _listWidth = 424;
@@ -82,6 +118,9 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     for (final feed in DesktopNewsFeed.values) feed: _FeedListController(),
   };
   final Map<String, GlobalKey> _phoneCardKeys = {};
+
+  /// Groups of more than [_groupPreview] earlier stories shown in full.
+  final Set<String> _expandedGroups = {};
 
   /// A new article starts at its top, never at the last one's offset.
   final ScrollController _reader = DesktopScrollController(
@@ -317,8 +356,15 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       return;
     }
     final position = _list.position;
-    final top = _listTopPadding + index * kNewsRowExtent;
-    final bottom = top + kNewsRowExtent;
+    final items = _visible.items;
+    if (index >= items.length) return;
+    double extent(int i) =>
+        _storyExtent(items[i], _expandedGroups.contains(items[i].key));
+    var top = _listTopPadding;
+    for (var i = 0; i < index; i++) {
+      top += extent(i);
+    }
+    final bottom = top + extent(index);
     double? target;
     if (top < position.pixels) {
       target = top - _listTopPadding;
@@ -473,7 +519,7 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
       focusNode: _focus,
       onKeyEvent: _onKey,
       child: ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: DesktopWidthBreakpoint(
           breakpoint: kNewsSplitBreakpoint,
           child: Builder(builder: _layout),
@@ -499,11 +545,12 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     final all = ref.watch(catalog);
     final favorites = _favorites ? ref.watch(newsFavoritesProvider) : null;
     final matches = favorites?.asData?.value;
+    // Suppress duplicate recaps even when a filter excludes the original.
     final state =
         !_filtered
-            ? all
+            ? all.grouped
             : all.copyWith(
-              items: all.items
+              items: all.grouped.items
                   .where(
                     (news) =>
                         (_publisher == null || _publisher == news.publisher) &&
@@ -579,8 +626,11 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
     );
     final placeholder = favorites?.when<Widget?>(
       loading:
-          () => const Center(
-            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          () => Center(
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.accent,
+            ),
           ),
       error:
           (_, _) => NewsPaneMessage(
@@ -624,8 +674,13 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
           key: ValueKey('news_list_${feed.name}'),
           state: state,
           controller: _list,
-          current: current,
+          current: state.parents[current]?.key ?? current,
           onSelect: _select,
+          expandedGroups: _expandedGroups,
+          onToggleGroup:
+              (key) => setState(() {
+                if (!_expandedGroups.remove(key)) _expandedGroups.add(key);
+              }),
           onRetry: () => unawaited(ref.read(catalog.notifier).loadNext()),
           padding:
               _phone
@@ -685,7 +740,10 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
             width: inset - _rowBleed + _listWidth + PageGrid.space3,
             child: list,
           ),
-          const SizedBox(width: 1, child: ColoredBox(color: kDividerColor)),
+          SizedBox(
+            width: 1,
+            child: ColoredBox(color: context.chessColors.divider),
+          ),
         ],
         Expanded(
           key: const ValueKey('news_reading_column'),
@@ -731,10 +789,10 @@ class _DesktopNewsPaneState extends ConsumerState<DesktopNewsPane> {
                   active: _collapsed,
                 ),
                 const SizedBox(width: 8),
-                const SizedBox(
+                SizedBox(
                   width: 1,
                   height: 18,
-                  child: ColoredBox(color: kDividerColor),
+                  child: ColoredBox(color: context.chessColors.divider),
                 ),
                 const SizedBox(width: 8),
                 NewsIconButton(
@@ -852,23 +910,19 @@ class _FeedHeaderState extends State<_FeedHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      children: [
-        NewsChoice(
-          'Latest',
-          !widget.favorites,
-          () => widget.onFavorites(false),
+    final tabs = DesktopSegmentedTabs<bool>(
+      selected: widget.favorites,
+      onChanged: widget.onFavorites,
+      tabs: const [
+        DesktopSegmentedTab(
+          value: false,
+          label: 'Latest',
+          icon: Icons.newspaper_rounded,
         ),
-        NewsChoice(
-          'Favorites',
-          widget.favorites,
-          () => widget.onFavorites(true),
-          icon:
-              widget.favorites
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
+        DesktopSegmentedTab(
+          value: true,
+          label: 'Favorites',
+          icon: Icons.favorite_rounded,
         ),
       ],
     );
@@ -1001,8 +1055,8 @@ class _Pill extends StatelessWidget {
   );
 }
 
-/// The stories, lazily built at one fixed row height, with the paging state
-/// as the last row.
+/// The stories, lazily built at heights known before layout, with the paging
+/// state as the last row.
 class _StoryList extends StatelessWidget {
   const _StoryList({
     super.key,
@@ -1011,6 +1065,8 @@ class _StoryList extends StatelessWidget {
     required this.controller,
     required this.current,
     required this.onSelect,
+    required this.expandedGroups,
+    required this.onToggleGroup,
     required this.onRetry,
     required this.padding,
     this.phoneCardKey,
@@ -1024,6 +1080,8 @@ class _StoryList extends StatelessWidget {
   final ScrollController controller;
   final String? current;
   final ValueChanged<String> onSelect;
+  final Set<String> expandedGroups;
+  final ValueChanged<String> onToggleGroup;
   final VoidCallback onRetry;
   final GlobalKey Function(String)? phoneCardKey;
 
@@ -1068,7 +1126,9 @@ class _StoryList extends StatelessWidget {
       }
       final news = items[index];
       final key = ValueKey('news_row_${news.key}');
-      if (cardKey != null && news.groupArticleCount <= 1) {
+      // On a phone the newest story leads with its picture.
+      final lead = index == 0 && columns == 1 && !filtered;
+      if (cardKey != null && news.groupArticleCount <= 1 && !lead) {
         return SizedBox(
           key: key,
           height: kNewsRowExtent,
@@ -1091,6 +1151,17 @@ class _StoryList extends StatelessWidget {
             selected: news.key == current,
             onOpen: onSelect,
           ),
+        );
+      }
+      if (_isGrouped(news)) {
+        return _GroupRow(
+          key: key,
+          news: news,
+          now: now,
+          current: current,
+          expanded: expandedGroups.contains(news.key),
+          onSelect: onSelect,
+          onToggle: () => onToggleGroup(news.key),
         );
       }
       return _StoryRow(
@@ -1144,8 +1215,17 @@ class _StoryList extends StatelessWidget {
           padding: padding.copyWith(top: _listTopPadding, bottom: 0),
           sliver:
               cardKey == null
-                  ? SliverFixedExtentList(
-                    itemExtent: kNewsRowExtent,
+                  ? SliverVariedExtentList(
+                    itemExtentBuilder:
+                        (index, _) =>
+                            index >= count
+                                ? null
+                                : skeleton
+                                ? kNewsRowExtent
+                                : _storyExtent(
+                                  items[index],
+                                  expandedGroups.contains(items[index].key),
+                                ),
                     delegate: delegate,
                   )
                   : SliverList(delegate: delegate),
@@ -1179,7 +1259,7 @@ class _PhoneStorySkeleton extends StatelessWidget {
   const _PhoneStorySkeleton();
 
   @override
-  Widget build(BuildContext context) => const Padding(
+  Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: 20),
     child: ClipRRect(
       borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -1188,9 +1268,12 @@ class _PhoneStorySkeleton extends StatelessWidget {
         children: [
           AspectRatio(
             aspectRatio: 16 / 9,
-            child: ColoredBox(color: kBlack3Color),
+            child: ColoredBox(color: context.chessColors.hover),
           ),
-          SizedBox(height: 152, child: ColoredBox(color: kBlack2Color)),
+          SizedBox(
+            height: 152,
+            child: ColoredBox(color: context.chessColors.panel),
+          ),
         ],
       ),
     ),
@@ -1210,9 +1293,12 @@ class _ListFooter extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
           children: [
-            const Text(
+            Text(
               "Couldn't load more news",
-              style: TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 10),
             _Pill(
@@ -1226,12 +1312,15 @@ class _ListFooter extends StatelessWidget {
     }
     if (state.hasMore) {
       // The next page is asked for before the reader reaches this row.
-      return const SizedBox(
+      return SizedBox(
         height: 64,
         child: Center(
           child: SizedBox.square(
             dimension: 18,
-            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.accent,
+            ),
           ),
         ),
       );
@@ -1248,12 +1337,17 @@ class _StoryRow extends StatefulWidget {
     required this.now,
     required this.selected,
     required this.onSelect,
+    this.leadsGroup = false,
   });
 
   final FeedNews news;
   final DateTime now;
   final bool selected;
   final VoidCallback onSelect;
+
+  /// Tops a [_GroupRow]: the count sits on the cover, and the group's card
+  /// draws the outline.
+  final bool leadsGroup;
 
   @override
   State<_StoryRow> createState() => _StoryRowState();
@@ -1270,17 +1364,19 @@ class _StoryRowState extends State<_StoryRow> {
   Widget build(BuildContext context) {
     final news = widget.news;
     final selected = widget.selected;
-    final grouped = news.groupArticleCount > 1 && !news.publisher.isPartner;
+    final lead = widget.leadsGroup;
     final meta = [
       // Every Auxiliary row is Auxiliary News; the switch already says so.
       if (!news.publisher.isAuxiliary) news.publisher.name,
       formatNewsAge(news.publishedAt, widget.now),
-      if (grouped) '${news.groupArticleCount} articles',
     ].join('  ·  ');
     return Semantics(
       button: true,
       selected: selected,
-      label: '${news.title}. $meta',
+      label:
+          lead
+              ? '${news.title}. $meta. ${news.groupArticleCount} articles'
+              : '${news.title}. $meta',
       excludeSemantics: true,
       onTap: widget.onSelect,
       child: MouseRegion(
@@ -1297,41 +1393,64 @@ class _StoryRowState extends State<_StoryRow> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onSelect,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
+            padding: EdgeInsets.symmetric(vertical: lead ? 0 : 3),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color:
                     selected
-                        ? kPrimaryColor.withValues(
+                        ? context.chessColors.accent.withValues(
                           alpha: _hovered ? 0.16 : 0.10,
                         )
                         : _hovered
-                        ? kBlack3Color
+                        ? context.chessColors.hover
                         : null,
-                borderRadius: BorderRadius.circular(8),
+                // A hairline between rows stays straight; only a filled row
+                // has corners.
+                borderRadius:
+                    !lead && (selected || _hovered)
+                        ? BorderRadius.circular(8)
+                        : null,
                 border:
-                    selected
+                    lead
+                        ? null
+                        : selected
                         ? Border.all(
-                          color: kPrimaryColor.withValues(alpha: 0.45),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.45,
+                          ),
                         )
-                        : const Border(
-                          bottom: BorderSide(color: kDividerColor),
+                        : _hovered
+                        ? null
+                        : Border(
+                          bottom: BorderSide(
+                            color: context.chessColors.divider,
+                          ),
                         ),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: NewsCoverImage(
-                        url: news.imageUrl,
-                        width: _thumbWidth,
-                        height: _thumbHeight,
-                        alignment: Alignment.center,
-                        sourceAspectRatio:
-                            news.publisher.coverAspectRatio ?? 16 / 9,
-                      ),
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: NewsCoverImage(
+                            url: news.imageUrl,
+                            width: _thumbWidth,
+                            height: _thumbHeight,
+                            alignment: Alignment.center,
+                            sourceAspectRatio:
+                                news.publisher.coverAspectRatio ?? 16 / 9,
+                          ),
+                        ),
+                        if (lead)
+                          Positioned(
+                            right: 5,
+                            bottom: 5,
+                            child: _GroupCount(news.groupArticleCount),
+                          ),
+                      ],
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -1344,8 +1463,8 @@ class _StoryRowState extends State<_StoryRow> {
                               news.title,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                                 height: 1.3,
@@ -1358,7 +1477,10 @@ class _StoryRowState extends State<_StoryRow> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: selected ? kPrimaryColor : kWhiteColor70,
+                              color:
+                                  selected
+                                      ? context.chessColors.accent
+                                      : context.chessColors.secondary,
                               fontSize: 12,
                               height: 1.2,
                               fontFeatures: const [
@@ -1380,13 +1502,285 @@ class _StoryRowState extends State<_StoryRow> {
   }
 }
 
+/// How many articles a group holds, on its cover as on the phone.
+class _GroupCount extends StatelessWidget {
+  const _GroupCount(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: context.chessColors.background,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(5, 2, 7, 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.layers_outlined,
+            size: 14,
+            color: context.chessColors.foreground,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$count',
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 12.5,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A day's stories about one event: the newest with its cover, the earlier
+/// ones under it, so a new story never hides the last one.
+class _GroupRow extends ConsumerStatefulWidget {
+  const _GroupRow({
+    super.key,
+    required this.news,
+    required this.now,
+    required this.current,
+    required this.expanded,
+    required this.onSelect,
+    required this.onToggle,
+  });
+
+  final FeedNews news;
+  final DateTime now;
+
+  /// The open story, which may be one of the earlier ones.
+  final String? current;
+  final bool expanded;
+  final ValueChanged<String> onSelect;
+  final VoidCallback onToggle;
+
+  @override
+  ConsumerState<_GroupRow> createState() => _GroupRowState();
+}
+
+// Kept alive: scrolling the row away and back must not fetch the group again.
+class _GroupRowState extends ConsumerState<_GroupRow>
+    with AutomaticKeepAliveClientMixin {
+  List<NewsGroupArticle> _earlier = const [];
+  bool _failed = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(_GroupRow old) {
+    super.didUpdateWidget(old);
+    if (old.news.groupArticleCount != widget.news.groupArticleCount) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    if (_failed) setState(() => _failed = false);
+    try {
+      final page = await ref
+          .read(newsGroupRepositoryProviderFor(widget.news.publisher))
+          .load(widget.news.id);
+      if (mounted) setState(() => _earlier = page.items);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final colors = context.chessColors;
+    final news = widget.news;
+    const radius = BorderRadius.all(Radius.circular(12));
+    final outline = Border.all(color: colors.divider);
+    final rows = _groupStories(news, widget.expanded);
+    return Stack(
+      children: [
+        for (final depth in [if (news.groupArticleCount > 2) 2, 1])
+          Positioned(
+            left: depth * 6,
+            right: depth * 6,
+            top: 20,
+            bottom: _groupStackExtent - 3 - depth * 5,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.background,
+                borderRadius: radius,
+                border: outline,
+              ),
+            ),
+          ),
+        Positioned.fill(
+          top: 3,
+          bottom: _groupStackExtent - 3,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(borderRadius: radius, border: outline),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: ColoredBox(
+                color: colors.panel,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _StoryRow(
+                        news: news,
+                        now: widget.now,
+                        selected: news.key == widget.current,
+                        onSelect: () => widget.onSelect(news.key),
+                        leadsGroup: true,
+                      ),
+                    ),
+                    for (var i = 0; i < rows; i++)
+                      SizedBox(
+                        height: _groupStoryExtent,
+                        child: _earlierStory(context, i),
+                      ),
+                    if (news.groupArticleCount - 1 > _groupPreview)
+                      SizedBox(
+                        height: _groupMoreExtent,
+                        child: _line(
+                          context,
+                          label:
+                              widget.expanded
+                                  ? 'Show fewer articles'
+                                  : 'Show all ${news.groupArticleCount} articles',
+                          onPress: widget.onToggle,
+                          child: Text(
+                            widget.expanded
+                                ? 'Show fewer'
+                                : 'Show all ${news.groupArticleCount} articles',
+                            style: TextStyle(
+                              color: colors.accent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _earlierStory(BuildContext context, int index) {
+    final colors = context.chessColors;
+    if (index >= _earlier.length) {
+      // Still loading, or the first row offers another try.
+      if (_failed && index == 0) {
+        return _line(
+          context,
+          label: "Couldn't load earlier articles. Retry",
+          onPress: () => unawaited(_load()),
+          child: Text(
+            "Couldn't load earlier articles. Retry",
+            style: TextStyle(color: colors.secondary, fontSize: 13),
+          ),
+        );
+      }
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.divider)),
+        ),
+      );
+    }
+    final story = _earlier[index];
+    final selected = story.key == widget.current;
+    final age = formatNewsAge(story.publishedAt, widget.now);
+    return _line(
+      context,
+      label: '${story.title}. $age',
+      selected: selected,
+      onPress: () => widget.onSelect(story.key),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 58,
+            child: Text(
+              age,
+              maxLines: 1,
+              style: TextStyle(
+                color: selected ? colors.accent : colors.secondary,
+                fontSize: 12,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              story.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: 13.5,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _line(
+    BuildContext context, {
+    required String label,
+    required VoidCallback onPress,
+    required Widget child,
+    bool selected = false,
+  }) => NewsLinkSurface(
+    label: label,
+    onPress: onPress,
+    builder:
+        (hovered) => DecoratedBox(
+          decoration: BoxDecoration(
+            color:
+                selected
+                    ? context.chessColors.accent.withValues(
+                      alpha: hovered ? 0.16 : 0.10,
+                    )
+                    : hovered
+                    ? context.chessColors.hover
+                    : null,
+            border: Border(top: BorderSide(color: context.chessColors.divider)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Align(alignment: Alignment.centerLeft, child: child),
+          ),
+        ),
+  );
+}
+
 /// The first page's stand-in: the same row geometry, so nothing moves when
 /// the stories arrive.
 class _StorySkeleton extends StatelessWidget {
   const _StorySkeleton();
 
   @override
-  Widget build(BuildContext context) => const Padding(
+  Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(vertical: 3, horizontal: 10),
     child: Row(
       children: [
@@ -1395,7 +1789,7 @@ class _StorySkeleton extends StatelessWidget {
           child: SizedBox(
             width: _thumbWidth,
             height: _thumbHeight,
-            child: ColoredBox(color: kBlack3Color),
+            child: ColoredBox(color: context.chessColors.hover),
           ),
         ),
         SizedBox(width: 14),
@@ -1408,7 +1802,7 @@ class _StorySkeleton extends StatelessWidget {
                 widthFactor: 0.9,
                 child: SizedBox(
                   height: 12,
-                  child: ColoredBox(color: kBlack3Color),
+                  child: ColoredBox(color: context.chessColors.hover),
                 ),
               ),
               SizedBox(height: 8),
@@ -1416,7 +1810,7 @@ class _StorySkeleton extends StatelessWidget {
                 widthFactor: 0.55,
                 child: SizedBox(
                   height: 10,
-                  child: ColoredBox(color: kBlack3Color),
+                  child: ColoredBox(color: context.chessColors.hover),
                 ),
               ),
             ],

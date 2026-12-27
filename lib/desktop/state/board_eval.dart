@@ -558,7 +558,8 @@ final _boardEvalConfigProvider = Provider<BoardEvalConfig>((ref) {
   return BoardEvalConfig(
     enabled: snapshot.hasValue &&
         (playDemand ||
-            (!preferences.paused &&
+            (preferences.restored &&
+                !preferences.paused &&
                 (preferences.stockfishAnalysis ||
                     preferences.stockfishBar(settings)))),
     searchTimeIndex: settings.searchTimeIndex,

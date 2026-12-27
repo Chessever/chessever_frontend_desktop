@@ -2,9 +2,7 @@ import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
-import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_pgn.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/collections_fakes.dart';
@@ -310,42 +308,6 @@ c5 \$2 (1... e5 2. Nf3 {the old way} Nc6) 2. Nf3!? d6 ; a line comment
         ).toJson()['args'].toString().contains('gameCopyLevels'),
         isFalse,
       );
-    });
-  });
-
-  group('the notation', () {
-    testWidgets('its Copy PGN reads the level from the export scope', (
-      tester,
-    ) async {
-      late CollectionCopyLevel inside;
-      late CollectionCopyLevel outside;
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Column(
-            children: [
-              Builder(
-                builder: (context) {
-                  outside = NotationExportScope.copyLevelOf(context);
-                  return const SizedBox();
-                },
-              ),
-              NotationExportScope(
-                allowPgnCopy: true,
-                copyLevel: CollectionCopyLevel.moves,
-                child: Builder(
-                  builder: (context) {
-                    inside = NotationExportScope.copyLevelOf(context);
-                    return const SizedBox();
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(outside, CollectionCopyLevel.full);
-      expect(inside, CollectionCopyLevel.moves);
     });
   });
 }

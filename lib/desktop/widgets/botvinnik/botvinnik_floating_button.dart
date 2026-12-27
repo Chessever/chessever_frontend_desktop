@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
@@ -34,16 +35,43 @@ bool shouldShowBotvinnikFloatingButton({
   return true;
 }
 
+/// The tab whose page the reader is moving down through. The launcher steps
+/// aside there, so it never stands on the scores, clocks and links that pass
+/// under its corner, and returns as soon as they scroll back up.
+final _launcherAsideForTabProvider = StateProvider<String?>((ref) => null);
+
+/// Reports the page's scrolling to the launcher.
+bool trackBotvinnikLauncherScroll(
+  WidgetRef ref,
+  ScrollUpdateNotification notification, {
+  required String? tabId,
+}) {
+  final delta = notification.scrollDelta ?? 0;
+  if (delta == 0 || notification.metrics.axis != Axis.vertical) return false;
+  // A layout that moves the page itself may not change another widget.
+  if (SchedulerBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks) {
+    return false;
+  }
+  final aside = delta > 0 ? tabId : null;
+  if (ref.read(_launcherAsideForTabProvider) != aside) {
+    ref.read(_launcherAsideForTabProvider.notifier).state = aside;
+  }
+  return false;
+}
+
 /// Hosts the bottom-right floating Botvinnik launcher inside the shell's
 /// workspace [Stack].
 class BotvinnikFloatingLauncherHost extends ConsumerWidget {
   const BotvinnikFloatingLauncherHost({
     super.key,
+    required this.tabId,
     required this.activeTabKind,
     required this.activeTabInPlayGame,
     required this.boardFocus,
   });
 
+  final String? tabId;
   final TabKind? activeTabKind;
   final bool activeTabInPlayGame;
   final bool boardFocus;
@@ -62,7 +90,19 @@ class BotvinnikFloatingLauncherHost extends ConsumerWidget {
       activeTabInPlayGame: activeTabInPlayGame,
     );
     if (!visible) return const SizedBox.shrink();
-    return BotvinnikFloatingButton(onPress: () => toggleBotvinnikDock(ref));
+    final aside =
+        tabId != null && ref.watch(_launcherAsideForTabProvider) == tabId;
+    return IgnorePointer(
+      ignoring: aside,
+      child: AnimatedOpacity(
+        opacity: aside ? 0 : 1,
+        duration:
+            MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : DesktopMotion.feedbackDuration,
+        child: BotvinnikFloatingButton(onPress: () => toggleBotvinnikDock(ref)),
+      ),
+    );
   }
 }
 
@@ -72,7 +112,7 @@ class BotvinnikFloatingButton extends StatefulWidget {
   const BotvinnikFloatingButton({
     super.key,
     required this.onPress,
-    this.size = 56,
+    this.size = 48,
   });
 
   final VoidCallback onPress;
@@ -129,15 +169,17 @@ class _BotvinnikFloatingButtonState extends State<BotvinnikFloatingButton>
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: Color.lerp(
-                          kBlack2Color.withValues(alpha: 0.94),
-                          kBlack3Color,
+                          context.chessColors.panel.withValues(alpha: 0.94),
+                          context.chessColors.hover,
                           hoverT,
                         ),
                         border: Border.all(
                           color:
                               Color.lerp(
-                                kPrimaryColor.withValues(alpha: 0.55),
-                                kPrimaryColor,
+                                context.chessColors.accent.withValues(
+                                  alpha: 0.55,
+                                ),
+                                context.chessColors.accent,
                                 hoverT,
                               )!,
                           width: 1.25,

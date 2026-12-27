@@ -1,5 +1,9 @@
 import 'package:chessever/desktop/auth/web_account.dart';
+import 'package:chessever/desktop/services/friend_attribution.dart';
+
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 
@@ -7,6 +11,8 @@ import 'package:chessever/desktop/panes/repertoire_pane.dart'
     show RepertoireFocusRequest, repertoireFocusRequestProvider;
 import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 // import 'package:chessever/desktop/head_to_head/versus_models.dart';
@@ -18,11 +24,13 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsArrivalLinkProvider,
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
-import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show reportsDateProvider, reportsGameTypeProvider;
+    show reportsQueryProvider;
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/desktop_app.dart'
     show desktopRootNavigatorKey;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -33,6 +41,7 @@ import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:country_picker/country_picker.dart';
@@ -66,6 +75,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
+import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/screens/group_event/group_event_screen.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
@@ -76,7 +86,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar
 /// command-line arguments and app_links can deliver the same launch.
 final desktopAttachmentDeliveryProvider = Provider<DesktopAttachmentDelivery>(
   (ref) => DesktopAttachmentDelivery(
-    (uri) => openDesktopAttachment(uri, ref.container),
+    (uri) => openDesktopAttachment(uri, ref.container, directEntry: true),
   ),
 );
 
@@ -115,6 +125,7 @@ class DesktopAttachmentDelivery {
 Future<bool> openDesktopWebLocation(
   Uri current,
   ProviderContainer container, {
+  bool directEntry = false,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   // Mirror the Worker for in-app history and restored browser links.
@@ -146,9 +157,20 @@ Future<bool> openDesktopWebLocation(
     ),
   );
   if (attachment != null) {
-    return _openLocation(attachment, container, true, openWebsite);
+    return _openLocation(
+      attachment,
+      container,
+      true,
+      openWebsite,
+      directEntry: directEntry,
+    );
   }
-  return _openWorkspaceLocation(current, container, browserNavigation: true);
+  return _openWorkspaceLocation(
+    current,
+    container,
+    browserNavigation: true,
+    directEntry: directEntry,
+  );
 }
 
 /// Single entry point for OS delivery, launch arguments and Inbox attachments.
@@ -156,19 +178,27 @@ Future<bool> openDesktopAttachment(
   Uri uri,
   ProviderContainer container, {
   bool browserNavigation = false,
+  bool directEntry = false,
   Future<bool> Function(Uri) openWebsite = launchDesktopAttachmentWebsite,
 }) async {
   final link = desktopAttachmentLocation(uri);
   if (link == null) return false;
-  return _openLocation(link, container, browserNavigation, openWebsite);
+  return _openLocation(
+    link,
+    container,
+    browserNavigation,
+    openWebsite,
+    directEntry: directEntry,
+  );
 }
 
 Future<bool> _openLocation(
   DesktopAttachment link,
   ProviderContainer container,
   bool browserNavigation,
-  Future<bool> Function(Uri) openWebsite,
-) async {
+  Future<bool> Function(Uri) openWebsite, {
+  required bool directEntry,
+}) async {
   try {
     final opened =
         link.website
@@ -177,6 +207,7 @@ Future<bool> _openLocation(
               link.location,
               container,
               browserNavigation: browserNavigation,
+              directEntry: directEntry,
             );
     if (opened) return true;
   } on Exception {
@@ -184,6 +215,11 @@ Future<bool> _openLocation(
   }
   final context = desktopRootNavigatorKey.currentContext;
   if (context != null && context.mounted) {
+    // The store edition has no website to hand this page to.
+    if (!kIsWeb && isMacAppStore && link.website) {
+      showStoreEditionNoPage(context);
+      return false;
+    }
     showDesktopToast(
       context,
       "Couldn't open the link. Please try again.",
@@ -193,11 +229,74 @@ Future<bool> _openLocation(
   return false;
 }
 
-Future<bool> _openWorkspaceLocation(
-  Uri current,
+/// The addresses of the retired edition and player records: an edition opens
+/// its event's results, a player their profile. A record that no longer resolves
+/// opens the Chess.com list or leaderboard it belonged to.
+Future<bool> _openChesscomRecord(
+  ChesscomArchiveView view,
+  String id,
   ProviderContainer container, {
   required bool browserNavigation,
 }) async {
+  final Uri target;
+  if (view == ChesscomArchiveView.edition) {
+    final series = chesscomEditionSeries(id);
+    target =
+        chesscomEventSeries.contains(series)
+            ? Uri(
+              path: '/events/$series/results',
+              queryParameters: {'edition': id},
+            )
+            : Uri.parse(
+              chesscomArchivePath(ChesscomArchiveView.results, series),
+            );
+  } else {
+    ChesscomAward? player;
+    try {
+      final archive = await container.read(chesscomArchiveProvider.future);
+      player =
+          archive.editions
+              .expand((edition) => edition.awards)
+              .where((award) => award.id == id && award.fideId != null)
+              .firstOrNull;
+    } on Object {
+      // The leaderboard has its own retry.
+    }
+    final fideId = int.tryParse(player?.fideId ?? '');
+    if (player != null && fideId != null) {
+      openPlayerProfileFromContainer(
+        container,
+        PlayerProfileArgs(
+          playerName: player.name,
+          fideId: fideId,
+          title: player.title,
+          federation: player.federation,
+        ),
+      );
+      return true;
+    }
+    target = Uri(
+      path: chesscomArchivePath(ChesscomArchiveView.earnings),
+      queryParameters: {'q': id.replaceAll('-', ' ')},
+    );
+  }
+  return _openWorkspaceLocation(
+    target,
+    container,
+    browserNavigation: browserNavigation,
+  );
+}
+
+Future<bool> _openWorkspaceLocation(
+  Uri current,
+  ProviderContainer container, {
+  bool directEntry = false,
+  required bool browserNavigation,
+}) async {
+  if (!browserNavigation && FriendAttribution.capture(current)) {
+    container.read(desktopTabsProvider.notifier).open(TabKind.userProfile);
+    return true;
+  }
   final segments = current.pathSegments;
   if (parseRankingsLocation(current) case final rankings?) {
     openRankingsLocation(container, rankings);
@@ -218,7 +317,7 @@ Future<bool> _openWorkspaceLocation(
     if (container.read(webVisitorProvider)) {
       final context = desktopRootNavigatorKey.currentState?.overlay?.context;
       if (context == null ||
-          !await requestWebAccount(context, 'filter events') ||
+          !await requestVisitorGate(context, VisitorGateAction.filterEvents) ||
           container.read(desktopTabsProvider).activeId != tab) {
         return true;
       }
@@ -228,6 +327,18 @@ Future<bool> _openWorkspaceLocation(
     container.read(eventVideoOnlyProvider.notifier).state = filters.video;
     return true;
   }
+  if (parseChesscomArchivePath(current.path) case (
+    :final view,
+    detail: final id?,
+    series: _,
+  )) {
+    return _openChesscomRecord(
+      view,
+      id,
+      container,
+      browserNavigation: browserNavigation,
+    );
+  }
   if (legacyEventDirectory(current) case final selection?) {
     final id = container
         .read(desktopTabsProvider.notifier)
@@ -235,6 +346,14 @@ Future<bool> _openWorkspaceLocation(
     container
         .read(eventDirectoryByTabProvider.notifier)
         .update((values) => {...values, id: selection});
+    container
+        .read(eventGlobeByTabProvider.notifier)
+        .update(
+          (values) => {
+            ...values,
+            id: current.queryParameters['view'] == 'globe',
+          },
+        );
     return true;
   }
   if (segments.firstOrNull == 'calendar' && segments.length == 3) {
@@ -303,7 +422,8 @@ Future<bool> _openWorkspaceLocation(
         key == null || DesktopNewsFeed.shownOfKey(key) == null ? null : key;
     return true;
   }
-  if (SitePage.ofPath(path) case final page?) {
+  if (SitePage.ofPath(path) case final linked?) {
+    final page = !kIsWeb && isMacAppStore ? storeEditionPage(linked) : linked;
     final tabId = openSitePage(
       container.read(desktopSitePageByTabIdProvider.notifier),
       container.read(desktopTabsProvider.notifier),
@@ -311,7 +431,12 @@ Future<bool> _openWorkspaceLocation(
       page,
     );
     final pageUri = Uri(
-      path: path.endsWith('/') ? path.substring(0, path.length - 1) : path,
+      path:
+          page != linked
+              ? page.path
+              : path.endsWith('/')
+              ? path.substring(0, path.length - 1)
+              : path,
       query: current.hasQuery ? current.query : null,
       fragment: current.hasFragment ? current.fragment : null,
     );
@@ -370,14 +495,11 @@ Future<bool> _openWorkspaceLocation(
     return true;
   }
   if (appSegments.firstOrNull == 'reports') {
-    // The phone's shared form: `/app/reports[/<type>][?date=YYYY-MM-DD]`.
-    // Unknown or retired types open All.
-    container
-        .read(reportsGameTypeProvider.notifier)
-        .state = ReportGameType.fromKey(appSegments.elementAtOrNull(1));
-    final date = DateTime.tryParse(current.queryParameters['date'] ?? '');
-    container.read(reportsDateProvider.notifier).state =
-        date == null ? null : DateTime.utc(date.year, date.month, date.day);
+    // The shared form: `/app/reports[/<type|all>][?q&player&color&result&tc…]`.
+    // Unknown or retired types open All; each query key validates on its own.
+    container.read(reportsQueryProvider.notifier).state = parseReportsQuery(
+      current,
+    );
     container.read(desktopTabsProvider.notifier).open(TabKind.reports);
     return true;
   }
@@ -392,6 +514,50 @@ Future<bool> _openWorkspaceLocation(
         DesktopSmartEventView.games;
     return true;
   }
+  if (parsePrepareLocation(current) case final link?) {
+    final workspace = container.read(playerWorkspaceProvider.notifier);
+    await workspace.rosterReady;
+    final state = container.read(playerWorkspaceProvider);
+    final fideId = link.fideId;
+    final selected = state.selectedPlayer;
+    final player =
+        fideId != null
+            ? state.playerForFideId(fideId)
+            : selected != null && preparePublicPlayer(selected) == null
+            ? selected
+            : null;
+    if (player == null) {
+      // Not saved here: a shared link opens the public player. It never adds
+      // a player to the reader's own list, which their plan may limit.
+      return _openWorkspaceLocation(
+        Uri(
+          path:
+              fideId == null
+                  ? '/players'
+                  : '/player/${link.slug}/$fideId'
+                      '${link.tab == PrepareTab.games ? '/games' : ''}',
+        ),
+        container,
+        browserNavigation: browserNavigation,
+      );
+    }
+    final tabId = openPlayerWorkspaceTabFromContainer(container, player);
+    updatePrepareView(
+      container.read(prepareViewByTabIdProvider.notifier),
+      tabId,
+      player.id,
+      (_) => PrepareView(
+        playerId: player.id,
+        tab: link.tab,
+        // A source this browser does not have falls back to the default.
+        source:
+            prepareSourceKeys(player)[link.source] == null ? null : link.source,
+        window: link.window,
+        timeControl: link.timeControl,
+      ),
+    );
+    return true;
+  }
   if (segments.length == 2 && segments.first == 'my-prep') {
     final workspace = container.read(playerWorkspaceProvider.notifier);
     await workspace.rosterReady;
@@ -403,13 +569,16 @@ Future<bool> _openWorkspaceLocation(
             .firstOrNull;
     if (player == null) return false;
     final tabId = openPlayerWorkspaceTabFromContainer(container, player);
-    container
-        .read(linkedPrepSectionProvider(tabId).notifier)
-        .state = switch (current.queryParameters['tab']) {
-      'games' => LinkedPrepSection.games,
-      'build-tree' => LinkedPrepSection.buildTree,
-      _ => LinkedPrepSection.about,
-    };
+    updatePrepareView(
+      container.read(prepareViewByTabIdProvider.notifier),
+      tabId,
+      player.id,
+      (view) => view.withTab(switch (current.queryParameters['tab']) {
+        'games' => PrepareTab.games,
+        'build-tree' => PrepareTab.buildTree,
+        _ => PrepareTab.overview,
+      }),
+    );
     return true;
   }
   if (segments.length == 2 && segments.first == 'collection-authors') {
@@ -724,7 +893,7 @@ Future<bool> _openWorkspaceLocation(
       container.read,
       tabId,
       search.isActive
-          ? DatabaseGameSearch(
+          ? search.copyWith(
             player:
                 previous?.player?.id == search.player!.id
                     ? previous!.player
@@ -734,13 +903,6 @@ Future<bool> _openWorkspaceLocation(
                         previous?.opponent?.id == search.opponent!.id
                     ? previous!.opponent
                     : search.opponent,
-            color: search.color,
-            yearFrom: search.yearFrom,
-            yearTo: search.yearTo,
-            event: search.event,
-            result: search.result,
-            eco: search.eco,
-            timeControl: search.timeControl,
           )
           : search,
     );
@@ -777,7 +939,8 @@ Future<bool> _openWorkspaceLocation(
       if (resolved != null) {
         final section = switch (query['tab']) {
           'about' => EventSection.about,
-          'standings' when segments.length == 3 => EventSection.results,
+          'standings' when segments.length == 3 && query['combined'] != '1' =>
+            EventSection.players,
           // Written while an event opened from Home resolves its address.
           'schedule' when segments.length == 3 => EventSection.schedule,
           'news' when segments.length == 3 => EventSection.news,
@@ -792,7 +955,10 @@ Future<bool> _openWorkspaceLocation(
               section == EventSection.games
                   ? (segments.length == 5 ? segments[4] : query['round'])
                   : null,
-          coverage: section == EventSection.games ? query['tab'] : null,
+          coverage:
+              section == EventSection.games || section == EventSection.players
+                  ? query['tab']
+                  : null,
           combined: section == EventSection.games && query['combined'] == '1',
         ));
         return true;
@@ -808,6 +974,7 @@ Future<bool> _openWorkspaceLocation(
     website,
     container,
     browserNavigation: browserNavigation,
+    directEntry: directEntry,
     onContentOpened: (tabId) => openedTabId = tabId,
   );
   if (opened && segments.length == 2 && segments.first == 'collections') {

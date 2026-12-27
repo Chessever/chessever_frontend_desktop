@@ -89,7 +89,7 @@ class _CalendarPaneState extends ConsumerState<CalendarPane> {
     final eventCount = visibleListings.valueOrNull?.length ?? 0;
 
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [
           DesktopCalendarModeBar(
@@ -98,7 +98,7 @@ class _CalendarPaneState extends ConsumerState<CalendarPane> {
             onSelect: _selectMode,
           ),
           _SearchAndFilterBar(controller: _searchController),
-          const Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
           Expanded(
             child: visibleListings.when(
               data:
@@ -360,13 +360,13 @@ class _CalendarLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 24,
         height: 24,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -384,7 +384,7 @@ class _CalendarError extends StatelessWidget {
         child: Text(
           'Could not load calendar',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: kRedColor, fontSize: 13),
+          style: TextStyle(color: context.chessColors.error, fontSize: 13),
         ),
       ),
     );

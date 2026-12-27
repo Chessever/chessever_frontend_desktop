@@ -184,8 +184,9 @@ class RepertoireEntry {
 
   bool get isOpening => kind == RepertoireEntryType.opening;
 
-  /// Opening games are Premium, a position's games are free (the phone).
-  bool get gamesArePremium => isOpening;
+  /// Every entry's games are Premium, an opening's and a position's alike
+  /// (Trello #1529, the phone's 40.7.1).
+  bool get gamesArePremium => true;
 }
 
 /// Every entry of a repertoire, openings first, then positions, each in the

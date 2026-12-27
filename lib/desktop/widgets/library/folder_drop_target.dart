@@ -118,7 +118,8 @@ class _FolderDropTargetState extends State<FolderDropTarget> {
   // subtree on every drag enter/exit, resetting its state and making the
   // hover flicker) and without re-laying it out at forced full size.
   Widget _wrap(Widget child, {required bool showHighlight}) {
-    final accent = widget.enabled ? kPrimaryColor : kRedColor;
+    final accent =
+        widget.enabled ? context.chessColors.accent : context.chessColors.error;
     final radius = widget.style == FolderDropStyle.row ? 6.0 : 10.0;
     return Stack(
       fit: StackFit.passthrough,
@@ -165,11 +166,12 @@ class _BodyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = enabled ? kPrimaryColor : kRedColor;
+    final accent =
+        enabled ? context.chessColors.accent : context.chessColors.error;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: accent.withValues(alpha: 0.55)),
         boxShadow: [
@@ -194,7 +196,10 @@ class _BodyHint extends StatelessWidget {
                 ? 'Drop to import into "$folderName"'
                 : '"$folderName" is read-only',
             style: TextStyle(
-              color: enabled ? kWhiteColor : kRedColor,
+              color:
+                  enabled
+                      ? context.chessColors.foreground
+                      : context.chessColors.error,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),

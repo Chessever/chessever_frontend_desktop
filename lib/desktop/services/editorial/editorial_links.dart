@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -5,6 +6,7 @@ import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -75,6 +77,10 @@ final desktopEditorialNavigationProvider = Provider<DesktopEditorialLinkOpener>(
     final container = ProviderScope.containerOf(context, listen: false);
     if (desktopAttachmentLocation(uri) != null) {
       await openDesktopAttachment(uri, container);
+      return;
+    }
+    if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) {
+      showStoreEditionNoPage(context);
       return;
     }
     if ((uri.scheme != 'https' && uri.scheme != 'http' ||

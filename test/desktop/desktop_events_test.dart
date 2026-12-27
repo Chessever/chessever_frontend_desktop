@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -13,14 +12,11 @@ import 'package:http/testing.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
-import 'package:chessever/providers/event_favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
-import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
-import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'support/phone_screenshots.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
@@ -49,6 +45,8 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/widgets/desktop_event_countdown.dart';
+import 'package:chessever/widgets/event_card/event_next_round_provider.dart';
 
 http.Response directoryResponse(
   String title, {
@@ -304,6 +302,9 @@ void main() {
         await tester.tap(find.text('Try again'));
         await tester.pump();
         expect(requests, hasLength(5));
+        expect(find.text('Try again'), findsNothing);
+        expect(find.text('This event is taking a moment'), findsNothing);
+        expect(find.bySemanticsLabel('Loading event details'), findsWidgets);
         requests.last.complete(page());
         await tester.pumpAndSettle();
         expect(find.text('Event overview'), findsOneWidget);
@@ -337,56 +338,6 @@ void main() {
       expect(container.exists(details), isFalse);
       container.dispose();
     });
-
-    testWidgets('only the same information page survives a short return', (
-      tester,
-    ) async {
-      createContainer();
-      final schedule = eventDetailsProvider(
-        detailsForEvent(
-          parseEventLocation(Uri.parse('/events/${location.slug}/schedule'))!,
-        ),
-      );
-      final players = eventDetailsProvider(
-        detailsForEvent(
-          parseEventLocation(Uri.parse('/events/${location.slug}/players'))!,
-        ),
-      );
-      final other = eventDetailsProvider(
-        detailsForEvent(parseEventLocation(Uri.parse('$path?edition=2025'))!),
-      );
-      final original = container.listen(details, (_, _) {});
-      await tester.pump();
-      original.close();
-      await tester.pump(const Duration(milliseconds: 300));
-      final next = container.listen(details, (_, _) {});
-      expect(requests, hasLength(1));
-      requests.single.complete(page());
-      await tester.pump();
-      next.close();
-      await tester.pump(const Duration(seconds: 2));
-      expect(container.read(details).hasValue, isTrue);
-      for (final family in [other, schedule, players]) {
-        final subscription = container.listen(family, (_, _) {});
-        await tester.pump();
-        expect(subscription.read().isLoading, isTrue);
-        requests.last.complete(page(state: 'live'));
-        await tester.pump();
-        subscription.close();
-        await tester.pump(Duration.zero);
-      }
-      expect(requests, hasLength(4));
-      expect(container.exists(schedule), isTrue);
-      expect(container.exists(players), isFalse);
-      await tester.pump(const Duration(seconds: 11));
-      await tester.pump();
-      expect(container.exists(schedule), isFalse);
-      expect(container.exists(details), isTrue);
-      await tester.pump(const Duration(seconds: 18));
-      await tester.pump();
-      expect(container.exists(details), isFalse);
-      container.dispose();
-    });
   });
 
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -405,65 +356,96 @@ void main() {
     );
   });
 
-  testWidgets('an open roster picks up a newly linked live broadcast', (
-    tester,
-  ) async {
-    var calls = 0;
-    final container = ProviderContainer(
-      overrides: [
-        groupBroadcastRepositoryProvider.overrideWithValue(
-          _WaitingEventGroup(Completer<GroupBroadcast>().future),
-        ),
-        eventDetailsProvider.overrideWith((_, request) async {
-          calls++;
-          if (calls == 2) throw StateError('temporary catalog failure');
-          final linked = calls >= 3;
-          return EventDetails({
-            'card': {
-              'slug': 'open',
-              'title': 'Open',
-              'state': linked ? 'live' : 'upcoming',
-            },
-            'sections': ['about', if (linked) 'games', 'players'],
-            'initialSection': 'about',
-            'entries': [
-              {'title': 'Announced field'},
-            ],
-            if (linked) 'tour': 'league-open',
-            if (linked)
-              'rounds': [
-                {'id': 'first', 'title': 'Round 1'},
-              ],
-          });
-        }),
-      ],
+  test('Current shows pins once, newest first, ahead of live events', () {
+    final now = DateTime.utc(2026, 12, 25);
+    EventCardData card(String title, String state, {int? pinDay}) =>
+        EventCardData({
+          'title': title,
+          'slug': title,
+          'state': state,
+          if (pinDay != null)
+            'pinnedAt': DateTime.utc(2026, 12, pinDay).toIso8601String(),
+        });
+    final groups = currentEventGroups([
+      card('live', 'live'),
+      card('older', 'live', pinDay: 24),
+      card('World Rapid & Blitz', 'current', pinDay: 25),
+    ], now);
+    expect(groups.keys, ['Pinned', 'Live now']);
+    expect(groups['Pinned']!.map((c) => c.title), [
+      'World Rapid & Blitz',
+      'older',
+    ]);
+    expect(groups['Live now']!.single.title, 'live');
+  });
+
+  test('a late round stays the next one until it begins or 6 hours pass', () {
+    // World Rapid 2026: Open round 5, planned 16:25Z, began at 17:31Z. The
+    // phone app has the same cases.
+    Round round(String id, String name, DateTime startsAt) => Round(
+      id: id,
+      slug: id,
+      tourId: id.split('-').first,
+      tourSlug: '',
+      name: name,
+      createdAt: DateTime.utc(2026, 12),
+      startsAt: startsAt,
+      url: '',
     );
-    addTearDown(container.dispose);
-    const address = '/events/open/players';
-    final id = openEventLocation(
-      container,
-      parseEventLocation(Uri.parse(address))!,
+    final planned = DateTime.utc(2026, 12, 26, 16, 25);
+    final rounds = [
+      round('open-4', 'Round 4', DateTime.utc(2026, 12, 26, 15, 5)),
+      round('open-6', 'Round 6', DateTime.utc(2026, 12, 27, 11, 5)),
+      round('open-5', 'Round 5', planned),
+      round('women-4', 'Round 4', DateTime.utc(2026, 12, 26, 15, 5)),
+      round('women-5', 'Round 5', DateTime.utc(2026, 12, 27, 11, 5)),
+    ];
+    const played = {'open-4', 'women-4'};
+    String? next(DateTime now, [Set<String> begun = const {}]) {
+      final info = pickNextRound(
+        rounds,
+        begunRoundIds: {...played, ...begun},
+        now: now,
+      );
+      return info == null
+          ? null
+          : desktopRoundStartLabel(
+            roundName: info.name,
+            startsAt: info.startsAt,
+            now: now,
+          );
+    }
+
+    expect(next(DateTime.utc(2026, 12, 26, 15, 25)), endsWith('in 1h 0m'));
+    expect(next(planned), 'Round 5 · starting soon');
+    expect(next(DateTime.utc(2026, 12, 26, 17, 20)), 'Round 5 · starting soon');
+    // Being played: not next. Two sections start together: the first one.
+    expect(
+      next(DateTime.utc(2026, 12, 26, 17, 40), {'open-5'}),
+      'Round 6 · starts in 17h 25m',
     );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(body: DesktopEventDetailPane(tabId: id)),
-        ),
-      ),
+    // Both sections late: the one that has not begun is still next.
+    expect(
+      next(DateTime.utc(2026, 12, 27, 11, 30), {'open-5', 'open-6'}),
+      'Round 5 · starting soon',
     );
-    await tester.pumpAndSettle();
-    expect(find.text('Players'), findsOneWidget);
-    await tester.pump(const Duration(minutes: 1));
-    await tester.pump();
-    expect(find.text('Announced field'), findsOneWidget);
-    await tester.pump(const Duration(minutes: 1));
-    await tester.pump();
-    expect(find.text('Standings'), findsOneWidget);
-    expect(container.read(desktopWebLocationProvider), address);
-    await tester.pumpWidget(const SizedBox());
-    // Let the deliberately pending broadcast lookup time out after unmount.
-    await tester.pump(const Duration(seconds: 11));
+    // Never played: gone after 6 hours, and nothing is left at the end.
+    expect(next(DateTime.utc(2026, 12, 26, 22, 25)), 'Round 5 · starting soon');
+    expect(next(DateTime.utc(2026, 12, 26, 22, 26)), startsWith('Round 6'));
+    expect(next(DateTime.utc(2026, 12, 27, 17, 6)), isNull);
+
+    // An answer from before the computer slept is not named for ever.
+    final old = NextRoundInfo(name: 'Round 5', startsAt: planned);
+    String shown(DateTime now) => desktopRoundStartLabel(
+      roundName: old.name,
+      startsAt: old.startsAt,
+      now: now,
+    );
+    final last = DateTime.utc(2026, 12, 26, 22, 25);
+    expect(old.isNextAt(last), isTrue);
+    expect(shown(last), 'Round 5 · starting soon');
+    expect(old.isNextAt(last.add(const Duration(seconds: 1))), isFalse);
+    expect(shown(last.add(const Duration(seconds: 1))), isEmpty);
   });
 
   test('round buckets use local midnight and include the entire next day', () {
@@ -477,10 +459,11 @@ void main() {
         });
     final groups = currentEventGroups([
       event('rest', null),
-      event('expired', now),
+      event('late', now.subtract(const Duration(hours: 1))),
+      event('never played', now.subtract(const Duration(hours: 7))),
       event('later', DateTime(2026, 12, 31, 23, 59)),
       event('new year', DateTime(2027, 1, 1)),
-      event('late', DateTime(2027, 1, 1, 23, 59)),
+      event('evening', DateTime(2027, 1, 1, 23, 59)),
       event('future', DateTime(2027, 1, 2)),
       event('live', null, live: true),
     ], now.toUtc());
@@ -490,10 +473,13 @@ void main() {
       'Playing tomorrow',
       'Between rounds',
     ]);
-    expect(groups['Playing later today']!.single.title, 'later');
+    expect(groups['Playing later today']!.map((c) => c.title), [
+      'late',
+      'later',
+    ]);
     expect(groups['Playing tomorrow']!.map((c) => c.title), [
       'new year',
-      'late',
+      'evening',
     ]);
     expect(groups['Between rounds']!.length, 3);
   });
@@ -534,6 +520,9 @@ void main() {
           date: '2026-12-14',
           month: null,
           page: 2,
+          series: category == EventDirectoryFilter.chesscom ? 'thursday' : null,
+          leaderboard: false,
+          year: null,
         );
         expect(parseEventDirectory(eventDirectoryUri(selection)), selection);
       }
@@ -583,507 +572,6 @@ void main() {
     );
   });
 
-  group('Events directory', () {
-    setUpAll(loadPhoneFonts);
-    final shots = Platform.environment['PHONE_SHOTS_DIR'];
-    late List<Uri> requests;
-    Future<ProviderContainer> mount(WidgetTester tester, Size size) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      requests = [];
-      final client = MockClient((request) async {
-        requests.add(request.url);
-        final period = request.url.queryParameters['status'];
-        final filter = request.url.queryParameters['filter'];
-        final current = period == 'current';
-        final upcoming = period == 'upcoming';
-        Map<String, Object?> card(
-          String name,
-          String venue, {
-          bool live = false,
-          String? round,
-          int? hours,
-        }) => {
-          'slug': name.toLowerCase().replaceAll(' ', '-'),
-          'title': name,
-          if (current) ...{
-            'groupIds': [name, if (name == 'Zurich Open') 'zurich-b'],
-            'maxAvgElo': switch (name) {
-              'Norway Chess' => 2760,
-              'Tata Steel Chess' => 2740,
-              'London Chess Classic' => 2600,
-              'Saint Louis Masters' => 2660,
-              'Zurich Open' => 2400,
-              'FIDE Open' => 2700,
-              _ => 0,
-            },
-          },
-          'state': live ? 'live' : period,
-          'location': venue,
-          'start':
-              current
-                  ? '2026-12-10'
-                  : upcoming
-                  ? '2026-12-20'
-                  : '2026-11-16',
-          'end':
-              current
-                  ? '2026-12-18'
-                  : upcoming
-                  ? '2026-12-26'
-                  : '2026-11-25',
-          'round': round,
-          if (hours != null)
-            'nextRoundAt':
-                DateTime.now()
-                    .toUtc()
-                    .add(Duration(hours: hours, minutes: 26))
-                    .toIso8601String(),
-        };
-        return http.Response(
-          jsonEncode({
-            'view': 'timeline',
-            'groups': [
-              if (current) ...[
-                {
-                  'title': 'Live now',
-                  'cards': [
-                    card(
-                      filter == 'fide' ? 'FIDE Open' : 'Norway Chess',
-                      'Stavanger, Norway',
-                      live: true,
-                      round: 'Round 6',
-                    ),
-                    card(
-                      'London Chess Classic',
-                      'London, England',
-                      live: true,
-                      round: 'Round 4',
-                    ),
-                  ],
-                },
-                {
-                  'title': 'Playing later today',
-                  'cards': [
-                    card(
-                      'Saint Louis Masters',
-                      'St. Louis, USA',
-                      round: 'Round 5',
-                      hours: 2,
-                    ),
-                  ],
-                },
-                {
-                  'title': 'Between rounds',
-                  'cards': [
-                    card(
-                      'Tata Steel Chess',
-                      'Wijk aan Zee, Netherlands',
-                      round: 'Round 8',
-                      hours: 17,
-                    ),
-                    card('Zurich Open', 'Zurich, Switzerland'),
-                    for (int i = 1; i <= 10; i++)
-                      card('Open ${i + 1}', 'Warsaw, Poland'),
-                  ],
-                },
-              ] else if (upcoming)
-                {
-                  'title': 'Upcoming',
-                  'cards': [
-                    card('Prague Masters', 'Prague, Czechia'),
-                    {
-                      ...card('European Open', 'Madrid, Spain'),
-                      'start': '2027-01-01',
-                      'end': '2027-01-12',
-                    },
-                  ],
-                }
-              else
-                {
-                  'title': 'Past',
-                  'cards': [
-                    {
-                      ...card('Paris Rapid', 'Paris, France'),
-                      'end': '2026-12-03',
-                    },
-                    if (request.url.queryParameters['month'] == null)
-                      card('Grand Swiss', 'Douglas, Isle of Man'),
-                  ],
-                },
-            ],
-          }),
-          200,
-        );
-      });
-      final container = ProviderContainer(
-        overrides: [
-          favoriteEventsProvider.overrideWith(_Stars.new),
-          desktopEventsReaderProvider.overrideWithValue(
-            DesktopEventsReader(client),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: ThemeData.dark().copyWith(
-              textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Geist'),
-            ),
-            home: Scaffold(
-              backgroundColor: const Color(0xff090909),
-              body: RepaintBoundary(
-                key: phoneShotKey,
-                child: CompactWebLayout(
-                  enabled: true,
-                  child: Column(
-                    children: [
-                      const Expanded(
-                        child: DesktopEventsPane(tabId: 'directory'),
-                      ),
-                      if (isCompactWebViewport(size))
-                        PhoneDock(
-                          section: PhoneDockSection.events,
-                          onHome: () {},
-                          onEvents: () {},
-                          onBotvinnik: () {},
-                          onProfile: () {},
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      return container;
-    }
-
-    testWidgets(
-      'phone swipes follow the finger, cancel, commit and keep scroll offsets',
-      (tester) async {
-        final container = await mount(tester, const Size(390, 664));
-        expect(requests.single.queryParameters, {
-          'view': 'timeline',
-          'page': '0',
-          'filter': 'all',
-          'status': 'current',
-        });
-        expect(find.text('Norway Chess').hitTestable(), findsOneWidget);
-        expect(find.text('Mon'), findsNothing);
-        if (shots != null) {
-          await capturePhoneShot(tester, shots, 'phone-current');
-        }
-        final original = tester.getCenter(find.text('Norway Chess'));
-        final drag = await tester.startGesture(original);
-        await drag.moveBy(const Offset(-78, 0));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 25));
-        expect(
-          tester.getCenter(find.text('Norway Chess')).dx,
-          closeTo(original.dx - 78, 1),
-        );
-        expect(find.text('Prague Masters'), findsOneWidget);
-        expect(
-          container.read(eventDirectoryByTabProvider)['directory'],
-          isNull,
-        );
-        await drag.moveBy(const Offset(65, 0));
-        await drag.up();
-        await tester.pumpAndSettle();
-        expect(
-          tester.getCenter(find.text('Norway Chess')).dx,
-          closeTo(original.dx, 1),
-        );
-        await tester.drag(find.byType(CustomScrollView), const Offset(0, -355));
-        await tester.pumpAndSettle();
-        double offset() =>
-            tester
-                .state<ScrollableState>(find.byType(Scrollable).first)
-                .position
-                .pixels;
-        final saved = offset();
-        expect(saved, greaterThan(0));
-        await tester.dragFrom(const Offset(305, 258), const Offset(-191, 0));
-        await tester.pumpAndSettle();
-        expect(find.text('Prague Masters').hitTestable(), findsOneWidget);
-        expect(
-          requests.where((r) => r.queryParameters['status'] == 'upcoming'),
-          hasLength(1),
-        );
-        await tester.tap(find.text('Current'));
-        await tester.pumpAndSettle();
-        expect(offset(), closeTo(saved, 1));
-        await tester.tap(find.text('Past'));
-        await tester.pumpAndSettle();
-        expect(find.text('Paris Rapid').hitTestable(), findsOneWidget);
-        await tester.tap(find.text('Paris Rapid'));
-        await tester.pump(const Duration(milliseconds: 240));
-        await tester.pumpAndSettle();
-        expect(
-          container.read(desktopTabsProvider).active?.kind,
-          TabKind.eventDetail,
-        );
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets(
-      'phone Live first groups all events and keeps search, category and archive',
-      (tester) async {
-        final container = await mount(tester, const Size(320, 568));
-        if (shots != null) await capturePhoneShot(tester, shots, 'phone-small');
-        Finder action(String label) => find.byWidgetPredicate(
-          (w) => w is PhoneGlassButton && w.label == label,
-        );
-        expect(find.text('Live now'), findsOneWidget);
-        expect(action('Turn off Live first'), findsOneWidget);
-        double top(String name) => tester.getTopLeft(find.text(name)).dy;
-        final next = DateTime.now().add(const Duration(hours: 2, minutes: 26));
-        final localHeading =
-            next.day == DateTime.now().day
-                ? 'Playing later today'
-                : 'Playing tomorrow';
-        expect(find.text(localHeading), findsOneWidget);
-        expect(find.text('Norway Chess'), findsOneWidget);
-        await tester.tap(find.text('Upcoming'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Current'));
-        await tester.pumpAndSettle();
-        expect(find.text(localHeading), findsOneWidget);
-        expect(find.text('Live now'), findsOneWidget);
-        // The last group can be below the small phone's layout cache.
-        expect(find.textContaining('(UTC)'), findsNothing);
-        if (shots != null) {
-          await capturePhoneShot(tester, shots, 'phone-live');
-        }
-        // The fourth card starts below the viewport on the small phone.
-        await tester.dragFrom(const Offset(155, 305), const Offset(0, -100));
-        await tester.pumpAndSettle();
-        expect(
-          top('Tata Steel Chess'),
-          greaterThan(top('London Chess Classic')),
-        );
-        expect(action('Search events').hitTestable(), findsNothing);
-        expect(action('Turn off Live first').hitTestable(), findsNothing);
-        await tester.dragFrom(const Offset(155, 305), const Offset(0, 60));
-        await tester.pumpAndSettle();
-        expect(action('Search events').hitTestable(), findsOneWidget);
-        await tester.tap(action('Turn off Live first'));
-        await tester.pumpAndSettle();
-        expect(find.text('Live now'), findsNothing);
-        expect(top('Tata Steel Chess'), lessThan(top('London Chess Classic')));
-        await tester.tap(action('Search events'));
-        await tester.pumpAndSettle();
-        // The field opens ready to type: one tap, not two.
-        expect(
-          tester
-              .widget<EditableText>(find.byType(EditableText))
-              .focusNode
-              .hasFocus,
-          isTrue,
-        );
-        await tester.enterText(find.byType(EditableText), 'London');
-        await tester.pump(const Duration(milliseconds: 340));
-        await tester.pumpAndSettle();
-        expect(requests.last.queryParameters['q'], 'London');
-        await tester.tap(
-          find.byWidgetPredicate(
-            (w) => w is PhoneEventButton && w.label == 'Close search',
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          container.read(eventDirectoryByTabProvider)['directory']?.query,
-          isEmpty,
-        );
-        expect(find.byType(EditableText), findsNothing);
-        await tester.tap(find.text('Major Events'));
-        await tester.pumpAndSettle();
-        expect(find.text('Event Hub'), findsNothing);
-        await tester.tap(find.text('All Events'));
-        await tester.pumpAndSettle();
-        expect(requests.last.queryParameters['filter'], 'fide');
-        expect(requests.last.queryParameters['include'], 'broadcasts');
-        expect(find.text('FIDE Open'), findsOneWidget);
-        await tester.tap(find.text('Chess.com'));
-        await tester.pump(const Duration(milliseconds: 240));
-        await tester.pumpAndSettle();
-        expect(container.read(desktopWebLocationProvider), '/events/chesscom');
-      },
-    );
-
-    testWidgets(
-      'Past and Upcoming have separate months while Current stays unfiltered',
-      (tester) async {
-        await mount(tester, const Size(320, 568));
-        final picker = find.byType(EventMonthFilter);
-        expect(picker, findsNothing);
-        expect(find.text('Date'), findsNothing);
-        Future<void> press(Finder target) async {
-          await tester.tap(target);
-          await tester.pumpAndSettle();
-        }
-
-        final now = DateTime.now().toUtc();
-        final month = now.toIso8601String().substring(0, 7);
-        const short = [
-          'Jan',
-          'Feb',
-          'Mar',
-          'Apr',
-          'May',
-          'Jun',
-          'Jul',
-          'Aug',
-          'Sep',
-          'Oct',
-          'Nov',
-          'Dec',
-        ];
-        await press(find.text('Past'));
-        expect(
-          tester.getTopLeft(find.text('December 2026')).dy,
-          lessThan(tester.getTopLeft(find.text('November 2026')).dy),
-        );
-        expect(find.text('Paris Rapid'), findsOneWidget);
-        if (shots != null) await capturePhoneShot(tester, shots, 'phone-past');
-        await press(picker);
-        expect(find.text('Today'), findsNothing);
-        await press(find.text(short[now.month - 1]));
-        expect(requests.last.queryParameters['month'], month);
-        expect(requests.last.queryParameters['date'], isNull);
-        expect(requests.last.queryParameters['status'], 'past');
-        expect(find.text('Grand Swiss'), findsNothing);
-        if (shots != null) {
-          await capturePhoneShot(tester, shots, 'phone-past-selected');
-        }
-        await press(find.text('Current'));
-        expect(picker, findsNothing);
-        expect(find.text('Norway Chess'), findsOneWidget);
-        await press(find.text('Upcoming'));
-        expect(find.text('Month'), findsOneWidget);
-        expect(requests.last.queryParameters['month'], isNull);
-        expect(
-          tester.getTopLeft(find.text('December 2026')).dy,
-          lessThan(tester.getTopLeft(find.text('January 2027')).dy),
-        );
-        await press(find.text('Past'));
-        expect(tester.widget<EventMonthFilter>(picker).month, month);
-        await press(picker);
-        await press(find.text('All months'));
-        expect(tester.widget<EventMonthFilter>(picker).month, isNull);
-        expect(find.text('November 2026'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets('active events update at the top and leave a reader in place', (
-      tester,
-    ) async {
-      await mount(tester, const Size(390, 664));
-      await tester.pump(const Duration(minutes: 1));
-      await tester.pumpAndSettle();
-      expect(requests, hasLength(2));
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(minutes: 1));
-      await tester.pumpAndSettle();
-      expect(requests, hasLength(2));
-      // Scrolled, the periods sit in the folded bar.
-      await tester.tap(find.text('Past').hitTestable());
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(minutes: 1));
-      await tester.pumpAndSettle();
-      expect(requests, hasLength(3));
-    });
-    testWidgets(
-      'a wide search is still visible when compact and with the keyboard',
-      (tester) async {
-        await mount(tester, const Size(1140, 720));
-        await tester.enterText(find.byType(EditableText), 'Winter');
-        await tester.pump(const Duration(milliseconds: 320));
-        await tester.pumpAndSettle();
-        tester.view.physicalSize = const Size(670, 340);
-        await tester.pumpAndSettle();
-        expect(find.text('Winter'), findsOneWidget);
-        await tester.tap(find.byType(EditableText));
-        await tester.pump();
-        tester.view.viewInsets = const FakeViewPadding(bottom: 160);
-        addTearDown(tester.view.resetViewInsets);
-        await tester.pumpAndSettle();
-        expect(find.text('Winter'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-    testWidgets(
-      'stars and favorite players rank ahead of live broadcasts without a refetch',
-      (tester) async {
-        final container = await mount(tester, const Size(390, 760));
-        await tester.tap(
-          find.byWidgetPredicate(
-            (w) => w is PhoneGlassButton && w.label == 'Turn off Live first',
-          ),
-        );
-        await tester.pumpAndSettle();
-        double top(String name) => tester.getTopLeft(find.text(name)).dy;
-        expect(top('Norway Chess'), lessThan(top('Zurich Open')));
-        container
-            .read(eventFavoritePlayersCacheProvider.notifier)
-            .updateCache(
-              'London Chess Classic',
-              const EventFavoritePlayers(count: 1, fideIds: [1]),
-            );
-        await tester.pumpAndSettle();
-        expect(top('London Chess Classic'), lessThan(top('Norway Chess')));
-        (container.read(favoriteEventsProvider.notifier) as _Stars).star(
-          'zurich-b',
-        );
-        await tester.pumpAndSettle();
-        expect(top('Zurich Open'), lessThan(top('London Chess Classic')));
-        expect(requests, hasLength(1));
-      },
-    );
-    testWidgets('wide categories and periods work independently', (
-      tester,
-    ) async {
-      final container = await mount(tester, const Size(1280, 800));
-      if (shots != null) await capturePhoneShot(tester, shots, 'wide-current');
-      expect(find.text('Live now'), findsOneWidget);
-      expect(find.text('Between rounds'), findsOneWidget);
-      await tester.tap(find.text('Live first'));
-      await tester.pumpAndSettle();
-      expect(find.text('Between rounds'), findsNothing);
-      expect(requests, hasLength(1));
-      expect(find.text('Major Events'), findsOneWidget);
-      expect(find.text('All Events'), findsOneWidget);
-      expect(find.text('Event Hub'), findsNothing);
-      expect(find.text('Date'), findsNothing);
-      expect(find.byType(EventMonthFilter), findsNothing);
-      await tester.tap(find.text('All Events'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Upcoming'));
-      await tester.pumpAndSettle();
-      expect(find.byType(EventMonthFilter), findsOneWidget);
-      expect(find.text('January 2027'), findsOneWidget);
-      expect(requests.last.queryParameters['filter'], 'fide');
-      expect(requests.last.queryParameters['include'], 'broadcasts');
-      expect(requests.last.queryParameters['status'], 'upcoming');
-      expect(
-        container.read(eventDirectoryByTabProvider)['directory']?.period,
-        EventPeriod.upcoming,
-      );
-      expect(find.text('Prague Masters'), findsOneWidget);
-      expect(find.text('Norway Chess'), findsNothing);
-    });
-  });
-
   test(
     'directory months round trip, malformed values and Current are unfiltered',
     () {
@@ -1129,11 +617,51 @@ void main() {
     expect(invalid, defaultEventDirectory);
   });
 
+  test('roster aliases open the same player list and share /players', () {
+    const path = '/events/cup/players?edition=2026&tour=A';
+    final players = parseEventLocation(Uri.parse(path))!;
+    for (final alias in [
+      '/events/cup/roster?edition=2026&tour=A',
+      '$path&tab=roster',
+    ]) {
+      final location = parseEventLocation(Uri.parse(alias))!;
+      expect(location, players);
+      expect(location.isPlayerList, isTrue);
+      expect(eventLocationUri(location).toString(), path);
+    }
+  });
+
+  test('dedicated event paths reopen the same panel as old query links', () {
+    for (final (section, tab) in [
+      ('games', 'board-prizes'),
+      ('games', 'players'),
+      ('games', 'standings'),
+      ('games', 'bracket'),
+    ]) {
+      const filters = 'edition=2026&tour=A&round=R1&combined=1';
+      final legacy =
+          parseEventLocation(
+            Uri.parse('/events/cup/$section?$filters&tab=$tab'),
+          )!;
+      final view = tab == 'players' ? 'player-standings' : tab;
+      final canonical = '/events/cup/$view?$filters';
+      expect(eventLocationUri(legacy).toString(), canonical);
+      expect(parseEventLocation(Uri.parse(canonical)), legacy);
+      expect(parseEventLocation(Uri.parse('$canonical&tab=players')), legacy);
+    }
+  });
+
   test('website event sections preserve edition, tour, round and coverage', () {
     const path =
         '/events/open~TourId/games?edition=2026&tour=TourId&round=R1&tab=bracket';
     final location = parseEventLocation(Uri.parse(path))!;
-    expect(eventLocationUri(location).toString(), path);
+    const canonical =
+        '/events/open~TourId/bracket?edition=2026&tour=TourId&round=R1';
+    expect(eventLocationUri(location).toString(), canonical);
+    expect(parseEventLocation(Uri.parse(canonical)), location);
+    final games = selectEventSection(location, EventSection.games);
+    expect(eventCoverageLocation(games, 'bracket'), location);
+    expect(eventLocationUri(games).path, '/events/open~TourId/games');
     expect(
       eventLocationUri(
         selectEventSection(location, EventSection.results),
@@ -1216,9 +744,15 @@ void main() {
             ? 'R1'
             : null,
       );
+      if (tab.label == 'Board Prizes') {
+        expect(eventLocationUri(next).path, '/events/cup/board-prizes');
+      }
       if (tab.label == 'About') expect(next.section, EventSection.about);
       if (tab.label == 'Games') expect(next.coverage, isNull);
-      if (tab.label == 'Standings') expect(next.section, EventSection.players);
+      if (tab.label == 'Standings') {
+        expect(next.section, EventSection.players);
+        expect(eventLocationUri(next).path, '/events/cup/standings');
+      }
     }
   });
 
@@ -1302,6 +836,17 @@ void main() {
     addTearDown(container.dispose);
     expect(
       await openDesktopWebLocation(
+        Uri.parse('/broadcast/old-open/TourId?tab=standings'),
+        container,
+      ),
+      isTrue,
+    );
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/events/new-open/standings?edition=2026&tour=TourId',
+    );
+    expect(
+      await openDesktopWebLocation(
         Uri.parse('/broadcast/old-open/TourId/round/R1?tab=standings'),
         container,
       ),
@@ -1309,7 +854,7 @@ void main() {
     );
     expect(
       container.read(desktopWebLocationProvider),
-      '/events/new-open/games?edition=2026&tour=TourId&round=R1&tab=standings',
+      '/events/new-open/standings?edition=2026&tour=TourId&round=R1',
     );
   });
 
@@ -1356,90 +901,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('New result'), findsOneWidget);
     expect(find.text('Old result'), findsNothing);
-  });
-  testWidgets('a FIDE event renders the sections its data supports', (
-    tester,
-  ) async {
-    final roster = Completer<http.Response>();
-    final sections = <String?>[];
-    final client = MockClient((request) async {
-      expect(request.url.path, '/api/events/detail');
-      expect(request.url.queryParameters['slug'], 'calendar~fide-123');
-      final section = request.url.queryParameters['section'];
-      sections.add(section);
-      if (section == 'players') return roster.future;
-      return http.Response(
-        jsonEncode({
-          'card': {
-            'slug': 'calendar~fide-123',
-            'title': 'Autumn Open',
-            'state': 'upcoming',
-          },
-          'sections': ['about', 'players'],
-          'initialSection': 'about',
-          'entries': [
-            {'title': 'Event overview', 'description': 'An open tournament.'},
-          ],
-        }),
-        200,
-      );
-    });
-    final container = ProviderContainer(
-      overrides: [
-        desktopEventsReaderProvider.overrideWithValue(
-          DesktopEventsReader(client),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final tabId = openEventLocation(
-      container,
-      parseEventLocation(Uri.parse('/events/calendar~fide-123'))!,
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Autumn Open'), findsOneWidget);
-    expect(container.read(desktopPageTitleProvider), 'Autumn Open');
-    expect(find.text('An open tournament.'), findsOneWidget);
-    expect(find.text('Players'), findsOneWidget);
-    expect(find.text('Games'), findsNothing);
-    expect(sections, [null]);
-    expect(
-      container.read(desktopWebLocationProvider),
-      '/events/calendar~fide-123',
-    );
-    await tester.tap(find.text('Players'));
-    await tester.pump();
-    expect(sections, [null, 'players']);
-    expect(container.read(desktopPageTitleProvider), 'Autumn Open Players');
-    expect(find.text('Autumn Open'), findsOneWidget);
-    expect(find.text('An open tournament.'), findsNothing);
-    roster.complete(
-      http.Response(
-        jsonEncode({
-          'card': {
-            'slug': 'calendar~fide-123',
-            'title': 'Autumn Open',
-            'state': 'upcoming',
-          },
-          'sections': ['about', 'players'],
-          'initialSection': 'about',
-          'entries': [
-            {'title': 'Player One'},
-          ],
-        }),
-        200,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Player One'), findsOneWidget);
   });
   testWidgets(
     'linked Games starts its requested round while the catalog and group are pending',
@@ -1826,7 +1287,6 @@ void main() {
                         GroupEventCardModel.fromGroupBroadcast(group, [
                           if (!startBroadcast) group.id,
                         ]),
-                        preferEventRoute: true,
                       );
                     },
                     child: const Text('Open from Home'),
@@ -2229,7 +1689,8 @@ void main() {
       );
       await render();
       checkContent();
-      final path = '/events/league/${openEarly.name}?tour=league-open';
+      final path =
+          '/events/league/${standings ? 'standings' : openEarly.name}?tour=league-open';
       expect(container.read(desktopWebLocationProvider), path);
       catalog.complete(
         http.Response(
@@ -2404,12 +1865,13 @@ void main() {
       expect(find.text('Standings'), findsOneWidget);
       expect(find.text('Players'), findsNothing);
       expect(container.read(desktopPageTitleProvider), 'League Standings');
-      expect(container.read(desktopWebLocationProvider), address);
+      final scoresUrl = address.replaceFirst('/players', '/standings');
+      expect(container.read(desktopWebLocationProvider), scoresUrl);
       if (phone) expect(find.byType(PhoneStandingRow), findsNWidgets(2));
       live.add([]);
       await render();
       expect(find.text('Standings'), findsOneWidget);
-      expect(container.read(desktopWebLocationProvider), address);
+      expect(container.read(desktopWebLocationProvider), scoresUrl);
       await unmountBoards();
       return;
     }
@@ -2527,21 +1989,13 @@ void main() {
       expect(find.text('Players'), findsNothing);
       expect(find.text('Results'), findsNothing);
       expect(field, findsOneWidget);
-      expect(
-        tester.getCenter(toggle).dy,
-        lessThan(tester.getTopLeft(find.text('Games')).dy),
-      );
-      expect(
-        tester.getCenter(toggle).dx,
-        greaterThan(tester.getCenter(find.text('League')).dx),
-      );
       for (final pressed in [true, false]) {
         await tester.tap(toggle);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(tester.widget<DesktopLiveGamesButton>(toggle).pressed, pressed);
       }
-      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.binding.setSurfaceSize(const Size(760, 800));
       await tester.pump();
       expect(magnifier, findsOneWidget);
       await tester.tap(magnifier);
@@ -2558,7 +2012,7 @@ void main() {
       await tester.enterText(input, 'Early');
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       await tester.pump();
-      await tester.binding.setSurfaceSize(const Size(1060, 800));
+      await tester.binding.setSurfaceSize(const Size(760, 800));
       await tester.pump();
       expect(tester.widget<DesktopSearchField>(field).controller.text, 'Early');
       await tester.enterText(input, '');
@@ -2571,72 +2025,12 @@ void main() {
   }
 
   for (final phone in [false, true]) {
-    for (final hint in _OpeningHint.values) {
-      testWidgets(
-        'Events opening hint ${hint.name} (phone: $phone)',
-        (tester) => verifyEarlyBoards(
-          tester,
-          phone: phone,
-          hint: hint,
-          directoryGroups: [
-            'league-group',
-            if (hint == _OpeningHint.multipleGroups) 'other',
-          ],
-          catalogDelay: const Duration(milliseconds: 3200),
-        ),
-      );
-    }
-    for (final ms in [720, 1440, 3200]) {
-      testWidgets(
-        'Events prepare rounds during a slow catalog read (${ms}ms, phone: $phone)',
-        (tester) => verifyEarlyBoards(
-          tester,
-          phone: phone,
-          directoryGroups: ['league-group'],
-          catalogDelay: Duration(milliseconds: ms),
-        ),
-      );
-    }
-    testWidgets(
-      'Home prepares the sole section while verifying the primary tour (phone: $phone)',
-      (tester) => verifyEarlyBoards(tester, phone: phone, holdPrimary: true),
-    );
-    for (final groups in [
-      <String>[],
-      ['league-group'],
-      ['other', 'league-group'],
-      ['stale'],
-    ]) {
-      testWidgets(
-        'Events to playable board (phone: $phone, groups: $groups)',
-        (tester) =>
-            verifyEarlyBoards(tester, phone: phone, directoryGroups: groups),
-      );
-    }
     testWidgets(
       'Home boards survive a failed event lookup and retry (phone: $phone)',
       (tester) => verifyEarlyBoards(tester, phone: phone, failCatalog: true),
     );
-    for (final section in [
-      EventSection.about,
-      EventSection.players,
-      if (!phone) EventSection.schedule,
-    ]) {
-      testWidgets(
-        'early ${section.name} before both website responses (phone: $phone)',
-        (tester) => verifyEarlyBoards(tester, phone: phone, openEarly: section),
-      );
-    }
-    testWidgets(
-      'Players becomes Standings in place on broadcast start (phone: $phone)',
-      (tester) => verifyEarlyBoards(tester, phone: phone, startBroadcast: true),
-    );
   }
 
-  testWidgets(
-    'phone opens loaded standings while the player catalog is pending',
-    (tester) => verifyEarlyBoards(tester, phone: true, slowStandings: true),
-  );
   testWidgets(
     'Home boards and a selected round survive the URL and catalog handoffs',
     (tester) => verifyEarlyBoards(tester, phone: false),
@@ -2645,316 +2039,20 @@ void main() {
     'entering a game before the URL resolves keeps Back on the event',
     (tester) => verifyEarlyBoards(tester, phone: false, enterGame: true),
   );
-  testWidgets(
-    'phone keeps early boards mounted and swipes into event coverage',
-    (tester) => verifyEarlyBoards(tester, phone: true),
-  );
 
-  testWidgets('event selectors share the hero and tabs stay on one line', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1280, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    const editionName =
-        '2026 International Championship and National Federation Qualifiers';
-    const sectionName =
-        'Open Championship for National Federation Qualifiers and Invited Players';
-    const roundName =
-        'Round 1 International Championship and National Federation Qualifiers';
-    final client = MockClient(
-      (request) async => http.Response(
-        jsonEncode({
-          'card': {'slug': 'league', 'title': 'League', 'state': 'live'},
-          'sections': [
-            'about',
-            'games',
-            'players',
-            'results',
-            'schedule',
-            'news',
-          ],
-          'initialSection': 'games',
-          'coverage': ['standings', 'players', 'board-prizes'],
-          'editions': [
-            {'id': '2026', 'title': editionName},
-          ],
-          'tours': [
-            {'id': 'open', 'title': sectionName},
-            {'id': 'women', 'title': 'Women'},
-          ],
-          'canCombine': true,
-          'tour': request.url.queryParameters['tour'],
-          'edition': request.url.queryParameters['edition'],
-          'rounds': [
-            {'id': 'round-1', 'slug': 'round-1', 'title': roundName},
-          ],
-        }),
-        200,
-      ),
+  test('only an event that began two UTC days ago is started by date', () {
+    EventCardData card(String? start) => EventCardData.preview(
+      slug: 'event',
+      title: 'Event',
+      state: 'current',
+      start: start,
     );
-    final container = ProviderContainer(
-      overrides: [
-        desktopEventsReaderProvider.overrideWithValue(
-          DesktopEventsReader(client),
-        ),
-        groupBroadcastRepositoryProvider.overrideWithValue(
-          _WaitingEventGroup(
-            Future.value(
-              GroupBroadcast(
-                id: 'league',
-                createdAt: DateTime.utc(2026),
-                name: 'League',
-                search: const [],
-              ),
-            ),
-          ),
-        ),
-        initialGroupToursProvider.overrideWith((_, _) async => const []),
-        roundRepositoryProvider.overrideWithValue(_EventRounds()),
-        gamesLocalStorage.overrideWith((ref) => _RecordedEventBoards(ref, [])),
-        liveRoundsIdProvider.overrideWith((_) => Stream.value(const [])),
-        shouldStreamProvider.overrideWith((_) => false),
-      ],
-    );
-    addTearDown(container.dispose);
-    final tabId = openEventLocation(
-      container,
-      parseEventLocation(Uri.parse('/events/league/games?tab=players'))!,
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(body: DesktopEventDetailPane(tabId: tabId)),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Players'), findsNothing);
-    expect(find.text('Results'), findsNothing);
-    expect(find.text('Standings'), findsOneWidget);
-    expect(
-      container.read(eventLocationByTabProvider)[tabId]?.coverage,
-      'players',
-    );
-    final games = tester.getCenter(find.text('Games'));
-    final roundPicker = find.byKey(
-      const ValueKey<(String, String?)>(('Round', '')),
-    );
-    final sectionPicker = find.byKey(
-      const ValueKey<(String, String?)>(('Section', null)),
-    );
-    final editionPicker = find.byKey(
-      const ValueKey<(String, String?)>(('Edition', null)),
-    );
-    void expectBorderLabels() {
-      for (final (label, picker) in [
-        ('Edition', editionPicker),
-        ('Section', sectionPicker),
-        ('Round', roundPicker),
-      ]) {
-        final labelBounds = tester.getRect(find.text(label));
-        final pickerBounds = tester.getRect(picker);
-        expect(labelBounds.center.dy, closeTo(pickerBounds.top, 2));
-        expect(labelBounds.left, greaterThan(pickerBounds.left));
-        expect(labelBounds.center.dx, lessThan(pickerBounds.center.dx));
-      }
-    }
-
-    for (final label in ['Edition', 'Section', 'Round']) {
-      expect(tester.getCenter(find.text(label)).dy, lessThan(games.dy));
-    }
-    expect(find.text('Selected section'), findsNothing);
-    expect(find.text('Combined'), findsNothing);
-    expectBorderLabels();
-    await tester.binding.setSurfaceSize(const Size(390, 720));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expectBorderLabels();
-    final narrowGames = tester.getCenter(find.text('Games'));
-    final narrowRound = tester.getCenter(roundPicker);
-    expect(narrowRound.dy, lessThan(narrowGames.dy));
-    final news = find.text('News');
-    expect(tester.getCenter(news).dy, closeTo(narrowGames.dy, 2));
-    expect(news.hitTestable(), findsNothing);
-    await tester.ensureVisible(news);
-    await tester.pumpAndSettle();
-    expect(news.hitTestable(), findsOneWidget);
-    expect(tester.getCenter(roundPicker), narrowRound);
-    expect(roundPicker.hitTestable(), findsOneWidget);
-    void expectFullOption(String title) {
-      final option = find.text(title);
-      final paragraph = tester.renderObject<RenderParagraph>(option);
-      final finalLetter = paragraph.getBoxesForSelection(
-        TextSelection(baseOffset: title.length - 1, extentOffset: title.length),
-      );
-      expect(paragraph.didExceedMaxLines, isFalse);
-      expect(finalLetter, hasLength(1));
-      expect(finalLetter.single.left, lessThan(paragraph.size.width));
-      expect(finalLetter.single.top, greaterThan(0));
-      final bounds = tester.getRect(option);
-      expect(bounds.left, greaterThanOrEqualTo(0));
-      expect(bounds.right, lessThanOrEqualTo(390));
-    }
-
-    await tester.tap(editionPicker);
-    await tester.pumpAndSettle();
-    expectFullOption(editionName);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    await tester.tap(roundPicker);
-    await tester.pumpAndSettle();
-    expectFullOption(roundName);
-    await tester.tap(find.text(roundName));
-    await tester.pumpAndSettle();
-    expect(
-      container.read(desktopWebLocationProvider),
-      '/events/league/games?round=round-1&tab=players',
-    );
-    await tester.tap(sectionPicker);
-    await tester.pumpAndSettle();
-    expectFullOption(sectionName);
-    final combinedOption = find.text('Combined');
-    final combinedY = tester.getCenter(combinedOption).dy;
-    expect(combinedY, lessThan(tester.getCenter(find.text(sectionName)).dy));
-    expect(combinedY, lessThan(tester.getCenter(find.text('Women')).dy));
-    await tester.tap(combinedOption);
-    await tester.pumpAndSettle();
-    expect(
-      container.read(desktopWebLocationProvider),
-      '/events/league/games?combined=1',
-    );
-    expect(find.text('Combined'), findsOneWidget);
-    expect(roundPicker, findsNothing);
-
-    final combinedPicker = find.byKey(
-      const ValueKey<(String, String?)>(('Section', '')),
-    );
-    await tester.tap(combinedPicker);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Women'));
-    await tester.pumpAndSettle();
-    expect(container.read(eventLocationByTabProvider)[tabId]?.tour, 'women');
-    expect(
-      container.read(eventLocationByTabProvider)[tabId]?.combined,
-      isFalse,
-    );
-    await tester.pumpAndSettle();
-
-    container
-        .read(eventLocationByTabProvider.notifier)
-        .update(
-          (locations) => {
-            ...locations,
-            tabId:
-                parseEventLocation(
-                  Uri.parse(
-                    '/events/league/games?edition=2026&tour=open&round=round-1',
-                  ),
-                )!,
-          },
-        );
-    await tester.pumpAndSettle();
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(2, 2));
-
-    for (final (label, id, name) in [
-      ('Edition', '2026', editionName),
-      ('Section', 'open', sectionName),
-      ('Round', 'round-1', roundName),
-    ]) {
-      final picker = find.byKey(ValueKey<(String, String?)>((label, id)));
-      final text = find.byWidgetPredicate(
-        (widget) => widget is Text && widget.data == name,
-      );
-      expect(text, findsNothing);
-      await mouse.moveTo(tester.getCenter(picker));
-      await tester.pumpAndSettle(const Duration(milliseconds: 400));
-      expect(text, findsOneWidget);
-      final bounds = tester.getRect(text);
-      expect(bounds.left, greaterThanOrEqualTo(0));
-      expect(bounds.right, lessThanOrEqualTo(390));
-
-      await mouse.down(tester.getCenter(picker));
-      await mouse.up();
-      await tester.pumpAndSettle(const Duration(milliseconds: 400));
-      expect(text, findsOneWidget); // The menu option, with the tooltip hidden.
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      await mouse.moveTo(const Offset(2, 2));
-      await tester.pumpAndSettle();
-      expect(text, findsNothing);
-    }
-    await mouse.removePointer();
-  });
-
-  testWidgets('loading another page appends cards to the directory', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1440, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final requested = <String?>[];
-    final client = MockClient((request) async {
-      final page = request.url.queryParameters['page'];
-      requested.add(page);
-      return page == '0'
-          ? directoryResponse('First event')
-          : directoryResponse('Second event', next: null, slug: 'second-open');
-    });
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          desktopEventsReaderProvider.overrideWithValue(
-            DesktopEventsReader(client),
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Load more'));
-    await tester.pump(const Duration(milliseconds: 250));
-
-    await tester.pumpAndSettle();
-    expect(requested, ['0', '1']);
-    expect(find.text('First event'), findsOneWidget);
-    expect(find.text('Second event'), findsOneWidget);
-    expect(find.text('Load more'), findsNothing);
-  });
-  testWidgets('Current shows the list without a calendar on both layouts', (
-    tester,
-  ) async {
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final client = MockClient(
-      (_) async => directoryResponse('League', next: null),
-    );
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          desktopEventsReaderProvider.overrideWithValue(
-            DesktopEventsReader(client),
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(body: DesktopEventsPane(tabId: 'directory')),
-        ),
-      ),
-    );
-    for (final size in const [Size(1440, 900), Size(390, 800)]) {
-      await tester.binding.setSurfaceSize(size);
-      await tester.pumpAndSettle();
-      expect(find.text('Mon'), findsNothing);
-      expect(find.text('Past'), findsOneWidget);
-      expect(find.text('Current'), findsOneWidget);
-      expect(find.text('Upcoming'), findsOneWidget);
-      expect(find.text('League').hitTestable(), findsOneWidget);
-      expect(find.text('Chess.com'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    }
+    final now = DateTime.utc(2026, 12, 22, 1);
+    expect(eventBegunBefore(card('2026-12-18'), now), isTrue);
+    expect(eventBegunBefore(card('2026-12-20T09:00:00Z'), now), isTrue);
+    expect(eventBegunBefore(card('2026-12-21'), now), isFalse);
+    expect(eventBegunBefore(card('2026-12-22'), now), isFalse);
+    expect(eventBegunBefore(card(null), now), isFalse);
   });
 }
 

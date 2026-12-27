@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -7,14 +8,21 @@ import 'package:http/http.dart' as http;
 
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_players.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart'
+    show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/utils/event_liveness.dart';
+import 'package:chessever/widgets/event_card/event_next_round_provider.dart'
+    show isLateStart;
 
 enum EventDirectoryFilter {
   // Keep shared URLs compatible with existing /events links.
   all('Major Events'),
-  fide('All Events');
+  fide('All Events'),
+  chesscom('Chess.com');
 
   const EventDirectoryFilter(this.label);
   final String label;
@@ -37,6 +45,11 @@ typedef EventDirectorySelection =
       String? date,
       String? month,
       int page,
+      // The Chess.com choice alone: one series, the prize money leaderboard
+      // instead of a list of events, and the year of an older shared link.
+      String? series,
+      bool leaderboard,
+      String? year,
     });
 
 const EventDirectorySelection defaultEventDirectory = (
@@ -46,10 +59,21 @@ const EventDirectorySelection defaultEventDirectory = (
   date: null,
   month: null,
   page: 0,
+  series: null,
+  leaderboard: false,
+  year: null,
 );
 
 EventDirectorySelection parseEventDirectory(Uri uri) {
   final query = uri.queryParameters;
+  // The Chess.com choice lives at /events/chesscom, the address its results
+  // and earnings have always had.
+  final chesscom = chesscomArchiveLocation(
+    query['filter'] == 'chesscom'
+        ? uri.replace(path: chesscomArchiveRoot)
+        : uri,
+  );
+  final leaderboard = chesscom?.view == ChesscomArchiveView.earnings;
   final rawDate = query['date'];
   final parsed = rawDate == null ? null : DateTime.tryParse(rawDate);
   final date =
@@ -68,6 +92,8 @@ EventDirectorySelection parseEventDirectory(Uri uri) {
           : null;
   final now = DateTime.now().toUtc();
   final period = switch (query['status'] ?? query['tab']) {
+    _ when leaderboard => EventPeriod.current,
+    _ when chesscom?.view == ChesscomArchiveView.results => EventPeriod.past,
     'past' => EventPeriod.past,
     'upcoming' => EventPeriod.upcoming,
     null when date != null => eventPeriodForDay(date, now),
@@ -78,16 +104,34 @@ EventDirectorySelection parseEventDirectory(Uri uri) {
     _ => EventPeriod.current,
   };
   final rawPage = query['page'] ?? '';
+  final rawYear = query['year'] ?? '';
+  final selectedMonth = period == EventPeriod.current ? null : month;
+  final year =
+      (leaderboard ||
+                  chesscom != null &&
+                      period == EventPeriod.past &&
+                      date == null &&
+                      selectedMonth == null) &&
+              RegExp(r'^[1-9]\d{3}$').hasMatch(rawYear)
+          ? rawYear
+          : null;
   return (
     filter: switch (query['filter']) {
+      _ when chesscom != null => EventDirectoryFilter.chesscom,
       'fide' => EventDirectoryFilter.fide,
       _ => EventDirectoryFilter.all,
     },
     period: period,
     query: String.fromCharCodes((query['q'] ?? '').trim().runes.take(100)),
-    date: date,
-    month: period == EventPeriod.current ? null : month,
-    page: RegExp(r'^\d{1,4}$').hasMatch(rawPage) ? int.parse(rawPage) : 0,
+    date: leaderboard ? null : date,
+    month: selectedMonth,
+    page:
+        !leaderboard && RegExp(r'^\d{1,4}$').hasMatch(rawPage)
+            ? int.parse(rawPage)
+            : 0,
+    series: chesscom?.series,
+    leaderboard: leaderboard,
+    year: year,
   );
 }
 
@@ -106,6 +150,8 @@ Map<String, String> eventDirectoryQuery(EventDirectorySelection selection) => {
   if (selection.date case final date?) 'date': date,
   if (selection.month case final month?) 'month': month,
   if (selection.page > 0) 'page': '${selection.page}',
+  if (selection.series case final series?) 'series': series,
+  if (selection.year case final year?) 'year': year,
 };
 
 Uri _path(List<String> segments, Map<String, String> query) => Uri(
@@ -113,8 +159,28 @@ Uri _path(List<String> segments, Map<String, String> query) => Uri(
   queryParameters: query.isEmpty ? null : query,
 );
 
-Uri eventDirectoryUri(EventDirectorySelection selection) =>
-    _path(['events'], eventDirectoryQuery(selection));
+Uri eventDirectoryUri(EventDirectorySelection selection) {
+  final query = eventDirectoryQuery(selection);
+  if (selection.filter != EventDirectoryFilter.chesscom) {
+    return _path(['events'], query);
+  }
+  final view =
+      selection.leaderboard
+          ? ChesscomArchiveView.earnings
+          : selection.period == EventPeriod.past
+          ? ChesscomArchiveView.results
+          : ChesscomArchiveView.overview;
+  query.remove('filter');
+  // The website serves an address of its own only for the archive's series;
+  // on any other, a reload would find no page.
+  final own = chesscomArchiveSeries.contains(selection.series);
+  if (own) query.remove('series');
+  if (view != ChesscomArchiveView.overview) query.remove('status');
+  return Uri(
+    path: chesscomArchivePath(view, own ? selection.series : null),
+    queryParameters: query.isEmpty ? null : query,
+  );
+}
 
 /// The old broadcast and calendar indexes are views of the same catalog.
 EventDirectorySelection? legacyEventDirectory(Uri uri) {
@@ -122,6 +188,9 @@ EventDirectorySelection? legacyEventDirectory(Uri uri) {
       uri.path.endsWith('/')
           ? uri.path.substring(0, uri.path.length - 1)
           : uri.path;
+  if (chesscomArchiveLocation(uri) case final chesscom?) {
+    return chesscom.detail == null ? parseEventDirectory(uri) : null;
+  }
   final query = uri.queryParameters;
   final filter = switch (path) {
     '/events' => query['filter'],
@@ -190,6 +259,21 @@ typedef EventLocation =
       bool combined,
     });
 
+// A direct player-list link stays on the list. The in-app participant tab
+// starts with no coverage and follows play into Standings.
+extension EventPlayerList on EventLocation {
+  bool get isPlayerList =>
+      section == EventSection.players && coverage == 'players';
+}
+
+// Public tab paths backed by a different section in the Events API.
+const _eventPanels = {
+  'bracket': EventSection.games,
+  'board-prizes': EventSection.games,
+  'standings': EventSection.games,
+  'player-standings': EventSection.games,
+};
+
 EventLocation? parseEventLocation(Uri uri) {
   final parts = uri.pathSegments;
   if (parts.length < 2 || parts.length > 3 || parts.first != 'events') {
@@ -197,21 +281,39 @@ EventLocation? parseEventLocation(Uri uri) {
   }
   final slug = parts[1];
   if (slug.isEmpty || slug == 'chesscom' || slug.contains('/')) return null;
-  final EventSection? section;
-  if (parts.length == 2) {
-    section = switch (uri.queryParameters['tab']) {
-      'home' || 'about' => EventSection.about,
-      _ => null,
-    };
-  } else {
-    section =
-        parts[2] == 'home'
-            ? EventSection.about
-            : EventSection.values.asNameMap()[parts[2]];
-    if (section == null) return null;
-  }
   final query = uri.queryParameters;
-  final coverage = query['tab'];
+  final path = parts.elementAtOrNull(2);
+  final view = path == 'roster' ? 'players' : path;
+  final panel = _eventPanels[view];
+  final requestedSection =
+      panel ??
+      switch (view) {
+        null => switch (query['tab']) {
+          'home' || 'about' => EventSection.about,
+          _ => null,
+        },
+        'home' => EventSection.about,
+        _ => EventSection.values.asNameMap()[view],
+      };
+  if (view != null && requestedSection == null) return null;
+  final tab = query['tab'];
+  final coverage = switch (view) {
+    'players' || 'player-standings' => 'players',
+    _ when panel != null => view,
+    _
+        when requestedSection == EventSection.games &&
+            (tab == 'players' || tab == 'about') =>
+      tab,
+    _ when requestedSection != null && _eventPanels[tab] == requestedSection =>
+      tab,
+    _ => null,
+  };
+  // The participant tab keeps its catalog request when play starts.
+  // Combined standings belong to Games and span multiple tours.
+  final section =
+      coverage == 'standings' && query['combined'] != '1'
+          ? EventSection.players
+          : requestedSection;
   return (
     slug: slug,
     section: section,
@@ -221,37 +323,38 @@ EventLocation? parseEventLocation(Uri uri) {
         section == EventSection.games || section == EventSection.players
             ? query['round']
             : null,
-    coverage:
-        section == EventSection.players && coverage == 'roster'
-            ? 'roster'
-            : section == EventSection.games &&
-                const {
-                  'standings',
-                  'bracket',
-                  'players',
-                  'board-prizes',
-                  'about',
-                }.contains(coverage)
-            ? coverage
-            : null,
+    coverage: coverage,
     combined: section == EventSection.games && query['combined'] == '1',
   );
 }
 
-Uri eventLocationUri(EventLocation location) => _path(
-  [
-    'events',
-    location.slug,
-    if (location.section case final section?) section.name,
-  ],
-  {
-    if (location.edition case final edition?) 'edition': edition,
-    if (location.tour case final tour?) 'tour': tour,
-    if (location.round case final round?) 'round': round,
-    if (location.coverage case final coverage?) 'tab': coverage,
-    if (location.combined) 'combined': '1',
-  },
-);
+Uri eventLocationUri(EventLocation location) {
+  final coverage = location.coverage;
+  // /players is the main participant page. Team events also have
+  // individual standings, called "players" in Games coverage.
+  final view =
+      location.section == EventSection.games && coverage == 'players'
+          ? 'player-standings'
+          : coverage;
+  final panel =
+      location.section != null && _eventPanels[view] == location.section ||
+      location.isPlayerList ||
+      location.section == EventSection.players && coverage == 'standings';
+  return _path(
+    [
+      'events',
+      location.slug,
+      if (location.section case final section?) panel ? view! : section.name,
+    ],
+    {
+      if (location.edition case final edition?) 'edition': edition,
+      if (location.tour case final tour?) 'tour': tour,
+      if (location.round case final round?) 'round': round,
+      if (!panel && coverage != null) 'tab': coverage,
+      if (location.combined) 'combined': '1',
+    },
+  );
+}
 
 EventLocation selectEventSection(
   EventLocation location,
@@ -269,9 +372,11 @@ EventLocation selectEventSection(
   combined: section == EventSection.games && location.combined,
 );
 
-// Keep one shareable address throughout the event. The broadcast panel
-// uses a Games location internally, never as a replacement history entry.
-EventLocation eventCoverageLocation(EventLocation location, String tab) => (
+EventLocation eventCoverageLocation(
+  EventLocation location,
+  String tab, {
+  bool started = false,
+}) => (
   slug: location.slug,
   section:
       tab == 'standings' || tab == 'roster'
@@ -280,7 +385,11 @@ EventLocation eventCoverageLocation(EventLocation location, String tab) => (
   edition: location.edition,
   tour: location.tour,
   round: tab == 'roster' ? null : location.round,
-  coverage: tab == 'standings' ? null : tab,
+  coverage: switch (tab) {
+    'roster' => 'players',
+    'standings' when !started => null,
+    _ => tab,
+  },
   combined: false,
 );
 
@@ -296,6 +405,11 @@ EventLocation standingsPanel(EventLocation location) => (
 
 final eventDirectoryByTabProvider =
     StateProvider<Map<String, EventDirectorySelection>>((_) => const {});
+
+/// The Events tabs that show their list on the globe (`view=globe`).
+final eventGlobeByTabProvider = StateProvider<Map<String, bool>>(
+  (_) => const {},
+);
 final eventLocationByTabProvider = StateProvider<Map<String, EventLocation>>(
   (_) => const {},
 );
@@ -321,6 +435,20 @@ final eventPreviewByTabProvider = StateProvider<Map<String, EventPagePreview>>(
 /// browser entry. A reader switching from About to Games gets a new entry.
 final eventCanonicalizationProvider =
     StateProvider<({String tabId, String from, String to})?>((_) => null);
+
+/// Whether [next] is another edition than the one on screen, when the address
+/// of the page being left does not name its own ([shown]). Two addresses that
+/// both name one are told apart by the browser history itself.
+bool opensAnotherEdition(
+  EventLocation previous,
+  EventLocation next, {
+  required String? shown,
+}) =>
+    previous.slug == next.slug &&
+    previous.edition == null &&
+    next.edition != null &&
+    shown != null &&
+    next.edition != shown;
 
 String openEventLocation(
   ProviderContainer container,
@@ -365,7 +493,20 @@ String openEventLocation(
                   id: (card: card, opening: null, primaryTour: null),
                 },
       );
-  if (focus && existing != null) tabs.activate(id);
+  if (focus && existing != null) {
+    final previous = locations[id]!;
+    final shown = eventDetailsProvider(detailsForEvent(previous));
+    if (container.read(desktopTabsProvider).activeId == id &&
+        container.exists(shown) &&
+        opensAnotherEdition(
+          previous,
+          location,
+          shown: container.read(shown).valueOrNull?.edition,
+        )) {
+      container.read(desktopWebPushNextLocationProvider.notifier).state = true;
+    }
+    tabs.activate(id);
+  }
   return id;
 }
 
@@ -378,6 +519,7 @@ class EventCardData {
       startsAt = json['startsAt'] as String?,
       end = json['end'] as String?,
       location = json['location'] as String?,
+      venue = json['venue'] as String?,
       edition = json['editionId'] as String?,
       image = json['image'] as String?,
       groupIds =
@@ -395,8 +537,18 @@ class EventCardData {
       },
       maxAvgElo = (json['maxAvgElo'] as num?)?.round() ?? 0,
       pinnedAt = DateTime.tryParse(json['pinnedAt'] as String? ?? ''),
+      winner = switch (json['winner']) {
+        {'name': final String name} && final Map winner => (
+          name: name,
+          title: winner['title'] as String?,
+          federation: winner['federation'] as String?,
+        ),
+        _ => null,
+      },
+      section = EventSection.values.asNameMap()[json['section']],
       round = json['round'] as String?,
-      nextRoundAt = json['nextRoundAt'] as String?;
+      nextRoundAt = json['nextRoundAt'] as String?,
+      nextRoundDateOnly = json['nextRoundDateOnly'] == true;
 
   const EventCardData.preview({
     required this.slug,
@@ -407,12 +559,16 @@ class EventCardData {
     this.location,
     this.image,
   }) : startsAt = null,
+       venue = null,
        groupIds = const [],
        _opening = null,
        maxAvgElo = 0,
        pinnedAt = null,
+       winner = null,
+       section = null,
        round = null,
        nextRoundAt = null,
+       nextRoundDateOnly = false,
        edition = null;
 
   final String slug;
@@ -422,8 +578,14 @@ class EventCardData {
   final String? startsAt;
   final String? round;
   final String? nextRoundAt;
+
+  /// The next round's day is known, its time is not.
+  final bool nextRoundDateOnly;
   final String? end;
   final String? location;
+
+  /// Where an event without a picture is played, for its flag.
+  final String? venue;
   final String? edition;
   final String? image;
   final List<String> groupIds;
@@ -448,28 +610,62 @@ class EventCardData {
 
   final int maxAvgElo;
   final DateTime? pinnedAt;
+
+  /// Where the card opens its event, when not on the event's own first page.
+  final EventSection? section;
+
+  /// Who won a finished edition, when its result is recorded.
+  final ({String name, String? title, String? federation})? winner;
+
+  /// Whether the next round's planned start, [next], has passed and the round
+  /// is still to come. A day without a time is never late.
+  bool isLateAt(DateTime next, DateTime now) =>
+      state == 'current' && !nextRoundDateOnly && isLateStart(next, now);
+
+  /// The shared Live rule ([isEventLive]) for this card: the server's
+  /// `live`, or one of its groups among [liveEventIds]. The server reads
+  /// only the settings ledger, which misses events our own broadcasting
+  /// service streams between their games.
+  bool isLiveAmong(Set<String> liveEventIds) => isEventLive(
+    serverState: state,
+    eventIds: groupIds,
+    liveEventIds: liveEventIds,
+  );
 }
 
 /// The server clock is UTC. Regroup after combining pages, using the device's
 /// calendar boundaries (including 23- and 25-hour days).
+///
+/// [liveEventIds] applies the shared Live rule ([EventCardData.isLiveAmong]),
+/// so an event the server's ledger misses still leads under "Live now".
 Map<String, List<EventCardData>> currentEventGroups(
   Iterable<EventCardData> cards,
-  DateTime now,
-) {
+  DateTime now, {
+  Set<String> liveEventIds = const {},
+}) {
   final local = now.toLocal();
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
   final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
+  final pinned = <EventCardData>[];
   final live = <EventCardData>[];
   final today = <EventCardData>[];
   final nextDay = <EventCardData>[];
   final rest = <EventCardData>[];
   for (final card in cards) {
-    if (card.state == 'live') {
+    if (card.pinnedAt != null) {
+      pinned.add(card);
+      continue;
+    }
+    if (card.isLiveAmong(liveEventIds)) {
       live.add(card);
       continue;
     }
     final next = DateTime.tryParse(card.nextRoundAt ?? '');
-    if (next == null || !next.isAfter(now) || !next.isBefore(afterTomorrow)) {
+    if (next != null && card.isLateAt(next, now)) {
+      today.add(card);
+    } else if (next == null ||
+        !next.isAfter(now) ||
+        !next.isBefore(afterTomorrow)) {
       rest.add(card);
     } else if (next.isBefore(tomorrow)) {
       today.add(card);
@@ -477,8 +673,13 @@ Map<String, List<EventCardData>> currentEventGroups(
       nextDay.add(card);
     }
   }
+  pinned.sort((a, b) {
+    final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
+    return byPin != 0 ? byPin : a.slug.compareTo(b.slug);
+  });
   // The timeline already orders the next starts, including across UTC midnight.
   return {
+    if (pinned.isNotEmpty) 'Pinned': pinned,
     if (live.isNotEmpty) 'Live now': live,
     if (today.isNotEmpty) 'Playing later today': today,
     if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,
@@ -513,9 +714,14 @@ class EventDirectoryPage {
               EventCardData(card, timelineRenderedAt: timelineRenderedAt),
           ],
       },
-      nextPage = json['nextPage'] as int?;
+      nextPage = json['nextPage'] as int?,
+      globe = json['globe'] != false;
 
   final Map<String, List<EventCardData>> groups;
+
+  /// The globe's off switch: the site's Worker says so in the list itself, so
+  /// it needs no build and no request of its own (docs/agents/web.md).
+  final bool globe;
   final int? nextPage;
   final int? timelineRenderedAt;
 
@@ -588,10 +794,12 @@ class EventDetails {
               : EventSection.about,
       editions = _objects(json['editions']),
       tours = _objects(json['tours']),
+      sectionCount = (json['tours'] as List?)?.length,
       rounds = _objects(json['rounds']),
       entries = _objects(json['entries']),
       players = EventPlayers.parse(json['players']),
       hasPlayerRoster = json['hasPlayerRoster'] == true,
+      hasPublishedResults = json['hasPublishedResults'] == true,
       partnerNewsUnavailable = json['partnerNewsUnavailable'] == true,
       edition = json['edition'] as String?,
       tour = json['tour'] as String?,
@@ -604,15 +812,37 @@ class EventDetails {
       selectedEditionLabel = json['selectedEditionLabel'] as String?,
       ticketUrl = json['ticketUrl'] as String?,
       boardPrizes = json['boardPrizes'] as Map<String, dynamic>?,
+      keepsStandings = false,
       coverage =
-          (json['coverage'] as List? ?? const []).whereType<String>().toList();
+          (json['coverage'] as List? ?? const []).whereType<String>().toList() {
+    // Games supplies the ordered tab list. Other sections return an empty
+    // list, even for a tour that supports Bracket or Board Prizes.
+    final tour = this.tour;
+    if (tour != null &&
+        coverage.isNotEmpty &&
+        sections.contains(EventSection.games)) {
+      final key = _coverageKey(card.slug, edition, tour);
+      if (coverage.contains('bracket') || coverage.contains('board-prizes')) {
+        _panelTabsByTour[key] = List.unmodifiable(coverage);
+      } else {
+        _panelTabsByTour.remove(key);
+      }
+    }
+  }
 
+  /// The page drawn from the broadcast records the app already holds, while
+  /// the website's catalog is still loading. [tours] are the group's
+  /// sections, so the Section picker is in place from the first frame.
   const EventDetails.broadcastPreview({
     required this.card,
     required this.edition,
     required String this.tour,
     required this.rounds,
     required this.entries,
+    this.tours = const [],
+    this.canCombine = false,
+    this.sectionCount,
+    this.keepsStandings = false,
   }) : sections = const [
          EventSection.about,
          EventSection.games,
@@ -620,12 +850,11 @@ class EventDetails {
        ],
        initialSection = EventSection.games,
        editions = const [],
-       tours = const [],
        players = null,
        hasPlayerRoster = false,
+       hasPublishedResults = false,
        partnerNewsUnavailable = false,
        coverage = const [],
-       canCombine = false,
        isSeries = false,
        nextEditionLabel = null,
        nextEditionHref = null,
@@ -634,66 +863,148 @@ class EventDetails {
        ticketUrl = null,
        boardPrizes = null;
 
-  // The API only sends coverage on Games. Broadcasts with rounds always
-  // have standings, so keep the same destination on About and Schedule.
-  List<String> get navigationCoverage =>
-      hasStandings && !coverage.contains('standings')
-          ? ['standings', ...coverage]
-          : coverage;
+  /// This event as it was just shown, on another of its sections. Everything
+  /// the sections share stays; what belongs to one of them is left out.
+  /// [keepsStandings] while the section's rounds are still being read.
+  EventDetails.onSection(
+    EventDetails event, {
+    required String this.tour,
+    required this.rounds,
+    this.entries = const [],
+    this.keepsStandings = false,
+  }) : card = event.card,
+       sections = event.sections,
+       initialSection = event.initialSection,
+       editions = event.editions,
+       tours = event.tours,
+       sectionCount = event.sectionCount,
+       players = null,
+       hasPlayerRoster = event.hasPlayerRoster,
+       hasPublishedResults = event.hasPublishedResults,
+       partnerNewsUnavailable = false,
+       edition = event.edition,
+       coverage = tour == event.tour ? event.coverage : const [],
+       canCombine = event.canCombine,
+       isSeries = event.isSeries,
+       nextEditionLabel = event.nextEditionLabel,
+       nextEditionHref = event.nextEditionHref,
+       latestSeriesWinner = event.latestSeriesWinner,
+       selectedEditionLabel = event.selectedEditionLabel,
+       ticketUrl = event.ticketUrl,
+       boardPrizes = null;
+
+  // Resolve at display time so even an About or Schedule page cached
+  // before the Games response picks up the same tabs. Keep panel data local.
+  List<String> get navigationCoverage {
+    final tour = this.tour;
+    final tabs =
+        coverage.isEmpty &&
+                tour != null &&
+                sections.contains(EventSection.games)
+            ? _panelTabsByTour[_coverageKey(card.slug, edition, tour)] ??
+                coverage
+            : coverage;
+    return hasStandings && !tabs.contains('standings')
+        ? ['standings', ...tabs]
+        : tabs;
+  }
 
   /// Each section's response carries a different slice of the event: only
   /// Games sends coverage and some sections omit the rounds. Once one
   /// response showed standings for a tour, keep them for the session, so
-  /// /players, /schedule and /games name the same tab. A live broadcast
-  /// tour is playing rounds, so it has standings even before any section
-  /// listed them.
+  /// /players, /schedule and /games name the same tab. A live event is
+  /// playing rounds, so it has standings before any section listed them,
+  /// unless this tour is known to have none ([noteRounds]). That is a guess
+  /// about the event, so it is never kept.
   bool get hasStandings {
     if (!sections.contains(EventSection.games)) return false;
     final tour = this.tour;
     if (tour == null) return coverage.contains('standings');
-    final key = _standingsKey(card.slug, edition, tour);
-    if (coverage.contains('standings') ||
-        rounds.isNotEmpty ||
-        card.state == 'live') {
+    if (keepsStandings) return true;
+    final key = _coverageKey(card.slug, edition, tour);
+    if (coverage.contains('standings') || rounds.isNotEmpty) {
       _toursWithStandings.add(key);
+      _toursWithoutRounds.remove(key);
       return true;
     }
-    return _toursWithStandings.contains(key);
+    return _toursWithStandings.contains(key) ||
+        card.state == 'live' && !_toursWithoutRounds.contains(key);
+  }
+
+  /// Whether standings were already seen for this tour, here or before.
+  bool get standingsKnown =>
+      coverage.contains('standings') ||
+      tour != null &&
+          _toursWithStandings.contains(_coverageKey(card.slug, edition, tour!));
+
+  /// Records whether the broadcast lists any round for this tour. Sections
+  /// that omit the rounds cannot tell the two apart by themselves.
+  void noteRounds({required bool any}) {
+    final tour = this.tour;
+    if (tour == null) return;
+    final key = _coverageKey(card.slug, edition, tour);
+    if (any) {
+      _toursWithoutRounds.remove(key);
+    } else {
+      _toursWithoutRounds.add(key);
+    }
   }
 
   bool get started => const {'live', 'past'}.contains(card.state);
 
-  /// Results of a broadcast with standings are those standings: /results
-  /// opens the Standings tab instead of a separate, often empty, page.
-  EventSection sectionFor(EventLocation location) =>
-      (location.section == EventSection.players ||
-                  location.section == EventSection.results) &&
-              hasStandings
-          ? EventSection.players
-          : sections.contains(location.section)
-          ? location.section!
-          : initialSection;
+  /// Keep old Results links working for standings-only broadcasts.
+  EventSection sectionFor(EventLocation location) {
+    final section = location.section;
+    if (section == EventSection.players &&
+        (location.isPlayerList ||
+            location.coverage == 'standings' ||
+            hasStandings)) {
+      return EventSection.players;
+    }
+    if (section == EventSection.results &&
+        hasStandings &&
+        !hasPublishedResults) {
+      return EventSection.players;
+    }
+    return sections.contains(section) ? section! : initialSection;
+  }
 
-  String activeTab(EventLocation location, EventSection section) {
+  String? activeTab(
+    EventLocation location,
+    EventSection section, {
+    bool? started,
+  }) {
+    // A direct link can show the pre-event notice before the Standings
+    // tab exists. Leave Players available to open the announced field.
+    if (location.coverage == 'standings' && !(started ?? this.started)) {
+      return null;
+    }
     if (section == EventSection.players && hasStandings) {
-      return location.coverage == 'roster' ? 'about' : 'standings';
+      if (location.isPlayerList && (started ?? this.started)) {
+        return 'about';
+      }
+      return 'standings';
     }
     final requested =
         section == EventSection.games
             ? location.coverage ?? 'games'
             : section.name;
-    if (showTab(requested, section)) return requested;
+    if (showTab(requested)) return requested;
     return location.coverage == 'players' ? 'standings' : 'about';
   }
 
-  bool showTab(String name, EventSection section) {
-    if (name != 'players' && name != 'results') return true;
-    if (hasStandings) return false;
-    // The API also advertises Results for every scheduled broadcast.
-    return name != 'results' ||
-        !sections.contains(EventSection.games) ||
-        card.state == 'past' ||
-        section == EventSection.results && entries.isNotEmpty;
+  bool showTab(String name) {
+    if (name == 'results') return hasPublishedResults;
+    return name != 'players' || !hasStandings;
+  }
+
+  List<Map<String, dynamic>> entriesFor(EventSection section) {
+    if (section == EventSection.results &&
+        hasPublishedResults &&
+        hasStandings) {
+      return entries.where((row) => row['group'] != 'standings').toList();
+    }
+    return entries;
   }
 
   final EventCardData card;
@@ -701,10 +1012,15 @@ class EventDetails {
   final EventSection initialSection;
   final List<Map<String, dynamic>> editions;
   final List<Map<String, dynamic>> tours;
+
+  /// How many sections the event has, or null while that is not known. An
+  /// early page can know the count before it may offer [tours] to choose.
+  final int? sectionCount;
   final List<Map<String, dynamic>> rounds;
   final List<Map<String, dynamic>> entries;
   final EventPlayers? players;
   final bool hasPlayerRoster;
+  final bool hasPublishedResults;
   final bool partnerNewsUnavailable;
   final String? edition;
   final String? tour;
@@ -717,17 +1033,29 @@ class EventDetails {
   final String? selectedEditionLabel;
   final String? ticketUrl;
   final Map<String, dynamic>? boardPrizes;
+
+  /// The section before this one had standings and this one's rounds are not
+  /// known yet, so its Standings tab stays instead of falling back to About.
+  final bool keepsStandings;
 }
 
-/// Tours seen with standings in this session, by [_standingsKey].
+/// Tours seen with standings in this session, by [_coverageKey].
 final _toursWithStandings = <String>{};
+final _panelTabsByTour = <String, List<String>>{};
 
-String _standingsKey(String slug, String? edition, String tour) =>
+/// Tours whose broadcast lists no round, by [_coverageKey].
+final _toursWithoutRounds = <String>{};
+
+String _coverageKey(String slug, String? edition, String tour) =>
     '$slug\u0000${edition ?? ''}\u0000$tour';
 
-/// Forgets every tour remembered by [EventDetails.hasStandings].
+/// Clears session navigation state between tests.
 @visibleForTesting
-void resetEventStandingsMemory() => _toursWithStandings.clear();
+void resetEventStandingsMemory() {
+  _toursWithStandings.clear();
+  _panelTabsByTour.clear();
+  _toursWithoutRounds.clear();
+}
 
 List<Map<String, dynamic>> _objects(Object? json) =>
     (json as List? ?? const []).cast<Map<String, dynamic>>();
@@ -894,6 +1222,23 @@ final eventDetailsProvider = FutureProvider.autoDispose
       }
     });
 
+/// This event's card in the default Events list, when that list (held at
+/// the edge, and shared with the Events tab) has it. Only an exact slug and
+/// edition match counts: a sibling section has its own event address.
+EventCardData? eventCardFromDirectory(WidgetRef ref, EventLocation location) {
+  final page =
+      ref.watch(eventDirectoryPageProvider(defaultEventDirectory)).valueOrNull;
+  if (page == null) return null;
+  for (final cards in page.groups.values) {
+    for (final card in cards) {
+      if (card.slug == location.slug && card.edition == location.edition) {
+        return card;
+      }
+    }
+  }
+  return null;
+}
+
 EventDetailsRequest detailsForEvent(EventLocation location) => (
   slug: location.slug,
   section: location.section,
@@ -901,6 +1246,19 @@ EventDetailsRequest detailsForEvent(EventLocation location) => (
   tour: location.tour,
   round: location.round,
   coverage: location.coverage == 'board-prizes' ? 'board-prizes' : null,
+);
+
+/// Whether any move has been recorded in a tour. False when that cannot be
+/// read, which leaves the live feed in charge.
+final eventTourPlayedProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, tour) async {
+    try {
+      final rounds = ref.read(roundRepositoryProvider);
+      return await rounds.getLatestRoundByLastMove(tour) != null;
+    } catch (_) {
+      return false;
+    }
+  },
 );
 
 // The live feed drops a tour between rounds. Remember positive evidence
@@ -920,25 +1278,35 @@ final eventTourStartedProvider = FutureProvider.autoDispose
       });
       // A direct visit in a break may never have seen a live update.
       if (!result.isCompleted) {
-        unawaited(() async {
-          try {
-            final round = await ref
-                .read(roundRepositoryProvider)
-                .getLatestRoundByLastMove(tour);
-            if (round != null) started();
-          } catch (_) {
-            // A failed history read leaves the live subscription in charge.
-          }
-        }());
+        ref.listen(eventTourPlayedProvider(tour), (_, next) {
+          if (next.valueOrNull == true) started();
+        }, fireImmediately: true);
       }
       return result.future;
     });
+
+/// An event that began two or more UTC days ago (a margin for every time
+/// zone) has played rounds. Its tab is Standings from the first frame instead
+/// of after a round lookup, so the label never changes from Players under the
+/// reader. A newer event still waits for that lookup
+/// ([eventTourStartedProvider]).
+bool eventBegunBefore(EventCardData card, DateTime now) {
+  final day = card.start?.split('T').first;
+  final start = day == null ? null : DateTime.tryParse('${day}T00:00:00Z');
+  if (start == null) return false;
+  final today = now.toUtc();
+  return start.isBefore(DateTime.utc(today.year, today.month, today.day - 1));
+}
 
 final eventStandingsReadyProvider = Provider.autoDispose
     .family<bool, EventDetails>((ref, event) {
       if (!event.hasStandings) return false;
       final tour = event.tour;
+      // The event's dates speak for its only section. With several, a later
+      // section may not have started, so it waits for its own evidence.
       return event.started ||
+          (event.sectionCount == 1 &&
+              eventBegunBefore(event.card, DateTime.now())) ||
           (tour != null &&
               ref.watch(eventTourStartedProvider(tour)).valueOrNull == true);
     });

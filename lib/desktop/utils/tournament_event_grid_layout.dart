@@ -9,12 +9,20 @@ enum TournamentEventGridNavigationIntent {
   end,
 }
 
-/// Side padding of the Current/Past grid, spacing between cards, and the
-/// narrowest a card may get before the grid drops a column (Home v3: cards
-/// fill `repeat(auto-fill, minmax(200px, 1fr))` with a 14px gap).
-const double kTournamentEventGridPadding = 20;
-const double kTournamentEventGridSpacing = 14;
-const double kTournamentEventCardMinWidth = 200;
+/// Side padding of Home (the open event's gutter, so nothing shifts between
+/// the two), spacing between cards, and the narrowest a card may get before
+/// the grid drops a column. The Events page lays its posters out the same way,
+/// so a card keeps its size and its whole name in both lists.
+const double kTournamentEventGridPadding = 24;
+const double kTournamentEventGridSpacing = 16;
+const double kTournamentEventCardMinWidth = 264;
+
+/// The gap in the phone-sized browser's event list.
+const double kCompactEventGridSpacing = 14;
+
+/// Past a regular page's width the cards grow too, as on the Events page.
+const double kTournamentEventRegularPage = 1320;
+const double kTournamentEventWideCardMinWidth = 320;
 
 /// Columns the Current/Past grid shows in a pane [width] wide. The keyboard
 /// navigation and the grid both read this, so arrows move by real rows.
@@ -29,25 +37,25 @@ int calculateCompactTournamentEventGridColumns(double width) {
 int calculateTournamentEventGridColumns(double width) {
   final inner = width - kTournamentEventGridPadding * 2;
   if (!inner.isFinite || inner <= kTournamentEventCardMinWidth) return 1;
+  final minCard =
+      inner > kTournamentEventRegularPage
+          ? kTournamentEventWideCardMinWidth
+          : kTournamentEventCardMinWidth;
   return ((inner + kTournamentEventGridSpacing) /
-          (kTournamentEventCardMinWidth + kTournamentEventGridSpacing))
+          (minCard + kTournamentEventGridSpacing))
       .floor()
       .clamp(1, 12);
 }
 
-/// Card height for [columns] cards across a pane [width] wide: the 16:10
-/// cover plus a fixed text block, so every card in a row lines up.
-double tournamentEventGridCardHeight({
+/// Width of each of [columns] cards across a pane [width] wide.
+double tournamentEventGridCardWidth({
   required double width,
   required int columns,
-  required double coverAspect,
-  required double bodyHeight,
-}) {
-  final inner = width - kTournamentEventGridPadding * 2;
-  final cardWidth =
-      (inner - kTournamentEventGridSpacing * (columns - 1)) / columns;
-  return cardWidth / coverAspect + bodyHeight;
-}
+}) =>
+    (width -
+        kTournamentEventGridPadding * 2 -
+        kTournamentEventGridSpacing * (columns - 1)) /
+    columns;
 
 int resolveTournamentEventGridSelectionIndex({
   required List<String> ids,

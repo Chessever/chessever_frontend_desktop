@@ -190,9 +190,11 @@ class GameDragChip extends StatelessWidget {
         offset: const Offset(14, 10),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: kWhiteColor.withValues(alpha: 0.10)),
+            border: Border.all(
+              color: context.chessColors.foreground.withValues(alpha: 0.10),
+            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.32),
@@ -214,8 +216,8 @@ class GameDragChip extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       height: 1.2,

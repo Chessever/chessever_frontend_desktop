@@ -113,7 +113,7 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (widget.icon case final icon?) ...[
-                  Icon(icon, color: kWhiteColor, size: 22),
+                  Icon(icon, color: context.chessColors.foreground, size: 22),
                   const SizedBox(width: 8),
                 ],
                 Flexible(
@@ -121,8 +121,8 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
                     widget.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                     ),
@@ -229,7 +229,7 @@ class _PhoneDiscoveryPageState extends ConsumerState<PhoneDiscoveryPage> {
       bar = _PhoneDiscoveryBar(title: _title(context, folded: true));
     }
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: PhoneEventSwipe(
         tabs: sections,
         child: CollapsingHeaderLayout(
@@ -314,9 +314,9 @@ class _PhoneDiscoveryBar extends StatelessWidget {
         );
     return DecoratedBox(
       key: const ValueKey('discovery-folded-bar'),
-      decoration: const BoxDecoration(
-        color: kBackgroundColor,
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.background,
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: content,
     );

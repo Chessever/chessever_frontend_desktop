@@ -361,6 +361,60 @@ void main() {
       expect(discardedSquare, Square.e1);
     });
 
+    testWidgets('pickup magnet takes the piece beside the press', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      Future<List<String>> drag(
+        Offset from,
+        Offset to, {
+        bool magnet = true,
+      }) async {
+        calls.clear();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: ChessboardEditor(
+                key: UniqueKey(),
+                size: boardSize,
+                orientation: Side.white,
+                pieces: const {
+                  Square.a4: Piece.whiteRook,
+                  Square.e2: Piece.whitePawn,
+                },
+                settings: ChessboardSettings(enablePickupMagnet: magnet),
+                onDroppedPiece: (from, to, _) =>
+                    calls.add('${from?.name}-${to.name}'),
+                onDiscardedPiece: (square) => calls.add('-${square.name}'),
+              ),
+            ),
+          ),
+        );
+        // Both in squares from the top left corner of the board.
+        await tester.dragFrom(
+          tester.getTopLeft(find.byType(ChessboardEditor)) + from * squareSize,
+          (to - from) * squareSize,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        return calls;
+      }
+
+      const aboveE2 = Offset(4.5, 5.8);
+      const e5 = Offset(4.5, 3.5);
+      expect(await drag(aboveE2, e5), ['e2-e5']);
+      expect(await drag(aboveE2, e5, magnet: false), isEmpty);
+      // Too far away, or let go where it was pressed.
+      expect(await drag(const Offset(4.5, 5.4), e5), isEmpty);
+      expect(await drag(aboveE2, const Offset(4.6, 5.3)), isEmpty);
+      // A drop next to another piece still lands on its own square.
+      expect(await drag(aboveE2, const Offset(1.1, 4.5)), ['e2-b4']);
+      // Just outside the board means the edge square, further out removes.
+      const a4 = Offset(0.5, 4.5);
+      expect(await drag(a4, const Offset(-0.1, 2.5)), ['a4-a6']);
+      expect(await drag(a4, const Offset(-0.2, 2.5)), ['-a4']);
+    });
+
     testWidgets('piece draggable uses pointer drag anchor strategy', (
       tester,
     ) async {

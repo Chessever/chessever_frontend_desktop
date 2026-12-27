@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -5,14 +6,17 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/panes/settings/settings_account_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_board_sections.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/keyboard_shortcuts_section.dart';
+import 'package:chessever/desktop/widgets/settings/settings_primitives.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/providers/app_version_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -24,6 +28,8 @@ export 'package:chessever/desktop/panes/settings/settings_system_sections.dart'
 
 /// The sections of the Settings page, in page order.
 enum SettingsSectionId {
+  referral('Referral', Icons.person_add_alt_1_outlined),
+  appearance('Appearance', Icons.brightness_6_outlined),
   board('Board', Icons.grid_view_rounded),
   sound('Sound', Icons.volume_up_outlined),
   notation('Notation', Icons.format_list_numbered_rounded),
@@ -72,13 +78,22 @@ class SettingsPane extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sections = useMemoized(visibleSections);
+    final everySection = useMemoized(visibleSections);
+    // Only accounts that have rewards see the section: anyone else would get
+    // an entry with nothing behind it.
+    final rewards = useRewardsAvailable(ref);
+    final sections = [
+      for (final id in everySection)
+        if (rewards || id != SettingsSectionId.referral) id,
+    ];
     final keys = useMemoized(
-      () => {for (final id in sections) id: GlobalKey(debugLabel: id.name)},
+      () => {for (final id in everySection) id: GlobalKey(debugLabel: id.name)},
     );
     final viewportKey = useMemoized(GlobalKey.new);
     final controller = useDesktopScrollController(debugLabel: 'settings');
-    final current = useState(initialSection ?? sections.first);
+    final current = useState(
+      sections.contains(initialSection) ? initialSection! : sections.first,
+    );
     final scrolled = useState(false);
     final jumping = useRef(false);
     // Each jump gets a number; only the latest one ends the jump, so a
@@ -86,9 +101,23 @@ class SettingsPane extends HookConsumerWidget {
     final jumpGeneration = useRef(0);
     // Height of the band the floating jump control covers on narrow panes.
     final topBand = useRef(0.0);
+    // The page opens with the sections that fill the window and adds one more
+    // each frame, because building all of them at once made one long frame.
+    final built = useState(
+      initialSection == null || initialSection == sections.first
+          ? 2
+          : sections.length,
+    );
+    useEffect(() {
+      if (built.value >= sections.length) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) built.value++;
+      });
+      return null;
+    }, [built.value, sections.length]);
     final sectionNodes = useMemoized(
       () => {
-        for (final id in sections)
+        for (final id in everySection)
           id: FocusNode(debugLabel: 'settings-${id.name}', skipTraversal: true),
       },
     );
@@ -128,6 +157,11 @@ class SettingsPane extends HookConsumerWidget {
     }
 
     Future<void> jumpTo(SettingsSectionId id, {bool animate = true}) async {
+      if (built.value < sections.length) {
+        built.value = sections.length;
+        await WidgetsBinding.instance.endOfFrame;
+        if (!context.mounted) return;
+      }
       if (!controller.hasClients) return;
       final top = topOf(id);
       if (top == null) return;
@@ -165,7 +199,33 @@ class SettingsPane extends HookConsumerWidget {
     useEffect(() {
       controller.addListener(spy);
       return () => controller.removeListener(spy);
-    }, [controller]);
+    }, [controller, rewards]);
+
+    // The section arrives above the others once the server has answered. At
+    // the top it simply opens the page; further down, what the reader is
+    // looking at stays where it is.
+    final hadRewards = useRef(rewards);
+    useEffect(() {
+      if (hadRewards.value == rewards) return null;
+      hadRewards.value = rewards;
+      if (!rewards) {
+        if (current.value == SettingsSectionId.referral) {
+          current.value = sections.first;
+        }
+        return null;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !controller.hasClients) return;
+        final added =
+            keys[SettingsSectionId.referral]?.currentContext?.size?.height;
+        if (controller.offset > 0 && added != null) {
+          controller.jumpTo(controller.offset + added);
+        } else {
+          spy();
+        }
+      });
+      return null;
+    }, [rewards]);
 
     useEffect(() {
       final target = initialSection;
@@ -189,6 +249,8 @@ class SettingsPane extends HookConsumerWidget {
     }, const []);
 
     Widget sectionBody(SettingsSectionId id) => switch (id) {
+      SettingsSectionId.referral => const RewardSummary(),
+      SettingsSectionId.appearance => const _AppearanceSection(),
       SettingsSectionId.board => const SettingsBoardSection(),
       SettingsSectionId.sound => const SettingsSoundSection(),
       SettingsSectionId.notation => const SettingsNotationSection(),
@@ -212,13 +274,14 @@ class SettingsPane extends HookConsumerWidget {
     ];
 
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           final wide = width >= kSettingsIndexBreakpoint;
           final compact = width < kSettingsCompactBreakpoint;
-          final gutter = compact ? 16.0 : 32.0;
+          // The page grid's edge; a form keeps a short measure from there.
+          final gutter = compact ? 16.0 : PageGrid.gutter;
           final docked = phone && !wide;
           topBand.value = wide || docked ? 0 : 48;
 
@@ -231,14 +294,14 @@ class SettingsPane extends HookConsumerWidget {
                   child: Text(
                     'Settings',
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: compact ? 22 : 24,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
                     ),
                   ),
                 ),
-              for (final id in shown)
+              for (final id in shown.take(built.value))
                 Padding(
                   key: keys[id],
                   padding: const EdgeInsets.only(bottom: 44),
@@ -253,23 +316,15 @@ class SettingsPane extends HookConsumerWidget {
             ],
           );
 
-          // The index and the page are centered together, so a very wide
-          // pane does not push the index into a corner far from the content.
-          final pairWidth =
-              wide ? _kIndexWidth + 40 + _kContentMaxWidth : _kContentMaxWidth;
-          final side = ((width - pairWidth - gutter * 2) / 2).clamp(
-            0.0,
-            double.infinity,
-          );
           final scroll = DesktopScrollHost(
             child: SingleChildScrollView(
               key: viewportKey,
               controller: controller,
               physics: const DesktopScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
-                wide ? 40 : gutter + side,
-                wide ? 28 : (compact ? 20 : 28),
-                gutter + side,
+                wide ? 40 : gutter,
+                wide ? 0 : (compact ? 20 : 28),
+                gutter,
                 32,
               ),
               child: Align(
@@ -285,19 +340,27 @@ class SettingsPane extends HookConsumerWidget {
           );
 
           if (wide) {
-            return Row(
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(width: gutter + side),
-                SizedBox(
-                  width: _kIndexWidth,
-                  child: _SettingsIndex(
-                    sections: shown,
-                    current: current.value,
-                    onSelect: (id) => unawaited(jumpTo(id)),
+                PageHeader(inset: gutter, title: 'Settings'),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(width: gutter),
+                      SizedBox(
+                        width: _kIndexWidth,
+                        child: _SettingsIndex(
+                          sections: shown,
+                          current: current.value,
+                          onSelect: (id) => unawaited(jumpTo(id)),
+                        ),
+                      ),
+                      Expanded(child: scroll),
+                    ],
                   ),
                 ),
-                Expanded(child: scroll),
               ],
             );
           }
@@ -308,8 +371,10 @@ class SettingsPane extends HookConsumerWidget {
                 Container(
                   height: 50,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    border: Border(bottom: BorderSide(color: kDividerColor)),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: context.chessColors.divider),
+                    ),
                   ),
                   child: _JumpPill(
                     visible: true,
@@ -328,7 +393,7 @@ class SettingsPane extends HookConsumerWidget {
               Positioned(
                 top: 10,
                 left: compact ? 0 : null,
-                right: compact ? 0 : gutter + side,
+                right: compact ? 0 : gutter,
                 child: Align(
                   alignment: compact ? Alignment.topCenter : Alignment.topRight,
                   child: _JumpPill(
@@ -366,28 +431,10 @@ class _SettingsIndex extends ConsumerWidget {
     final version = ref.watch(appVersionProvider).valueOrNull;
     return FocusTraversalGroup(
       child: Padding(
-        padding: const EdgeInsets.only(top: 28, bottom: 20),
+        padding: const EdgeInsets.only(bottom: 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.only(left: 10, bottom: 14),
-              child: SizedBox(
-                height: 32,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Settings',
-                    style: TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ),
-              ),
-            ),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
@@ -408,8 +455,8 @@ class _SettingsIndex extends ConsumerWidget {
                 padding: const EdgeInsets.only(left: 10, top: 12),
                 child: Text(
                   'ChessEver $version',
-                  style: const TextStyle(
-                    color: kTertiaryTextColor,
+                  style: TextStyle(
+                    color: context.chessColors.tertiary,
                     fontSize: 11.5,
                   ),
                 ),
@@ -444,11 +491,14 @@ class _IndexItemState extends State<_IndexItem> {
     final selected = widget.selected;
     final fill =
         selected
-            ? kBlack3Color
+            ? context.chessColors.hover
             : (_hovered
-                ? kBlack3Color.withValues(alpha: 0.6)
+                ? context.chessColors.hover.withValues(alpha: 0.6)
                 : Colors.transparent);
-    final fg = selected || _hovered ? kWhiteColor : kWhiteColor70;
+    final fg =
+        selected || _hovered
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
     return Semantics(
       selected: selected,
       child: DesktopKeyboardAction(
@@ -477,7 +527,10 @@ class _IndexItemState extends State<_IndexItem> {
                     Icon(
                       widget.id.icon,
                       size: 16,
-                      color: selected ? kWhiteColor : kSecondaryTextColor,
+                      color:
+                          selected
+                              ? context.chessColors.foreground
+                              : context.chessColors.hint,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -537,7 +590,7 @@ class _JumpPill extends StatelessWidget {
               opacity: visible ? 1 : 0,
               duration: const Duration(milliseconds: 160),
               child: FTheme(
-                data: FThemes.zinc.dark,
+                data: context.chessColors.forui,
                 child: FPopover(
                   semanticsLabel: 'Settings sections',
                   // Focus moves into the menu when it opens, so Escape (the
@@ -550,9 +603,11 @@ class _JumpPill extends StatelessWidget {
                         width: 220,
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: kBlack2Color,
+                          color: context.chessColors.panel,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: kDividerColor),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
                         ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -585,9 +640,13 @@ class _JumpPill extends StatelessWidget {
                                 horizontal: 12,
                               ),
                               decoration: BoxDecoration(
-                                color: kBlack3Color.withValues(alpha: 0.96),
+                                color: context.chessColors.hover.withValues(
+                                  alpha: 0.96,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: kDividerColor),
+                                border: Border.all(
+                                  color: context.chessColors.divider,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.35),
@@ -602,22 +661,22 @@ class _JumpPill extends StatelessWidget {
                                   Icon(
                                     current.icon,
                                     size: 15,
-                                    color: kWhiteColor,
+                                    color: context.chessColors.foreground,
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
                                     current.label,
-                                    style: const TextStyle(
-                                      color: kWhiteColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.foreground,
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   const SizedBox(width: 6),
-                                  const Icon(
+                                  Icon(
                                     Icons.unfold_more_rounded,
                                     size: 15,
-                                    color: kSecondaryTextColor,
+                                    color: context.chessColors.hint,
                                   ),
                                 ],
                               ),
@@ -631,6 +690,61 @@ class _JumpPill extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AppearanceSection extends ConsumerWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsSectionHeader(
+          icon: Icons.brightness_6_outlined,
+          title: 'Appearance',
+        ),
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              label: 'Theme',
+              description:
+                  'Choose how ChessEver looks without changing your chessboard.',
+              trailing: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Keep all three options together on phones. Allow wrapping
+                  // when larger system text needs its natural width.
+                  final compact = constraints.maxWidth < 360;
+                  return SettingsSegmented(
+                    expand:
+                        compact &&
+                        constraints.maxWidth >= 248 &&
+                        MediaQuery.textScalerOf(context).scale(13) <= 13,
+                    choices: [
+                      for (final option in ThemeMode.values)
+                        if (compact && option == ThemeMode.system)
+                          const SettingsChoice('System')
+                        else
+                          SettingsChoice(
+                            option.label,
+                            icon: compact ? null : option.icon,
+                          ),
+                    ],
+                    selectedIndex: mode.index,
+                    onSelect:
+                        (index) => ref
+                            .read(themeModeProvider.notifier)
+                            .select(ThemeMode.values[index]),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

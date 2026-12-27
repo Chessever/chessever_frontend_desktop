@@ -200,7 +200,7 @@ class PhoneGameBackFrame extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -701,14 +701,17 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
           !preview
               ? widget.analysis
               : ColoredBox(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
                     _opening ? 'Opening game…' : peek.subtitle ?? '',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, color: kWhiteColor70),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: context.chessColors.secondary,
+                    ),
                   ),
                 ),
               );
@@ -716,7 +719,7 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
           !preview ? withGames(child) : IgnorePointer(child: child);
       if (wide) {
         return ColoredBox(
-          color: kBackgroundColor,
+          color: context.chessColors.background,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = math.min(
@@ -727,9 +730,9 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(width: math.max(0, width), child: position),
-                  const SizedBox(
+                  SizedBox(
                     width: 1,
-                    child: ColoredBox(color: kDividerColor),
+                    child: ColoredBox(color: context.chessColors.divider),
                   ),
                   Expanded(
                     child: Column(
@@ -770,7 +773,7 @@ class _PhoneGameLayoutState extends State<PhoneGameLayout>
         );
       }
       return ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -942,7 +945,7 @@ class _PhoneGamePeekPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: LayoutBuilder(
       builder: (context, constraints) {
         final side = math.max(
@@ -957,15 +960,15 @@ class _PhoneGamePeekPlaceholder extends StatelessWidget {
                 width: side,
                 height: side,
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
                 direction > 0 ? 'Next game' : 'Previous game',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1064,9 +1067,11 @@ class _PhoneGamesPanel extends StatelessWidget {
                   curve: Curves.easeOutCubic,
                   child: DecoratedBox(
                     key: const ValueKey('phone-game-games'),
-                    decoration: const BoxDecoration(
-                      color: kBlack2Color,
-                      border: Border(bottom: BorderSide(color: kDividerColor)),
+                    decoration: BoxDecoration(
+                      color: context.chessColors.panel,
+                      border: Border(
+                        bottom: BorderSide(color: context.chessColors.divider),
+                      ),
                       borderRadius: BorderRadius.vertical(
                         bottom: Radius.circular(12),
                       ),
@@ -1114,9 +1119,9 @@ class PhoneGameAppBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: kBackgroundColor,
-      border: Border(bottom: BorderSide(color: kDividerColor)),
+    decoration: BoxDecoration(
+      color: context.chessColors.background,
+      border: Border(bottom: BorderSide(color: context.chessColors.divider)),
     ),
     child: SizedBox(
       height: kPhoneGameBarHeight,
@@ -1188,8 +1193,8 @@ class _PhoneGameTitleChip extends StatelessWidget {
       title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 15,
         fontWeight: FontWeight.w600,
       ),
@@ -1215,16 +1220,16 @@ class _PhoneGameTitleChip extends StatelessWidget {
               decoration: BoxDecoration(
                 color:
                     open
-                        ? kPrimaryColor.withValues(alpha: .10)
+                        ? context.chessColors.accent.withValues(alpha: .10)
                         : active
-                        ? kBlack3Color
-                        : kBlack2Color,
+                        ? context.chessColors.hover
+                        : context.chessColors.panel,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color:
                       open
-                          ? kPrimaryColor.withValues(alpha: .35)
-                          : kDividerColor,
+                          ? context.chessColors.accent.withValues(alpha: .35)
+                          : context.chessColors.divider,
                 ),
               ),
               child: Row(
@@ -1241,7 +1246,10 @@ class _PhoneGameTitleChip extends StatelessWidget {
                     child: Icon(
                       FIcons.chevronDown,
                       size: 20,
-                      color: open ? kPrimaryColor : kWhiteColor70,
+                      color:
+                          open
+                              ? context.chessColors.accent
+                              : context.chessColors.secondary,
                     ),
                   ),
                 ],
@@ -1275,9 +1283,9 @@ class PhoneGameBottomBar extends StatelessWidget {
     final explorer = chrome.explorer;
     Widget slot(Widget child) => Expanded(child: Center(child: child));
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: kBackgroundColor,
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        color: context.chessColors.background,
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: SizedBox(
         height: kPhoneGameBarHeight + 4,
@@ -1402,12 +1410,12 @@ class PhoneGameIconButton extends StatelessWidget {
         builder: (active) {
           final ink =
               !enabled
-                  ? kWhiteColor.withValues(alpha: .28)
+                  ? context.chessColors.foreground.withValues(alpha: .28)
                   : selected
-                  ? kPrimaryColor
+                  ? context.chessColors.accent
                   : active
-                  ? kWhiteColor
-                  : kWhiteColor70;
+                  ? context.chessColors.foreground
+                  : context.chessColors.secondary;
           return SizedBox(
             width: 48,
             height: 44,
@@ -1416,9 +1424,11 @@ class PhoneGameIconButton extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 color:
                     selected
-                        ? kPrimaryColor.withValues(alpha: active ? .16 : .10)
+                        ? context.chessColors.accent.withValues(
+                          alpha: active ? .16 : .10,
+                        )
                         : active && enabled
-                        ? kBlack3Color
+                        ? context.chessColors.hover
                         : const Color(0x00000000),
               ),
               child: Stack(
@@ -1434,7 +1444,7 @@ class PhoneGameIconButton extends StatelessWidget {
                   else
                     Icon(icon, size: iconSize, color: ink),
                   if (badge)
-                    const Positioned(
+                    Positioned(
                       top: 9,
                       right: 11,
                       child: SizedBox.square(
@@ -1442,7 +1452,7 @@ class PhoneGameIconButton extends StatelessWidget {
                         dimension: 7,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: kRedColor,
+                            color: context.chessColors.error,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -1453,8 +1463,8 @@ class PhoneGameIconButton extends StatelessWidget {
                       top: 7,
                       right: 8,
                       child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          color: kBackgroundColor,
+                        decoration: BoxDecoration(
+                          color: context.chessColors.background,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(FIcons.plus, size: 11, color: ink),
@@ -1484,7 +1494,7 @@ class _PhoneTappable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: FTappable(
       onPress: onPress,
       onLongPress: onLongPress,

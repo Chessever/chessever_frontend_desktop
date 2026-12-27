@@ -57,9 +57,9 @@ class DesktopExplorerFilters extends ConsumerWidget {
             ? null
             : buildTreeOpponentFilter(filters, scopedPlayer!);
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: ColoredBox(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -216,10 +216,10 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 7, 10, 7),
       child: Row(
         children: [
-          const Text(
+          Text(
             'Filters',
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 13,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
@@ -230,13 +230,13 @@ class _Header extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.16),
+                color: context.chessColors.accent.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(4),
               ),
-              child: const Text(
+              child: Text(
                 'Active',
                 style: TextStyle(
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.6,
@@ -268,8 +268,8 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label.toUpperCase(),
-      style: const TextStyle(
-        color: kLightGreyColor,
+      style: TextStyle(
+        color: context.chessColors.muted,
         fontSize: 10,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.7,
@@ -304,14 +304,16 @@ class _ChipState extends State<_Chip> {
     final selected = widget.selected;
     final border =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.55)
+            ? context.chessColors.accent.withValues(alpha: 0.55)
             : (_hovered
-                ? kWhiteColor.withValues(alpha: 0.30)
-                : kWhiteColor.withValues(alpha: 0.12));
+                ? context.chessColors.foreground.withValues(alpha: 0.30)
+                : context.chessColors.foreground.withValues(alpha: 0.12));
     final bg =
         selected
-            ? kPrimaryColor.withValues(alpha: 0.12)
-            : (_hovered ? kBlack3Color : kBlack3Color.withValues(alpha: 0.55));
+            ? context.chessColors.accent.withValues(alpha: 0.12)
+            : (_hovered
+                ? context.chessColors.hover
+                : context.chessColors.hover.withValues(alpha: 0.55));
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
@@ -342,7 +344,10 @@ class _ChipState extends State<_Chip> {
                   duration: const Duration(milliseconds: 140),
                   curve: Curves.easeOutCubic,
                   tween: ColorTween(
-                    end: selected ? kWhiteColor : kWhiteColor70,
+                    end:
+                        selected
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                   ),
                   builder:
                       (context, color, _) => Text(
@@ -560,12 +565,12 @@ class _RatingRange extends HookWidget {
                   range.value = const RangeValues(_absMin, _absMax);
                   onChanged(null, null);
                 },
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.only(bottom: 6),
                   child: Text(
                     'Reset',
                     style: TextStyle(
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.5,
@@ -639,12 +644,12 @@ class _YearRange extends HookWidget {
                   range.value = RangeValues(_absMin, absMax);
                   onChanged(null, null);
                 },
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.only(bottom: 6),
                   child: Text(
                     'Reset',
                     style: TextStyle(
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.5,
@@ -723,12 +728,14 @@ class _PlayerFilterField extends HookConsumerWidget {
           hintText: hintText,
           trailing:
               isDebouncing
-                  ? const SizedBox(
+                  ? SizedBox(
                     width: 12,
                     height: 12,
                     child: DesktopSpinner(
                       strokeWidth: 1.5,
-                      valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                      valueColor: AlwaysStoppedAnimation(
+                        context.chessColors.accent,
+                      ),
                     ),
                   )
                   : null,
@@ -757,9 +764,9 @@ class _PlayerFilterField extends HookConsumerWidget {
             child: Container(
               constraints: const BoxConstraints(maxHeight: 220),
               decoration: BoxDecoration(
-                color: kBlack3Color,
+                color: context.chessColors.hover,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child:
                   isDebouncing
@@ -787,8 +794,8 @@ class _PlayerFilterField extends HookConsumerWidget {
                               physics: const DesktopScrollPhysics(),
                               itemCount: available.length,
                               separatorBuilder:
-                                  (_, __) => const Divider(
-                                    color: kDividerColor,
+                                  (_, __) => Divider(
+                                    color: context.chessColors.divider,
                                     height: 1,
                                   ),
                               itemBuilder: (context, i) {
@@ -814,9 +821,9 @@ class _PlayerFilterField extends HookConsumerWidget {
                               loading: true,
                             ),
                         error:
-                            (_, __) => const _PlayerSearchStatus(
+                            (_, __) => _PlayerSearchStatus(
                               message: 'Search failed',
-                              color: kRedColor,
+                              color: context.chessColors.error,
                             ),
                       ),
             ),
@@ -830,12 +837,12 @@ class _PlayerSearchStatus extends StatelessWidget {
   const _PlayerSearchStatus({
     required this.message,
     this.loading = false,
-    this.color = kLightGreyColor,
+    this.color,
   });
 
   final String message;
   final bool loading;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -845,18 +852,24 @@ class _PlayerSearchStatus extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (loading) ...[
-            const SizedBox(
+            SizedBox(
               width: 14,
               height: 14,
               child: DesktopSpinner(
                 strokeWidth: 1.6,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             ),
             const SizedBox(width: 10),
           ],
           Flexible(
-            child: Text(message, style: TextStyle(color: color, fontSize: 11)),
+            child: Text(
+              message,
+              style: TextStyle(
+                color: color ?? context.chessColors.muted,
+                fontSize: 11,
+              ),
+            ),
           ),
         ],
       ),
@@ -875,8 +888,10 @@ class _SelectedPlayerPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.1),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.45)),
+        color: context.chessColors.accent.withValues(alpha: 0.1),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.45),
+        ),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -893,8 +908,8 @@ class _SelectedPlayerPill extends StatelessWidget {
               player.titleAndName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -905,12 +920,12 @@ class _SelectedPlayerPill extends StatelessWidget {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onRemove,
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.all(4),
                   child: Icon(
                     Icons.close_rounded,
                     size: 14,
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                   ),
                 ),
               ),
@@ -946,7 +961,7 @@ class _PlayerSearchHitState extends State<_PlayerSearchHit> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            color: _hovered ? kBlack2Color : Colors.transparent,
+            color: _hovered ? context.chessColors.panel : Colors.transparent,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
@@ -962,8 +977,8 @@ class _PlayerSearchHitState extends State<_PlayerSearchHit> {
                     widget.player.titleAndName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
@@ -972,8 +987,8 @@ class _PlayerSearchHitState extends State<_PlayerSearchHit> {
                 if (widget.player.highestRating != null)
                   Text(
                     '${widget.player.highestRating}',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.muted,
                       fontSize: 11,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),

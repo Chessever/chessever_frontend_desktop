@@ -2,7 +2,7 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "chessever-app-apex",
-  "main": "web_worker/index.js",
+  "main": "web_worker/apex.js",
   "compatibility_date": "2026-08-20",
   "assets": {
     "directory": "./build/web",
@@ -12,9 +12,14 @@
     "run_worker_first": true
   },
   "vars": { "WEB_APEX_CUTOVER": "1" },
+  "durable_objects": {
+    "bindings": [{ "name": "RANKINGS_MATCHES", "class_name": "RankingsMatch" }]
+  },
+  "migrations": [{ "tag": "rankings-match-v1", "new_sqlite_classes": ["RankingsMatch"] }],
   "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web" }],
   "routes": [{ "pattern": "chessever.com/*", "zone_name": "chessever.com" }],
   "ratelimits": [
+    {"name": "MATCH_LIMITER", "namespace_id": "1364546364", "simple": {"limit": 120, "period": 60}},
     {"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}},
     {"name": "RANKING_SEARCH_LIMITER", "namespace_id": "1364546362", "simple": {"limit": 60, "period": 60}}
   ],

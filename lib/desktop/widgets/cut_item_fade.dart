@@ -17,16 +17,12 @@ import 'package:chessever/theme/app_theme.dart';
 /// The engine pane's Stockfish lines and its Toby Predicts rows both use
 /// it, so the two lists end the same way.
 class CutItemFade extends StatefulWidget {
-  const CutItemFade({
-    super.key,
-    required this.child,
-    this.color = kBlack2Color,
-  });
+  const CutItemFade({super.key, required this.child, this.color});
 
   final Widget child;
 
   /// The pane the cut row dissolves into.
-  final Color color;
+  final Color? color;
 
   /// Below this share of its height on screen, a cut row is covered whole.
   static const double minVisibleShare = 0.75;
@@ -64,7 +60,7 @@ class _CutItemFadeState extends State<CutItemFade> {
           onNotification: _onMetrics,
           child: _CutItemFade(
             groups: _groups,
-            color: widget.color,
+            color: widget.color ?? context.chessColors.panel,
             child: widget.child,
           ),
         ),

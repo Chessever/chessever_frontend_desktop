@@ -58,14 +58,14 @@ class DesktopToolbarCountPill extends StatelessWidget {
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(desktopToolbarControlRadius),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 11,
           fontFeatures: [FontFeature.tabularFigures()],
         ),

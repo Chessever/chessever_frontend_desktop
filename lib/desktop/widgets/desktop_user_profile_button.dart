@@ -56,18 +56,18 @@ class DesktopUserProfileButton extends HookConsumerWidget {
                 name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
               ),
             ),
             const SizedBox(width: 7),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 16,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
           ],
         ],
@@ -87,6 +87,7 @@ class DesktopUserProfileButton extends HookConsumerWidget {
         builder:
             (context, hover, child) => FButton.raw(
               style: _profileButtonStyle(
+                context,
                 showLabel: showLabel,
                 hover: hover.clamp(0.0, 1.0),
               ),
@@ -98,7 +99,7 @@ class DesktopUserProfileButton extends HookConsumerWidget {
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(message: tooltip, child: button),
     );
   }
@@ -158,9 +159,14 @@ class DesktopUserAvatar extends HookConsumerWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: effectiveAvatarUrl == null ? kPrimaryColor : kBlack3Color,
+        color:
+            effectiveAvatarUrl == null
+                ? context.chessColors.accent
+                : context.chessColors.hover,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.14)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.14),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child:
@@ -224,7 +230,7 @@ class _Initials extends StatelessWidget {
       child: Text(
         initials.isEmpty ? 'CE' : initials,
         style: TextStyle(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           fontSize: math.max(11, size * 0.34),
           fontWeight: FontWeight.w900,
           height: 1,
@@ -271,32 +277,39 @@ class _PremiumAvatarRingPainter extends CustomPainter {
       oldDelegate.radius != radius || oldDelegate.strokeWidth != strokeWidth;
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _profileButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _profileButtonStyle(
+  BuildContext context, {
   required bool showLabel,
   required double hover,
 }) {
   final radius = BorderRadius.circular(showLabel ? 999 : 8);
   final hovered = BoxDecoration(
-    color: kBlack3Color,
+    color: context.chessColors.hover,
     borderRadius: radius,
-    border: Border.all(color: kPrimaryColor.withValues(alpha: 0.45)),
+    border: Border.all(
+      color: context.chessColors.accent.withValues(alpha: 0.45),
+    ),
     boxShadow: [
       BoxShadow(
-        color: kPrimaryColor.withValues(alpha: 0.12),
+        color: context.chessColors.accent.withValues(alpha: 0.12),
         blurRadius: 18,
         offset: const Offset(0, 8),
       ),
     ],
   );
   final focused = BoxDecoration(
-    color: kBlack2Color,
+    color: context.chessColors.panel,
     borderRadius: radius,
-    border: Border.all(color: kPrimaryColor.withValues(alpha: 0.70)),
+    border: Border.all(
+      color: context.chessColors.accent.withValues(alpha: 0.70),
+    ),
   );
   final rest = BoxDecoration(
-    color: showLabel ? kBlack2Color : Colors.transparent,
+    color: showLabel ? context.chessColors.panel : Colors.transparent,
     borderRadius: radius,
-    border: Border.all(color: showLabel ? kDividerColor : Colors.transparent),
+    border: Border.all(
+      color: showLabel ? context.chessColors.divider : Colors.transparent,
+    ),
   );
   return FButtonStyle.ghost(
     (style) => style.copyWith(

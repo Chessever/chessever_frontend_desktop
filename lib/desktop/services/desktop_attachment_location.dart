@@ -1,6 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/web/web_mount.dart';
 
 final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
@@ -85,7 +89,8 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       root == 'account' &&
       uri.host != 'app.chessever.com' &&
       !schemeLink) {
-    return null;
+    // The store edition manages the membership in its own Settings.
+    return !kIsWeb && isMacAppStore ? local('settings') : null;
   }
   // News and Reports are workspace tabs; the path keeps the article or the
   // report type for the navigator to select.
@@ -95,7 +100,10 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   // The website's content pages (About, FAQ, legal, marketing) open in a
   // site-page tab.
   if (!prefixed && SitePage.ofPath('/$page') != null) {
-    return SitePage.usesWebsite(uri) ? handoff(path) : local(page);
+    final storePage = !kIsWeb && isMacAppStore && isWebsitePurchasePage(uri);
+    return SitePage.usesWebsite(uri) && !storePage
+        ? handoff(path)
+        : local(page);
   }
   if (root == 'reports') return local(['app', ...path].join('/'));
   if (root == 'repertoire') return local(['app', ...path].join('/'));
@@ -121,7 +129,11 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     return local('home', query);
   }
   if (root == 'event' && !prefixed) return local(page);
-  if (root == 'events' && sub == 'chesscom') return handoff(path);
+  if (root == 'events' && sub == 'chesscom') {
+    return parseChesscomArchivePath('/$page') == null
+        ? handoff(path)
+        : local(page);
+  }
   if (root == 'events' &&
       !prefixed &&
       !(schemeLink && const {'current', 'past', 'upcoming'}.contains(sub))) {
@@ -140,7 +152,16 @@ DesktopAttachment? _attachmentLocation(Uri original) {
       if (sub == 'upcoming') 'status': 'upcoming',
     });
   }
+  if (page == 'referrals/year-end') return local(page);
   if (page == 'board') return local('analysis');
+  if (prefixed && (page == 'points' || page == 'referrals')) {
+    return local('app/$page');
+  }
+  if (root == 'r' &&
+      path.length == 2 &&
+      RegExp(r'^[a-f0-9]{32}$').hasMatch(path.last)) {
+    return local(page);
+  }
   if (page == 'profile') return local('app/profile');
   if (page == 'prep' || page == 'my-prep') {
     return query.isEmpty || query['tab'] == 'profiles'
@@ -208,6 +229,9 @@ DesktopAttachment? _attachmentLocation(Uri original) {
   }
   if (root == 'inbox' && path.length <= 2) return local('app/$page');
 
+  if (parsePrepareLocation(uri.replace(pathSegments: path)) != null) {
+    return local(page);
+  }
   if (root == 'my-prep' && path.length == 2 && !query.containsKey('account')) {
     return local(page);
   }

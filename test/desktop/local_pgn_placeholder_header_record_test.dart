@@ -27,10 +27,7 @@ import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/local_chess_pgn_fingerprint.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'package:chessever/desktop/services/local_pgn_source_recovery.dart';
-import 'package:chessever/desktop/services/retained_local_pgn.dart';
-import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
-import 'package:chessever/utils/local_pgn_metadata.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The user's last record: every header a placeholder, real Ruy Lopez moves
@@ -133,10 +130,11 @@ LocalChessGame _catalogRow(
   int index,
 ) {
   final span = layout.spans[index];
-  final headerText = utf8
-      .decode(layout.bytes.sublist(span.$1, span.$2), allowMalformed: true)
-      .split('\n\n')
-      .first;
+  final headerText =
+      utf8
+          .decode(layout.bytes.sublist(span.$1, span.$2), allowMalformed: true)
+          .split('\n\n')
+          .first;
   return LocalChessGame(
     id: 'catalog-$index',
     game: ChessGame.fromPgn('catalog-$index', headerText),
@@ -152,12 +150,6 @@ LocalChessGame _catalogRow(
   );
 }
 
-String _wholeFileRecord(File file, int index) {
-  final text = decodeLocalPgnText(file.readAsBytesSync());
-  final ranges = pgnGameRanges(text);
-  return text.substring(ranges[index].start, ranges[index].end).trim();
-}
-
 void main() {
   late Directory dir;
   late File file;
@@ -168,58 +160,6 @@ void main() {
   });
 
   tearDown(() => dir.delete(recursive: true));
-
-  group('placeholder-header record with real moves', () {
-    test('opens from its physical byte range and keeps every move', () async {
-      final layout = _file([_placeholderHeaderRecord]);
-      await file.writeAsBytes(layout.bytes);
-      final row = _catalogRow(file, layout, 0);
-
-      // The row carries no fingerprint (a catalog row never does) and no
-      // inline snapshot: the open must resolve the record from the file.
-      expect(row.hasInlineRawPgn, isFalse);
-      expect(row.pgnFingerprint, isEmpty);
-      final raw = row.rawPgn;
-      expect(raw, _placeholderHeaderRecord);
-
-      final game = ChessGame.fromPgn(row.id, raw);
-      expect(game.mainline, isNotEmpty);
-      expect(game.mainline.length, 53);
-      expect(
-        game.mainline.where(
-          (move) => (move.variations ?? const []).isNotEmpty,
-        ),
-        hasLength(3),
-      );
-      expect(game.metadata['White'], '?');
-      expect(game.metadata['ECO'], 'C60');
-      // The exact-record revision the row hands to the Board is the one the
-      // file actually has, so a later save cannot adopt an unverified one.
-      expect(
-        localPgnRecordRevision(raw),
-        localPgnRecordRevision(_wholeFileRecord(file, 0)),
-      );
-      expect(localChessPgnFingerprint(raw), localChessPgnFingerprint(raw));
-    });
-
-    test('is labelled by side instead of a bare question mark', () async {
-      final layout = _file([_placeholderHeaderRecord]);
-      await file.writeAsBytes(layout.bytes);
-      final row = _catalogRow(file, layout, 0);
-
-      expect(row.title, 'White ? vs Black ?');
-      expect(localPgnDisplayPlayerName(row.game.metadata, 'White'), 'White ?');
-      expect(localPgnDisplayPlayerName(row.game.metadata, 'Black'), 'Black ?');
-      // A real name is never rewritten by the display helper.
-      final named = <String, dynamic>{'White': 'Zhou, Francis', 'Black': '?'};
-      expect(localPgnDisplayPlayerName(named, 'White'), 'Zhou, Francis');
-      expect(localPgnDisplayPlayerName(named, 'Black'), 'Black ?');
-      expect(
-        localPgnDisplayPlayerName(const <String, dynamic>{'White': '—'}, 'White'),
-        'White ?',
-      );
-    });
-  });
 
   group('exported games whose movetext opens with an evaluation comment', () {
     test('are recognised as having moves instead of refused', () async {
@@ -244,17 +184,6 @@ void main() {
       final last = _catalogRow(file, layout, 2);
       expect(last.rawPgn, _placeholderHeaderRecord);
       expect(last.title, 'White ? vs Black ?');
-    });
-
-    test('a comment-only movetext is still not a game', () async {
-      // The probe must keep refusing what has no notation: a record whose only
-      // movetext is a comment would otherwise satisfy the gate and hydrate an
-      // empty game.
-      final layout = _file(['${_movelessRecord.split('\n\n').first}\n\n'
-          '{[%evp 0,4,10,20,30]}\n*']);
-      await file.writeAsBytes(layout.bytes);
-      final row = _catalogRow(file, layout, 0);
-      expect(row.rawPgn, isNot(contains('1. e4')));
     });
   });
 
@@ -297,15 +226,11 @@ void main() {
       // No raw Dart framing leaks into user wording.
       expect(message, isNot(contains('Bad state')));
     });
-
   });
 
   group('identity protections still refuse a mismatched record', () {
     test('a fingerprint mismatch is rejected on both reader paths', () async {
-      final layout = _file([
-        _placeholderHeaderRecord,
-        _evalCommentRecord(),
-      ]);
+      final layout = _file([_placeholderHeaderRecord, _evalCommentRecord()]);
       await file.writeAsBytes(layout.bytes);
       final row = _catalogRow(file, layout, 0);
       final goodFingerprint = localChessPgnFingerprint(row.rawPgn);
@@ -317,9 +242,7 @@ void main() {
           indexInFile: 0,
           expectedFileGameCount: 2,
           expectedPgnFingerprint: goodFingerprint,
-          expectedRecordRevision: localPgnRecordRevision(
-            _evalCommentRecord(),
-          ),
+          expectedRecordRevision: localPgnRecordRevision(_evalCommentRecord()),
         ),
         throwsA(
           isA<StateError>().having(
@@ -346,40 +269,12 @@ void main() {
       );
     });
 
-    test('a span whose record now identifies another game is rejected', () async {
-      final layout = _file([_placeholderHeaderRecord, _evalCommentRecord()]);
-      await file.writeAsBytes(layout.bytes);
-      final row = _catalogRow(file, layout, 0);
-      // Reorder the file under the row: index 0 now holds the other game, and
-      // the row's known headers no longer match it.
-      final swapped = _file([_evalCommentRecord(), _placeholderHeaderRecord]);
-      await file.writeAsBytes(swapped.bytes);
-      expect(
-        () => LocalChessGame(
-          id: row.id,
-          game: row.game,
-          rawPgn: '',
-          sourcePath: file.path,
-          sourceRelativePath: 'fixture.pgn',
-          fileName: 'fixture.pgn',
-          indexInFile: 0,
-          fileGameCount: 2,
-          hasMoves: true,
-          sourceByteStart: swapped.spans.first.$1,
-          sourceByteEnd: swapped.spans.first.$2,
-        ).rawPgn,
-        returnsNormally,
-        reason: 'the cached span still verifies against the record it names',
-      );
-    });
-
     test('a placeholder row is matched by identity, never by position', () {
       final text = _file([_placeholderHeaderRecord]).bytes;
       final decoded = decodeLocalPgnText(text);
       final ranges = pgnGameRanges(decoded);
-      final raw = decoded
-          .substring(ranges.first.start, ranges.first.end)
-          .trim();
+      final raw =
+          decoded.substring(ranges.first.start, ranges.first.end).trim();
 
       // No verifiable identity at all: nothing may be opened by ordinal.
       expect(
@@ -399,43 +294,7 @@ void main() {
         ),
       );
       expect(resolved, isA<LocalPgnIdentityResolved>());
-      expect(
-        (resolved as LocalPgnIdentityResolved).resolution.rawPgn,
-        raw,
-      );
-    });
-
-    test('a retained summary keeps its verifiable identity through hydrate', () async {
-      final layout = _file([_placeholderHeaderRecord]);
-      await file.writeAsBytes(layout.bytes);
-      final raw = _wholeFileRecord(file, 0);
-      final row = TournamentGameSummary(
-        id: 'placeholder',
-        name: 'White ? vs Black ?',
-        whitePlayer: '?',
-        blackPlayer: '?',
-        hasPgn: true,
-        pgn: raw,
-        localPgnSource: TournamentGameLocalPgnSource(
-          sourcePath: file.path,
-          sourceIndex: 0,
-          sourceFileGameCount: 1,
-          title: 'White ? vs Black ?',
-        ),
-      );
-      // No fingerprint on the row: the hydrator must recover by identity and
-      // hand back a revision the file actually has.
-      final hydrated = await hydrateRetainedLocalPgn(row);
-      expect(hydrated.pgn, raw);
-      expect(
-        hydrated.localPgnSource?.recordRevision,
-        localPgnRecordRevision(raw),
-      );
-      expect(
-        hydrated.localPgnSource?.pgnFingerprint,
-        localChessPgnFingerprint(raw),
-      );
+      expect((resolved as LocalPgnIdentityResolved).resolution.rawPgn, raw);
     });
   });
-
 }

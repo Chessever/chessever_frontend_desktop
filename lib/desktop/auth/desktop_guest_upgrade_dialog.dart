@@ -162,11 +162,15 @@ class WebAccountSignInPane extends ConsumerStatefulWidget {
     super.key,
     this.action,
     this.gate,
+    this.preview,
     required this.child,
   }) : assert(action != null || gate != null);
 
   final String? action;
   final VisitorGateAction? gate;
+
+  /// The visitor's own page for this pane, in place of the sign-in card.
+  final Widget? preview;
   final Widget child;
 
   VisitorGateAction get resolvedGate =>
@@ -196,10 +200,11 @@ class _WebAccountSignInPaneState extends ConsumerState<WebAccountSignInPane> {
       _viewTracked = true;
       WebEvent.visitorGateView.track(gate.placement);
     }
+    if (widget.preview case final preview?) return preview;
     final action = widget.action;
 
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: LayoutBuilder(
         builder:
             (context, constraints) => DesktopScrollHost(
@@ -227,8 +232,10 @@ class _WebAccountSignInPaneState extends ConsumerState<WebAccountSignInPane> {
                         children: [
                           DecoratedBox(
                             decoration: BoxDecoration(
-                              color: kBlack2Color,
-                              border: Border.all(color: kDividerColor),
+                              color: context.chessColors.panel,
+                              border: Border.all(
+                                color: context.chessColors.divider,
+                              ),
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: _GuestAccountBody(
@@ -265,11 +272,11 @@ class _VisitorExploreRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const Text(
+        Text(
           'Meanwhile, explore',
           textAlign: TextAlign.center,
           style: TextStyle(
-            color: kSecondaryTextColor,
+            color: context.chessColors.hint,
             fontSize: 12,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
@@ -430,11 +437,11 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
     (_, true) => 'Finish signing in with Apple.',
   };
 
-  /// The visitor gate layout: feature icon in a soft accent circle, title,
-  /// value line, "free account gets you" bullets, the provider buttons, Not
-  /// now and the trust line.
+  /// The free-account benefits and footer always go together. A visitor
+  /// signing in to buy Premium sees only the plan details and controls.
   Widget _buildGate(BuildContext context, VisitorGateAction gate, bool busy) {
     final large = widget.large;
+    final showFreeAccountInfo = gate.bullets.isNotEmpty;
     final iconSize = large ? 72.0 : 56.0;
     return Padding(
       padding:
@@ -452,15 +459,15 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
               height: iconSize,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: kPrimaryColor.withValues(alpha: 0.12),
+                color: context.chessColors.accent.withValues(alpha: 0.12),
                 border: Border.all(
-                  color: kPrimaryColor.withValues(alpha: 0.35),
+                  color: context.chessColors.accent.withValues(alpha: 0.35),
                 ),
               ),
               child: Icon(
                 gate.icon,
                 size: iconSize * 0.46,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
               ),
             ),
           ),
@@ -471,7 +478,7 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
               widget.title,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: large ? 24 : 19,
                 fontWeight: FontWeight.w700,
                 height: 1.25,
@@ -482,70 +489,73 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
           Text(
             widget.message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 14,
               height: 1.45,
             ),
           ),
-          const SizedBox(height: 18),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: kBlack3Color.withValues(alpha: 0.55),
-              border: Border.all(color: kDividerColor),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'A free account gets you',
-                    style: TextStyle(
-                      color: kSecondaryTextColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+          if (showFreeAccountInfo) ...[
+            const SizedBox(height: 18),
+            DecoratedBox(
+              key: const ValueKey('visitor-free-account-benefits'),
+              decoration: BoxDecoration(
+                color: context.chessColors.hover.withValues(alpha: 0.55),
+                border: Border.all(color: context.chessColors.divider),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'A free account gets you',
+                      style: TextStyle(
+                        color: context.chessColors.hint,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  for (final bullet in gate.bullets) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 1),
-                          child: Icon(
-                            Icons.check_rounded,
-                            size: 16,
-                            color: kPrimaryColor,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            bullet,
-                            style: const TextStyle(
-                              color: kWhiteColor,
-                              fontSize: 13,
-                              height: 1.35,
+                    for (final bullet in gate.bullets) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: context.chessColors.accent,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              bullet,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
+                                fontSize: 13,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
+          ],
           const SizedBox(height: 20),
           if (widget.actionLine != null) ...[
             Text(
               widget.actionLine!,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
@@ -573,8 +583,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
             Text(
               _busyMessage(),
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.45,
               ),
@@ -585,7 +595,7 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
             Text(
               _error!,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.error, fontSize: 12),
             ),
           ],
           if (widget.dismissLabel != null) ...[
@@ -598,12 +608,14 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
               onPress: () => _complete(false),
             ),
           ],
-          const SizedBox(height: 10),
-          const Text(
-            kVisitorGateTrustLine,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: kSecondaryTextColor, fontSize: 11.5),
-          ),
+          if (showFreeAccountInfo) ...[
+            const SizedBox(height: 10),
+            Text(
+              kVisitorGateTrustLine,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.chessColors.hint, fontSize: 11.5),
+            ),
+          ],
         ],
       ),
     );
@@ -638,8 +650,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
         children: [
           Text(
             widget.title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w700,
               height: 1.25,
@@ -648,8 +660,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
           const SizedBox(height: 8),
           Text(
             widget.message,
-            style: const TextStyle(
-              color: kWhiteColor70,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 13,
               height: 1.45,
             ),
@@ -665,8 +677,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
                         : unsaved.length == 1
                         ? '1 board has unsaved analysis.'
                         : '${unsaved.length} boards have unsaved analysis.',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -708,8 +720,8 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
             const SizedBox(height: 12),
             Text(
               _busyMessage(),
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.45,
               ),
@@ -719,7 +731,7 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+              style: TextStyle(color: context.chessColors.error, fontSize: 12),
             ),
           ],
           if (widget.dismissLabel != null) ...[
@@ -811,17 +823,14 @@ Future<bool> showVisitorGateSheet(
 
   final bool? signedIn;
   if (isCompactWebViewport(MediaQuery.sizeOf(context))) {
-    signedIn = await showFSheet<bool>(
+    signedIn = await showDesktopBottomSheet<bool>(
       context: context,
       useRootNavigator: true,
-      side: FLayout.btt,
       mainAxisMaxRatio: 0.92,
-      useSafeArea: true,
       barrierLabel: heading,
-      style: (_) => FThemes.zinc.dark.modalSheetStyle,
       builder:
           (sheetContext) => FTheme(
-            data: FThemes.zinc.dark,
+            data: sheetContext.chessColors.forui,
             child: _VisitorGateSheetFrame(child: body(sheetContext)),
           ),
     );
@@ -853,10 +862,10 @@ class _VisitorGateSheetFrame extends StatelessWidget {
       explicitChildNodes: true,
       child: DecoratedBox(
         key: const ValueKey('visitor-gate-sheet'),
-        decoration: const BoxDecoration(
-          color: kBlack2Color,
+        decoration: BoxDecoration(
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          border: Border(top: BorderSide(color: kDividerColor)),
+          border: Border(top: BorderSide(color: context.chessColors.divider)),
         ),
         child: SafeArea(
           top: false,
@@ -872,7 +881,9 @@ class _VisitorGateSheetFrame extends StatelessWidget {
                       width: 36,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: kWhiteColor70.withValues(alpha: 0.4),
+                        color: context.chessColors.secondary.withValues(
+                          alpha: 0.4,
+                        ),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),

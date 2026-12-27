@@ -6,11 +6,15 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/desktop_events_panes.dart'
+    show eventBroadcastProvider;
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 
 /// The directory's sections and the broadcast's coverage share one strip.
 /// Keep the catalog destination when two sources supply the same tab.
@@ -19,15 +23,21 @@ List<PhoneEventTab> phoneCatalogTabs({
   required EventLocation location,
   required ValueChanged<EventLocation> navigate,
   bool? started,
+  bool checkingPlayed = false,
   Widget Function(EventLocation location)? preview,
 }) {
   final section = details.sectionFor(location);
   final games = details.sections.contains(EventSection.games);
-  final active = details.activeTab(location, section);
+  final active = details.activeTab(location, section, started: started);
   final labels = <String, String>{
     'about': 'About',
     'games': 'Games',
-    'standings': (started ?? details.started) ? 'Standings' : 'Players',
+    'standings':
+        (started ?? details.started)
+            ? 'Standings'
+            : checkingPlayed
+            ? ''
+            : 'Players',
     'players': 'Players',
     'bracket': 'Bracket',
     'results': 'Results',
@@ -41,12 +51,19 @@ List<PhoneEventTab> phoneCatalogTabs({
   };
   if (games) {
     for (final tab in details.navigationCoverage) {
-      destinations.putIfAbsent(tab, () => eventCoverageLocation(location, tab));
+      destinations.putIfAbsent(
+        tab,
+        () => eventCoverageLocation(
+          location,
+          tab,
+          started: started ?? details.started,
+        ),
+      );
     }
   }
   return [
     for (final entry in labels.entries)
-      if (details.showTab(entry.key, section))
+      if (details.showTab(entry.key))
         if (destinations[entry.key] case final destination?)
           PhoneEventTab(
             label: entry.value,
@@ -66,6 +83,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
     required this.navigate,
     required this.tabs,
     required this.loading,
+    required this.loadsEvent,
     required this.hero,
     this.controls,
     this.roundActions,
@@ -77,6 +95,9 @@ class PhoneCatalogHeader extends ConsumerWidget {
   final ValueChanged<EventLocation> navigate;
   final List<PhoneEventTab> tabs;
   final bool loading;
+
+  /// The Games pane is on screen, and names the tab's event by itself.
+  final bool loadsEvent;
   final Widget hero;
   final Widget? controls;
   final Widget? roundActions;
@@ -91,10 +112,16 @@ class PhoneCatalogHeader extends ConsumerWidget {
       EventSection.results,
     }.contains(section);
     final canCombine = section == EventSection.games && details.canCombine;
-    final selectedTour =
-        details.tours.where((item) => item['id'] == details.tour).firstOrNull;
+    final selectedIndex = details.tours.indexWhere(
+      (item) => item['id'] == details.tour,
+    );
     final showTours = canCombine || (hasTours && details.tours.length > 1);
-    final tourName = selectedTour?['title'] as String?;
+    final tourName =
+        selectedIndex < 0
+            ? null
+            : distinctCategoryLabels([
+              for (final item in details.tours) item['title'] as String? ?? '',
+            ], eventName: details.card.title)[selectedIndex];
     final link =
         Uri.https(
           'chessever.com',
@@ -116,6 +143,37 @@ class PhoneCatalogHeader extends ConsumerWidget {
       }
     }
 
+    // The tab still holds the event it showed last until the next one's games
+    // load, and on About or Schedule it is never replaced. Star only the
+    // event that owns the section on screen.
+    final shownTour = details.tour;
+    final held = ref.watch(tournamentForTabProvider(tabId));
+    final home = ref.watch(
+      homeEventSourceByTabProvider.select((sources) => sources[tabId]),
+    );
+    final heldTour = ref.watch(
+      tournamentTourByTabIdProvider.select((tours) => tours[tabId]),
+    );
+    final heldIsShown =
+        held != null &&
+        shownTour != null &&
+        (heldTour == (event: held.id, tour: shownTour) ||
+            home != null &&
+                home.tourId == shownTour &&
+                home.groupId == held.id);
+    // The Games pane loads the event itself. Elsewhere it is looked up,
+    // unless the tab already holds it.
+    final owner =
+        heldIsShown || shownTour == null || loadsEvent
+            ? null
+            : ref.watch(eventBroadcastProvider(shownTour)).valueOrNull;
+    final event =
+        heldIsShown || owner != null && held?.id == owner.id
+            ? held
+            : owner == null
+            ? null
+            : GroupEventCardModel.fromGroupBroadcast(owner, const []);
+
     void selectTour(String id) {
       final combined = id.isEmpty;
       navigate((
@@ -131,14 +189,14 @@ class PhoneCatalogHeader extends ConsumerWidget {
 
     return PhoneEventHeader(
       title: details.card.title,
-      isLive: details.card.state == 'live',
+      isLive: details.card.isLiveAmong(ref.watch(liveEventIdsProvider)),
       subtitle:
           location.combined
               ? 'Combined'
               : details.tours.length > 1 && tourName != null
-              ? tournamentCategoryLabel(tourName)
+              ? tourName
               : null,
-      event: ref.watch(tournamentForTabProvider(tabId)),
+      event: event,
       menuHeading: hero,
       tabs: tabs,
       controls: controls,
@@ -159,6 +217,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
       choices: [
         if (showTours)
           ..._choices(
+            context,
             'Section',
             [
               if (canCombine) {'id': '', 'title': 'Combined'},
@@ -169,6 +228,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
           ),
         if (hasTours && details.editions.isNotEmpty)
           ..._choices(
+            context,
             'Edition',
             details.editions,
             details.edition,
@@ -187,6 +247,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
   }
 
   List<Widget> _choices(
+    BuildContext context,
     String name,
     List<Map<String, dynamic>> items,
     String? selected,
@@ -198,8 +259,8 @@ class PhoneCatalogHeader extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
         child: Text(
           name,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),

@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
+import 'package:chessever/widgets/auth/auth_upgrade_sheet.dart';
 import 'dart:async';
 
 import 'package:chessever/web/web_collection_reward.dart';
@@ -25,6 +27,7 @@ import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -92,6 +95,21 @@ DesktopAccessDecision _decide(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadPremiumSerif);
+
+  // Guests are ordinary free accounts. The guard once showed a sheet whose
+  // sign-in button led nowhere, which left every guarded action dead for them.
+  testWidgets('requireFullAuthGuard never blocks a guest or free user', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(
+      await requireFullAuthGuard(tester.element(find.byType(SizedBox))),
+      isTrue,
+    );
+  });
+
   final events = <String>[];
 
   setUp(() {
@@ -105,6 +123,54 @@ void main() {
   });
 
   group('provenance', () {
+    test(
+      'ranked country opens keep the Countrymen gate across web account states',
+      () {
+        for (final code in [
+          'UZB',
+          'IND',
+          'AZE',
+          'MGL',
+          'PHI',
+          'ENG',
+          'SCO',
+          'WLS',
+          'SMR',
+        ]) {
+          final args = _args(
+            viewSource: ChessboardView.countryman,
+            routeGamesContinuation: BoardTabGamesContinuation.countrymen(code),
+          );
+          final context = args.admissionContext;
+          expect(context.rankingGame, (gameId: 'game-1', federation: code));
+          expect(DesktopAccessContext.fromJson(context.toJson()), context);
+          expect(context.origin, DesktopDiscoveryOrigin.countrymen);
+          DesktopAccessDecision decide(
+            DesktopEntitlementSnapshot who,
+            SubscriptionState plan,
+          ) => evaluateDesktopAccess(
+            context: context,
+            entitlement: who,
+            subscription: plan,
+            isWebApp: true,
+          );
+          const account = DesktopEntitlementSnapshot(accountId: 'member');
+          for (final who in [DesktopEntitlementSnapshot.guest, account]) {
+            final locked = decide(who, _free);
+            expect(locked.reason, DesktopAccessReason.premiumPaidSource);
+            expect(locked.outcome, DesktopAccess.premiumRequired);
+          }
+          expect(decide(account, _premium).isAllowed, isTrue);
+        }
+        expect(
+          _args(
+            viewSource: ChessboardView.countryman,
+          ).admissionContext.rankingGame,
+          isNull,
+        );
+      },
+    );
+
     test('the same game is free via broadcast and gated via Countrymen', () {
       final broadcast = _args();
       final countrymen = _args(
@@ -117,19 +183,15 @@ void main() {
       expect(gated.outcome, DesktopAccess.premiumRequired);
       expect(gated.reason, DesktopAccessReason.premiumPaidSource);
       expect(
-        _decide(
-          countrymen.admissionContext,
-          subscription: _premium,
-        ).isAllowed,
+        _decide(countrymen.admissionContext, subscription: _premium).isAllowed,
         isTrue,
       );
     });
 
     test('provenance survives a tab move (copyWith) and restore', () {
-      final moved = _args(accessContext: _countrymen).copyWith(
-        pgn: '1. d4 d5 *',
-        label: 'moved',
-      );
+      final moved = _args(
+        accessContext: _countrymen,
+      ).copyWith(pgn: '1. d4 d5 *', label: 'moved');
       expect(moved.accessContext, _countrymen);
       expect(_decide(moved.admissionContext).isAllowed, isFalse);
     });
@@ -154,7 +216,10 @@ void main() {
             DesktopBoardWindowPayload.fromArgs(legacy).encode(),
           ).args!;
       expect(decoded.accessContext, isNull);
-      expect(decoded.admissionContext.origin, DesktopDiscoveryOrigin.countrymen);
+      expect(
+        decoded.admissionContext.origin,
+        DesktopDiscoveryOrigin.countrymen,
+      );
       expect(_decide(decoded.admissionContext).isAllowed, isFalse);
       // An ordinary broadcast legacy payload stays free.
       expect(_decide(_args().admissionContext).isAllowed, isTrue);
@@ -250,11 +315,7 @@ void main() {
       addTearDown(container.dispose);
       var fetches = 0;
       Future<void> openLikeASurface() async {
-        if (!admitBoardSourceOpen(
-          container,
-          _countrymen,
-          interactive: false,
-        )) {
+        if (!admitBoardSourceOpen(container, _countrymen, interactive: false)) {
           return;
         }
         fetches++;
@@ -309,6 +370,10 @@ void main() {
     test('plies 19 and 20 are free, 21 is gated; player scope gated', () {
       final container = ProviderContainer(
         overrides: [
+          // The paywall reads the stores' ratings over the network.
+          storeRatingsProvider.overrideWith(
+            (_) async => (ios: null, android: null),
+          ),
           ..._accessOverrides(_TestSubscription(_free)),
           gamebaseRepositoryProvider.overrideWithValue(_CountingRepository()),
         ],
@@ -349,50 +414,63 @@ void main() {
       );
     });
 
-    test('the notifier refuses the fetch below navigation and prefetch', () async {
-      final repository = _CountingRepository();
-      final subscription = _TestSubscription(_free);
-      final container = ProviderContainer(
-        overrides: [
-          ..._accessOverrides(subscription),
-          gamebaseRepositoryProvider.overrideWithValue(repository),
-          gamebaseExplorerProvider.overrideWith(
-            (ref) => GamebaseExplorerNotifier(
-              ref,
-              accessCheck:
-                  (state, advance) =>
-                      desktopExplorerFetchAllowed(ref.read, state, advance),
+    test(
+      'the notifier refuses the fetch below navigation and prefetch',
+      () async {
+        final repository = _CountingRepository();
+        final subscription = _TestSubscription(_free);
+        final container = ProviderContainer(
+          overrides: [
+            // The paywall reads the stores' ratings over the network.
+            storeRatingsProvider.overrideWith(
+              (_) async => (ios: null, android: null),
             ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      final keepAlive = container.listen(gamebaseExplorerProvider, (_, _) {});
-      addTearDown(keepAlive.close);
-      final notifier = container.read(gamebaseExplorerProvider.notifier);
+            ..._accessOverrides(subscription),
+            gamebaseRepositoryProvider.overrideWithValue(repository),
+            gamebaseExplorerProvider.overrideWith(
+              (ref) => GamebaseExplorerNotifier(
+                ref,
+                accessCheck:
+                    (state, advance) =>
+                        desktopExplorerFetchAllowed(ref.read, state, advance),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final keepAlive = container.listen(gamebaseExplorerProvider, (_, _) {});
+        addTearDown(keepAlive.close);
+        final notifier = container.read(gamebaseExplorerProvider.notifier);
 
-      final deep = knightShuffle(21);
-      notifier.setPositionWithMoves(fenAfter(deep), deep);
-      await notifier.refresh();
-      expect(repository.calls, 0);
-      expect(container.read(gamebaseExplorerProvider).moveAggregates, isEmpty);
+        final deep = knightShuffle(21);
+        notifier.setPositionWithMoves(fenAfter(deep), deep);
+        await notifier.refresh();
+        expect(repository.calls, 0);
+        expect(
+          container.read(gamebaseExplorerProvider).moveAggregates,
+          isEmpty,
+        );
 
-      // Held navigation back to ply 20: the same notifier now fetches.
-      notifier.goBack();
-      await notifier.refresh();
-      expect(repository.calls, greaterThan(0));
+        // Held navigation back to ply 20: the same notifier now fetches.
+        notifier.goBack();
+        await notifier.refresh();
+        expect(repository.calls, greaterThan(0));
 
-      // A member explores past ply 20.
-      final before = repository.calls;
-      subscription.set(_premium);
-      notifier.setPositionWithMoves(fenAfter(deep), deep);
-      await notifier.refresh();
-      expect(repository.calls, greaterThan(before));
-    });
+        // A member explores past ply 20.
+        final before = repository.calls;
+        subscription.set(_premium);
+        notifier.setPositionWithMoves(fenAfter(deep), deep);
+        await notifier.refresh();
+        expect(repository.calls, greaterThan(before));
+      },
+    );
   });
 
   group('paywall', () {
-    Widget host(ProviderContainer container, void Function(BuildContext) onReady) {
+    Widget host(
+      ProviderContainer container,
+      void Function(BuildContext) onReady,
+    ) {
       return UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
@@ -424,16 +502,17 @@ void main() {
           container: container,
           child: MaterialApp(
             navigatorKey: key,
-            builder: (_, child) => FTheme(
-              data: FThemes.zinc.dark,
-              child: FToaster(
-                child: DesktopPaywallHost(
-                  navigatorKey: key,
-                  isWebApp: true,
-                  child: child!,
+            builder:
+                (_, child) => FTheme(
+                  data: FThemes.zinc.dark,
+                  child: FToaster(
+                    child: DesktopPaywallHost(
+                      navigatorKey: key,
+                      isWebApp: true,
+                      child: child!,
+                    ),
+                  ),
                 ),
-              ),
-            ),
             home: const Scaffold(),
           ),
         ),
@@ -461,7 +540,9 @@ void main() {
       DesktopAccessReason.premiumPaidSource,
     );
 
-    testWidgets('a verified pass opens Premium reads until expiry', (tester) async {
+    testWidgets('a verified pass opens Premium reads until expiry', (
+      tester,
+    ) async {
       final container = ProviderContainer(
         overrides: _accessOverrides(_TestSubscription(_free)),
       );
@@ -481,28 +562,35 @@ void main() {
       );
       expect(dialog.permitsAdOffer, isTrue);
       expect(dialog.decision.reason, DesktopAccessReason.premiumCollectionRead);
-      container.read(webRewardProvider.notifier).grant(
-        VerifiedWebPass('tab', 'acct-a', const Duration(minutes: 10)),
-      );
+      container
+          .read(webRewardProvider.notifier)
+          .grant(VerifiedWebPass('tab', 'acct-a', const Duration(minutes: 10)));
       await tester.pumpAndSettle();
       expect(find.byType(DesktopPaywallView), findsNothing);
       expect(await result, isTrue);
-      expect(desktopPaywallVerified(
-        container.read,
-        account: 'acct-a',
-        reason: DesktopAccessReason.premiumCollectionMembership,
-      ), isFalse);
+      expect(
+        desktopPaywallVerified(
+          container.read,
+          account: 'acct-a',
+          reason: DesktopAccessReason.premiumCollectionMembership,
+        ),
+        isFalse,
+      );
       await tester.pump(const Duration(minutes: 10));
       expect(container.read(verifiedCollectionPassProvider), isNull);
     });
 
-    testWidgets('a tab reward cannot satisfy a server collection paywall',
-        (tester) async {
+    testWidgets('a tab reward cannot satisfy a server collection paywall', (
+      tester,
+    ) async {
       final subscription = _TestSubscription(_free);
-      final container = ProviderContainer(overrides: _accessOverrides(subscription));
+      final container = ProviderContainer(
+        overrides: _accessOverrides(subscription),
+      );
       addTearDown(container.dispose);
-      container.read(_entitlement.notifier).state =
-          container.read(_entitlement).copyWith(
+      container.read(_entitlement.notifier).state = container
+          .read(_entitlement)
+          .copyWith(
             webRewardUntil: DateTime.now().add(const Duration(minutes: 10)),
           );
       late BuildContext context;
@@ -519,12 +607,18 @@ void main() {
       );
       expect(dialog.permitsAdOffer, isFalse);
       expect(const DesktopPaywallView(decision: gated).permitsAdOffer, isTrue);
-      expect(dialog.decision.reason, DesktopAccessReason.premiumCollectionMembership);
-      expect(desktopPaywallVerified(
-        container.read,
-        account: 'acct-a',
-        reason: dialog.decision.reason,
-      ), isFalse);
+      expect(
+        dialog.decision.reason,
+        DesktopAccessReason.premiumCollectionMembership,
+      );
+      expect(
+        desktopPaywallVerified(
+          container.read,
+          account: 'acct-a',
+          reason: dialog.decision.reason,
+        ),
+        isFalse,
+      );
 
       subscription.set(_premium);
       await tester.pumpAndSettle();
@@ -540,14 +634,29 @@ void main() {
       late BuildContext context;
       await tester.pumpWidget(host(container, (c) => context = c));
 
-      final first = showDesktopPaywall(context, gated, accessContext: _countrymen);
-      final second = showDesktopPaywall(context, gated, accessContext: _countrymen);
-      final third = showDesktopPaywall(context, gated, accessContext: _countrymen);
+      final first = showDesktopPaywall(
+        context,
+        gated,
+        accessContext: _countrymen,
+      );
+      final second = showDesktopPaywall(
+        context,
+        gated,
+        accessContext: _countrymen,
+      );
+      final third = showDesktopPaywall(
+        context,
+        gated,
+        accessContext: _countrymen,
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(DesktopPaywallView), findsOneWidget);
       expect(debugPendingDesktopPaywallCount, 1);
-      expect(events.where((e) => e == DesktopAccessAnalytics.gateShownEvent), hasLength(1));
+      expect(
+        events.where((e) => e == DesktopAccessAnalytics.gateShownEvent),
+        hasLength(1),
+      );
 
       Navigator.of(tester.element(find.byType(DesktopPaywallView))).pop();
       await tester.pumpAndSettle();
@@ -583,10 +692,7 @@ void main() {
       expect(find.byType(DesktopPaywallView), findsNothing);
       expect(await result, isTrue);
       expect(resumed, 1);
-      expect(
-        events,
-        contains(DesktopAccessAnalytics.continuationResumedEvent),
-      );
+      expect(events, contains(DesktopAccessAnalytics.continuationResumedEvent));
     });
 
     testWidgets('no resume when the account changed', (tester) async {
@@ -690,7 +796,6 @@ void main() {
   });
 
   group('copy and filters', () {
-
     test('profile filter criteria count one free, two combined', () {
       final base = GameFilter.defaultFilter();
       expect(

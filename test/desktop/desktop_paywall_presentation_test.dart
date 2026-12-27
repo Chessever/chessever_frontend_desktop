@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
+import 'dart:convert';
 
+import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_decision.dart';
@@ -9,15 +9,21 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
+import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
-import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
+import 'package:chessever/desktop/services/store_ratings.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_welcome.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/png_asset.dart';
+import 'package:chessever/web/web_analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -25,6 +31,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 const _member = DesktopEntitlementSnapshot(
   accountId: 'free-member',
@@ -45,7 +52,6 @@ const _twic = DesktopAccessContext(
   action: DesktopAction.openContent,
   origin: DesktopDiscoveryOrigin.twic,
 );
-const _adAction = 'Watch an ad';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -61,7 +67,12 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Geist-VariableFont_wght.ttf'));
     final icons = FontLoader('MaterialIcons')
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await Future.wait([foruiFont.load(), appFont.load(), icons.load()]);
+    await Future.wait([
+      foruiFont.load(),
+      appFont.load(),
+      icons.load(),
+      loadPremiumSerif(),
+    ]);
   });
 
   setUp(() {
@@ -86,6 +97,12 @@ void main() {
     Size size = const Size(1040, 920),
     double scale = 1,
     bool visitor = false,
+    String? adResult,
+    PremiumTrial? trial,
+    DateTime? now,
+    bool saleApplied = false,
+    SitePremiumCheckout checkout = const SitePremiumCheckout(),
+    StoreRatings ratings = (ios: null, android: null),
   }) async {
     // Run the actual native DesktopPaywallView branch, not a stand-alone
     // presentation widget that could pass while desktop still uses old plans.
@@ -102,12 +119,34 @@ void main() {
           desktopPricingProvider.overrideWith(
             (_) async => pendingPrice ?? DesktopPricing.resolveForCountry('US'),
           ),
-          desktopTrialEligibilityProvider.overrideWith((_) async => false),
-          webVisitorProvider.overrideWithValue(visitor),
-          if (browser)
-            sitePremiumCheckoutProvider.overrideWithValue(
-              const SitePremiumCheckout(),
+          premiumTrialProvider.overrideWith((_) async => trial),
+          storeRatingsProvider.overrideWith((_) async => ratings),
+          saleAppliedAtCheckoutProvider.overrideWithValue(saleApplied),
+          // Outside the holiday sale unless a test asks for it.
+          sitePremiumClockProvider.overrideWithValue(
+            () => now ?? DateTime.utc(2027, 2),
+          ),
+          sitePremiumPricesProvider.overrideWith(
+            (_) async => SitePremiumPrices(
+              (await (pendingPrice ??
+                      Future.value(DesktopPricing.resolveForCountry('US'))))
+                  .pricing,
             ),
+          ),
+          webVisitorProvider.overrideWithValue(visitor),
+          if (adResult != null)
+            paywallRewardPresenterProvider.overrideWithValue((
+              eligible,
+              grant, {
+              required prepare,
+            }) async {
+              if (!eligible() || await prepare('test') != 'local-tool') {
+                return 'unavailable';
+              }
+              if (adResult == 'earned') grant();
+              return adResult;
+            }),
+          if (browser) sitePremiumCheckoutProvider.overrideWithValue(checkout),
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -157,97 +196,6 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  Future<void> capture(WidgetTester tester, String name) async {
-    final directory = Platform.environment['CHESSEVER_PAYWALL_QA_DIR'];
-    if (directory == null) return;
-    await tester.runAsync(() async {
-      await precacheImage(
-        const AssetImage(PngAsset.premium2Icon),
-        tester.element(find.byType(WebPremiumPaywall)),
-      );
-    });
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      final boundary =
-          captureKey.currentContext!.findRenderObject()!
-              as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      await Directory(directory).create(recursive: true);
-      await File(
-        '$directory/$name.png',
-      ).writeAsBytes(bytes!.buffer.asUint8List());
-      image.dispose();
-    });
-  }
-
-  testWidgets('desktop uses regular regional prices for both plan choices', (
-    tester,
-  ) async {
-    await mount(tester, accessContext: _twic);
-    expect(find.byType(WebPremiumPaywall), findsOneWidget);
-    expect(find.text('Unlock ChessEver games'), findsOneWidget);
-    expect(find.textContaining('TWIC'), findsNothing);
-    expect(find.text(_adAction), findsNothing);
-    await capture(tester, 'native-monthly');
-    for (final interval in ['month', 'year', 'month']) {
-      if (tester
-              .widget<WebPremiumPlans>(find.byType(WebPremiumPlans))
-              .interval !=
-          interval) {
-        await tester.tap(find.text(interval == 'month' ? 'Monthly' : 'Annual'));
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pumpAndSettle();
-      }
-      expect(
-        tester.widget<WebPremiumPlans>(find.byType(WebPremiumPlans)).interval,
-        interval,
-      );
-      expect(find.text(r'$10.99'), findsOneWidget);
-      expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text('Save 24%'), findsOneWidget);
-      expect(find.text('Continue to checkout').hitTestable(), findsOneWidget);
-    }
-    expect(tester.takeException(), isNull);
-  });
-
-  for (final viewer in [DesktopEntitlementSnapshot.guest, _guest]) {
-    for (final collection in [false, true]) {
-      testWidgets(
-        'web ad requires sign-in (anonymous: ${viewer.isAnonymous}, collection: $collection)',
-        (tester) async {
-          var signIns = 0;
-          debugDesktopPaywallSignIn = (_) async {
-            signIns++;
-            return false;
-          };
-          await mount(
-            tester,
-            entitlement: viewer,
-            browser: true,
-            accessContext: collection ? null : _twic,
-            decision: DesktopAccessDecision(
-              DesktopAccess.premiumRequired,
-              collection
-                  ? DesktopAccessReason.premiumCollectionRead
-                  : DesktopAccessReason.premiumPaidSource,
-            ),
-          );
-          expect(find.text(_adAction), findsNothing);
-          final signIn = find.text('Sign in to watch an ad');
-          await tester.ensureVisible(signIn);
-          await tester.tap(signIn);
-          await tester.pump(const Duration(milliseconds: 300));
-          await tester.pumpAndSettle();
-          expect(signIns, 1);
-          expect(find.text(_adAction), findsNothing);
-          expect(signIn, findsOneWidget);
-        },
-      );
-    }
-  }
-
   testWidgets('guest sees the standard price and signs in before checkout', (
     tester,
   ) async {
@@ -257,9 +205,9 @@ void main() {
       return false;
     };
     await mount(tester, entitlement: _guest);
-    expect(find.text(r'$10.99'), findsOneWidget);
+    expect(find.text(r'$99.99'), findsOneWidget);
     expect(find.text(r'$0.99'), findsNothing);
-    await tester.tap(find.text('Continue to checkout'));
+    await tester.tap(find.text(r'Get Annual for $99.99'));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(find.text('Sign in'), findsOneWidget);
@@ -281,117 +229,98 @@ void main() {
         );
     expect(find.text('Loading prices'), findsOneWidget);
     expect(checkout().onPress, isNull);
-    expect(find.textContaining('Save '), findsNothing);
+    expect(find.textContaining('less than paying monthly'), findsNothing);
+    expect(find.textContaining(r'$'), findsNothing);
     pending.complete(DesktopPricing.resolveForCountry('US'));
     await tester.pumpAndSettle();
-    expect(find.text('Continue to checkout'), findsOneWidget);
+    expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
     expect(checkout().onPress, isNotNull);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'the ChessEver database prompt compares both plans in the browser',
-    (tester) async {
-      await mount(tester, browser: true, accessContext: _twic);
-
-      expect(find.text('Unlock ChessEver games'), findsOneWidget);
-      expect(find.textContaining('browse for free'), findsNothing);
-      expect(find.textContaining('Every plan includes'), findsNothing);
-      expect(find.textContaining('10 min on eligible tools'), findsOneWidget);
-      expect(find.text('Refresh membership'), findsOneWidget);
-      expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text(r'$10.99'), findsOneWidget);
-      expect(find.text(r'$99.99'), findsOneWidget);
-      expect(find.text('Save 24%'), findsOneWidget);
-      expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
-      expect(find.text(_adAction).hitTestable(), findsOneWidget);
-      expect(
-        tester
-            .widget<WebPremiumCheckoutButton>(
-              find.byType(WebPremiumCheckoutButton),
-            )
-            .onPress,
-        isNotNull,
+  for (final visitor in [DesktopEntitlementSnapshot.guest, _guest]) {
+    for (final result in ['earned', 'closed', 'blocked']) {
+      testWidgets(
+        'visitor ${visitor.accountId} ad returns $result without login',
+        (tester) async {
+          var signIns = 0;
+          debugDesktopPaywallSignIn = (_) async {
+            signIns++;
+            return false;
+          };
+          await mount(
+            tester,
+            entitlement: visitor,
+            browser: true,
+            visitor: true,
+            accessContext: _twic,
+            adResult: result,
+          );
+          expect(find.text('Already Premium? Sign in'), findsOneWidget);
+          final ad = find.text('Watch an ad for 10 free minutes');
+          final container = ProviderScope.containerOf(
+            tester.element(ad),
+            listen: false,
+          );
+          await tester.ensureVisible(ad);
+          await tester.pumpAndSettle();
+          final before = DateTime.now();
+          await tester.tap(ad);
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+          expect(signIns, 0);
+          final until = container.read(webRewardProvider);
+          if (result == 'earned') {
+            expect(until!.difference(before).inMinutes, 10);
+            DesktopAccessDecision accessAt(DateTime now) =>
+                evaluateDesktopAccess(
+                  context: _twic,
+                  subscription: container.read(subscriptionProvider),
+                  entitlement: visitor.copyWith(webRewardUntil: until),
+                  isWebApp: true,
+                  now: now,
+                );
+            expect(
+              accessAt(before).reason,
+              DesktopAccessReason.allowedWebReward,
+            );
+            expect(accessAt(until).isAllowed, isFalse);
+          } else {
+            expect(until, isNull);
+            expect(
+              find.text(
+                result == 'blocked'
+                    ? 'Disable your ad blocker for ChessEver and try again.'
+                    : 'Ad closed. No reward earned.',
+              ),
+              findsOneWidget,
+            );
+          }
+          expect(container.read(verifiedCollectionPassProvider), isNull);
+          expect(container.read(subscriptionProvider).isSubscribed, isFalse);
+        },
       );
-      await capture(tester, 'browser-chessever-monthly');
-
-      await tester.tap(find.text(r'$99.99'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<WebPremiumPlans>(find.byType(WebPremiumPlans)).interval,
-        'year',
-      );
-      expect(find.text(r'$10.99'), findsOneWidget);
-      expect(find.text(r'$0.99'), findsNothing);
-      expect(find.text('Continue with Annual').hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await capture(tester, 'browser-chessever-annual');
-    },
-  );
-
-  for (final reason in [
-    DesktopAccessReason.premiumPlay,
-    DesktopAccessReason.premiumEventDiscovery,
-    DesktopAccessReason.premiumPgnCopy,
-  ]) {
-    testWidgets(
-      'a browser visitor gets "Already Premium? Sign in" (${reason.name})',
-      (tester) async {
-        var signIns = 0;
-        debugDesktopPaywallSignIn = (_) async {
-          signIns++;
-          return false;
-        };
-        await mount(
-          tester,
-          entitlement: DesktopEntitlementSnapshot.guest,
-          browser: true,
-          visitor: true,
-          accessContext: null,
-          decision: DesktopAccessDecision(
-            DesktopAccess.premiumRequired,
-            reason,
-          ),
-        );
-        expect(find.text('Refresh membership'), findsNothing);
-        final signIn = find.text('Already Premium? Sign in');
-        expect(signIn, findsOneWidget);
-        // Prices and checkout are untouched.
-        expect(find.text(r'$10.99'), findsOneWidget);
-        expect(find.text('Continue with Monthly'), findsOneWidget);
-        await tester.ensureVisible(signIn);
-        await tester.tap(signIn);
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pumpAndSettle();
-        expect(signIns, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
+    }
   }
 
-  testWidgets('a visitor still signs in to watch an ad', (tester) async {
-    var signIns = 0;
-    debugDesktopPaywallSignIn = (_) async {
-      signIns++;
-      return false;
-    };
-    await mount(
-      tester,
-      entitlement: DesktopEntitlementSnapshot.guest,
-      browser: true,
-      visitor: true,
-      accessContext: _twic,
-    );
-    expect(find.text('Already Premium? Sign in'), findsOneWidget);
-    expect(find.text('Sign in to watch an ad'), findsOneWidget);
-    expect(find.text('Refresh membership'), findsNothing);
-    await tester.ensureVisible(find.text('Sign in to watch an ad'));
-    await tester.tap(find.text('Sign in to watch an ad'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    expect(signIns, 1);
-  });
+  testWidgets(
+    'visitors cannot spend a local reward on a protected collection',
+    (tester) async {
+      await mount(
+        tester,
+        entitlement: _guest,
+        browser: true,
+        visitor: true,
+        accessContext: null,
+        decision: const DesktopAccessDecision(
+          DesktopAccess.premiumRequired,
+          DesktopAccessReason.premiumCollectionRead,
+        ),
+      );
+      expect(find.text('Watch an ad for 10 free minutes'), findsNothing);
+      expect(find.text('Sign in to unlock this collection'), findsOneWidget);
+    },
+  );
 
   testWidgets('a signed-in member keeps Refresh membership', (tester) async {
     var signIns = 0;
@@ -418,141 +347,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a visitor on an archived game reads what stays free', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      entitlement: DesktopEntitlementSnapshot.guest,
-      browser: true,
-      visitor: true,
-      accessContext: null,
-      decision: const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumEventDiscovery,
-      ),
-    );
-    expect(find.text('Open archived games'), findsOneWidget);
-    expect(
-      find.textContaining('live and current events stay free'),
-      findsOneWidget,
-    );
-    expect(find.text('Already Premium? Sign in'), findsOneWidget);
-  });
-
-  testWidgets('an export uses the game source even on a restored board', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: const DesktopAccessContext(
-        feature: DesktopFeature.broadcast,
-        action: DesktopAction.export,
-        origin: DesktopDiscoveryOrigin.countrymen,
-      ),
-    );
-    expect(find.text('Export Countrymen games'), findsOneWidget);
-    expect(find.text('Unlock ChessEver games'), findsNothing);
-    expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
-  });
-
-  testWidgets('a game report has its own prompt without a discovery source', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: null,
-      decision: const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumGameReport,
-      ),
-    );
-    expect(find.text('Get unlimited game reports'), findsOneWidget);
-    expect(find.text('Choose your plan'), findsNothing);
-    await capture(tester, 'browser-reports');
-  });
-
-  testWidgets('Explorer asks to continue at the current depth', (tester) async {
-    await mount(
-      tester,
-      browser: true,
-      accessContext: const DesktopAccessContext(
-        feature: DesktopFeature.openingExplorer,
-        action: DesktopAction.previewNavigate,
-        origin: DesktopDiscoveryOrigin.gamebase,
-        playedPlies: 21,
-      ),
-      decision: const DesktopAccessDecision(
-        DesktopAccess.premiumRequired,
-        DesktopAccessReason.premiumExplorerDepth,
-      ),
-    );
-    expect(find.text('Explore beyond move 10'), findsOneWidget);
-    expect(find.text('Unlock ChessEver games'), findsNothing);
-    expect(find.text(_adAction), findsOneWidget);
-    await capture(tester, 'browser-explorer');
-  });
-
-  for (final reason in [
-    DesktopAccessReason.premiumRepertoireEntries,
-    DesktopAccessReason.quotaPrepOwnAccounts,
-    DesktopAccessReason.quotaPrepOpponents,
-  ]) {
-    testWidgets('${reason.name} offers only a subscription', (tester) async {
-      await mount(
-        tester,
-        browser: true,
-        accessContext: null,
-        decision: DesktopAccessDecision(
-          reason == DesktopAccessReason.premiumRepertoireEntries
-              ? DesktopAccess.premiumRequired
-              : DesktopAccess.quotaExceeded,
-          reason,
-        ),
-      );
-      expect(find.byType(WebPremiumAdOffer), findsNothing);
-      expect(find.byType(WebPremiumCheckoutButton), findsOneWidget);
-    });
-  }
-
-  testWidgets(
-    'a storage limit keeps its count and never offers a temporary pass',
-    (tester) async {
-      await mount(
-        tester,
-        browser: true,
-        accessContext: null,
-        decision: const DesktopAccessDecision(
-          DesktopAccess.quotaExceeded,
-          DesktopAccessReason.quotaCloudSavedGames,
-          capacity: DesktopQuotaCapacity(
-            quota: DesktopQuota.cloudSavedGames,
-            used: 10,
-            limit: 10,
-            requested: 1,
-          ),
-        ),
-      );
-      expect(find.text('Save unlimited games'), findsOneWidget);
-      expect(find.text('10 of 10 saved games used'), findsOneWidget);
-      expect(find.byType(WebPremiumAdOffer), findsNothing);
-      await capture(tester, 'browser-saves');
-    },
-  );
-
-  testWidgets(
-    'general upgrades give a short overview without naming a source',
-    (tester) async {
-      await mount(tester, browser: true, accessContext: null);
-      expect(find.text('Choose your plan'), findsOneWidget);
-      expect(find.textContaining('unlimited reports'), findsOneWidget);
-      expect(find.text('Unlock ChessEver games'), findsNothing);
-      await capture(tester, 'browser-general');
-    },
-  );
-
   testWidgets('a membership prompt distinguishes separately sold collections', (
     tester,
   ) async {
@@ -565,50 +359,219 @@ void main() {
         DesktopAccessReason.premiumCollectionMembership,
       ),
     );
-    expect(find.text('Get Premium for collections'), findsOneWidget);
+    expect(find.textContaining('Get Premium for collections'), findsOneWidget);
     expect(find.textContaining('separate purchase'), findsOneWidget);
     expect(find.byType(WebPremiumAdOffer), findsNothing);
   });
 
-  for (final (size, scale) in [
-    (const Size(390, 844), 1.0),
-    (const Size(320, 480), 2.0),
-  ]) {
-    testWidgets('Ad and checkout remain reachable at $size × $scale', (
+  group('the holiday sale', () {
+    final sale = DateTime.utc(2026, 12, 21);
+
+    testWidgets('never quotes 27% off without the code that grants it', (
       tester,
     ) async {
+      final checkout = _BrowserCheckout();
       await mount(
         tester,
         browser: true,
-        accessContext: _twic,
-        size: size,
-        scale: scale,
+        accessContext: null,
+        now: sale,
+        checkout: checkout,
       );
-      await capture(
-        tester,
-        'browser-chessever-${size.width.toInt()}-${scale.toInt()}x',
-      );
-      final close = find.byIcon(Icons.close_rounded);
-      final ad = find.text(_adAction);
-      await tester.ensureVisible(ad);
-      await tester.pumpAndSettle();
-      await tester.tap(ad);
+      expect(find.text(r'$72.99'), findsOneWidget);
+      expect(find.text(r'$99.99'), findsOneWidget);
+      expect(find.text(r'Then $99.99/year. Cancel anytime.'), findsOneWidget);
+      expect(find.textContaining('HOLIDAYS27'), findsOneWidget);
+      // The payment page opens at the regular price, so the button names none.
+      expect(find.text('Get Annual'), findsOneWidget);
+      expect(find.textContaining(r'Get Annual for'), findsNothing);
+      await tester.tap(find.text('Monthly'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-
-      // The native test's ad stub has no inventory. Checkout must still work.
-      expect(find.textContaining('No ad available'), findsOneWidget);
-      expect(close.hitTestable(), findsOneWidget);
-      final checkout = find.byType(WebPremiumCheckoutButton);
-      await tester.ensureVisible(checkout);
-      await tester.pumpAndSettle();
-      expect(find.text('Continue with Monthly').hitTestable(), findsOneWidget);
-      expect(
-        tester.widget<WebPremiumCheckoutButton>(checkout).onPress,
-        isNotNull,
-      );
-      expect(close.hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      expect(find.text(r'$8.02'), findsOneWidget);
+      expect(find.text('Get Monthly'), findsOneWidget);
     });
+
+    testWidgets('drops the code once checkout applies it', (tester) async {
+      await mount(
+        tester,
+        browser: true,
+        accessContext: null,
+        now: sale,
+        saleApplied: true,
+      );
+      expect(find.textContaining('HOLIDAYS27'), findsNothing);
+      expect(find.text(r'Get Annual for $72.99'), findsOneWidget);
+    });
+
+    testWidgets('is not offered where checkout takes no code', (tester) async {
+      await mount(tester, accessContext: null, now: sale, saleApplied: true);
+      expect(find.text(r'$72.99'), findsNothing);
+      expect(find.textContaining('HOLIDAYS27'), findsNothing);
+      expect(find.text(r'Get Annual for $99.99'), findsOneWidget);
+    });
+  });
+
+  testWidgets(
+    'a ranking checkout retains the clicked federation without sending game data',
+    (tester) async {
+      final checkout = _BrowserCheckout();
+      final events = <WebEvent>[];
+      WebEvent.debugSink = (event, placement) {
+        if (placement == WebPlacement.countryRankings) events.add(event);
+      };
+      addTearDown(() => WebEvent.debugSink = null);
+      await mount(
+        tester,
+        browser: true,
+        accessContext: _countrymen.copyWith(
+          rankingGame: (federation: 'SCO', gameId: 'ranked-game'),
+        ),
+        checkout: checkout,
+      );
+      expect(
+        tester
+            .widget<WebPremiumPaywall>(find.byType(WebPremiumPaywall))
+            .country,
+        'SCO',
+      );
+      await tester.tap(find.byType(WebPremiumCheckoutButton));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(events, [WebEvent.paywallView, WebEvent.beginCheckout]);
+      expect(checkout.requests.single.body, isNot(contains('ranked-game')));
+      expect(checkout.opened, hasLength(1));
+    },
+  );
+
+  testWidgets('a signed-in browser reader buys from the paywall itself', (
+    tester,
+  ) async {
+    final checkout = _BrowserCheckout();
+    await mount(
+      tester,
+      browser: true,
+      accessContext: null,
+      now: DateTime.utc(2026, 12, 21),
+      checkout: checkout,
+    );
+    await tester.tap(find.text('Monthly'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(WebPremiumCheckoutButton));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    final body = jsonDecode(checkout.requests.single.body) as Map;
+    expect(body['interval'], 'month');
+    expect(body['promo_code'], 'holidays27');
+    expect(checkout.opened.single.host, 'checkout.stripe.com');
+    expect(find.byType(WebPremiumPaywall), findsOneWidget);
+  });
+
+  testWidgets('a refused checkout says so and can be tried again', (
+    tester,
+  ) async {
+    final checkout = _BrowserCheckout()..status = 500;
+    await mount(tester, browser: true, accessContext: null, checkout: checkout);
+    await tester.tap(find.byType(WebPremiumCheckoutButton));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not open checkout'), findsOneWidget);
+    expect(checkout.opened, isEmpty);
+    checkout.status = 200;
+    await tester.tap(find.byType(WebPremiumCheckoutButton));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(checkout.opened, hasLength(1));
+  });
+
+  testWidgets('a payment after the paywall closed welcomes once and resumes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 860);
+    addTearDown(tester.view.reset);
+    final navigator = GlobalKey<NavigatorState>();
+    final membership = _Membership();
+    var resumed = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionProvider.overrideWith((_) => membership),
+          desktopEntitlementProvider.overrideWithValue(_member),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigator,
+          builder:
+              (_, child) =>
+                  DesktopPaywallHost(navigatorKey: navigator, child: child!),
+          home: const Scaffold(),
+        ),
+      ),
+    );
+    final member = SubscriptionState(
+      isSubscribed: true,
+      provider: 'stripe',
+      billingInterval: 'year',
+      expirationDate: DateTime.utc(2027, 12, 23),
+    );
+
+    // Premium that nobody bought here just now is not celebrated.
+    membership.set(member);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsNothing);
+    membership.set(SubscriptionState());
+
+    PremiumPurchases.instance.begin('free-member').resume = DesktopAccessResume(
+      run: () => resumed++,
+    );
+    membership.set(member);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsOneWidget);
+    expect(resumed, 0);
+    await tester.tap(find.text('Continue where you left off'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsNothing);
+    expect(resumed, 1);
+
+    membership
+      ..set(SubscriptionState())
+      ..set(member);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumWelcome), findsNothing);
+    expect(resumed, 1);
+  });
+}
+
+class _Membership extends SubscriptionNotifier {
+  _Membership() : super.stub(SubscriptionState());
+  void set(SubscriptionState value) => state = value;
+}
+
+class _BrowserCheckout extends SitePremiumCheckout {
+  int status = 200;
+  final requests = <http.Request>[];
+  final opened = <Uri>[];
+
+  @override
+  String? get accountId => 'free-member';
+  @override
+  Future<EntitlementSnapshot> membership() async =>
+      const EntitlementSnapshot(isActive: false);
+  @override
+  Future<String> accessToken(String account) async => 'example';
+  @override
+  Future<http.Response> send(http.Request request) async {
+    requests.add(request);
+    return http.Response(
+      jsonEncode({'url': 'https://checkout.stripe.com/c/pay/example'}),
+      status,
+    );
+  }
+
+  @override
+  Future<bool> open(Uri uri) async {
+    opened.add(uri);
+    return true;
   }
 }

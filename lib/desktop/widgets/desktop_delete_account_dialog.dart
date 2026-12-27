@@ -162,30 +162,42 @@ class _DesktopDeleteAccountDialogBodyState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Your ChessEver account has been deleted.',
-              style: TextStyle(color: kWhiteColor, fontSize: 14),
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 14,
+              ),
             ),
             if (_result?.dataRemovalPending == true) ...[
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Some associated service data is queued for removal. Contact info@chessever.com if you need help checking its status.',
-                style: TextStyle(color: kWhiteColor70, height: 1.5),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  height: 1.5,
+                ),
               ),
             ],
             if (_result?.appleRevocationPending == true) ...[
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Your Sign in with Apple connection is queued for automatic removal. You can also disconnect ChessEver in your Apple Account.',
-                style: TextStyle(color: kWhiteColor70, height: 1.5),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  height: 1.5,
+                ),
               ),
             ],
             if (_result?.appleManualRevokeRequired == true ||
                 _result?.appleRevocationPending == true) ...[
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'To remove the remaining Sign in with Apple connection, open your Apple Account, choose Sign-In and Security > Sign in with Apple > ChessEver, then stop using Sign in with Apple.',
-                style: TextStyle(color: kWhiteColor70, height: 1.5),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  height: 1.5,
+                ),
               ),
               const SizedBox(height: 12),
               DesktopDialogButton(
@@ -196,7 +208,7 @@ class _DesktopDeleteAccountDialogBodyState
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: kRedColor)),
+              Text(_error!, style: TextStyle(color: context.chessColors.error)),
             ],
             const SizedBox(height: 20),
             DesktopDialogButton(
@@ -210,7 +222,7 @@ class _DesktopDeleteAccountDialogBodyState
     return PopScope(
       canPop: !_deleting,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
           child: Column(
@@ -228,8 +240,8 @@ class _DesktopDeleteAccountDialogBodyState
                                   ? 'your guest account'
                                   : 'your account'
                               : email,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -240,28 +252,28 @@ class _DesktopDeleteAccountDialogBodyState
                     ),
                   ],
                 ),
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.5,
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'It cannot be undone. Database files on this computer are '
                 'not removed.',
                 style: TextStyle(
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                   fontSize: 12,
                   height: 1.5,
                 ),
               ),
               const SizedBox(height: 18),
               if (!widget.isGuest) ...[
-                const Text(
+                Text(
                   'Deleting your account does not cancel subscriptions. If you subscribed with Apple, billing continues until you cancel in your App Store account settings. Please cancel before deleting. You can still delete your account immediately.',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     height: 1.5,
                   ),
@@ -280,10 +292,10 @@ class _DesktopDeleteAccountDialogBodyState
                 const SizedBox(height: 14),
               ],
               if (widget.usesApple) ...[
-                const Text(
+                Text(
                   'We also request removal of the Sign in with Apple connection. If a manual step is needed, we will show instructions after deletion.',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     height: 1.5,
                   ),
@@ -305,20 +317,20 @@ class _DesktopDeleteAccountDialogBodyState
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 1),
                       child: Icon(
                         Icons.error_outline_rounded,
                         size: 16,
-                        color: kRedColor,
+                        color: context.chessColors.error,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _error!,
-                        style: const TextStyle(
-                          color: kRedColor,
+                        style: TextStyle(
+                          color: context.chessColors.error,
                           fontSize: 12,
                           height: 1.45,
                         ),
@@ -345,11 +357,11 @@ class _DesktopDeleteAccountDialogBodyState
                     tone: DesktopDialogButtonTone.danger,
                     prefix:
                         _deleting
-                            ? const SizedBox.square(
+                            ? SizedBox.square(
                               dimension: 12,
                               child: DesktopSpinner(
                                 strokeWidth: 1.6,
-                                color: kRedColor,
+                                color: context.chessColors.error,
                               ),
                             )
                             : null,

@@ -534,7 +534,7 @@ class _ParticipantIdentityRegistry {
     final fideIdsByName = <String, Set<int>>{};
     for (final game in games) {
       for (final player in [game.whitePlayer, game.blackPlayer]) {
-        final name = _normalizedPlayerName(player.name);
+        final name = _cleanName(player.name).name;
         final fideId = player.fideId;
         if (name.isEmpty || fideId == null || fideId <= 0) continue;
         fideIdsByName.putIfAbsent(name, () => <int>{}).add(fideId);
@@ -542,7 +542,7 @@ class _ParticipantIdentityRegistry {
     }
     final anchorFideId = anchor?.fideId;
     if (anchor != null && anchorFideId != null && anchorFideId > 0) {
-      final name = _normalizedPlayerName(anchor.name);
+      final name = _cleanName(anchor.name).name;
       fideIdsByName.putIfAbsent(name, () => <int>{}).add(anchorFideId);
     }
     for (final entry in fideIdsByName.entries) {
@@ -555,8 +555,8 @@ class _ParticipantIdentityRegistry {
   final Map<String, int> _fideIdByName = <String, int>{};
 
   String? idFor(PlayerCard player) {
-    final name = _normalizedPlayerName(player.name);
-    if (_isPlaceholderPlayerName(name)) return null;
+    final (:name, :placeholder) = _cleanName(player.name);
+    if (placeholder) return null;
     final fideId =
         (player.fideId != null && player.fideId! > 0)
             ? player.fideId
@@ -565,9 +565,35 @@ class _ParticipantIdentityRegistry {
   }
 }
 
-bool _isPlaceholderPlayerName(String name) {
+final RegExp _nonNameCharacters = RegExp(r'[^a-z0-9?]+');
+final RegExp _leadingTitles = RegExp(
+  r'^(?:(?:GM|IM|FM|CM|WGM|WIM|WFM|WCM|NM|WNM)\.?\s+)+',
+  caseSensitive: false,
+);
+final RegExp _whitespace = RegExp(r'\s+');
+
+/// Cleaned names by the name as the feed spells it: grouping runs over every
+/// game of a round on each rebuild, always for the same few hundred players.
+final Map<String, ({String name, bool placeholder})> _cleanNames = {};
+
+({String name, bool placeholder}) _cleanName(String raw) {
+  final known = _cleanNames[raw];
+  if (known != null) return known;
+  final name =
+      raw
+          .trim()
+          .replaceFirst(_leadingTitles, '')
+          .toLowerCase()
+          .replaceAll('’', "'")
+          .replaceAll(_whitespace, ' ')
+          .trim();
+  if (_cleanNames.length >= 8192) _cleanNames.clear();
+  return _cleanNames[raw] = (name: name, placeholder: _isPlaceholder(name));
+}
+
+bool _isPlaceholder(String name) {
   final normalized =
-      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9?]+'), ' ').trim();
+      name.toLowerCase().replaceAll(_nonNameCharacters, ' ').trim();
   return normalized.isEmpty ||
       normalized == '?' ||
       normalized == 'tbd' ||
@@ -578,21 +604,6 @@ bool _isPlaceholderPlayerName(String name) {
       normalized.startsWith('winner of ') ||
       normalized.startsWith('loser of ');
 }
-
-String _normalizedPlayerName(String name) =>
-    name
-        .trim()
-        .replaceFirst(
-          RegExp(
-            r'^(?:(?:GM|IM|FM|CM|WGM|WIM|WFM|WCM|NM|WNM)\.?\s+)+',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .toLowerCase()
-        .replaceAll('’', "'")
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
 
 /// Information parsed from a round slug for sorting
 class _RoundSlugInfo {

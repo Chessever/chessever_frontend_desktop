@@ -95,6 +95,8 @@ class WorldPlayersSearchNotifier
     if (!mounted) return;
 
     state = state.copyWith(isLoading: true);
+    // An answer that lands after the search changed belongs to no one.
+    final query = state.searchQuery;
 
     try {
       final repo = _ref.read(chessPlayerRepositoryProvider);
@@ -189,7 +191,7 @@ class WorldPlayersSearchNotifier
               ? mergedPlayerModels
               : [...state.players, ...mergedPlayerModels];
 
-      if (!mounted) return;
+      if (!mounted || state.searchQuery != query) return;
 
       state = state.copyWith(
         players: allPlayers,
@@ -199,7 +201,7 @@ class WorldPlayersSearchNotifier
       );
     } catch (e) {
       debugPrint('[WorldPlayersSearch] Error: $e');
-      if (!mounted) return;
+      if (!mounted || state.searchQuery != query) return;
       state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
@@ -239,6 +241,9 @@ class WorldPlayersSearchNotifier
 
     await _fetchPlayers(isInitial: true);
   }
+
+  /// Runs the search or list that failed again.
+  Future<void> retry() => _fetchPlayers(isInitial: state.players.isEmpty);
 
   Future<void> refresh() async {
     state = const WorldPlayersSearchState(isLoading: true);

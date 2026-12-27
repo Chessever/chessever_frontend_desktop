@@ -54,7 +54,7 @@ class _DesktopHeroActionButtonState extends State<DesktopHeroActionButton> {
     final scale = disabled ? 1.0 : (_pressed ? 0.96 : (_hovered ? 1.015 : 1.0));
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: widget.tooltip ?? widget.label,
         // One hover spring drives the fill, border, shadow, label and icon
@@ -77,7 +77,11 @@ class _DesktopHeroActionButtonState extends State<DesktopHeroActionButton> {
                       child: child,
                     ),
                 child: FButton(
-                  style: _heroButtonStyle(widget.tone, hover.clamp(0.0, 1.0)),
+                  style: _heroButtonStyle(
+                    context,
+                    widget.tone,
+                    hover.clamp(0.0, 1.0),
+                  ),
                   onPress: widget.onPress,
                   onHoverChange: disabled ? null : _setHovered,
                   onStateChange: disabled ? null : _setStates,
@@ -93,6 +97,7 @@ class _DesktopHeroActionButtonState extends State<DesktopHeroActionButton> {
 }
 
 FBaseButtonStyle Function(FButtonStyle style) _heroButtonStyle(
+  BuildContext context,
   DesktopHeroActionTone tone,
   double hover,
 ) {
@@ -103,7 +108,7 @@ FBaseButtonStyle Function(FButtonStyle style) _heroButtonStyle(
 
   return base(
     (style) => style.copyWith(
-      decoration: _heroDecoration(tone, hover),
+      decoration: _heroDecoration(context, tone, hover),
       // The press scale above is the only press motion: forui's own
       // unfiltered 0.97 tappable bounce would stack on it and re-shape the
       // label glyphs every frame.
@@ -113,32 +118,33 @@ FBaseButtonStyle Function(FButtonStyle style) _heroButtonStyle(
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
             spacing: 8,
-            textStyle: _heroTextStyle(tone, hover),
-            iconStyle: _heroIconStyle(tone, hover),
+            textStyle: _heroTextStyle(context, tone, hover),
+            iconStyle: _heroIconStyle(context, tone, hover),
           ),
     ),
   );
 }
 
 FWidgetStateMap<BoxDecoration> _heroDecoration(
+  BuildContext context,
   DesktopHeroActionTone tone,
   double hover,
 ) {
   final primary = tone == DesktopHeroActionTone.primary;
   final hovered = BoxDecoration(
-    color: primary ? kPrimaryColor : kBlack3Color,
+    color: primary ? context.chessColors.accent : context.chessColors.hover,
     borderRadius: BorderRadius.circular(8),
     border: Border.all(
       color:
           primary
-              ? kLightYellowColor.withValues(alpha: 0.62)
-              : kPrimaryColor.withValues(alpha: 0.42),
+              ? context.chessColors.highlight.withValues(alpha: 0.62)
+              : context.chessColors.accent.withValues(alpha: 0.42),
     ),
     boxShadow: [
       BoxShadow(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.20)
+                ? context.chessColors.accent.withValues(alpha: 0.20)
                 : Colors.black.withValues(alpha: 0.28),
         blurRadius: primary ? 18 : 14,
         offset: const Offset(0, 5),
@@ -146,16 +152,22 @@ FWidgetStateMap<BoxDecoration> _heroDecoration(
     ],
   );
   final rest = BoxDecoration(
-    color: primary ? kPrimaryColor.withValues(alpha: 0.92) : kBlack2Color,
+    color:
+        primary
+            ? context.chessColors.accent.withValues(alpha: 0.92)
+            : context.chessColors.panel,
     borderRadius: BorderRadius.circular(8),
     border: Border.all(
-      color: primary ? kPrimaryColor.withValues(alpha: 0.50) : kDividerColor,
+      color:
+          primary
+              ? context.chessColors.accent.withValues(alpha: 0.50)
+              : context.chessColors.divider,
     ),
     boxShadow: [
       BoxShadow(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.10)
+                ? context.chessColors.accent.withValues(alpha: 0.10)
                 : Colors.black.withValues(alpha: 0.18),
         blurRadius: primary ? 12 : 10,
         offset: const Offset(0, 3),
@@ -166,14 +178,14 @@ FWidgetStateMap<BoxDecoration> _heroDecoration(
     WidgetState.disabled: BoxDecoration(
       color:
           primary
-              ? kPrimaryColor.withValues(alpha: 0.36)
-              : kBlack2Color.withValues(alpha: 0.45),
+              ? context.chessColors.accent.withValues(alpha: 0.36)
+              : context.chessColors.panel.withValues(alpha: 0.45),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.24)
-                : kDividerColor.withValues(alpha: 0.55),
+                ? context.chessColors.accent.withValues(alpha: 0.24)
+                : context.chessColors.divider.withValues(alpha: 0.55),
       ),
     ),
     // Keyboard presses (no pointer hover) still show the full hover look.
@@ -183,12 +195,16 @@ FWidgetStateMap<BoxDecoration> _heroDecoration(
 }
 
 FWidgetStateMap<TextStyle> _heroTextStyle(
+  BuildContext context,
   DesktopHeroActionTone tone,
   double hover,
 ) {
   final primary = tone == DesktopHeroActionTone.primary;
   final hovered = TextStyle(
-    color: primary ? kBackgroundColor : kWhiteColor,
+    color:
+        primary
+            ? context.chessColors.background
+            : context.chessColors.foreground,
     fontSize: 13,
     fontWeight: FontWeight.w700,
     height: 1,
@@ -197,8 +213,8 @@ FWidgetStateMap<TextStyle> _heroTextStyle(
     WidgetState.disabled: TextStyle(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.48)
-              : kWhiteColor.withValues(alpha: 0.32),
+              ? context.chessColors.background.withValues(alpha: 0.48)
+              : context.chessColors.foreground.withValues(alpha: 0.32),
       fontSize: 13,
       fontWeight: FontWeight.w700,
       height: 1,
@@ -208,7 +224,9 @@ FWidgetStateMap<TextStyle> _heroTextStyle(
     // label never re-lays out mid-hover.
     WidgetState.any: hovered.copyWith(
       color: Color.lerp(
-        primary ? kBackgroundColor : kWhiteColor70,
+        primary
+            ? context.chessColors.background
+            : context.chessColors.secondary,
         hovered.color,
         hover,
       ),
@@ -217,26 +235,30 @@ FWidgetStateMap<TextStyle> _heroTextStyle(
 }
 
 FWidgetStateMap<IconThemeData> _heroIconStyle(
+  BuildContext context,
   DesktopHeroActionTone tone,
   double hover,
 ) {
   final primary = tone == DesktopHeroActionTone.primary;
   final hovered = IconThemeData(
-    color: primary ? kBackgroundColor : kPrimaryColor,
+    color:
+        primary ? context.chessColors.background : context.chessColors.accent,
     size: 16,
   );
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.48)
-              : kWhiteColor.withValues(alpha: 0.32),
+              ? context.chessColors.background.withValues(alpha: 0.48)
+              : context.chessColors.foreground.withValues(alpha: 0.32),
       size: 16,
     ),
     WidgetState.pressed: hovered,
     WidgetState.any: IconThemeData(
       color: Color.lerp(
-        primary ? kBackgroundColor : kWhiteColor70,
+        primary
+            ? context.chessColors.background
+            : context.chessColors.secondary,
         hovered.color,
         hover,
       ),

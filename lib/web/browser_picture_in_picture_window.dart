@@ -14,6 +14,9 @@ abstract interface class BrowserPictureInPictureWindow {
 
   void setTitle(String title);
 
+  /// Match the host document to the board, including system mode changes.
+  void setLightMode(bool light);
+
   /// Brings the page that opened the window forward, where the browser
   /// allows it.
   void focusOpener();

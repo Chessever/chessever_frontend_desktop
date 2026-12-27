@@ -79,8 +79,11 @@ TabKind tabKindForPane(DesktopPane pane) {
 DesktopPane? paneForTabKind(TabKind kind) {
   switch (kind) {
     case TabKind.events:
-    case TabKind.eventDetail:
       return DesktopPane.events;
+    case TabKind.eventDetail:
+      // An event page, like an opened game, highlights nothing: it may come
+      // from Home, and Events stays one click away from its list.
+      return null;
     case TabKind.news:
       return DesktopPane.news;
     case TabKind.inbox:
@@ -133,6 +136,9 @@ DesktopPane? paneForTabKind(TabKind kind) {
       // workspace itself. Leaving the sidebar unselected also keeps Prepare
       // clickable as an explicit way back to opponent preparation.
       return null;
+    case TabKind.referralContest:
+    case TabKind.referrals:
+    case TabKind.points:
     case TabKind.boardSettings:
       // Subscreen of the desktop preferences pane: keep the Settings
       // sidebar item highlighted while it is foregrounded.

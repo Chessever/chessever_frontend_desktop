@@ -24,12 +24,15 @@ abstract final class DesktopNavIcons {
   static const IconData howToUse = Icons.help_outline;
 
   // Places opened from Home's Discovery grid and the command palette.
-  static const IconData favorites = Icons.star_border_rounded;
+  static const IconData favorites = Icons.favorite_border_rounded;
   static const IconData countrymen = Icons.flag_outlined;
   static const IconData likes = Icons.favorite_border_rounded;
   static const IconData collections = Icons.auto_stories_outlined;
   static const IconData myProfile = Icons.account_circle_outlined;
   static const IconData repertoire = Icons.account_tree_outlined;
+
+  /// [repertoire] as a small solid mark beside a move.
+  static const IconData repertoireMark = Icons.account_tree_rounded;
   static const IconData reports = Icons.insights_outlined;
   static const IconData news = Icons.newspaper_outlined;
   static const IconData inbox = Icons.inbox_outlined;
@@ -89,7 +92,6 @@ IconData desktopSitePageIcon(SitePage? page, {Uri? location}) {
     SitePage.watchAbout ||
     SitePage.creators => DesktopNavIcons.creators,
     SitePage.learn => DesktopNavIcons.learn,
-    SitePage.chesscomEvents => DesktopNavIcons.events,
     SitePage.premium => DesktopNavIcons.premium,
     SitePage.gift => DesktopNavIcons.gift,
   };
@@ -117,6 +119,9 @@ IconData desktopTabIcon(TabKind kind, {SitePage? page, Uri? location}) {
     TabKind.likes => DesktopNavIcons.likes,
     TabKind.collections ||
     TabKind.collectionWorkspace => DesktopNavIcons.collections,
+    TabKind.referralContest ||
+    TabKind.referrals ||
+    TabKind.points ||
     TabKind.userProfile => DesktopNavIcons.myProfile,
     TabKind.repertoire => DesktopNavIcons.repertoire,
     TabKind.reports => DesktopNavIcons.reports,

@@ -244,6 +244,9 @@ class WebSignInPreviewLocation {
       DesktopPane.tournaments,
       'players',
     ),
+    TabKind.referralContest ||
+    TabKind.referrals ||
+    TabKind.points ||
     TabKind.userProfile => const WebSignInPreviewLocation(
       'Account',
       DesktopPane.settings,

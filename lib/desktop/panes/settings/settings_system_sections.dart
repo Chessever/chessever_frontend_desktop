@@ -13,6 +13,7 @@ import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/mobile_store_links.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
+import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -23,13 +24,16 @@ import 'package:chessever/utils/host_platform.dart';
 
 /// Opens a Settings link the way the website footer does: a root-relative
 /// path stays in the app when the app has that page, otherwise it opens in
-/// the browser.
+/// the browser. The Mac App Store edition keeps all of them in the app.
+bool _settingsLinkOpensInApp(String href) =>
+    href.startsWith('/') &&
+    (kIsWeb ||
+        isMacAppStore ||
+        SitePage.landingPages.any((page) => page.path == href));
+
 void openSettingsLink(BuildContext context, String href) {
   final inWebApp = href.startsWith('/');
-  final opensInApp =
-      inWebApp &&
-      (kIsWeb || SitePage.landingPages.any((page) => page.path == href));
-  if (opensInApp) {
+  if (_settingsLinkOpensInApp(href)) {
     unawaited(
       openDesktopWebLocation(
         Uri.parse(href),
@@ -218,12 +222,15 @@ class SettingsUpdatesSection extends HookConsumerWidget {
                   runSpacing: 6,
                   children: [
                     SettingsStatusChip(label: chip, tone: tone),
-                    Text(description, style: kSettingsDescriptionStyle),
+                    Text(
+                      description,
+                      style: kSettingsDescriptionStyle(context),
+                    ),
                     if (error.value != null)
                       Text(
                         error.value!,
-                        style: const TextStyle(
-                          color: kDangerColor,
+                        style: TextStyle(
+                          color: context.chessColors.danger,
                           fontSize: 12.5,
                         ),
                       ),
@@ -251,10 +258,10 @@ class SettingsUpdatesSection extends HookConsumerWidget {
                 trailing: AnimatedRotation(
                   turns: notesOpen.value ? 0.25 : 0,
                   duration: const Duration(milliseconds: 160),
-                  child: const Icon(
+                  child: Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
-                    color: kTertiaryTextColor,
+                    color: context.chessColors.tertiary,
                   ),
                 ),
               ),
@@ -268,8 +275,8 @@ class SettingsUpdatesSection extends HookConsumerWidget {
                   child: SingleChildScrollView(
                     child: SelectableText(
                       notes,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12.5,
                         height: 1.5,
                       ),
@@ -319,8 +326,8 @@ class SettingsAboutSection extends ConsumerWidget {
                 children: [
                   Text(
                     versionText,
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 13,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -348,10 +355,7 @@ class SettingsAboutSection extends ConsumerWidget {
               trailing: Text(
                 system,
                 textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: kSecondaryTextColor,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: context.chessColors.hint, fontSize: 13),
               ),
             ),
           ],
@@ -376,6 +380,8 @@ String settingsSystemName(String os) => switch (os) {
 class SettingsImportantLinks extends StatelessWidget {
   const SettingsImportantLinks({super.key});
 
+  static const _downloadsTitle = 'Get the app';
+
   static final groups = <(String, List<(String, String)>)>[
     (
       'ChessEver',
@@ -390,7 +396,7 @@ class SettingsImportantLinks extends StatelessWidget {
         ('Chess Creators', '/watch/creators'),
         ('Learn', '/learn'),
         ('Premium', '/premium'),
-        ('Give Premium', '/gift'),
+        ('Gift Premium', '/gift'),
         ('ChessEver website', 'https://chessever.com'),
       ],
     ),
@@ -404,7 +410,7 @@ class SettingsImportantLinks extends StatelessWidget {
       ],
     ),
     (
-      'Get the app',
+      _downloadsTitle,
       [
         ('iOS', mobileAppStoreUrl),
         ('Android', mobileGooglePlayUrl),
@@ -441,6 +447,27 @@ class SettingsImportantLinks extends StatelessWidget {
     ),
   ];
 
+  /// The store edition sells no gifts, offers no other downloads and does not
+  /// open the website.
+  static List<(String, List<(String, String)>)> get shownGroups =>
+      kIsWeb || !isMacAppStore
+          ? groups
+          : [
+            for (final (title, links) in groups)
+              if (title != _downloadsTitle)
+                (
+                  title,
+                  [
+                    for (final link in links)
+                      if (link.$2 != SitePage.gift.path &&
+                          !storeEditionHidesHref(link.$2) &&
+                          (link.$2.startsWith('/') ||
+                              !isBlockedInStoreEdition(Uri.parse(link.$2))))
+                        link,
+                  ],
+                ),
+          ];
+
   @override
   Widget build(BuildContext context) {
     return SettingsGroup(
@@ -461,7 +488,7 @@ class SettingsImportantLinks extends StatelessWidget {
               spacing: gap,
               runSpacing: 18,
               children: [
-                for (final (title, links) in groups)
+                for (final (title, links) in shownGroups)
                   SizedBox(
                     width: width,
                     child: Column(
@@ -471,8 +498,8 @@ class SettingsImportantLinks extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
                             title,
-                            style: const TextStyle(
-                              color: kSecondaryTextColor,
+                            style: TextStyle(
+                              color: context.chessColors.hint,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -506,10 +533,7 @@ class _FooterLinkState extends State<_FooterLink> {
 
   @override
   Widget build(BuildContext context) {
-    final external =
-        !widget.href.startsWith('/') ||
-        !(kIsWeb ||
-            SitePage.landingPages.any((page) => page.path == widget.href));
+    final external = !_settingsLinkOpensInApp(widget.href);
     void open() => openSettingsLink(context, widget.href);
     return DesktopKeyboardAction(
       onPress: open,
@@ -532,7 +556,10 @@ class _FooterLinkState extends State<_FooterLink> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: _hovered ? kWhiteColor : kWhiteColor70,
+                        color:
+                            _hovered
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                         fontSize: 13,
                       ),
                     ),
@@ -542,10 +569,10 @@ class _FooterLinkState extends State<_FooterLink> {
                     AnimatedOpacity(
                       opacity: _hovered ? 1 : 0,
                       duration: const Duration(milliseconds: 120),
-                      child: const Icon(
+                      child: Icon(
                         Icons.north_east_rounded,
                         size: 12,
-                        color: kWhiteColor70,
+                        color: context.chessColors.secondary,
                       ),
                     ),
                   ],

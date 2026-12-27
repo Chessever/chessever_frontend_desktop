@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
@@ -208,6 +209,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   Timer? _refreshTimer;
   bool _refreshLoopActive = false;
   bool _refreshInFlight = false;
+
+  /// Waits after failed reads of the catalog, first load and safety net.
+  final LiveRetryGate _readGate = LiveRetryGate();
+  Timer? _loadRetryTimer;
   int _refreshGeneration = 0;
   final Map<String, bool> _desktopPollingConsumers = <String, bool>{};
   bool _desktopPollingManaged = false;
@@ -243,7 +248,24 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     _reconcilePeriodicRefresh();
   }
 
+  /// A catalog whose load failed has no safety net yet, so nothing would ask
+  /// again while the page stays open.
+  void _retryLoadLater() {
+    _loadRetryTimer?.cancel();
+    if (!mounted || catalogError == null || !_periodicRefreshAllowed) return;
+    final wait =
+        _readGate.isOpen(DateTime.now())
+            ? Duration.zero
+            : const Duration(seconds: 2);
+    _loadRetryTimer = Timer(wait, () {
+      if (!mounted || catalogError == null || !_periodicRefreshAllowed) return;
+      if (!_readGate.isOpen(DateTime.now())) return _retryLoadLater();
+      _loadFinished = _loadInitialGames(forceRefresh: true);
+    });
+  }
+
   void _reconcilePeriodicRefresh() {
+    if (catalogError != null) _retryLoadLater();
     if (_periodicRefreshAllowed && state.hasValue) {
       if (!_refreshLoopActive) _startPeriodicRefresh();
     } else {
@@ -317,7 +339,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         forceRefresh: forceRefresh,
         priorityRoundId: priorityRoundId,
         onPriorityRound: (roundGames) {
-          if (!isCurrent()) return;
+          // A retry behind games already on the page replaces them only with
+          // the whole catalog.
+          if (!isCurrent() || visibleGames.isNotEmpty) return;
           priorityRoundPublished = true;
           isCatalogComplete = false;
           // Replace a potentially huge cached catalog for this interim paint.
@@ -331,6 +355,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
       if (isCurrent()) {
         isCatalogComplete = true;
+        _readGate.reset();
         state = AsyncValue.data(games);
 
         // Only start periodic refresh if streaming is enabled
@@ -358,6 +383,8 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         } else {
           state = AsyncValue.error(error, stackTrace);
         }
+        _readGate.failed(DateTime.now());
+        _retryLoadLater();
       }
     }
   }
@@ -480,7 +507,8 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
   Future<void> _checkForNewGames({bool ignoreActivity = false}) async {
     if (!mounted ||
-        (!ignoreActivity && !_periodicRefreshAllowed) ||
+        (!ignoreActivity &&
+            (!_periodicRefreshAllowed || !_readGate.isOpen(DateTime.now()))) ||
         _refreshInFlight) {
       return;
     }
@@ -491,11 +519,11 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
       // Fetch fresh games from the server
       final gamesLocalStorageProvider = ref.read(gamesLocalStorage);
-      final freshGames = await gamesLocalStorageProvider.fetchAndSaveGames(
-        tourId,
-        forceRefresh: true,
-      );
+      final freshGames = await gamesLocalStorageProvider
+          .fetchAndSaveGames(tourId, forceRefresh: true)
+          .timeout(kLiveReadTimeout);
       if (!mounted) return;
+      _readGate.reset();
 
       final currentById = {for (final game in currentGames) game.id: game};
       final freshIds = <String>{};
@@ -538,6 +566,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       }
     } catch (error) {
       if (!mounted) return;
+      _readGate.failed(DateTime.now());
       debugPrint('🔥 GamesTourNotifier: Error checking for new games: $error');
     } finally {
       _refreshInFlight = false;
@@ -611,6 +640,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   @override
   void dispose() {
     _stopPeriodicRefresh();
+    _loadRetryTimer?.cancel();
     _shouldStreamListener?.close();
     _stopOnScreenListener?.call();
     super.dispose();

@@ -613,9 +613,9 @@ class _PopupCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.45),

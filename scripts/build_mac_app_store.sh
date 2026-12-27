@@ -107,6 +107,8 @@ for key in ('com.apple.application-identifier', 'com.apple.developer.team-identi
 info_path = output / 'ChessEver.app/Contents/Info.plist'
 info = plistlib.loads(info_path.read_bytes())
 info['GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS'] = False
+# This edition has no camera entitlement and never asks for the camera.
+info.pop('NSCameraUsageDescription', None)
 info_path.write_bytes(plistlib.dumps(info))
 PY
 

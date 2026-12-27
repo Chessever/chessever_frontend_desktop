@@ -16,6 +16,7 @@ import 'package:chessever/screens/tour_detail/bracket/utils/knockout_round_name.
 import 'package:chessever/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 final _bracketCameraProvider = StateProvider.family<Matrix4?, String>(
   (ref, key) => null,
@@ -44,10 +45,13 @@ class DesktopTournamentBracketContent extends StatelessWidget {
   Widget build(BuildContext context) {
     return state.when(
       loading:
-          () => const Center(
+          () => Center(
             child: SizedBox.square(
               dimension: 24,
-              child: DesktopSpinner(strokeWidth: 2.2, color: kPrimaryColor),
+              child: DesktopSpinner(
+                strokeWidth: 2.2,
+                color: context.chessColors.accent,
+              ),
             ),
           ),
       error:
@@ -57,26 +61,29 @@ class DesktopTournamentBracketContent extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.account_tree_outlined,
                     size: 30,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'Bracket could not be loaded',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'The tournament remains available. Retry only the bracket feed.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   DesktopToolbarPillButton(
@@ -91,20 +98,20 @@ class DesktopTournamentBracketContent extends StatelessWidget {
       data:
           (bracket) =>
               bracket.isEmpty
-                  ? const Center(
+                  ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.account_tree_outlined,
                           size: 30,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                         SizedBox(height: 10),
                         Text(
                           'No bracket has been published yet.',
                           style: TextStyle(
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -229,14 +236,14 @@ class _DesktopTournamentBracketViewportState
             ? Column(
               children: [
                 Expanded(child: canvas),
-                const Divider(height: 1, color: kDividerColor),
+                Divider(height: 1, color: context.chessColors.divider),
                 SizedBox(height: inspectorExtent, child: inspector),
               ],
             )
             : Row(
               children: [
                 Expanded(child: canvas),
-                const VerticalDivider(width: 1, color: kDividerColor),
+                VerticalDivider(width: 1, color: context.chessColors.divider),
                 SizedBox(width: inspectorExtent, child: inspector),
               ],
             );
@@ -249,7 +256,10 @@ class _DesktopTournamentBracketViewportState
       children: [
         Positioned.fill(
           child: Container(
-            color: kBlackColor,
+            color:
+                (context.chessColors.isLight
+                    ? context.chessColors.background
+                    : kBlackColor),
             child: InteractiveViewer(
               key: const ValueKey('desktop-bracket-viewport'),
               transformationController: _camera,
@@ -283,9 +293,9 @@ class _DesktopTournamentBracketViewportState
           top: 14,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: kBlack2Color.withValues(alpha: 0.94),
+              color: context.chessColors.panel.withValues(alpha: 0.94),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
               boxShadow: const [
                 BoxShadow(color: Colors.black38, blurRadius: 10),
               ],
@@ -347,23 +357,23 @@ class _DesktopTournamentBracketViewportState
                   vertical: 9,
                 ),
                 decoration: BoxDecoration(
-                  color: kBlack2Color.withValues(alpha: 0.96),
+                  color: context.chessColors.panel.withValues(alpha: 0.96),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Icon(
                       Icons.info_outline_rounded,
                       size: 16,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'The source feed is incomplete. Only published paths are connected.',
                         style: TextStyle(
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -538,10 +548,10 @@ class _DesktopBracketMatchInspector extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Match details',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.5,
@@ -552,8 +562,8 @@ class _DesktopBracketMatchInspector extends StatelessWidget {
                   '${match.participant1.displayName} vs ${match.participant2.displayName}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
@@ -563,8 +573,8 @@ class _DesktopBracketMatchInspector extends StatelessWidget {
           ),
           Text(
             summary,
-            style: const TextStyle(
-              color: kPrimaryColor,
+            style: TextStyle(
+              color: context.chessColors.accent,
               fontSize: 15,
               fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -582,19 +592,22 @@ class _DesktopBracketMatchInspector extends StatelessWidget {
 
     if (match.games.isEmpty) {
       return ColoredBox(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         child: Column(
           children: [
             header,
-            const Divider(height: 1, color: kDividerColor),
-            const Expanded(
+            Divider(height: 1, color: context.chessColors.divider),
+            Expanded(
               child: Center(
                 child: Padding(
                   padding: EdgeInsets.all(20),
                   child: Text(
                     'No game legs have been published yet.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: kWhiteColor70, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),
@@ -605,11 +618,11 @@ class _DesktopBracketMatchInspector extends StatelessWidget {
     }
 
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         children: [
           header,
-          const Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
           Expanded(
             child: DesktopScrollHost(
               child: ListView.builder(
@@ -674,13 +687,16 @@ class _DesktopBracketLegRow extends StatelessWidget {
       semanticsLabel:
           'Open $white versus $black, ${result.isEmpty ? board : result}',
       borderRadius: BorderRadius.circular(8),
-      hoverColor: kBlack3Color,
+      hoverColor: context.chessColors.hover,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
-          color: kBlackColor,
+          color:
+              (context.chessColors.isLight
+                  ? context.chessColors.background
+                  : kBlackColor),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: Row(
           children: [
@@ -692,8 +708,8 @@ class _DesktopBracketLegRow extends StatelessWidget {
                     '$white – $black',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -703,8 +719,8 @@ class _DesktopBracketLegRow extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 10.5,
                     ),
                   ),
@@ -712,20 +728,26 @@ class _DesktopBracketLegRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              result.isEmpty ? (game.status?.trim() ?? 'LIVE') : result,
-              style: TextStyle(
-                color: result.isEmpty ? kPrimaryColor : kWhiteColor,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            if (result.isEmpty && (game.lastMove?.trim() ?? '').isNotEmpty)
+              const LiveIndicator.label()
+            else
+              Text(
+                result.isEmpty ? (game.status?.trim() ?? '') : result,
+                style: TextStyle(
+                  color:
+                      result.isEmpty
+                          ? context.chessColors.secondary
+                          : context.chessColors.foreground,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
             const SizedBox(width: 5),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 16,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
             ),
           ],
         ),

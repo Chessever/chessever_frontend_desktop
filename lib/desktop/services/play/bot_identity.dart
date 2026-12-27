@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 /// pairings, and the player list. Deterministic by seed so re-rolling the
 /// same seed in a replay produces the same persona.
 ///
-/// IMPORTANT: names are random pairings of very common first names and
+/// Names are random pairings of very common first names and
 /// surnames for the bot's country (or [`faker`](https://pub.dev/packages/faker)
 /// names where there is no pool) and are intentionally **not** sourced from
 /// any real chess player.

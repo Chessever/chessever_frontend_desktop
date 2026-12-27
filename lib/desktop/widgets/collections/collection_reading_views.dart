@@ -34,13 +34,13 @@ class CollectionLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 18,
         height: 18,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -117,12 +117,12 @@ class CollectionUnlockButton extends ConsumerWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 14,
             height: 14,
             child: DesktopSpinner(
               strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+              valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
             ),
           ),
           const SizedBox(width: 10),
@@ -130,16 +130,22 @@ class CollectionUnlockButton extends ConsumerWidget {
             collection.isPaid
                 ? 'Confirming your purchase…'
                 : 'Confirming your Premium…',
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12.5,
+            ),
           ),
         ],
       );
     }
     if (collection.isPaid) {
       if (!ref.watch(collectionPurchaseClientProvider).sells) {
-        return const Text(
+        return Text(
           'Not available in this edition.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 12.5),
+          style: TextStyle(
+            color: context.chessColors.secondary,
+            fontSize: 12.5,
+          ),
         );
       }
       if (collection.lockReason == 'access_check_unavailable') {
@@ -213,7 +219,9 @@ class CollectionLockedContents extends ConsumerWidget {
     // §2.3): a reader sees what is inside, and a tap on any game asks them
     // in (the buy dialog, or Premium), never opens a board.
     final cards =
-        ref.watch(collectionLockedGameCardsProvider(collection.slug)).valueOrNull ??
+        ref
+            .watch(collectionLockedGameCardsProvider(collection.slug))
+            .valueOrNull ??
         const <CollectionGameCard>[];
     final hiddenGames = collection.gameCount - cards.length;
     return DesktopScrollHost(
@@ -230,9 +238,9 @@ class CollectionLockedContents extends ConsumerWidget {
             Container(
               key: const ValueKey('collection-locked-games'),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -256,7 +264,10 @@ class CollectionLockedContents extends ConsumerWidget {
                 hiddenGames == 1
                     ? 'and 1 more game'
                     : 'and $hiddenGames more games',
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12.5,
+                ),
               ),
             ],
             const SizedBox(height: 16),
@@ -264,9 +275,9 @@ class CollectionLockedContents extends ConsumerWidget {
           if (rows.isNotEmpty)
             Container(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -277,8 +288,8 @@ class CollectionLockedContents extends ConsumerWidget {
           else if (names.isNotEmpty)
             Text(
               more > 0 ? '$shown · $more more' : shown,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12.5,
                 height: 1.5,
               ),
@@ -341,11 +352,11 @@ class _LockedSectionRowState extends State<_LockedSectionRow>
               decoration: BoxDecoration(
                 color:
                     _hovered
-                        ? kBlack3Color.withValues(alpha: 0.72)
+                        ? context.chessColors.hover.withValues(alpha: 0.72)
                         : Colors.transparent,
                 border: Border(
                   bottom: BorderSide(
-                    color: kDividerColor.withValues(alpha: 0.72),
+                    color: context.chessColors.divider.withValues(alpha: 0.72),
                   ),
                 ),
               ),
@@ -356,7 +367,7 @@ class _LockedSectionRowState extends State<_LockedSectionRow>
                       widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: libraryCatalogTitleStyle(selected: false),
+                      style: libraryCatalogTitleStyle(context, selected: false),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -455,8 +466,8 @@ class CollectionAboutView extends ConsumerWidget {
                                 false) ...[
                               Text(
                                 collection.subtitle!.trim(),
-                                style: const TextStyle(
-                                  color: kWhiteColor70,
+                                style: TextStyle(
+                                  color: context.chessColors.secondary,
                                   fontSize: 13,
                                   height: 1.35,
                                 ),
@@ -549,7 +560,11 @@ class _AboutCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = portrait ? 84.0 : 176.0;
     final height = portrait ? 126.0 : 99.0;
-    final blank = Container(width: width, height: height, color: kBlack2Color);
+    final blank = Container(
+      width: width,
+      height: height,
+      color: context.chessColors.panel,
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: CachedNetworkImage(
@@ -578,8 +593,8 @@ class _AboutFact extends StatelessWidget {
       padding: const EdgeInsets.only(top: 3),
       child: Text(
         text,
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
@@ -603,8 +618,8 @@ class _AboutOfferLine extends StatelessWidget {
       child: Text(
         text,
         key: const ValueKey('collection-about-offer'),
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
@@ -623,8 +638,8 @@ class _AboutHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w700,
       ),
@@ -655,8 +670,8 @@ class _AboutProse extends StatelessWidget {
             if (i > 0) const SizedBox(height: 10),
             SelectableText(
               paragraphs[i],
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.55,
               ),
@@ -709,7 +724,10 @@ class _CreditLinkState extends State<_CreditLink>
                 // Merged over the ambient style so the label keeps the app
                 // typeface (Inter on web); only the colour animates.
                 TextStyle(
-                  color: _hovered ? kPrimaryColor : kWhiteColor,
+                  color:
+                      _hovered
+                          ? context.chessColors.accent
+                          : context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -732,9 +750,9 @@ class _BoundList extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -762,10 +780,10 @@ class _BoundEventRow extends ConsumerWidget {
     ].join(' · ');
     Widget cells() => Row(
       children: [
-        const Icon(
+        Icon(
           Icons.emoji_events_outlined,
           size: 15,
-          color: kLightGreyColor,
+          color: context.chessColors.metadata,
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -773,10 +791,10 @@ class _BoundEventRow extends ConsumerWidget {
         ),
         if (opens) ...[
           const SizedBox(width: 8),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
             size: 16,
-            color: kLightGreyColor,
+            color: context.chessColors.metadata,
           ),
         ],
       ],
@@ -787,7 +805,9 @@ class _BoundEventRow extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           border: Border(
-            bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.72)),
+            bottom: BorderSide(
+              color: context.chessColors.divider.withValues(alpha: 0.72),
+            ),
           ),
         ),
         child: cells(),
@@ -889,7 +909,7 @@ class _CollectionPlayersTableState extends State<CollectionPlayersTable> {
       final text = Text(
         label,
         textAlign: end ? TextAlign.right : TextAlign.left,
-        style: kLibraryCatalogHeaderStyle,
+        style: kLibraryCatalogHeaderStyle(context),
       );
       return width == null
           ? Expanded(child: text)
@@ -900,9 +920,9 @@ class _CollectionPlayersTableState extends State<CollectionPlayersTable> {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       child: Container(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -985,8 +1005,8 @@ class _PlayerRowState extends State<_PlayerRow>
       child: Text(
         value,
         textAlign: TextAlign.right,
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 11,
           fontFeatures: [FontFeature.tabularFigures()],
         ),
@@ -1010,6 +1030,7 @@ class _PlayerRowState extends State<_PlayerRow>
               duration: const Duration(milliseconds: 100),
               curve: Curves.easeOutCubic,
               decoration: librarySelectedRowDecoration(
+                context,
                 selected: widget.selected,
                 hovered: _hovered,
               ),
@@ -1021,8 +1042,8 @@ class _PlayerRowState extends State<_PlayerRow>
                     child: Text(
                       '${widget.rank}',
                       textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        color: kLightGreyColor,
+                      style: TextStyle(
+                        color: context.chessColors.metadata,
                         fontSize: 11,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),

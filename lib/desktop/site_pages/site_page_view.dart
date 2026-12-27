@@ -15,17 +15,18 @@ import 'package:chessever/desktop/news/news_rich_blocks.dart'
     show NewsLinkSurface, NewsOutArrow;
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_blocks.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_public_directory.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_chesscom_archive.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_watch_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_fide_player_search.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_page_toc.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_visitor_sign_up.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -34,6 +35,7 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/web/visitor_computer.dart';
 
 /// Widest the page's text runs. The column starts on the page grid's edge
 /// ([PageGrid.inset]), where every other page's title and content start.
@@ -434,29 +436,10 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     scroll: _scroll,
                     onLink: _openHref,
                     onOpenWebsite:
-                        () => unawaited(
-                          openSitePageInBrowser(context, website),
-                        ),
+                        () =>
+                            unawaited(openSitePageInBrowser(context, website)),
                   );
                 },
-              ),
-        ),
-      ];
-    }
-    if (document.page == SitePage.chesscomEvents) {
-      return [
-        _Section(
-          null,
-          page:
-              (_) => Consumer(
-                builder:
-                    (context, ref, _) => SiteChesscomArchive(
-                      uri:
-                          _siteLocation(ref) ??
-                          SitePage.chesscomEvents.websiteUri,
-                      onLink: _openHref,
-                      scroll: _scroll,
-                    ),
               ),
         ),
       ];
@@ -474,7 +457,9 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     (_, ref, _) => SiteDownloadChoices(
                       document: document,
                       onLink: _openHref,
-                      platform: _siteLocation(ref)?.queryParameters['platform'],
+                      platform:
+                          _siteLocation(ref)?.queryParameters['platform'] ??
+                          visitorComputer(),
                     ),
               ),
         ),
@@ -482,18 +467,20 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
     }
     if (SitePage.marketingPages.contains(document.page)) {
       final marketing = siteMarketingSections(
+        context,
         document,
         _openHref,
         premiumPlans:
             (_) => Consumer(
               builder: (_, ref, _) {
-                final interval =
-                    _siteLocation(ref)?.queryParameters['interval'];
+                final query = _siteLocation(ref)?.queryParameters;
+                final interval = query?['interval'];
                 return SitePremiumPlans(
                   key: ValueKey(interval),
                   document: document,
                   onLink: _openHref,
                   initialInterval: interval,
+                  canceled: query?['checkout'] == 'canceled',
                 );
               },
             ),
@@ -850,21 +837,6 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
         },
       );
     }
-    if (tabId != null && widget.document.page == SitePage.chesscomEvents) {
-      ref.listen(
-        desktopSitePageLocationByTabIdProvider.select(
-          (locations) => locations[tabId]?.path,
-        ),
-        (previous, next) {
-          if (previous == next) return;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _scroll.hasClients) {
-              _scroll.jumpTo(_scroll.position.minScrollExtent);
-            }
-          });
-        },
-      );
-    }
     return _buildPage(context);
   }
 
@@ -923,6 +895,20 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                 ),
                 sliver: _sectionSliver(s),
               ),
+            // Signed-out visitors close the page with the free-account
+            // invitation; it is empty for everyone else.
+            if (kSiteVisitorSignUpPages.contains(widget.document.page))
+              SliverToBoxAdapter(
+                child: SiteVisitorSignUp(
+                  onLink: _openHref,
+                  padding: EdgeInsets.fromLTRB(
+                    left,
+                    marketing ? PageGrid.space8 : 0,
+                    marketing ? left : right,
+                    _pageEnd,
+                  ),
+                ),
+              ),
             if (hasPublicSiteDirectory(widget.document.page))
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
@@ -943,7 +929,7 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
       );
 
       return ColoredBox(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         child:
             toc
                 ? Stack(
@@ -952,8 +938,14 @@ class _SitePageViewState extends ConsumerState<SitePageView> {
                     Positioned(
                       // On the grid's end edge, where a title row's
                       // controls sit. Entries pad their text by 10, so
-                      // the text ends on that edge.
-                      right: left - 10,
+                      // the text ends on that edge. A wide page keeps them
+                      // near the text instead of across the pane.
+                      right:
+                          math.max(
+                            left,
+                            width - left - PageGrid.marketingWidth,
+                          ) -
+                          10,
                       width: _tocWidth,
                       top: PageGrid.headerTop,
                       bottom: 0,
@@ -1015,26 +1007,36 @@ class _SitePageHeader extends StatelessWidget {
     final subtitle =
         description.isNotEmpty && description.length <= _subtitleMaxLength;
     final compact = isCompactWebLayout(context);
-    const meta = TextStyle(
-      color: kWhiteColor70,
+    final meta = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 13,
       height: 1.5,
       fontFeatures: [FontFeature.tabularFigures()],
     );
     return Padding(
       padding: EdgeInsets.only(
-        top: compact ? PageGrid.space4 : PageGrid.headerTop,
+        top: compact ? PageGrid.space4 : PageGrid.headerTop + 1,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
             header: true,
-            child: Text(document.title, style: PageTitleRow.titleStyle),
+            child: Text(
+              document.title,
+              style: PageTitleRow.titleStyle.copyWith(
+                color: context.chessColors.foreground,
+              ),
+            ),
           ),
           if (subtitle) ...[
             const SizedBox(height: 6),
-            Text(description, style: PageTitleRow.subtitleStyle),
+            Text(
+              description,
+              style: PageTitleRow.subtitleStyle.copyWith(
+                color: context.chessColors.secondary,
+              ),
+            ),
           ],
           const SizedBox(height: PageGrid.space2),
           Wrap(
@@ -1043,14 +1045,17 @@ class _SitePageHeader extends StatelessWidget {
             runSpacing: PageGrid.space1,
             children: [
               if (updated != null) Text('Last updated $updated', style: meta),
-              if (!kIsWeb) _WebsiteLink(uri: document.page.websiteUri),
+              if (!kIsWeb && !isMacAppStore)
+                _WebsiteLink(uri: document.page.websiteUri),
             ],
           ),
           if (description.isNotEmpty && !subtitle) ...[
             const SizedBox(height: PageGrid.space4),
             Text(
               description,
-              style: kSiteBodyStyle.copyWith(color: kWhiteColor70),
+              style: kSiteBodyStyle(
+                context,
+              ).copyWith(color: context.chessColors.secondary),
             ),
           ],
         ],
@@ -1070,7 +1075,10 @@ class _WebsiteLink extends StatelessWidget {
     label: 'Open this page on chessever.com',
     onPress: () => unawaited(openSitePageInBrowser(context, uri)),
     builder: (hovered) {
-      final color = hovered ? kWhiteColor : kWhiteColor70;
+      final color =
+          hovered
+              ? context.chessColors.foreground
+              : context.chessColors.secondary;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
@@ -1103,7 +1111,7 @@ class SitePageUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: Center(
       child: SingleChildScrollView(
         primary: false,
@@ -1111,11 +1119,11 @@ class SitePageUnavailable extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
+            Text(
               "This page isn't available",
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -1123,25 +1131,32 @@ class SitePageUnavailable extends StatelessWidget {
             const SizedBox(height: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: const Text(
-                'It may have moved. The website always has the current '
-                'version.',
+              child: Text(
+                !kIsWeb && isMacAppStore
+                    ? 'It may have moved.'
+                    : 'It may have moved. The website always has the current '
+                        'version.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-            DesktopKeyboardAction(
-              label: 'Open chessever.com',
-              onPress:
-                  () => unawaited(openSitePageInBrowser(context, _website)),
-              child: DesktopToolbarPillButton(
+            if (kIsWeb || !isMacAppStore) ...[
+              const SizedBox(height: 14),
+              DesktopKeyboardAction(
                 label: 'Open chessever.com',
-                icon: Icons.north_east_rounded,
                 onPress:
                     () => unawaited(openSitePageInBrowser(context, _website)),
+                child: DesktopToolbarPillButton(
+                  label: 'Open chessever.com',
+                  icon: Icons.north_east_rounded,
+                  onPress:
+                      () => unawaited(openSitePageInBrowser(context, _website)),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

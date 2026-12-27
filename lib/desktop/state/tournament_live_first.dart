@@ -9,6 +9,7 @@ import 'package:chessever/providers/for_you_games_provider.dart';
 export 'package:chessever/providers/for_you_games_logic.dart'
     show isFreshLiveGame, liveEventIdsFromForYouSnapshots;
 import 'package:chessever/providers/group_event_category.dart';
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -103,6 +104,15 @@ const Duration liveFirstGameActivityWindow = Duration(hours: 8);
 
 const _liveGameEventIdsRefreshInterval = Duration(minutes: 1);
 
+/// The last answer of a live-id poll, which stands while the server fails.
+class _LastLiveIds {
+  Set<String> ids = const <String>{};
+  int failures = 0;
+}
+
+final _lastQueriedLiveIdsProvider = Provider((ref) => _LastLiveIds());
+final _lastLiveFilterIdsProvider = Provider((ref) => _LastLiveIds());
+
 /// Event IDs that currently have a live game.
 ///
 /// Runs the unscoped sweep *always*: For You pages 20 events at a time ordered
@@ -116,8 +126,9 @@ const _liveGameEventIdsRefreshInterval = Duration(minutes: 1);
 final queriedLiveGameEventIdsProvider = AutoDisposeFutureProvider<Set<String>>((
   ref,
 ) async {
-  final refresh = Timer(_liveGameEventIdsRefreshInterval, ref.invalidateSelf);
-  ref.onDispose(refresh.cancel);
+  final poll = LivePoll(ref, every: _liveGameEventIdsRefreshInterval);
+  final last = ref.read(_lastQueriedLiveIdsProvider);
+  var failed = false;
 
   final category = ref.watch(selectedGroupCategoryProvider);
   // Only the loaded ids matter. Watching the whole state re-ran both RPCs on
@@ -146,15 +157,23 @@ final queriedLiveGameEventIdsProvider = AutoDisposeFutureProvider<Set<String>>((
         ),
       );
     } catch (error) {
+      failed = true;
       debugPrint('Live-first games query failed: $error');
     }
   }
 
   await collect();
-  if (category == GroupEventCategory.forYou && visibleIds.isNotEmpty) {
+  if (!failed &&
+      category == GroupEventCategory.forYou &&
+      visibleIds.isNotEmpty) {
     await collect(eventIds: visibleIds.toList());
   }
-  return ids;
+  if (failed) {
+    poll.failed(++last.failures, every: _liveGameEventIdsRefreshInterval);
+    return {...last.ids, ...ids};
+  }
+  last.failures = 0;
+  return last.ids = ids;
 });
 
 /// Pre-loads live events the For You feed has not paged in yet, and re-ranks
@@ -199,20 +218,22 @@ final tournamentLiveEventPrefetchProvider = Provider.autoDispose<void>((ref) {
 /// The same event IDs the For You "Live" status filter returns.
 final forYouLiveFilterEventIdsProvider = AutoDisposeFutureProvider<Set<String>>(
   (ref) async {
-    final refresh = Timer(_liveGameEventIdsRefreshInterval, ref.invalidateSelf);
-    ref.onDispose(refresh.cancel);
+    final poll = LivePoll(ref, every: _liveGameEventIdsRefreshInterval);
+    final last = ref.read(_lastLiveFilterIdsProvider);
 
     try {
       final broadcasts = await ref
           .watch(groupBroadcastRepositoryProvider)
           .getLiveFirstGroupBroadcasts(limit: 100);
-      return {
+      last.failures = 0;
+      return last.ids = {
         for (final broadcast in broadcasts)
           if (broadcast.id.isNotEmpty) broadcast.id,
       };
     } catch (error) {
       debugPrint('Live-first For You live filter query failed: $error');
-      return const <String>{};
+      poll.failed(++last.failures, every: _liveGameEventIdsRefreshInterval);
+      return last.ids;
     }
   },
 );

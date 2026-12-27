@@ -17,15 +17,162 @@
   <meta name="description" content="ChessEver in your browser: live broadcasts, games, players and the opening explorer.">
   <meta name="theme-color" content="#141416">
   <meta name="color-scheme" content="dark">
-
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="ChessEver">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <!-- Browsers keep icons for a long time: a changed drawing needs a new name.
+       The website (chessever-web-frontend, public/icons) ships the same files. -->
+  <link rel="icon" href="favicon.ico?v=2" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" href="icons/chessever-v2-96.png" sizes="96x96">
+  <link rel="icon" type="image/png" href="icons/chessever-v2-192.png" sizes="192x192">
+  <link rel="icon" type="image/svg+xml" href="icons/chessever-v2.svg" sizes="any">
+  <link rel="apple-touch-icon" href="icons/chessever-v2-apple-180.png" sizes="180x180">
 
   <title>ChessEver</title>
+  <!-- The Worker can supply theme-color in the page metadata above. -->
+  <script id="chessever-appearance">
+    (() => {
+      // Match readThemeMode() before Flutter starts, even with storage disabled.
+      let mode = 'system';
+      try {
+        const stored = localStorage.getItem('flutter.appearance.mode.v1');
+        if (stored === null) {
+          const legacy = localStorage.getItem('flutter.appearance.light.v1');
+          if (legacy === 'true') mode = 'light';
+          if (legacy === 'false') mode = 'dark';
+        } else {
+          const saved = JSON.parse(stored);
+          if (saved === 'light' || saved === 'dark') mode = saved;
+        }
+      } catch (_) { /* Keep following the device. */ }
+      const light = mode === 'light' ||
+        (mode === 'system' && typeof matchMedia === 'function' &&
+          matchMedia('(prefers-color-scheme: light)').matches);
+      const scheme = light ? 'light' : 'dark';
+      document.documentElement.dataset.theme = scheme;
+      function meta(name, value) {
+        const tag = document.querySelector('meta[name="' + name + '"]');
+        if (tag) tag.content = value;
+      }
+      meta('theme-color', light ? '#f5f5f7' : '#141416');
+      meta('color-scheme', scheme);
+      meta('apple-mobile-web-app-status-bar-style', light ? 'default' : 'black');
+    })();
+  </script>
+  <!-- The winter look's one off switch: set content to "off" and deploy the web app. -->
+  <meta name="chessever-season" content="on">
+  <script id="chessever-holiday">
+    // The holiday strip's phase, decided before the first paint with the
+    // same dates and dismissal key as lib/web/holiday_strip.dart. While it
+    // runs, an HTML preview starts 36px down, where the strip will be
+    // mounted over it, instead of being pushed down once it is.
+    (function () {
+      var now = Date.now();
+      var phase = now < Date.UTC(2026, 11, 1) ? null
+        : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
+        : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+      var season = document.querySelector('meta[name="chessever-season"]');
+      if (season && season.content === 'off') phase = null;
+      // No offer on the legal pages (isHolidayStripFree in holiday_strip.dart).
+      if (/^(?:\/(?:app|webapp))?\/(?:privacy-policy|terms-of-use)\/?$/.test(location.pathname)) phase = null;
+      try {
+        if (localStorage.getItem('chessever:holiday-strip:2026:dismissed') === '1') phase = null;
+      } catch (e) {}
+      window.__chesseverHolidayPhase = phase;
+      if (phase) document.documentElement.classList.add('holiday-preview');
+    })();
+  </script>
+  <script id="chessever-shader-prep">
+    // The first time the browser meets a new kind of drawing it compiles a
+    // shader, and the picture stops for 50-120 ms. shader-prep/worker.js does
+    // that beside the download, once per browser version (an update empties
+    // the browser's store) and per list. Only where it was measured to help:
+    // Chromium on an Apple silicon Mac. docs/agents/web.md.
+    (function () {
+      // scripts/shader_prep.mjs writes the list's id here. Empty is off.
+      var list = "";
+      var KEY = "chessever.shader-prep";
+      try {
+        var agent = navigator.userAgentData;
+        if (!list || !agent || agent.mobile || agent.platform !== "macOS" ||
+            navigator.hardwareConcurrency < 8 || navigator.deviceMemory < 8 ||
+            (navigator.connection && navigator.connection.saveData) ||
+            !window.Worker || !window.OffscreenCanvas) return;
+        agent.getHighEntropyValues(["architecture", "fullVersionList"]).then(function (values) {
+          if (values.architecture !== "arm") return;
+          var browser = values.fullVersionList.filter(function (entry) {
+            return entry.brand === "Chromium";
+          })[0].version;
+          var mark = list + " " + browser;
+          // "<list> <browser>", and "@<time>" if it could not run: not again before then.
+          var note = (localStorage.getItem(KEY) || "").split("@");
+          if (note[0] === mark && !(Date.now() > Number(note[1]))) return;
+          // Noted before it starts, so a tab closed or crashed half way does
+          // not repeat it. Without storage it would run on every visit: this
+          // line throws and it never runs.
+          localStorage.setItem(KEY, mark);
+          var tomorrow = function () {
+            localStorage.setItem(KEY, mark + "@" + (Date.now() + 24 * 60 * 60 * 1000));
+          };
+          var worker = new Worker("shader-prep/worker.js");
+          worker.onmessage = function (event) { if (event.data === "later") tomorrow(); };
+          worker.onerror = function (event) { event.preventDefault(); worker.terminate(); tomorrow(); };
+          worker.postMessage(list);
+        }).catch(function () {});
+      } catch (_) { /* The app draws without it, as before. */ }
+    })();
+  </script>
   <link rel="manifest" href="manifest.json">
+  <script id="chessever-pointer-release">
+    // Flutter 3.51 cancels a mouse press as soon as its view loses the pointer
+    // capture. Chrome on macOS often ends the capture a few milliseconds
+    // before pointerup, so clicks and drags all over the app were dropped
+    // (flutter/flutter#198698). Hide that event from the engine: the
+    // buttons-up move or pointerup right behind it ends the press normally.
+    // Remove this script once the web build uses a Flutter release with
+    // flutter/flutter#198860. Off switch: set KEEP_MOUSE_PRESSES to false.
+    (function () {
+      var KEEP_MOUSE_PRESSES = true;
+      if (!KEEP_MOUSE_PRESSES) return;
+      var pressed = null;
+      function mouse(event) { return event.pointerType === "mouse"; }
+      addEventListener("pointerdown", function (event) {
+        if (mouse(event)) pressed = event;
+      }, true);
+      addEventListener("pointerup", function (event) {
+        if (mouse(event)) pressed = null;
+      }, true);
+      addEventListener("pointercancel", function (event) {
+        if (mouse(event)) pressed = null;
+      }, true);
+      addEventListener("lostpointercapture", function (event) {
+        if (mouse(event) && pressed) event.stopPropagation();
+      }, true);
+      // A buttons-up pointerleave ahead of the release would drop it too.
+      addEventListener("pointerleave", function (event) {
+        if (mouse(event) && pressed && event.buttons === 0) event.stopPropagation();
+      }, true);
+      // From here on the engine knows that the button is up, also when no
+      // pointerup follows, as after a context menu.
+      addEventListener("pointermove", function (event) {
+        if (mouse(event) && event.buttons === 0) pressed = null;
+      }, true);
+      // A press still held while another window takes over may never report its
+      // release. Cancel it, so nothing stays stuck to the pointer. Focus moving
+      // into one of our own iframes is not that case.
+      addEventListener("blur", function (event) {
+        if (event.target !== window || !pressed || document.hasFocus()) return;
+        var press = pressed;
+        pressed = null;
+        press.target.dispatchEvent(new PointerEvent("pointercancel", {
+          bubbles: true,
+          pointerId: press.pointerId,
+          pointerType: "mouse",
+          isPrimary: true,
+        }));
+      }, true);
+    })();
+  </script>
   <script id="chessever-early-boot">
     // Error reporting starts after Flutter's first frame (lib/web/web_boot.dart
     // _startSentry). Keep the page's uncaught errors until then; web_boot.dart
@@ -45,7 +192,7 @@
     // gsi/client) to <head> from its plugin registrant, before main() runs.
     // Nothing on the first screen uses it (Google sign-in here is Supabase's
     // redirect, lib/desktop/services/auth/desktop_auth_service.dart), so it
-    // waits for the first frame instead of downloading beside the app.
+    // waits for the arrival page instead of downloading beside the app.
     (function () {
       var head = document.head;
       var held = [];
@@ -61,7 +208,9 @@
         delete head.appendChild;
         held.splice(0).forEach(function (node) { head.appendChild(node); });
       }
-      addEventListener("flutter-first-frame", release, { once: true });
+      // Not before the arrival page is shown (chessever-arrival-ready):
+      // the first page's own reads come first.
+      addEventListener("chessever-arrival-ready", release, { once: true });
       // A boot that never draws still gets the script, as it did before.
       setTimeout(release, 20000);
     })();
@@ -91,6 +240,12 @@
   <!-- flutter-entry-preloads -->
 
   <script id="chessever-web-analytics">
+    // Share the release's federation lookup with the rankings preloader.
+    // It must also work on origins and visits where analytics is disabled.
+    (function () {
+      var codes = {/* ranking-federation-codes */};
+      window.chessEverRankingCodes = Object.freeze(codes);
+    })();
     // Browser-only GA4 for the Flutter document. Never bridge the native
     // AnalyticsService: its account/chess metadata must not enter this stream.
     (function () {
@@ -103,7 +258,7 @@
       function path() {
         return (mounted ? location.pathname.slice(7) : location.pathname).replace(/\/+$/, '') || '/';
       }
-      // Match complete query strings. No loose parsing, extra keys or duplicates.
+      // Match complete query strings. No loose parsing or duplicates.
       function safeQuery(p, q) {
         if (!q) return true;
         if (p === '/' || p === '/home') return /^\?tab=(current|past|upcoming)$/.test(q);
@@ -119,11 +274,36 @@
         return /^\/(rankings|chess-players)(\/|$)/.test(p) &&
           /^\?(scope=all|list=(classical|rapid|blitz)(&scope=all)?)$/.test(q);
       }
+      // The part of the address a page name may be read from. The rest (campaign
+      // tags, ?tour=, unknown keys) is dropped and never sent.
+      function knownQuery() {
+        var p = path(), kept = '?' + location.search.slice(1).split('&').filter(function (part) {
+          return part && safeQuery(p, '?' + part);
+        }).join('&');
+        return kept !== '?' && safeQuery(p, kept) ? kept : '';
+      }
+      // Parameters that carry a choice in the app or a campaign tag: never a
+      // person, a code or typed text. Google's script can read the address
+      // itself, so any other name keeps it off the page, uncounted.
+      var harmless = new Set(('tour round team edition combined section scope list tab filter status view ' +
+        'interval src flip explorer editor page sort dir color result time ply board country ' +
+        'utm_source utm_medium utm_campaign utm_content utm_id gclid gbraid wbraid fbclid msclkid ttclid ' +
+        'twclid igshid srsltid googsrc').split(' '));
+      function harmlessQuery(p, q) {
+        return q.slice(1).split('&').every(function (part) {
+          var name = part.split('=')[0], value = part.slice(name.length + 1);
+          // No other encoding: it can hide an address or a second query.
+          if (!/^(?:[\w.~:,|+-]|%20)*$/.test(value)) return false;
+          return !part || harmless.has(name) ||
+            // An opening code on a player page; elsewhere it is typed text.
+            (name === 'eco' && p.startsWith('/player/') && /^[A-E]\d\d$/.test(value));
+        });
+      }
       function allowed() {
         return location.origin === origin &&
           (!mounted || /^\/webapp(?:\/|$)/.test(location.pathname)) &&
           !/^\/(auth|oauth|callback|recovery|reset-password|checkout)(\/|$)/i.test(path()) &&
-          !location.hash && safeQuery(path(), location.search) &&
+          !location.hash && harmlessQuery(path(), location.search) &&
           navigator.globalPrivacyControl !== true &&
           navigator.doNotTrack !== '1' && window.doNotTrack !== '1' &&
           window['ga-disable-' + id] !== true;
@@ -205,7 +385,7 @@
           case 'events':
             if (parts[2] === 'chesscom') return 'chesscom_archive';
             if (section) return 'event_' + section;
-            if (['about','games','players','results','schedule','news','standings'].includes(parts[3])) return 'event_' + parts[3];
+            if (['about','games','players','results','schedule','news','standings','bracket','roster','board-prizes','player-standings'].includes(parts[3])) return 'event_' + parts[3].replace('-', '_');
             return 'event';
           case 'broadcast':
             if (parts[4] === 'player') return 'player_scorecard';
@@ -216,7 +396,10 @@
           case 'books': case 'folders': case 'databases': return 'database';
           case 'watch': return parts[2] === 'creators' ? 'creators' : 'stream';
           case 'rankings': case 'chess-players':
-            if (parts[2] === 'country') return parts[4] === 'news' ? 'country_news' : 'country';
+            if (parts[2] === 'country') {
+              if (parts[4] === 'games') return 'country_games';
+              return parts[4] === 'news' ? 'country_news' : 'country';
+            }
             return parts[2] === 'countries' ? 'federations' : 'ranking_category';
           case 'players': case 'favorites': case 'countrymen': case 'calendar': return parts[1] + '_detail';
           case 'app': if (['reports','likes','inbox'].includes(parts[2])) return parts[2] + '_detail';
@@ -229,11 +412,22 @@
         'player_unfollow ranking_filter game_save game_like collection_open pgn_import pgn_export ' +
         'repertoire_save share_click share_complete copy_link copy_pgn copy_fen game_start ' +
         'game_complete rematch news_select article_open stream_open sign_in_click login sign_up ' +
-        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'logout visitor_gate_view visitor_gate_dismiss visitor_signup_start visitor_nudge_view visitor_nudge_click setup_view setup_complete setup_dismiss premium_click paywall_view plan_select begin_checkout checkout_error download_click ' +
+        'reward_ad_start reward_ad_session_missing reward_ad_module_failed reward_ad_blocked reward_ad_offline ' +
+        'reward_ad_load_failed reward_ad_timeout reward_ad_unsupported reward_ad_no_fill ' +
+        'reward_ad_prepare_failed reward_ad_show_failed reward_ad_unavailable ' +
         'promotion_view promotion_click promotion_dismiss web_app_ready feature_error').split(' '));
       var placements = new Set(('sidebar dock tabs search board event player library play news account premium gift ' +
         'collection promotion site shell').split(' '));
       var current, identity, activeCollection, ready = false;
+      // Only public federation codes in this release may cross the bridge.
+      // Never send the path, an account country, or an arbitrary event map.
+      var federationCodes = new Set(Object.values(window.chessEverRankingCodes));
+      function rankingFields(code) {
+        var fields = {entry_source: 'country_rankings'};
+        if (federationCodes.has(code)) fields.federation_code = code;
+        return fields;
+      }
       function emit(event, fields) {
         applyAccount();
         var compact = window.innerWidth < 700 || (window.innerWidth < 1000 && window.innerHeight < 500);
@@ -244,7 +438,7 @@
         }, fields));
       }
       function view(mode) {
-        var p = path(), next = pageName(p, location.search);
+        var p = path(), next = pageName(p, knownQuery());
         var key = next + ':' + p;
         if (next.startsWith('player_') && p.startsWith('/player/')) key = next + ':' + p.split('/')[3];
         if (next === 'article') key = next + ':' + p.split('/').slice(0,-1).join('/');
@@ -258,24 +452,72 @@
         identity = key;
         current = next;
         if (mode === 'sync' || !changed || !allowed()) return;
-        emit('page_view', previous ? {source_page: previous} : {});
+        var fields = previous ? {source_page: previous} : {};
+        if (next === 'country' || next === 'country_news' || next === 'country_games') {
+          Object.assign(fields, rankingFields(window.chessEverRankingCodes[p.split('/')[3]]));
+        }
+        emit('page_view', fields);
         if (next === 'article') emit('article_open');
         if (next === 'opening_explorer') emit('explorer_open');
         if (openedCollection) emit('collection_open');
       }
       view('initial');
-      window.chesseverWebEvent = function (event, placement) {
+      window.chesseverWebEvent = function (event, placement, federation) {
         if (event === 'page_view' && ['sync','new','navigate'].includes(placement)) {
           view(placement);
           return;
         }
-        if (!allowed() || !events.has(event) || !placements.has(placement)) return;
+        if (!allowed() || !events.has(event)) return;
+        if (placement === 'countryRankings') {
+          if (!['tab_select', 'game_select', 'paywall_view', 'begin_checkout'].includes(event)) return;
+          emit(event, Object.assign({placement: 'country_rankings'}, rankingFields(federation)));
+          return;
+        }
+        if (!placements.has(placement)) return;
         if (event === 'web_app_ready') {
           if (ready) return;
           ready = true;
+          emit(event, Object.assign({placement: placement}, bootTimings()));
+          return;
         }
         emit(event, {placement: placement});
       };
+      // Boot timings for web_app_ready (WB-14): fixed buckets of the time
+      // from navigation start, never raw values, and only for a boot that
+      // stayed in the foreground. web_app_ready fires once the arrival is
+      // routed (lib/web/web_url_sync.dart), so that moment is boot_routed.
+      var bootHidden = document.hidden === true;
+      function bootBucket(ms) {
+        if (typeof ms !== 'number' || !(ms >= 0) || ms >= 60000) return undefined;
+        return ms < 250 ? 'under_250ms' : ms < 500 ? '250_to_500ms' : ms < 1000 ? '500ms_to_1s' :
+          ms < 2000 ? '1_to_2s' : ms < 3000 ? '2_to_3s' : ms < 5000 ? '3_to_5s' :
+          ms < 10000 ? '5_to_10s' : ms < 20000 ? '10_to_20s' : '20_to_60s';
+      }
+      function bootTimings() {
+        var fields = {};
+        try {
+          if (bootHidden || document.hidden || !window.performance) return fields;
+          var perf = window.performance;
+          var nav = perf.getEntriesByType && perf.getEntriesByType('navigation')[0];
+          var steps = window.__chesseverBootTimings || {};
+          var values = {
+            boot_ttfb: nav && nav.responseStart,
+            boot_first_frame: window.__chesseverFirstFrameAt,
+            boot_routed: perf.now(),
+            boot_fs: steps.fs, boot_sqlite: steps.sqlite, boot_supabase: steps.supabase
+          };
+          for (var key in values) {
+            var bucket = bootBucket(values[key]);
+            if (bucket) fields[key] = bucket;
+          }
+          // Warm: the app's Wasm came from the browser cache.
+          var wasm = perf.getEntriesByType && perf.getEntriesByType('resource').find(function (entry) {
+            return /\/main\.dart\.[0-9a-f]+\.wasm$/.test(entry.name);
+          });
+          if (wasm && wasm.decodedBodySize > 0) fields.boot_cache = wasm.transferSize === 0 ? 'warm' : 'cold';
+        } catch (_) { /* Timings are optional. */ }
+        return fields;
+      }
       // One monotonic timer for a foreground Events selection. Only the
       // completed duration is reported. Flutter cancels on navigation or hide.
       var boardStart = null, detailMs = null;
@@ -355,6 +597,7 @@
           detailTimings.observe({entryTypes: ['resource']});
           document.addEventListener('visibilitychange', function () {
             foregroundSince = window.performance.now();
+            if (document.hidden) bootHidden = true;
           });
         } catch (_) { /* Resource timing is optional. */ }
       }
@@ -370,17 +613,32 @@
           send_to: id, placement: 'phone_dock', variant_id: variant, platform: platform
         }, page));
       };
-      var script = document.createElement('script');
-      script.async = true;
-      // Prevent the script request's Referer header leaking an arrival path.
-      script.referrerPolicy = 'no-referrer';
-      script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
-      document.head.appendChild(script);
+      // gtag.js (about 150 KB) waits for the arrival page, so it never
+      // competes with the app's own downloads and first reads. Everything
+      // above queues in dataLayer and is sent once it runs. A boot that
+      // never announces its arrival still loads it after a while.
+      var loaded = false;
+      function loadTag() {
+        if (loaded) return;
+        loaded = true;
+        var script = document.createElement('script');
+        script.async = true;
+        // Prevent the script request's Referer header leaking an arrival path.
+        script.referrerPolicy = 'no-referrer';
+        script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+        document.head.appendChild(script);
+      }
+      window.addEventListener('chessever-arrival-ready', loadTag, { once: true });
+      window.setTimeout(loadTag, 15000);
     })();
   </script>
 
   <style>
-    html, body { margin: 0; height: 100%; background: #141416; }
+    html[data-theme="light"] {
+      --page-bg: #f5f5f7; --ink: #18181b; --muted: #52525b;
+      --boot-accent: #005f7f; --boot-track: #e4e4e7;
+    }
+    html, body { margin: 0; height: 100%; background: var(--page-bg, #141416); }
     /* Match CompactWebLayout. Give horizontal touch drags to Flutter without
        suppressing vertical scrolling, zoom or desktop trackpad navigation. */
     @media (pointer: coarse) and (width < 700px),
@@ -390,27 +648,31 @@
     #boot {
       position: fixed; inset: 0; z-index: 9;
       display: flex; align-items: center; justify-content: center;
-      background: #141416; pointer-events: none;
+      background: var(--page-bg, #141416); pointer-events: none;
       font: 500 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-      color: #8a8a90; letter-spacing: 0.01em;
+      color: var(--muted, #8a8a90); letter-spacing: 0.01em;
     }
     .boot-spinner {
       width: 24px; height: 24px; border-radius: 50%;
-      border: 2px solid #2c2c2e; border-top-color: #0fb4e5;
+      border: 2px solid var(--boot-track, #2c2c2e); border-top-color: var(--boot-accent, #0fb4e5);
       animation: boot-spin 0.75s linear infinite;
     }
     @keyframes boot-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .boot-spinner { animation: none; }
+      #boot:not(.message)::after { content: "Loading ChessEver…"; margin-left: 12px; }
+    }
     /* flutter_bootstrap.js: unsupported browser or failed load. */
-    #boot.message { pointer-events: auto; z-index: 11; }
-    #boot.message > div { max-width: 420px; padding: 0 24px; }
+    #boot.message { pointer-events: auto; z-index: 11; align-items: flex-start; overflow-y: auto; }
+    #boot.message > div { max-width: 420px; margin-block: auto; padding: 20px 24px; }
     #boot.message h1 {
       margin: 0 0 12px; font-size: 22px; font-weight: 600; line-height: 1.3;
-      color: #f2f2f2; letter-spacing: 0;
+      color: var(--ink, #f2f2f2); letter-spacing: 0;
     }
-    #boot.message p { margin: 0; color: #a6a6a6; line-height: 1.5; }
-    #boot.message a { color: #f2f2f2; }
+    #boot.message p { margin: 0; color: var(--muted, #a6a6a6); line-height: 1.5; }
+    #boot.message a { color: var(--ink, #f2f2f2); }
     #boot.message .boot-brand {
-      margin: 0 0 20px; color: #0fb4e5; font-size: 13px; font-weight: 700;
+      margin: 0 0 20px; color: var(--boot-accent, #0fb4e5); font-size: 13px; font-weight: 700;
       letter-spacing: 0.08em; text-transform: uppercase;
     }
     #boot.message .boot-actions {
@@ -420,20 +682,23 @@
     #boot.message button {
       height: 38px; padding: 0 18px; border-radius: 8px; cursor: pointer;
       border: 1px solid rgba(15, 180, 229, 0.35);
-      background: rgba(15, 180, 229, 0.10); color: #0fb4e5;
+      background: rgba(15, 180, 229, 0.10); color: var(--boot-accent, #0fb4e5);
       font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
     #boot.message button:hover { background: rgba(15, 180, 229, 0.16); }
-    #boot.message button:focus-visible { outline: 2px solid #0fb4e5; outline-offset: 2px; }
+    #boot.message button:focus-visible { outline: 2px solid var(--boot-accent, #0fb4e5); outline-offset: 2px; }
     #boot.message .boot-actions a {
-      color: #a6a6a6; font-size: 14px; font-weight: 600; text-decoration: none;
+      color: var(--muted, #a6a6a6); font-size: 14px; font-weight: 600; text-decoration: none;
     }
-    #boot.message .boot-actions a:hover { color: #f2f2f2; }
+    #boot.message .boot-actions a:hover { color: var(--ink, #f2f2f2); }
     body:has(#public-page-preview main) #boot:not(.message),
     .flutter-ready #boot:not(.message),
-    .flutter-ready #public-page-preview, #public-page-preview:empty { display: none; }
+    .arrival-ready #public-page-preview, #public-page-preview:empty { display: none; }
+    /* The loader can reject the browser before the preview has arrived.
+       Reserve the notice's final position from its first paint. */
+    body[data-public-preview] #boot.message { position: relative; }
     body:has(#public-page-preview main) #boot.message {
-      position: relative; z-index: 11; padding-block: 20px; background: #141416;
+      position: relative; z-index: 11; background: var(--page-bg, #141416);
     }
     body:has(#boot.message) #public-page-preview { position: relative; }
     /* The holiday strip, shown from the first paint (see the script after
@@ -443,30 +708,49 @@
     }
     #holiday-preview > * { display: block; height: 100%; }
     .holiday-preview #public-page-preview { top: 36px; }
-    .holiday-preview:not(.flutter-ready) body:has(#boot.message) #public-page-preview {
+    .holiday-preview:not(.arrival-ready) body:has(#boot.message) #public-page-preview {
       margin-top: 36px;
     }
-    .flutter-ready #holiday-preview, #holiday-preview:empty { display: none; }
+    .arrival-ready #holiday-preview, #holiday-preview:empty { display: none; }
     #public-page-preview {
       /* The engine can mount its full-screen view before Flutter paints. Keep
-         public HTML above it until the first frame replaces the preview. */
+         public HTML above it until the arrival page replaces the preview
+         (chessever-arrival-ready, sent by lib/web/web_boot.dart once the
+         routed page has drawn), so no empty shell shows in between. */
       position: fixed;
       inset: 0;
       z-index: 10;
       overflow-y: auto;
       box-sizing: border-box;
-      background: #141416;
-      color: #f2f2f2;
+      background: var(--page-bg, #141416);
+      color: var(--ink, #f2f2f2);
       font: 400 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
   </style>
   <script>
     window.addEventListener('flutter-first-frame', function () {
+      // Read by the analytics script's bucketed boot timings.
+      try { window.__chesseverFirstFrameAt = performance.now(); } catch (_) {}
       document.documentElement.classList.add('flutter-ready');
       // A hidden iframe could keep playing behind Flutter's Watch panel.
       document.getElementById('watch-preview')?.remove();
       document.getElementById('boot')?.remove();
+      // The app announces its arrival page (or its own fallback) within
+      // seconds; a boot that never does still loses the preview.
+      setTimeout(arrive, 12000);
     }, { once: true });
+    var arrived = false;
+    function arrive() {
+      if (arrived) return;
+      arrived = true;
+      // One animation frame later, so the routed page's frame is up.
+      requestAnimationFrame(function () {
+        document.documentElement.classList.add('arrival-ready');
+        var preview = document.getElementById('public-page-preview');
+        if (preview) preview.replaceChildren();
+      });
+    }
+    window.addEventListener('chessever-arrival-ready', arrive, { once: true });
   </script>
 
   <!--
@@ -477,6 +761,7 @@
   -->
   <!-- flutter-font-preloads -->
   <!-- board-3d-root -->
+  <!-- events-globe-root -->
 
   <script>
     // Flutter turns the browser's menu off on its own view once the app
@@ -505,7 +790,8 @@
       };
       // Shared hosts where only one bucket is relayed.
       var relayPrefixes = [
-        { host: "storage.googleapis.com", path: "/cdn.chessmanager.com/" }
+        { host: "storage.googleapis.com", path: "/cdn.chessmanager.com/" },
+        { host: "calendar.fide.com", path: "/event_photos/" }
       ];
       // image.lichess1.org 301s every request to image.lichess.org.
       var hostAliases = { "image.lichess1.org": "image.lichess.org" };
@@ -619,8 +905,16 @@
         if (initial.origin !== location.origin || initial.pathname.indexOf("/api/events/") !== 0) return;
         initial.searchParams.sort();
         var expires = Date.now() + 20000;
+        var headers = { Accept: "application/json" };
+        // The edge may hold an old Current list for a while
+        // (web_worker/event_api_cache.js settleBudget). Let it wait for the
+        // new one instead, so the list Flutter draws first is not replaced
+        // (every card moving) a few seconds later. The wait runs beside the
+        // app's own download. The website's read takes 2-3.2 s; 3 s cut that
+        // in half on production, so the budget is the edge's maximum.
+        if (initial.pathname === "/api/events/directory") headers["X-ChessEver-Settle"] = "4000";
         var pending = nativeFetch(api, {
-          headers: { Accept: "application/json" },
+          headers: headers,
           priority: "high",
           signal: AbortSignal.timeout?.(15000)
         }).then(async function (response) {
@@ -753,7 +1047,9 @@
           if (!hasSnapshot("federations")) start("federations", priority);
         }
         function startPage(resource) {
-          if (!hasSnapshot("page." + resource)) start(resource, "high");
+          // Match RankingPreviews.pageKey. Older snapshots lack the summary.
+          var key = resource.replace(/^country\//, "country-v3/");
+          if (!hasSnapshot("page." + key)) start(resource, "high");
         }
         async function startCard(list) {
           var open = list + "-rating-leaders";
@@ -779,7 +1075,7 @@
 
         var params = new URL(location.href).searchParams;
         var all = params.get("scope") === "all";
-        var country = /^\/chess-players\/country\/([a-z0-9-]+)(\/news)?$/.exec(path);
+        var country = /^\/chess-players\/country\/([a-z0-9-]+)(?:\/(news|games))?$/.exec(path);
         var category = /^\/chess-players\/((?:classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)|(?:women-)?grandmaster-leaders|federation-leaders)$/.exec(path);
         if (path === "/rankings") {
           if (Object.keys(releaseCards).some(hasSnapshot)) start("publication");
@@ -796,14 +1092,15 @@
         } else if (country) {
           // Inlined at build time. New slugs still resolve in Flutter through
           // the directory. Only matching URLs can claim speculative reads.
-          var codes = {/* ranking-federation-codes */};
-          var code = codes[country[1]];
+          var code = window.chessEverRankingCodes[country[1]];
           startDirectory(code ? "low" : "high");
           if (/^[A-Z]{3}$/.test(code)) {
             var resource = "country/" + code;
             if (country[2]) {
-              var page = params.get("page");
-              start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              if (country[2] === "news") {
+                var page = params.get("page");
+                start(resource + "/news" + (/^[1-9]\d{0,3}$/.test(page) && page !== "1" ? "?page=" + page : ""));
+              }
               start(resource + "/overview");
             } else {
               var list = params.get("list");
@@ -811,7 +1108,20 @@
               if (list === "rapid" || list === "blitz") filters.push("list=" + list);
               if (all) filters.push("scope=all");
               var query = filters.length ? "?" + filters.join("&") : "";
-              startPage(resource + query);
+              // The Worker fills this only when it streams the matching API
+              // page after the loader. A broken stream must not strand Flutter.
+              var streamedCountry = null;
+              if (streamedCountry === resource + query) {
+                reads.set(base.href + streamedCountry, new Promise(function (resolve) {
+                  window.chessEverCountryReady = function (result) {
+                    delete window.chessEverCountryReady;
+                    resolve(result);
+                  };
+                  setTimeout(function () { window.chessEverCountryReady?.(null); }, 11000);
+                }));
+              } else {
+                startPage(resource + query);
+              }
               start(resource + "/overview" + query, "low");
             }
           }
@@ -865,29 +1175,51 @@
       <span class="site-season__lights site-season__lights--right"></span>
     </span>
     <button type="button" class="site-season__close" aria-label="Dismiss holiday offer">×</button>
+    <span class="site-season__midnight" hidden><span class="site-season__clock" aria-hidden="true"></span><span role="status"></span></span>
   </template>
   <template id="holiday-sale">
-    <div class="site-season site-season--sale">
+    <div class="site-season site-season--sale" role="region" aria-label="Holiday offers">
       <span class="site-season__line">
         <strong class="site-season__greeting">Happy Holidays</strong>
         <a class="site-season__deal" href="https://chessever.com/premium">27% off<span class="site-season__deal-what"> Premium and gifts</span> with <b>HOLIDAYS27</b></a>
         <span class="site-season__actions">
           <a class="site-season__cta" href="https://chessever.com/premium">Get Premium</a>
-          <a class="site-season__cta site-season__cta--gift" href="https://chessever.com/gift"><span>Give<span class="site-season__cta-what"> Premium</span></span></a>
+          <a class="site-season__cta site-season__cta--gift" href="https://chessever.com/gift">Gift Premium</a>
         </span>
       </span>
     </div>
   </template>
   <template id="holiday-gift">
-    <a class="site-season site-season--gift" href="https://chessever.com/gift">
+    <div class="site-season site-season--gift">
       <span class="site-season__line">
         <strong class="site-season__greeting">Happy Holidays<span class="site-season__from"> from ChessEver</span></strong>
         <span class="site-season__news">New: gift a year of Premium</span>
-        <span class="site-season__cta">Send a gift</span>
+        <a class="site-season__cta" href="https://chessever.com/gift">Gift Premium</a>
       </span>
-    </a>
+    </div>
   </template>
   <script>
+    // What the strip says at one moment, in the visitor's own time: the
+    // greeting (New Year from December 29, as newYearLookOn in
+    // lib/web/holiday_strip.dart), and around midnight on New Year's Eve a
+    // chess clock running out for the old year. `next` is when to ask again.
+    function seasonMoment(now) {
+      const midnight = +new Date(2027, 0, 1);
+      const newYear = +new Date(2026, 11, 29);
+      const left = midnight - now;
+      const moment = { greeting: now < newYear ? 'Happy Holidays' : 'Happy New Year' };
+      if (now < newYear) moment.next = newYear - now;
+      else if (left > 60000) moment.next = left - 60000;
+      else if (left > 0) {
+        const seconds = Math.ceil(left / 1000);
+        moment.clock = `2026  ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        moment.next = left - (seconds - 1) * 1000;
+      } else if (left > -60000) {
+        moment.news = 'The flag falls on 2026. Happy New Year!';
+        moment.next = left + 60000;
+      }
+      return moment;
+    }
     for (const name of ['holiday-sale', 'holiday-gift']) {
       customElements.define(name, class extends HTMLElement {
         constructor() {
@@ -896,6 +1228,54 @@
           root.append(document.getElementById('holiday-strip').content.cloneNode(true));
           root.append(document.getElementById(name).content.cloneNode(true));
           root.querySelector('.site-season').prepend(root.querySelector('.site-season__sky'));
+          // A stylesheet in a shadow root does not hold the first paint.
+          // Unstyled, the line and the close button lay out at the top left
+          // and jump into place when strip.css lands (a layout shift on
+          // every page). Keep them out of the layout until it has loaded;
+          // Flutter's strip is already drawn in the strip's colour behind.
+          const sheet = root.querySelector('link[rel="stylesheet"]');
+          const parts = [...root.children].filter((node) => node !== sheet);
+          for (const part of parts) part.hidden = true;
+          const show = () => { for (const part of parts) part.hidden = false; };
+          sheet.addEventListener('load', show, { once: true });
+          sheet.addEventListener('error', show, { once: true });
+        }
+        connectedCallback() {
+          const root = this.shadowRoot;
+          const strip = root.querySelector('.site-season');
+          const midnight = root.querySelector('.site-season__midnight');
+          const [clock, news] = midnight.children;
+          strip.append(midnight);
+          const contest = document.createElement('a');
+          contest.className = 'site-season__cta site-season__contest';
+          contest.href = new URL('referrals/year-end', document.baseURI).href;
+          contest.textContent = 'Win up to a year';
+          const end = Date.UTC(2027, 0, 5);
+          const embedded = new URLSearchParams(location.search).get('embedded') === '1';
+          // The lights hang from the line's ends, so they follow its width.
+          const line = root.querySelector('.site-season__line');
+          line.prepend(...root.querySelectorAll('.site-season__lights'));
+          line.append(contest);
+          const tick = () => {
+            const moment = seasonMoment(Date.now());
+            root.querySelector('.site-season__greeting').firstChild.data = moment.greeting;
+            const now = Boolean(moment.clock || moment.news);
+            strip.classList.toggle('site-season--midnight', now);
+            strip.classList.toggle('site-season--struck', Boolean(moment.news));
+            midnight.hidden = !now;
+            clock.textContent = moment.clock ?? '';
+            news.textContent = moment.news ?? '';
+            // Browser timeouts use signed 32-bit milliseconds.
+            const remaining = end - Date.now();
+            contest.hidden = embedded || remaining <= 0;
+            strip.classList.toggle('has-contest', !contest.hidden);
+            const next = Math.min(moment.next || Infinity, remaining > 0 ? remaining : Infinity);
+            if (Number.isFinite(next)) this.seasonTimer = setTimeout(tick, Math.min(next, 2 ** 31 - 1));
+          };
+          tick();
+        }
+        disconnectedCallback() {
+          clearTimeout(this.seasonTimer);
         }
       });
     }
@@ -906,18 +1286,16 @@
     // once #public-page-preview receives its <main> shell until Flutter's first
     // frame draws HolidayStripLayout. Interactive browsers boot straight into
     // Flutter without fetching holiday/strip.css or flashing a banner over #boot.
-    // Same phases and dismissal key as lib/web/holiday_strip.dart.
+    // Same dismissal key as lib/web/holiday_strip.dart.
     (function () {
       var mounted = false;
       function mount() {
-        if (mounted || document.documentElement.classList.contains('flutter-ready')) return;
+        if (mounted || document.documentElement.classList.contains('arrival-ready')) return;
         mounted = true;
-        var now = Date.now();
-        var phase = now < Date.UTC(2026, 11, 1) ? null
-          : now < Date.UTC(2027, 0, 1, 5, 59) ? 'sale'
-          : now < Date.UTC(2027, 0, 8, 5, 59) ? 'gift' : null;
+        // Decided in <head> (#chessever-holiday), which also reserved the
+        // strip's height above the preview.
+        var phase = window.__chesseverHolidayPhase;
         var key = 'chessever:holiday-strip:2026:dismissed';
-        try { if (localStorage.getItem(key) === '1') phase = null; } catch (e) {}
         if (!phase) return;
         var host = document.getElementById('holiday-preview');
         var strip = document.createElement('holiday-' + phase);
@@ -932,10 +1310,10 @@
         });
       }
       var observer = null;
-      // Flutter's first frame draws its own strip: take the preview out of
-      // the page (not only out of sight), so its close button and links can
-      // never sit over the app or take its taps.
-      window.addEventListener('flutter-first-frame', function () {
+      // Flutter draws its own strip: take the preview out of the page (not
+      // only out of sight) with the page preview it sits above, so its close
+      // button and links can never sit over the app or take its taps.
+      window.addEventListener('chessever-arrival-ready', function () {
         mounted = true;
         if (observer) observer.disconnect();
         var host = document.getElementById('holiday-preview');

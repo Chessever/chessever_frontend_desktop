@@ -66,6 +66,13 @@ class BoardEditorState {
 
   String get boardFen => writeFen(pieces);
 
+  /// Whether the board allows this castling right: the king on e1/e8 and its
+  /// own rook on the matching corner. Always worked out from the pieces, so
+  /// it can differ from the right itself, which the user can turn off and a
+  /// loaded position can lack.
+  bool canCastle(Side side, {required bool kingside}) =>
+      _hasCastlingPieces(pieces, side, kingside: kingside);
+
   String get fullFen {
     final board = boardFen;
     final turn = sideToMove == Side.white ? 'w' : 'b';
@@ -296,11 +303,38 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
     bool? blackKingside,
     bool? blackQueenside,
   }) {
+    // Any right can be turned off, but only one the board allows can be
+    // turned on.
+    bool next(bool? wanted, bool current, Side side, {required bool kingside}) {
+      if (wanted == null) return current;
+      return wanted && (current || state.canCastle(side, kingside: kingside));
+    }
+
     state = state.copyWith(
-      whiteKingsideCastle: whiteKingside ?? state.whiteKingsideCastle,
-      whiteQueensideCastle: whiteQueenside ?? state.whiteQueensideCastle,
-      blackKingsideCastle: blackKingside ?? state.blackKingsideCastle,
-      blackQueensideCastle: blackQueenside ?? state.blackQueensideCastle,
+      whiteKingsideCastle: next(
+        whiteKingside,
+        state.whiteKingsideCastle,
+        Side.white,
+        kingside: true,
+      ),
+      whiteQueensideCastle: next(
+        whiteQueenside,
+        state.whiteQueensideCastle,
+        Side.white,
+        kingside: false,
+      ),
+      blackKingsideCastle: next(
+        blackKingside,
+        state.blackKingsideCastle,
+        Side.black,
+        kingside: true,
+      ),
+      blackQueensideCastle: next(
+        blackQueenside,
+        state.blackQueensideCastle,
+        Side.black,
+        kingside: false,
+      ),
     );
   }
 
@@ -335,13 +369,43 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
 
   // Any board mutation invalidates the en-passant target and the
   // halfmove/fullmove counters parsed from a pasted FEN — they describe
-  // a specific move history that no longer applies.
+  // a specific move history that no longer applies. Castling rights follow
+  // the squares the edit changed.
   BoardEditorState _withBoardMutation({
     required Pieces pieces,
     bool clearDragSquare = false,
   }) {
+    bool right(bool current, Side side, {required bool kingside}) =>
+        _rightAfterEdit(
+          before: state.pieces,
+          after: pieces,
+          current: current,
+          side: side,
+          kingside: kingside,
+        );
+
     return state.copyWith(
       pieces: pieces,
+      whiteKingsideCastle: right(
+        state.whiteKingsideCastle,
+        Side.white,
+        kingside: true,
+      ),
+      whiteQueensideCastle: right(
+        state.whiteQueensideCastle,
+        Side.white,
+        kingside: false,
+      ),
+      blackKingsideCastle: right(
+        state.blackKingsideCastle,
+        Side.black,
+        kingside: true,
+      ),
+      blackQueensideCastle: right(
+        state.blackQueensideCastle,
+        Side.black,
+        kingside: false,
+      ),
       epSquare: () => null,
       halfmoves: 0,
       fullmoves: 1,
@@ -352,23 +416,83 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
   // Castling rights in dartchess point at rook squares, which lets us
   // round-trip Shredder-FEN / X-FEN (e.g. "HAha"). Compare each rook
   // square to the king's file rather than only checking a1/h1/a8/h8.
+  // A right with no rook behind it, or a king off its back rank, is illegal
+  // and dartchess drops it, so it loads as off.
   static bool _hasCastling(Setup setup, Side side, {required bool kingside}) {
-    final castling = setup.castlingRights & SquareSet.backrankOf(side);
-    if (castling.isEmpty) return false;
     final king = setup.board.kingOf(side);
-    if (king == null) {
-      final rank = side == Side.white ? Rank.first : Rank.eighth;
-      final fallback = Square.fromCoords(
-        kingside ? File.h : File.a,
-        rank,
-      );
-      return castling.has(fallback);
-    }
-    for (final sq in castling.squares) {
-      if (kingside ? sq > king : sq < king) return true;
-    }
-    return false;
+    if (king == null || !SquareSet.backrankOf(side).has(king)) return false;
+    final rooks =
+        setup.castlingRights &
+        SquareSet.backrankOf(side) &
+        setup.board.bySide(side) &
+        setup.board.rooks;
+    return rooks.squares.any((sq) => kingside ? sq > king : sq < king);
   }
+}
+
+({Square king, Square rook}) _castlingHomes(
+  Side side, {
+  required bool kingside,
+}) => switch ((side, kingside)) {
+  (Side.white, true) => (king: Square.e1, rook: Square.h1),
+  (Side.white, false) => (king: Square.e1, rook: Square.a1),
+  (Side.black, true) => (king: Square.e8, rook: Square.h8),
+  (Side.black, false) => (king: Square.e8, rook: Square.a8),
+};
+
+bool _hasCastlingPieces(Pieces pieces, Side side, {required bool kingside}) {
+  final homes = _castlingHomes(side, kingside: kingside);
+  return pieces[homes.king] == Piece(color: side, role: Role.king) &&
+      pieces[homes.rook] == Piece(color: side, role: Role.rook);
+}
+
+/// The right after the board goes from [before] to [after].
+///
+/// With king and rook home, an edit to either square turns the right on. Any
+/// other edit leaves it alone, so a right the user turned off, or one a
+/// loaded position lacks, stays off.
+bool _rightAfterEdit({
+  required Pieces before,
+  required Pieces after,
+  required bool current,
+  required Side side,
+  required bool kingside,
+}) {
+  if (_hasCastlingPieces(after, side, kingside: kingside)) {
+    final homes = _castlingHomes(side, kingside: kingside);
+    final touched =
+        before[homes.king] != after[homes.king] ||
+        before[homes.rook] != after[homes.rook];
+    return touched || current;
+  }
+  if (!current) return false;
+  // Only a loaded Chess960 position still has a right here. It lasts while
+  // its king and rook stay put.
+  final pair = _outermostCastlingPair(after, side, kingside: kingside);
+  return pair != null &&
+      pair == _outermostCastlingPair(before, side, kingside: kingside);
+}
+
+/// The back-rank king and the outermost own rook on the castling flank: the
+/// pair a K/Q/k/q letter stands for in X-FEN.
+({Square king, Square rook})? _outermostCastlingPair(
+  Pieces pieces,
+  Side side, {
+  required bool kingside,
+}) {
+  final backrank = SquareSet.backrankOf(side).squares;
+  final king =
+      backrank
+          .where((sq) => pieces[sq] == Piece(color: side, role: Role.king))
+          .firstOrNull;
+  if (king == null) return null;
+  final rooks = backrank.where(
+    (sq) =>
+        pieces[sq] == Piece(color: side, role: Role.rook) &&
+        (kingside ? sq > king : sq < king),
+  );
+  final rook = kingside ? rooks.lastOrNull : rooks.firstOrNull;
+  return rook == null ? null : (king: king, rook: rook);
 }
 
 String? _lastPawnDestinationFromEnPassantInput(

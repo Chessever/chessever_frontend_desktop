@@ -2,18 +2,14 @@ part of '../panes/players_pane.dart';
 
 class _FederationTabs extends StatelessWidget {
   const _FederationTabs({
-    required this.showingNews,
-    required this.playersLabel,
-    required this.newsLabel,
-    required this.onPlayers,
-    required this.onNews,
+    required this.tabs,
+    required this.selected,
+    required this.onChanged,
   });
 
-  final bool showingNews;
-  final String playersLabel;
-  final String newsLabel;
-  final VoidCallback onPlayers;
-  final VoidCallback onNews;
+  final List<DesktopSegmentedTab<RankingsPage>> tabs;
+  final RankingsPage selected;
+  final ValueChanged<RankingsPage> onChanged;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -24,17 +20,14 @@ class _FederationTabs extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            DesktopRankingsTab(
-              label: playersLabel,
-              selected: !showingNews,
-              onPress: onPlayers,
-            ),
-            const SizedBox(width: 8),
-            DesktopRankingsTab(
-              label: newsLabel,
-              selected: showingNews,
-              onPress: onNews,
-            ),
+            for (final (i, tab) in tabs.indexed) ...[
+              if (i > 0) const SizedBox(width: 8),
+              DesktopRankingsTab(
+                label: tab.label,
+                selected: selected == tab.value,
+                onPress: () => onChanged(tab.value),
+              ),
+            ],
           ],
         ),
       ),
@@ -184,8 +177,8 @@ class _FederationStoryRow extends StatelessWidget {
               children: [
                 Text(
                   story.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -198,9 +191,13 @@ class _FederationStoryRow extends StatelessWidget {
             ),
           ),
           if (link?.id != null)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 8),
-              child: Icon(FIcons.chevronRight, size: 16, color: kWhiteColor70),
+              child: Icon(
+                FIcons.chevronRight,
+                size: 16,
+                color: context.chessColors.secondary,
+              ),
             ),
         ],
       ),

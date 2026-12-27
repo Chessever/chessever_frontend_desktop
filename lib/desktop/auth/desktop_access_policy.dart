@@ -144,7 +144,7 @@ DesktopAccess desktopPremiumAccess(SubscriptionState state, {DateTime? now}) {
 
 /// Whether [additions] more records fit under [limit] given [existing] records.
 ///
-/// Zero additions ALWAYS fit. Editing, renaming, re-saving or exporting a
+/// Zero additions always fit. Editing, renaming, re-saving or exporting a
 /// record does not claim a new slot, so a user who is over the limit after a
 /// downgrade keeps full read/edit/remove/export access to what they already
 /// have. Nothing is ever auto-deleted to get back under a cap.
@@ -155,9 +155,9 @@ bool desktopQuotaFits(int existing, int additions, int limit) =>
 
 /// Whether an opening-explorer position at [playedPlies] is free.
 ///
-/// OFF-BY-ONE, FIXED - DO NOT "CORRECT" THIS BACK. An earlier attempt wrote
+/// The bound is intentionally `<= 20`, not `+ 1 <= 20`. An earlier attempt wrote
 /// `playedPlies + 1 <= 20`, which yields 19 free plies, and pinned that error
-/// in a test. Statistics are free THROUGH 20 played plies inclusive (the
+/// in a test. Statistics are free through 20 played plies inclusive (the
 /// position after Black's 10th move). Ply 21 and deeper is Premium.
 ///
 /// Callers holding the phone's one-indexed `currentMoveNumber` must pass

@@ -171,10 +171,10 @@ class _DesktopFeedbackDialogState extends State<DesktopFeedbackDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
+            Text(
               'Tell us what happened',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
               ),
@@ -188,8 +188,8 @@ class _DesktopFeedbackDialogState extends State<DesktopFeedbackDialog> {
                       'optional and capture only the ChessEver page, not your '
                       'browser or other tabs.'
                   : 'Reports include app version and platform. Screenshots are optional and capture only the ChessEver desktop window content, not your OS toolbar or other apps.',
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 height: 1.35,
               ),
@@ -201,26 +201,29 @@ class _DesktopFeedbackDialogState extends State<DesktopFeedbackDialog> {
               minLines: 5,
               maxLines: 8,
               maxLength: 1200,
-              style: const TextStyle(color: kWhiteColor, fontSize: 14),
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 14,
+              ),
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 hintText:
                     'Describe the issue, what you expected, and what you were doing…',
-                hintStyle: const TextStyle(color: kLightGreyColor),
+                hintStyle: TextStyle(color: context.chessColors.muted),
                 filled: true,
-                fillColor: kBlack3Color,
-                counterStyle: const TextStyle(color: kLightGreyColor),
+                fillColor: context.chessColors.hover,
+                counterStyle: TextStyle(color: context.chessColors.muted),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: kDividerColor),
+                  borderSide: BorderSide(color: context.chessColors.divider),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: kDividerColor),
+                  borderSide: BorderSide(color: context.chessColors.divider),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: kPrimaryColor),
+                  borderSide: BorderSide(color: context.chessColors.accent),
                 ),
               ),
             ),
@@ -245,8 +248,8 @@ class _DesktopFeedbackDialogState extends State<DesktopFeedbackDialog> {
                 child: Container(
                   constraints: const BoxConstraints(maxHeight: 220),
                   decoration: BoxDecoration(
-                    border: Border.all(color: kDividerColor),
-                    color: kBlack3Color,
+                    border: Border.all(color: context.chessColors.divider),
+                    color: context.chessColors.hover,
                   ),
                   child: Image.memory(
                     _previewBytes!,
@@ -268,7 +271,10 @@ class _DesktopFeedbackDialogState extends State<DesktopFeedbackDialog> {
               const SizedBox(height: 12),
               Text(
                 _errorMessage!,
-                style: const TextStyle(color: kRedColor, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 13,
+                ),
               ),
             ],
             const SizedBox(height: 18),
@@ -324,22 +330,22 @@ class _ScreenshotOption extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         children: [
           FCheckbox(value: selected, onChange: onChanged),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Include screenshot',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
@@ -349,7 +355,10 @@ class _ScreenshotOption extends StatelessWidget {
                   kIsWeb
                       ? 'Captures only the ChessEver page behind this dialog.'
                       : 'Captures only the ChessEver desktop content behind this dialog.',
-                  style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.muted,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),

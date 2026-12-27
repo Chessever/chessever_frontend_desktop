@@ -20,10 +20,14 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
       ),
     );
     final advancedKey = advanced.isActive ? advanced.queryKey : null;
-    final games =
+    final loaded =
         advancedKey != null
             ? ref.watch(databaseGameSearchResultsProvider(advancedKey))
             : ref.watch(gamebaseDatabaseGamesPaginatedProvider);
+    final games = useMemoized(
+      () => databaseSearchShownGames(advanced, loaded),
+      [loaded, advanced.variant, advanced.hasOpponent],
+    );
     final events =
         hasFilters && advancedKey == null
             ? ref.watch(twicEventAggregatesPaginatedProvider)
@@ -220,9 +224,9 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
         );
       }
       if (games.games.isEmpty) {
-        return const Text(
+        return Text(
           'No games found',
-          style: TextStyle(color: kWhiteColor70),
+          style: TextStyle(color: context.chessColors.secondary),
         );
       }
       return null;
@@ -258,8 +262,8 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                     icon: Badge.count(
                       count: filter.activeFilterCount,
                       isLabelVisible: filter.hasActiveFilters,
-                      backgroundColor: kPrimaryColor,
-                      textColor: kBackgroundColor,
+                      backgroundColor: context.chessColors.accent,
+                      textColor: context.chessColors.background,
                       child: const Icon(FIcons.slidersHorizontal),
                     ),
                     onPress: filters,
@@ -278,6 +282,7 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                       ? databaseSearchScore(advanced.player!.id, games.games)
                       : null,
               scoreIsPartial: games.hasMore,
+              showVariants: databaseSearchHasVariants(advanced, loaded),
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             )
           else if (query.isNotEmpty)
@@ -326,8 +331,8 @@ class _PhoneLibraryMaster extends HookConsumerWidget {
                                 '${games.hasMore ? '+' : ''} games found'
                                 '${games.totalCountIsEstimate ? ' in the newest 6,000' : ''}'
                             : '${estimate ? '~' : ''}${formatCompactCount(count)} games',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                         ),
                       ),

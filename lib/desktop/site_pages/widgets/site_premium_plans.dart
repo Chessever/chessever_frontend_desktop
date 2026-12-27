@@ -1,32 +1,40 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
+import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_marketing_layout.dart'
-    show kSiteSectionBodyKey;
+import 'package:chessever/desktop/site_pages/widgets/site_premium_hero.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_premium_scene.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
-import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/holiday_strip.dart';
 import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
+import 'package:chessever/web/premium_return_memory.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-/// The paid plan's tint over the app's card colour.
-final _premiumCard = Color.alphaBlend(
-  kPrimaryColor.withValues(alpha: .06),
-  kBlack2Color,
-);
+import 'package:intl/intl.dart' show DateFormat;
 
 /// Wait before the page retries a failed price lookup: 10 s, doubling, at
 /// most 2 minutes.
@@ -35,40 +43,117 @@ Duration sitePremiumPriceBackoff(int failures) =>
     Duration(seconds: (10 << failures.clamp(0, 4)).clamp(10, 120));
 
 enum _Plan {
-  monthly('Monthly', 'month'),
-  annual('Annual', 'year'),
-  lifetime('Lifetime', 'lifetime');
+  monthly('Monthly', 'month', PremiumPlanPeriod.monthly),
+  annual('Annual', 'year', PremiumPlanPeriod.annual),
+  lifetime('Lifetime', 'lifetime', PremiumPlanPeriod.lifetime);
 
-  const _Plan(this.title, this.interval);
+  const _Plan(this.title, this.interval, this.period);
   final String title, interval;
+  final PremiumPlanPeriod period;
 }
 
-// Keep the campaign switch independent of whether the visitor closed the
-// shell's banner. Long-lived tabs must stop quoting an expired promotion.
-final sitePremiumClockProvider = Provider<DateTime Function()>(
-  (ref) => DateTime.now,
-);
-
-class SitePremiumPlans extends ConsumerStatefulWidget {
+/// The Premium page's plans. The Mac App Store edition sells Apple's own
+/// plans and prices here: it never asks for the website's prices, sale,
+/// seats or gift, and has no way to its checkout (App Review 3.1.1).
+class SitePremiumPlans extends StatelessWidget {
   const SitePremiumPlans({
     super.key,
     this.initialInterval,
+    this.canceled = false,
     required this.document,
     required this.onLink,
   });
   final String? initialInterval;
+
+  /// Stripe itself sent the reader back from an unpaid checkout.
+  final bool canceled;
   final SitePageDocument document;
   final SiteHrefHandler onLink;
 
   @override
-  ConsumerState<SitePremiumPlans> createState() => _PlansState();
+  Widget build(BuildContext context) =>
+      !kIsWeb && isMacAppStore
+          ? const _StorePremiumPlans()
+          : _WebsitePremiumPlans(
+            initialInterval: initialInterval,
+            canceled: canceled,
+            document: document,
+            onLink: onLink,
+          );
 }
 
-class _PlansState extends ConsumerState<SitePremiumPlans> {
+class _StorePremiumPlans extends StatelessWidget {
+  const _StorePremiumPlans();
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = PremiumTone.of(context);
+    return DefaultTextStyle.merge(
+      style: TextStyle(
+        fontSize: 14,
+        color: context.chessColors.foreground,
+        height: 1.45,
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SitePremiumHero(
+                width: width,
+                wide:
+                    width >= 940 &&
+                    MediaQuery.textScalerOf(context).scale(14) <= 17,
+                tone: tone,
+                offer: const MacAppStorePlans(),
+              ),
+              SitePremiumUnlocks(
+                width: width,
+                tone: tone,
+                pictured: false,
+                websitePrices: false,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WebsitePremiumPlans extends ConsumerStatefulWidget {
+  const _WebsitePremiumPlans({
+    this.initialInterval,
+    required this.canceled,
+    required this.document,
+    required this.onLink,
+  });
+  final String? initialInterval;
+  final bool canceled;
+  final SitePageDocument document;
+  final SiteHrefHandler onLink;
+
+  @override
+  ConsumerState<_WebsitePremiumPlans> createState() => _PlansState();
+}
+
+class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
   _Plan _plan = _Plan.annual;
+
+  /// The reader (or the link that opened the page) chose a plan. Until then
+  /// a member's own plan is the one shown.
+  bool _picked = false;
   bool _busy = false;
   bool _signingIn = false;
   String? _problem;
+
+  /// The reader is back from Stripe without having paid as far as this page
+  /// knows.
+  bool _leftCheckout = false;
+  ({String path, String? title})? _cameFrom;
+  RankingGameTarget? _rankingGame;
+  Timer? _leaving;
   PremiumAttribution _attribution = readPremiumAttribution();
   Timer? _cutoff;
   Timer? _priceRetry;
@@ -81,8 +166,21 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   void initState() {
     super.initState();
     final pending = takePendingPremiumPlan();
+    _leftCheckout = takePremiumCheckout() != null || widget.canceled;
+    _cameFrom = readPremiumReturn();
+    if (pending != null || _leftCheckout) {
+      _rankingGame = readRankingGameReturn()?.game;
+    }
+    ref.listenManual(desktopPremiumAccessProvider, (_, access) {
+      if (_rankingGame != null && access == DesktopAccess.allowed) {
+        scheduleMicrotask(_returnToGameIfMember);
+      }
+    });
     for (final plan in _Plan.values) {
-      if (plan.interval == (widget.initialInterval ?? pending)) _plan = plan;
+      if (plan.interval == (widget.initialInterval ?? pending)) {
+        _plan = plan;
+        _picked = true;
+      }
     }
     _lifecycle = AppLifecycleListener(
       onResume: () {
@@ -91,16 +189,77 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
         _retryPrices();
       },
       onShow: () {
+        _stopLeaving();
         _retryPrices();
         _retrySeats();
       },
     );
+    ref.listenManual(requestedPremiumPlanProvider, (_, interval) {
+      if (interval != null) _selectRequested(interval);
+    });
     ref.listenManual(sitePremiumPricesProvider, _pricesChanged);
     ref.listenManual(lifetimeSeatsProvider, _seatsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(requestedPremiumPlanProvider) case final interval?) {
+        _selectRequested(interval);
+      }
+      _returnToGameIfMember();
       _retryPrices();
       _retrySeats();
     });
+  }
+
+  /// Shows the plan picked in the paywall, also on a page already open.
+  void _selectRequested(String interval) {
+    _cameFrom = readPremiumReturn();
+    _rankingGame = readRankingGameReturn()?.game;
+    clearPendingPremiumPlan();
+    // The request may arrive while another widget builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final requests = ref.read(requestedPremiumPlanProvider.notifier);
+      if (requests.state == interval) requests.state = null;
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    if (_busy) return;
+    for (final plan in _Plan.values) {
+      if (plan.interval != interval) continue;
+      setState(() {
+        _plan = plan;
+        _picked = true;
+        _problem = null;
+      });
+    }
+  }
+
+  // A guest may sign in with an existing Premium account. This also runs
+  // after a full-page OAuth redirect. Never start checkout from a hint.
+  bool _returnToGameIfMember() {
+    final path = _cameFrom?.path;
+    if (_rankingGame == null ||
+        path == null ||
+        !mounted ||
+        !_stillHere() ||
+        ref.read(desktopPremiumAccessProvider) != DesktopAccess.allowed) {
+      return false;
+    }
+    final saved = readRankingGameReturn();
+    final account = ref.read(desktopEntitlementProvider);
+    if (saved == null ||
+        saved.game != _rankingGame ||
+        !account.hasPermanentAccount ||
+        (saved.account != null && saved.account != account.accountId)) {
+      return false;
+    }
+    _rankingGame = null;
+    unawaited(
+      openDesktopWebLocation(
+        Uri.parse(path),
+        ProviderScope.containerOf(context, listen: false),
+      ),
+    );
+    return true;
   }
 
   void _refresh() {
@@ -178,8 +337,37 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       TickerMode.valuesOf(context).enabled &&
       (ModalRoute.of(context)?.isCurrent ?? true);
 
+  /// What the [plan] card offers this reader. This page sells through the
+  /// website's Stripe checkout, in the browser and on desktop alike.
+  PremiumPlanOffer _offer(SubscriptionState subscription, _Plan plan) =>
+      premiumPlanOffer(
+        subscription: subscription,
+        plan: plan.period,
+        sellingStore: PremiumStore.web,
+        buyLabel: 'Upgrade to Premium',
+        now: ref.read(sitePremiumClockProvider)(),
+        storeEdition: !kIsWeb && isMacAppStore,
+      );
+
+  Future<void> _openManage(Uri uri) async {
+    setState(() => _problem = null);
+    var opened = false;
+    try {
+      opened = await launchDesktopWebUrl(uri);
+    } catch (_) {}
+    if (!opened && mounted) {
+      setState(() => _problem = 'Could not open ${uri.host}. Try again.');
+    }
+  }
+
   Future<void> _upgrade() async {
     if (_busy) return;
+    // Never a sale to a member's own plan, a plan their store bills, or
+    // while the membership is still unknown.
+    if (_offer(ref.read(subscriptionProvider), _plan).status !=
+        PremiumPlanStatus.purchasable) {
+      return;
+    }
     final checkout = ref.read(sitePremiumCheckoutProvider);
     final interval = _plan.interval;
     if (checkout == null) {
@@ -191,24 +379,31 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       );
       return;
     }
+    // What the page promises now. Signing in may change who may have it, and
+    // checkout then refuses rather than billing at once.
+    var trialDays =
+        ref.read(premiumTrialProvider).valueOrNull?.daysFor(interval) ?? 0;
     setState(() {
       _signingIn = checkout.accountId == null;
       _busy = true;
       _problem = null;
     });
     WebEvent.planSelect.track(WebPlacement.premium);
+    var leaving = false;
     try {
       if (_signingIn) {
         rememberPendingPremiumPlan(interval);
         try {
-          final signedIn = await showDesktopAccountSignIn(
+          final signedIn = await showVisitorGateSheet(
             context,
-            surface: 'premium_checkout',
-            title: 'Sign in to upgrade',
+            VisitorGateAction.upgrade,
+            title: 'Sign in for ${_plan.title} Premium',
             message:
-                'Sign in to continue with the ${_plan.title} plan. You’ll review the price before paying.',
+                _plan.period.recurring
+                    ? 'You’ll review your first payment and renewal before\u00a0confirming.'
+                    : 'Pay once for lifetime access. No recurring charges.',
           );
-          if (!signedIn || !_stillHere()) return;
+          if (!signedIn || !_stillHere() || _returnToGameIfMember()) return;
           setState(() => _signingIn = false);
         } finally {
           clearPendingPremiumPlan();
@@ -216,40 +411,39 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
       }
       final account = checkout.accountId;
       if (account == null) throw PremiumCheckoutProblem.signedOut;
-      // Checkout never waits for the quote. The checkout service prices the
-      // plan for this visitor and Stripe shows that amount before payment.
-      final prices = ref.read(sitePremiumPricesProvider).valueOrNull;
-      if (prices == null) _retryPrices();
-      final attribution = readPremiumAttribution();
-      final onSale =
-          HolidayPhase.at(ref.read(sitePremiumClockProvider)()) ==
-          HolidayPhase.sale;
-      final url = await checkout.create(
-        account: account,
-        interval: interval,
-        attribution: attribution,
-        stillHere: _stillHere,
-        saleCode: onSale ? HolidayPhase.saleCode : null,
-      );
-      if (!_stillHere()) return;
-      if (account != checkout.accountId) throw PremiumCheckoutProblem.signedOut;
-      // This hint is never revenue (the website reports the server receipt),
-      // so it is skipped rather than guessed when the quote is missing.
-      if (prices != null) {
-        attribution.rememberCheckout(
-          tier: prices.pricing.tier,
-          interval: interval,
-          amount: switch (_plan) {
-            _Plan.monthly => prices.monthly,
-            _Plan.annual => prices.annual,
-            _Plan.lifetime => prices.lifetime,
-          },
-        );
+      if (trialDays == 0) {
+        // A quick tap can come before the answer; nobody loses a trial to it.
+        final trial = await ref
+            .read(premiumTrialProvider.future)
+            .timeout(const Duration(seconds: 3), onTimeout: () => null);
+        if (!_stillHere()) return;
+        if (trial?.confirmed == true) trialDays = trial!.daysFor(interval);
       }
-      // Cancel and browser Back can restore the selected plan, never an action.
-      rememberPendingPremiumPlan(interval);
-      WebEvent.beginCheckout.track(WebPlacement.premium);
-      if (!await checkout.open(url)) throw PremiumCheckoutProblem.unavailable;
+      if (!await openSitePremiumCheckout(
+        checkout: checkout,
+        account: account,
+        rankingGame:
+            _rankingGame == readRankingGameReturn()?.game ? _rankingGame : null,
+        interval: interval,
+        prices: _checkoutPrices(),
+        now: ref.read(sitePremiumClockProvider)(),
+        stillHere: _stillHere,
+        trialDays: trialDays,
+      )) {
+        return;
+      }
+      leaving = true;
+    } on PremiumTrialRefused catch (refused) {
+      clearPendingPremiumPlan();
+      if (mounted) {
+        final account = checkout.accountId;
+        if (account != null) {
+          ref
+              .read(premiumTrialRefusedProvider.notifier)
+              .update((seen) => {...seen, account});
+        }
+        _problem = refused.message;
+      }
     } catch (error) {
       clearPendingPremiumPlan();
       WebEvent.checkoutError.track(WebPlacement.premium);
@@ -261,7 +455,12 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
                 : PremiumCheckoutProblem.unavailable.message;
       }
     } finally {
-      if (mounted) {
+      if (mounted && leaving) {
+        // This tab is loading Stripe: a live button would start another
+        // checkout. It comes back if the page does not leave after all.
+        _leaving?.cancel();
+        _leaving = Timer(const Duration(seconds: 20), _stopLeaving);
+      } else if (mounted) {
         setState(() {
           _busy = false;
           _signingIn = false;
@@ -270,9 +469,25 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
     }
   }
 
+  void _stopLeaving() {
+    if (_leaving == null) return;
+    _leaving?.cancel();
+    _leaving = null;
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Checkout never waits for the quote. The checkout service prices the
+  /// plan for this visitor and Stripe shows that amount before payment.
+  SitePremiumPrices? _checkoutPrices() {
+    final prices = ref.read(sitePremiumPricesProvider).valueOrNull;
+    if (prices == null) _retryPrices();
+    return prices;
+  }
+
   @override
   void dispose() {
     _cutoff?.cancel();
+    _leaving?.cancel();
     _priceRetry?.cancel();
     _seatsRetry?.cancel();
     _lifecycle.dispose();
@@ -283,709 +498,546 @@ class _PlansState extends ConsumerState<SitePremiumPlans> {
   Widget build(BuildContext context) {
     final prices = ref.watch(sitePremiumPricesProvider);
     final seats = ref.watch(lifetimeSeatsProvider);
+    final subscription = ref.watch(subscriptionProvider);
+    final ownPlan = PremiumMembership.of(subscription)?.period;
+    if (!_picked && !_busy) {
+      for (final plan in _Plan.values) {
+        if (plan.period == ownPlan) _plan = plan;
+      }
+    }
     final now = ref.watch(sitePremiumClockProvider)();
     final phase = HolidayPhase.at(now);
-    final sale = phase == HolidayPhase.sale && !_attribution.hasPromo;
+    final sale =
+        phase == HolidayPhase.sale &&
+        !_attribution.forPlan(_plan.interval).hasPromo;
     _cutoff?.cancel();
     if (phase.next case final next?) {
       _cutoff = Timer(next.difference(now), _refresh);
     }
+    // The winter square belongs to the sale. After it, the everyday page
+    // returns by itself, also in a tab that stays open past the cutoff.
+    final winter = phase == HolidayPhase.sale;
+    final tone =
+        winter ? PremiumTone.holiday(context) : PremiumTone.of(context);
     return DefaultTextStyle.merge(
-      style: const TextStyle(fontSize: 14, color: kWhiteColor, height: 1.45),
-      child: SitePremiumScene(
-        winter: phase == HolidayPhase.sale || phase == HolidayPhase.gift,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final width = box.maxWidth;
-            final phone = width < 680;
-            final stacked =
-                width < 776 || MediaQuery.textScalerOf(context).scale(14) > 18;
-            final free = _card(paid: false, prices: prices, sale: sale);
-            final premium = _card(
-              paid: true,
-              prices: prices,
-              sale: sale,
-              seats: seats,
-            );
-            final inset = PageGrid.inset(width);
-            final titleSize = width >= 768 ? 44.0 : 32.0;
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                inset,
-                PageGrid.headerTop,
-                inset,
-                48,
-              ),
-              child: Column(
-                key: kSiteSectionBodyKey,
-                children: [
-                  const Text(
-                    'CHESSEVER PREMIUM',
-                    style: TextStyle(
-                      color: kPrimaryColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      phone
-                          ? widget.document.title.replaceFirst('. ', '.\n')
-                          : widget.document.title,
-                      textAlign: TextAlign.center,
-                      style: PageTitleRow.titleStyle.copyWith(
-                        fontSize: titleSize,
-                        letterSpacing: -titleSize * 0.015,
-                        height: 1.12,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 580),
-                    child: Text(
-                      widget.document.description,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: phone ? 14 : 16,
-                        height: 1.55,
-                      ),
-                    ),
-                  ),
-                  if (sale) ...[
-                    const SizedBox(height: 32),
-                    _Coupon(onLink: widget.onLink),
-                  ],
-                  const SizedBox(height: 36),
-                  _selector(seats),
-                  const SizedBox(height: 24),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: stacked ? 490 : 896),
-                    child:
-                        stacked
-                            ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 18,
-                              children: [premium, free],
-                            )
-                            : IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                spacing: 24,
-                                children: [
-                                  Expanded(child: free),
-                                  Expanded(child: premium),
-                                ],
-                              ),
-                            ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Prices in USD. Confirm the final amount and availability at checkout.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: kWhiteColor70),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+      style: TextStyle(
+        fontSize: 14,
+        color: context.chessColors.foreground,
+        height: 1.45,
       ),
-    );
-  }
-
-  Widget _selector(AsyncValue<int> seats) {
-    final badge = switch (seats.valueOrNull) {
-      0 => 'Sold out',
-      final int n => '$n left',
-      null => seats.isLoading ? 'Checking…' : 'Unavailable',
-    };
-    // The app's segmented control (DesktopSegmentedTabs), with each plan's
-    // badge beside its name.
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 420),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: kBlack2Color,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: kDividerColor),
-      ),
-      child: Row(
-        spacing: 3,
-        children: [
-          for (final plan in _Plan.values)
-            Expanded(
-              flex: plan == _Plan.annual ? 14 : 11,
-              child: Semantics(
-                selected: plan == _plan,
-                child: DesktopKeyboardAction(
-                  label: plan.title,
-                  focusRingRadius: 7,
-                  onPress:
-                      _busy
-                          ? null
-                          : () => setState(() {
-                            _plan = plan;
-                            _problem = null;
-                          }),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color:
-                          plan == _plan
-                              ? kPrimaryColor.withValues(alpha: 0.06)
-                              : const Color(0x00000000),
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(
-                        color:
-                            plan == _plan
-                                ? kPrimaryColor.withValues(alpha: 0.18)
-                                : const Color(0x00000000),
-                      ),
-                    ),
-                    child: Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 3,
-                        vertical: 6,
-                      ),
-                      constraints: const BoxConstraints(minHeight: 36),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 2,
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            plan.title,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight:
-                                  plan == _plan
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                              color:
-                                  plan == _plan ? kWhiteColor : kWhiteColor70,
-                            ),
-                          ),
-                          if (plan != _Plan.monthly)
-                            Container(
-                              decoration: BoxDecoration(
-                                color: kPrimaryColor.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 2,
-                              ),
-                              child: Text(
-                                plan == _Plan.annual ? 'BEST VALUE' : badge,
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w700,
-                                  color: kPrimaryColor,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _card({
-    AsyncValue<int>? seats,
-    required bool paid,
-    required AsyncValue<SitePremiumPrices> prices,
-    required bool sale,
-  }) {
-    final lifetime = _plan == _Plan.lifetime;
-    final yearly = _plan == _Plan.annual;
-    final soldOut = lifetime && seats?.valueOrNull == 0;
-    final features =
-        paid
-            ? [
-              'Ad-free experience',
-              'Expanded storage · sync up to 100,000 games',
-              'Unlimited favorite players',
-              'Premium collections in the ChessEver app',
-              'Opponent preparation',
-              'Detailed game reports',
-              'Deeper opening exploration',
-              'Build opening trees',
-              'PGN import & copy',
-              'Unlimited Prep profiles',
-              'Premium customization, including a personalized home screen',
-              'Web access & all Premium features in ChessEver Desktop',
-              if (lifetime) 'Every future Premium feature included',
-            ]
-            : const [
-              'Follow live tournaments',
-              'Browse grandmaster games',
-              'Follow up to 3 favorite players',
-              'Auto-pin Favorites and Countrymen games',
-              'Picture-in-Picture mode',
-              'Basic game storage',
-              'iOS, Android & web apps',
-            ];
-    return Stack(
-      fit: StackFit.passthrough,
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: paid ? _premiumCard : kBlack2Color,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color:
-                  paid
-                      ? kPrimaryColor.withValues(alpha: 0.45)
-                      : kEventCardEdgeColor,
-            ),
-          ),
-          child: Column(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final width = box.maxWidth;
+          final wide =
+              width >= 940 && MediaQuery.textScalerOf(context).scale(14) <= 17;
+          final offer = _offerCard(
+            tone: tone,
+            wide: wide,
+            winter: winter,
+            sale: sale,
+            prices: prices,
+            seats: seats,
+            ownPlan: ownPlan,
+            offer: _offer(subscription, _plan),
+            now: now,
+          );
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                paid ? 'PREMIUM' : 'FREE',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.2,
-                  color: paid ? kPrimaryColor : kWhiteColor70,
+              if (winter)
+                SitePremiumWinterHero(width: width, wide: wide, offer: offer)
+              else
+                SitePremiumHero(
+                  width: width,
+                  wide: wide,
+                  tone: tone,
+                  offer: offer,
+                ),
+              SitePremiumUnlocks(width: width, tone: tone, pictured: winter),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _offerCard({
+    required PremiumTone tone,
+    required bool wide,
+    required bool winter,
+    required bool sale,
+    required AsyncValue<SitePremiumPrices> prices,
+    required AsyncValue<int> seats,
+    required PremiumPlanPeriod? ownPlan,
+    required PremiumPlanOffer offer,
+    required DateTime now,
+  }) {
+    final lifetime = _plan == _Plan.lifetime;
+    final buying = offer.status == PremiumPlanStatus.purchasable;
+    // A member is never quoted a first payment they can't make.
+    final onSale = sale && buying;
+    final enterCode =
+        onSale && !lifetime && !ref.watch(saleAppliedAtCheckoutProvider);
+    final regular =
+        lifetime
+            ? SitePremiumPrices.lifetimeAmount
+            : _plan == _Plan.annual
+            ? prices.valueOrNull?.annual
+            : prices.valueOrNull?.monthly;
+    final quote =
+        regular == null
+            ? null
+            : PremiumQuote(
+              interval: _plan.interval,
+              regular: regular,
+              money: DesktopPricing.formatUsd,
+              sale: onSale,
+              trial:
+                  buying ? ref.watch(premiumTrialProvider).valueOrNull : null,
+              now: now,
+              codeToEnter: enterCode ? HolidayPhase.saleCode : null,
+            );
+    final savings = prices.valueOrNull?.pricing.annualSavingsPercent ?? 0;
+    final notice =
+        onSale
+            ? (
+              lifetime
+                  ? 'Lifetime is not in the sale'
+                  : '27% off until ${DateFormat('MMMM d', 'en_US').format(HolidayPhase.saleEnd.toLocal())}',
+              lifetime ? null : _timeLeft(now),
+            )
+            : savings > 0
+            ? ('Annual costs $savings% less than paying monthly', null)
+            : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_leftCheckout && buying) ...[
+          _LeftCheckout(
+            canceled: widget.canceled,
+            plan: _plan.title,
+            cameFrom: _cameFrom,
+            tone: tone,
+            // Not onLink: a page link to Play or Reports asks for Premium
+            // first, and this only returns to where the reader was.
+            onBack:
+                (path) => unawaited(
+                  openDesktopWebLocation(
+                    Uri.parse(path),
+                    ProviderScope.containerOf(context, listen: false),
+                  ),
+                ),
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (notice case (final text, final left)) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    color: tone.deal,
+                    fontSize: 14.5,
+                    height: 1.4,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              if (paid)
-                _price(prices, sale: sale)
-              else ...[
-                const Text('Free', style: _amount),
-                const SizedBox(height: 6),
-                const Text('No card required', style: _note),
-              ],
-              if (lifetime && seats != null) ...[
-                const SizedBox(height: 28),
-                if (seats.valueOrNull case final int count)
-                  LifetimeSeatBoard(remaining: count)
-                else if (seats.isLoading)
-                  const Text('Checking founding seats…', style: _note)
-                else
-                  Wrap(
-                    spacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text('Seat count unavailable', style: _note),
-                      DesktopKeyboardAction(
-                        label: 'Retry seat count',
-                        focusRingRadius: 4,
-                        onPress: _retrySeats,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            'Retry',
-                            style: TextStyle(color: kPrimaryColor),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-              const SizedBox(height: 32),
-              Text(
-                !paid
-                    ? 'Start with the essentials'
-                    : lifetime
-                    ? 'Everything in Free, for life'
-                    : 'Everything in Free, plus',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              for (final (i, feature) in features.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Icon(
-                          FIcons.check,
-                          size: 14,
-                          color: paid ? kPrimaryColor : kWhiteColor70,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          feature,
-                          style: TextStyle(
-                            color: kWhiteColor,
-                            fontWeight:
-                                paid && i == 0
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (!paid)
-                const Padding(
-                  padding: EdgeInsets.only(top: 6),
-                  child: Text(
-                    'On mobile, unlock selected advanced tools by watching an ad.',
-                    style: _note,
-                  ),
-                ),
-              const SizedBox(height: 22),
-              _button(
-                paid
-                    ? (_busy && !_signingIn
-                        ? 'Opening checkout…'
-                        : soldOut
-                        ? 'Lifetime sold out'
-                        : lifetime
-                        ? 'Check Lifetime availability'
-                        : 'Upgrade to Premium')
-                    : 'Get the app',
-                paid && !soldOut ? kPrimaryColor : kBlack3Color,
-                paid
-                    ? (_busy || soldOut ? null : _upgrade)
-                    : () => widget.onLink('/apps#download'),
-                darkText: paid && !soldOut,
-              ),
-              if (paid && _problem != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _problem!,
-                      style: _note.copyWith(color: kRedColor),
-                    ),
-                  ),
-                ),
-              if (paid) ...[
-                const SizedBox(height: 10),
-                Text(
-                  lifetime
-                      ? 'Secure checkout · One payment · Final sale'
-                      : 'Secure checkout · Cancel anytime · Every device',
-                  textAlign: TextAlign.center,
-                  style: _note,
-                ),
-              ],
+              if (left != null)
+                Text(left, style: TextStyle(color: tone.quiet, fontSize: 14.5)),
             ],
           ),
+          const SizedBox(height: 14),
+        ],
+        PremiumPlanSwitch<_Plan>(
+          plans: const [_Plan.annual, _Plan.monthly, _Plan.lifetime],
+          selected: _plan,
+          title: (plan) => plan.title,
+          badge:
+              (plan) =>
+                  plan.period == ownPlan
+                      ? kPremiumCurrentPlanLabel
+                      : plan != _Plan.lifetime
+                      ? null
+                      : switch (seats.valueOrNull) {
+                        0 => 'Sold out',
+                        final int n => '$n left',
+                        null => null,
+                      },
+          tone: tone,
+          onChanged:
+              _busy
+                  ? null
+                  : (plan) => setState(() {
+                    _plan = plan;
+                    _picked = true;
+                    _problem = null;
+                  }),
         ),
-        if (paid && yearly)
-          Positioned(
-            top: -11,
-            right: 20,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: kPrimaryColor,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Text(
-                'BEST VALUE',
-                style: TextStyle(
-                  color: kBackgroundColor,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 10,
-                ),
+        const SizedBox(height: 20),
+        if (quote != null)
+          PremiumPrice(quote, tone: tone, centered: !wide, size: wide ? 56 : 46)
+        else
+          _unpriced(prices),
+        if (lifetime) ...[const SizedBox(height: 18), _seats(seats)],
+        const SizedBox(height: 18),
+        if (enterCode && quote != null) ...[
+          PremiumSaleCode(tone: tone),
+          const SizedBox(height: 10),
+        ],
+        ..._planAction(
+          offer,
+          tone: tone,
+          lifetime: lifetime,
+          seats: seats.valueOrNull,
+          // Never name an amount the payment page would not open with.
+          buyLabel:
+              quote == null || (enterCode && quote.trialDays == 0)
+                  ? 'Get ${_plan.title}'
+                  : quote.action(_plan.title),
+        ),
+        if (buying) ...[
+          const SizedBox(height: 11),
+          PremiumTerms(
+            quote?.terms ?? 'Secure checkout. Cancel anytime.',
+            tone: tone,
+          ),
+        ],
+        if (_problem != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _problem!,
+                textAlign: TextAlign.center,
+                style: _note(
+                  context,
+                ).copyWith(color: context.chessColors.error),
               ),
             ),
           ),
+        if (winter) ...[
+          const SizedBox(height: 16),
+          _button(
+            context,
+            'Give a year as a gift',
+            const Color(0x00000000),
+            () => widget.onLink('/gift'),
+            icon: FIcons.gift,
+          ),
+        ],
+        PremiumStoreRatings(
+          tone: tone,
+          alignment:
+              winter || !wide ? WrapAlignment.center : WrapAlignment.start,
+          padding: const EdgeInsets.only(top: 20),
+        ),
       ],
     );
   }
 
-  static const _amount = TextStyle(
-    fontSize: 46,
-    fontWeight: FontWeight.w700,
-    height: 1.1,
-    letterSpacing: -0.8,
-  );
-  static const _note = TextStyle(
-    fontSize: 12,
-    height: 1.5,
-    color: kWhiteColor70,
-  );
-  String _money(double value) => '\$${value.toStringAsFixed(2)}';
+  /// "10 days left", in the reader's own hours.
+  static String _timeLeft(DateTime now) {
+    final days = HolidayPhase.saleEnd.difference(now).inDays;
+    return switch (days) {
+      0 => 'Last day',
+      1 => '1 day left',
+      _ => '$days days left',
+    };
+  }
 
-  Widget _price(AsyncValue<SitePremiumPrices> prices, {required bool sale}) {
-    final yearly = _plan == _Plan.annual;
-    final lifetime = _plan == _Plan.lifetime;
-    final regular =
-        lifetime
-            ? SitePremiumPrices.lifetimeAmount
-            : yearly
-            ? prices.valueOrNull?.annual
-            : prices.valueOrNull?.monthly;
-    if (regular == null) {
-      if (prices.isLoading || !prices.hasError) {
-        return const Text('Checking local prices…', style: _note);
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text(
-                'Couldn’t load your local price.',
-                style: TextStyle(fontWeight: FontWeight.w600),
+  Widget _seats(AsyncValue<int> seats) {
+    if (seats.valueOrNull case final int count) {
+      return LifetimeSeatBoard(remaining: count);
+    }
+    if (seats.isLoading) {
+      return Text('Checking founding seats…', style: _note(context));
+    }
+    return Wrap(
+      spacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('Seat count unavailable', style: _note(context)),
+        DesktopKeyboardAction(
+          label: 'Retry seat count',
+          focusRingRadius: 4,
+          onPress: _retrySeats,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Retry',
+              style: TextStyle(color: context.chessColors.accent),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _planAction(
+    PremiumPlanOffer offer, {
+    required PremiumTone tone,
+    required bool lifetime,
+    required int? seats,
+    required String buyLabel,
+  }) {
+    final soldOut = lifetime && seats == 0;
+    final busy = _busy && !_signingIn;
+    final String label;
+    final VoidCallback? press;
+    switch (offer.status) {
+      case PremiumPlanStatus.purchasable:
+        label =
+            busy
+                ? 'Opening checkout…'
+                : soldOut
+                ? 'Lifetime sold out'
+                : offer.label != 'Upgrade to Premium'
+                ? offer.label
+                : lifetime && seats == null
+                ? 'Check Lifetime availability'
+                : buyLabel;
+        press = _busy || soldOut ? null : _upgrade;
+      case PremiumPlanStatus.switchTo:
+        label = offer.label;
+        final manage = offer.manage;
+        press = manage == null ? null : () => unawaited(_openManage(manage));
+      case PremiumPlanStatus.unverified:
+        label = offer.label;
+        press =
+            () => unawaited(
+              DesktopSubscriptionNotifier.current?.refreshFromBackend(
+                forceSessionRefresh: true,
               ),
-              DesktopKeyboardAction(
-                label: 'Retry loading prices',
-                focusRingRadius: 4,
-                onPress: _retryPrices,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 2),
-                  child: Text(
-                    'Retry',
-                    style: TextStyle(
-                      color: kPrimaryColor,
-                      fontWeight: FontWeight.w700,
-                      decoration: TextDecoration.underline,
-                      decorationColor: kPrimaryColor,
-                    ),
+            );
+      default:
+        label = offer.label;
+        press = null;
+    }
+    final strong =
+        press != null &&
+        (offer.status == PremiumPlanStatus.purchasable ||
+            offer.status == PremiumPlanStatus.switchTo);
+    final manage =
+        offer.status == PremiumPlanStatus.switchTo ? null : offer.manage;
+    return [
+      if (strong)
+        WebPremiumCheckoutButton(label: label, onPress: press, tone: tone)
+      else
+        _button(
+          context,
+          label,
+          context.chessColors.hover,
+          press,
+          textColor: press == null ? context.chessColors.secondary : null,
+        ),
+      if (offer.renewal != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(
+            offer.renewal!,
+            textAlign: TextAlign.center,
+            style: _note(context),
+          ),
+        ),
+      if (offer.note != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            offer.note!,
+            textAlign: TextAlign.center,
+            style: _note(context),
+          ),
+        ),
+      if (manage != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Center(
+            child: DesktopKeyboardAction(
+              label: kPremiumManageSubscriptionLabel,
+              focusRingRadius: 4,
+              onPress: () => unawaited(_openManage(manage)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  kPremiumManageSubscriptionLabel,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'You can still upgrade. Checkout shows your exact price before you pay.',
-            style: _note,
-          ),
-        ],
-      );
+        ),
+    ];
+  }
+
+  static TextStyle _note(BuildContext context) => TextStyle(
+    fontSize: 12,
+    height: 1.5,
+    color: context.chessColors.secondary,
+  );
+
+  /// The regional price is loading or did not load.
+  Widget _unpriced(AsyncValue<SitePremiumPrices> prices) {
+    if (prices.isLoading || !prices.hasError) {
+      return Text('Checking local prices…', style: _note(context));
     }
-    final discount = sale && !lifetime;
-    final cost = discount ? SitePremiumPrices.holidayPrice(regular) : regular;
-    final divisor = yearly ? 12 : 1;
-    final price = _money(cost / divisor);
-    final billing = yearly ? 'year' : 'month';
-    final description =
-        lifetime
-            ? 'One payment for permanent access. No renewal.'
-            : discount
-            ? '${_money(cost)} for your first $billing with HOLIDAYS27, then ${_money(regular)}/$billing'
-            : yearly
-            ? '${_money(regular)} billed annually'
-            : 'Billed monthly';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
-          crossAxisAlignment: WrapCrossAlignment.end,
-          spacing: 8,
+          spacing: 10,
           runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(price, style: _amount),
+            const Text(
+              'Couldn’t load your local price.',
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 5),
-              child: Text(lifetime ? 'once' : '/month', style: _note),
-            ),
-            if (discount)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
+            DesktopKeyboardAction(
+              label: 'Retry loading prices',
+              focusRingRadius: 4,
+              onPress: _retryPrices,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 2),
                 child: Text(
-                  _money(regular / divisor),
-                  style: const TextStyle(
-                    color: kWhiteColor70,
-                    decoration: TextDecoration.lineThrough,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 16,
+                  'Retry',
+                  style: TextStyle(
+                    color: context.chessColors.accent,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.underline,
+                    decorationColor: context.chessColors.accent,
                   ),
                 ),
               ),
+            ),
           ],
         ),
         const SizedBox(height: 6),
-        Text(description, style: _note),
+        Text(
+          'You can still upgrade. Checkout shows your exact price before you pay.',
+          style: _note(context),
+        ),
       ],
     );
   }
 }
 
+/// Back from Stripe without a purchase: what happened, and the way back.
+class _LeftCheckout extends StatelessWidget {
+  const _LeftCheckout({
+    required this.canceled,
+    required this.plan,
+    required this.cameFrom,
+    required this.tone,
+    required this.onBack,
+  });
+
+  final bool canceled;
+  final String plan;
+  final ({String path, String? title})? cameFrom;
+  final PremiumTone tone;
+  final ValueChanged<String> onBack;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+      decoration: BoxDecoration(
+        color: tone.plot,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            canceled
+                ? 'You left checkout. You were not charged.'
+                : 'Your checkout is not finished.',
+            style: TextStyle(
+              color: tone.ink,
+              fontSize: 15,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Text(
+            '$plan is still selected.',
+            style: TextStyle(color: tone.quiet, fontSize: 14, height: 1.45),
+          ),
+          if (cameFrom case final from?)
+            DesktopKeyboardAction(
+              label: from.title == null ? 'Go back' : 'Back to ${from.title}',
+              focusRingRadius: 4,
+              onPress: () => onBack(from.path),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(
+                  from.title == null ? 'Go back' : 'Back to ${from.title}',
+                  style: TextStyle(
+                    color: context.chessColors.accent,
+                    fontSize: 14,
+                    height: 1.4,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A quiet action beside the one that buys a plan.
 Widget _button(
+  BuildContext context,
   String text,
   Color background,
   VoidCallback? onPress, {
-  bool darkText = true,
+  Color? textColor,
+  IconData? icon,
 }) => DesktopKeyboardAction(
   label: text,
   onPress: onPress,
-  focusRingRadius: 8,
+  focusRingRadius: 24,
   child: Container(
     alignment: Alignment.center,
-    constraints: const BoxConstraints(minHeight: 42),
-    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+    constraints: const BoxConstraints(minHeight: 48),
+    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 16),
     decoration: BoxDecoration(
       color: background,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(24),
       border: Border.all(
-        color:
-            background == kPrimaryColor
-                ? kPrimaryColor.withValues(alpha: 0.5)
-                : kDividerColor,
+        color: context.chessColors.secondary.withValues(alpha: .45),
       ),
     ),
-    child: Text(
-      text,
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: darkText ? kBackgroundColor : kWhiteColor,
-      ),
-    ),
-  ),
-);
-
-class _Coupon extends StatefulWidget {
-  const _Coupon({required this.onLink});
-  final SiteHrefHandler onLink;
-  @override
-  State<_Coupon> createState() => _CouponState();
-}
-
-class _CouponState extends State<_Coupon> {
-  String _label = 'Copy';
-  Timer? _reset;
-  @override
-  void dispose() {
-    _reset?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _copy() async {
-    String value;
-    try {
-      await Clipboard.setData(const ClipboardData(text: 'HOLIDAYS27'));
-      value = 'Copied';
-    } catch (_) {
-      value = 'Try again';
-    }
-    if (!mounted) return;
-    setState(() => _label = value);
-    _reset?.cancel();
-    _reset = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _label = 'Copy');
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const offer = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 9,
       children: [
-        Text(
-          '27% off for the holidays',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        SizedBox(height: 7),
-        Text(
-          'Off your first Premium payment, monthly or annual, and off gifts. Lifetime excluded. Enter the code at checkout. Ends Thursday, Dec 31 at 11:59 p.m. CT.',
-          style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.55),
-        ),
-      ],
-    );
-    final actions = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DesktopKeyboardAction(
-          label: 'Copy HOLIDAYS27',
-          onPress: _copy,
-          focusRingRadius: 6,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: kBlack2Color,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.5)),
-            ),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text(
-                  'HOLIDAYS27',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
-                  ),
-                ),
-                Text(
-                  _label,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
+        if (icon != null)
+          Icon(icon, size: 18, color: context.chessColors.foreground),
+        Flexible(
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+              color: textColor ?? context.chessColors.foreground,
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        _button(
-          'Give Premium',
-          kBlack3Color,
-          () => widget.onLink('/gift'),
-          darkText: false,
-        ),
       ],
-    );
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 576),
-      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
-      decoration: BoxDecoration(
-        color: _premiumCard,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.3)),
-      ),
-      child: LayoutBuilder(
-        builder:
-            (context, box) =>
-                box.maxWidth < 480 ||
-                        MediaQuery.textScalerOf(context).scale(14) > 16
-                    ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 18,
-                      children: [offer, actions],
-                    )
-                    : Row(
-                      spacing: 24,
-                      children: [
-                        const Expanded(child: offer),
-                        SizedBox(width: 217, child: actions),
-                      ],
-                    ),
-      ),
-    );
-  }
-}
+    ),
+  ),
+);

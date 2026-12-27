@@ -324,6 +324,31 @@ class GameReportRequestCoordinator {
     });
   }
 
+  /// Whether a report of [game] exists that this account may open now: on this
+  /// device or in the game's own PGN, and already admitted or covered by
+  /// Premium. Asks nothing, starts nothing and spends nothing; [request] then
+  /// opens it.
+  Future<bool> hasOpenableReport({
+    required ChessGame game,
+    required bool gameFinished,
+  }) async {
+    final account = _accountId();
+    if (!gameFinished ||
+        game.mainline.isEmpty ||
+        account == null ||
+        account.isEmpty) {
+      return false;
+    }
+    final fingerprint = gameReportFingerprint(game);
+    if (!_isPremium() &&
+        (_premiumRequired ||
+            !await _allowanceStore.hasAdmittedReport(account, fingerprint))) {
+      return false;
+    }
+    return gameAnalysisReportFromPgn(game) != null ||
+        await _store.load(account, fingerprint) != null;
+  }
+
   static const _premiumDenied = GameReportRequestResult(
     GameReportRequestOutcome.premiumRequired,
     reason: 'premium_game_report',

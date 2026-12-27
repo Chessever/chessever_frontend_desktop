@@ -86,7 +86,15 @@ void main() {
     },
   );
 
-  for (final failure in ['blocked', 'load_failed', 'offline']) {
+  for (final failure in [
+    'blocked',
+    'load_failed',
+    'module_failed',
+    'offline',
+    'timeout',
+    'unsupported',
+    'no_fill',
+  ]) {
     test('propagates $failure without starting a reward', () async {
       expect(await watch(prepare: false, outcome: failure), failure);
       expect(signals, isEmpty);
@@ -94,6 +102,21 @@ void main() {
       expect(pass, isNull);
     });
   }
+
+  test(
+    'failed presentation discards the attempt and allows a fresh ad',
+    () async {
+      expect(await watch(outcome: 'show_failed'), 'show_failed');
+      expect(signals, isEmpty);
+      expect(flow.pending, isFalse);
+      expect(pass, isNull);
+      final failedToken = token;
+      expect(await watch(), 'earned');
+      expect(shown, 2);
+      expect(token, isNot(failedToken));
+      expect(signals, ['earned']);
+    },
+  );
 
   test('client grant without an attempt cannot unlock', () async {
     expect(await watch(prepare: false), 'unavailable');

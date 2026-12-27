@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/widgets/player_name_link.dart';
+import 'package:chessever/desktop/share/standings_share_button.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
@@ -530,6 +533,36 @@ String _resultForPlayer(GameStatus status, bool playedWhite) {
   };
 }
 
+/// Finds players in the standings table of [tabId]. The text is kept with the
+/// tab, so it survives a trip to a game and back.
+///
+/// Beside it, the table can be shared.
+Widget standingsFilterField(
+  WidgetRef ref,
+  String tabId,
+  TextEditingController controller, {
+  FocusNode? focusNode,
+  StandingsTable table = StandingsTable.players,
+}) {
+  final query = tournamentDetailStandingsSearchByTabIdProvider(tabId).notifier;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(
+        child: DesktopSearchField(
+          controller: controller,
+          focusNode: focusNode,
+          hintText: 'Find a player',
+          onChanged: (text) => ref.read(query).state = text,
+          onClear: () => ref.read(query).state = '',
+        ),
+      ),
+      const SizedBox(width: 8),
+      StandingsShareButton(table: table),
+    ],
+  );
+}
+
 /// Standings sub-view of the Tournament Detail.
 ///
 /// Uses [playerTourScreenProvider] to surface the ranked desktop standings with
@@ -545,7 +578,15 @@ class TournamentStandingsView extends HookConsumerWidget {
     this.compact = false,
     this.eventSearch,
     this.phoneQuery,
+    this.teamEvent = false,
+    this.showFilter = true,
   });
+
+  /// Whether this is the individual table of a team event.
+  final bool teamEvent;
+
+  /// False when the page's own header holds [standingsFilterField].
+  final bool showFilter;
 
   final String tabId;
   final String tournamentId;
@@ -668,30 +709,20 @@ class TournamentStandingsView extends HookConsumerWidget {
             tourId: selectedTourId,
             sections: sections,
           ),
-        if (!phoneList)
+        if (!phoneList && showFilter)
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-            child: DesktopSearchField(
-              controller: searchController,
-              hintText: 'Filter standings (player, title, federation)',
-              onChanged:
-                  (v) =>
-                      ref
-                          .read(
-                            tournamentDetailStandingsSearchByTabIdProvider(
-                              tabId,
-                            ).notifier,
-                          )
-                          .state = v,
-              onClear:
-                  () =>
-                      ref
-                          .read(
-                            tournamentDetailStandingsSearchByTabIdProvider(
-                              tabId,
-                            ).notifier,
-                          )
-                          .state = '',
+            padding: PageGrid.sides(context, top: 12, bottom: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: standingsFilterField(
+                ref,
+                tabId,
+                searchController,
+                table:
+                    teamEvent
+                        ? StandingsTable.teamPlayers
+                        : StandingsTable.players,
+              ),
             ),
           ),
         Expanded(
@@ -792,8 +823,8 @@ class TournamentStandingsView extends HookConsumerWidget {
                     padding: const EdgeInsets.all(32),
                     child: Text(
                       'No standings match "$q"',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 13,
                       ),
                     ),
@@ -836,11 +867,14 @@ class TournamentStandingsView extends HookConsumerWidget {
                     'tournament-detail-standings:$tabId',
                   ),
                   physics: const DesktopScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  padding: PageGrid.sides(context, top: 8, bottom: 24),
                   itemCount: filtered.length + 1,
                   separatorBuilder:
                       (_, i) => Divider(
-                        color: i == 0 ? Colors.transparent : kDividerColor,
+                        color:
+                            i == 0
+                                ? Colors.transparent
+                                : context.chessColors.divider,
                         height: 1,
                       ),
                   itemBuilder: (context, i) {
@@ -903,13 +937,15 @@ class TournamentStandingsView extends HookConsumerWidget {
               );
             },
             loading:
-                () => const Center(
+                () => Center(
                   child: SizedBox(
                     width: 18,
                     height: 18,
                     child: DesktopSpinner(
                       strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                      valueColor: AlwaysStoppedAnimation(
+                        context.chessColors.accent,
+                      ),
                     ),
                   ),
                 ),
@@ -920,7 +956,10 @@ class TournamentStandingsView extends HookConsumerWidget {
                     child: Text(
                       'Could not load standings: $e',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: kRedColor, fontSize: 12),
+                      style: TextStyle(
+                        color: context.chessColors.error,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ),
@@ -1050,7 +1089,8 @@ class _CompactTournamentStandings extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
             itemCount: rows.length,
             separatorBuilder:
-                (_, __) => const Divider(color: kDividerColor, height: 1),
+                (_, __) =>
+                    Divider(color: context.chessColors.divider, height: 1),
             itemBuilder: (context, index) {
               final (:player, :rank) = rows[index];
               return _CompactStandingRow(
@@ -1072,23 +1112,26 @@ class _CompactTournamentStandings extends StatelessWidget {
         );
       },
       loading:
-          () => const Center(
+          () => Center(
             child: SizedBox(
               width: 18,
               height: 18,
               child: DesktopSpinner(
                 strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             ),
           ),
       error:
-          (_, __) => const Center(
+          (_, __) => Center(
             child: Padding(
               padding: EdgeInsets.all(24),
               child: Text(
                 'Could not load standings.',
-                style: TextStyle(color: kRedColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
@@ -1171,7 +1214,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                 height: 44,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 decoration: BoxDecoration(
-                  color: active ? kBlack3Color : Colors.transparent,
+                  color:
+                      active ? context.chessColors.hover : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
@@ -1182,8 +1226,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                         '${widget.rank}',
                         maxLines: 1,
                         softWrap: false,
-                        style: const TextStyle(
-                          color: kLightGreyColor,
+                        style: TextStyle(
+                          color: context.chessColors.metadata,
                           fontSize: 11.5,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -1201,13 +1245,13 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                       Expanded(
                         child: DesktopConsultationPairName(
                           pair: pair,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                           ),
-                          titleStyle: const TextStyle(
-                            color: kPrimaryColor,
+                          titleStyle: TextStyle(
+                            color: context.chessColors.accent,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1235,8 +1279,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                       if ((player.title ?? '').isNotEmpty) ...[
                         Text(
                           player.title!,
-                          style: const TextStyle(
-                            color: kPrimaryColor,
+                          style: TextStyle(
+                            color: context.chessColors.accent,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1248,8 +1292,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                           player.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1262,8 +1306,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                         rating,
                         maxLines: 1,
                         softWrap: false,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 10.5,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -1278,8 +1322,8 @@ class _CompactStandingRowState extends State<_CompactStandingRow> {
                         maxLines: 1,
                         softWrap: false,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -1302,12 +1346,12 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(32),
         child: Text(
           'No standings published yet.',
-          style: TextStyle(color: kLightGreyColor, fontSize: 12),
+          style: TextStyle(color: context.chessColors.metadata, fontSize: 12),
         ),
       ),
     );
@@ -1369,8 +1413,8 @@ class _StandingsHeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(
-      color: kLightGreyColor,
+    final style = TextStyle(
+      color: context.chessColors.metadata,
       fontSize: 12,
       fontWeight: FontWeight.w700,
       letterSpacing: 0.4,
@@ -1380,18 +1424,18 @@ class _StandingsHeaderRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
       child: Row(
         children: [
-          const SizedBox(
+          SizedBox(
             width: _StandingsLayout.rankWidth,
             child: Text('#', style: style),
           ),
           if (identity.startNumber)
-            const SizedBox(
+            SizedBox(
               key: Key('standings-header-start-number'),
               width: _StandingsLayout.startNumberWidth,
               child: Text('SNo', style: style),
             ),
           const SizedBox(width: _StandingsLayout.avatarSlotWidth),
-          const SizedBox(
+          SizedBox(
             width: _StandingsLayout.playerWidth,
             child: Text('Player', style: style),
           ),
@@ -1400,7 +1444,7 @@ class _StandingsHeaderRow extends StatelessWidget {
             width: _StandingsLayout.ratingWidth,
           ),
           if (identity.club)
-            const SizedBox(
+            SizedBox(
               key: Key('standings-header-club'),
               width: _StandingsLayout.clubWidth,
               child: Padding(
@@ -1417,7 +1461,7 @@ class _StandingsHeaderRow extends StatelessWidget {
                 child: Text(
                   tiebreak.label,
                   textAlign: TextAlign.center,
-                  style: style.copyWith(color: kWhiteColor70),
+                  style: style.copyWith(color: context.chessColors.secondary),
                 ),
               ),
             ),
@@ -1450,8 +1494,8 @@ class _HeaderCell extends StatelessWidget {
       child: Text(
         label,
         textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color: context.chessColors.metadata,
           fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.4,
@@ -1508,8 +1552,8 @@ class _StandingsPlayerRow extends StatelessWidget {
             width: _StandingsLayout.rankWidth,
             child: Text(
               '$rank',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.metadata,
                 fontSize: 13,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -1521,8 +1565,8 @@ class _StandingsPlayerRow extends StatelessWidget {
               child: Text(
                 player.startNumber?.toString() ?? '',
                 key: Key('standings-start-number-$playerKey'),
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -1570,8 +1614,8 @@ class _StandingsPlayerRow extends StatelessWidget {
                           Text(
                             player.title!,
                             key: Key('standings-title-$playerKey'),
-                            style: const TextStyle(
-                              color: kPrimaryColor,
+                            style: TextStyle(
+                              color: context.chessColors.accent,
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                             ),
@@ -1579,7 +1623,7 @@ class _StandingsPlayerRow extends StatelessWidget {
                           const SizedBox(width: 6),
                         ],
                         Expanded(
-                          child: _PlayerNameLink(
+                          child: PlayerNameLink(
                             playerName: player.name,
                             onTap: onOpenScoreCard,
                           ),
@@ -1594,8 +1638,8 @@ class _StandingsPlayerRow extends StatelessWidget {
               rating,
               key: Key('standings-rating-$playerKey'),
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 13,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -1614,7 +1658,10 @@ class _StandingsPlayerRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     softWrap: false,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               ),
@@ -1627,8 +1674,8 @@ class _StandingsPlayerRow extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -1644,8 +1691,8 @@ class _StandingsPlayerRow extends StatelessWidget {
                 textAlign: TextAlign.center,
                 semanticsLabel:
                     '${tiebreak.description}: ${publishedValues[tiebreak.identity] ?? "unpublished"}',
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
@@ -1790,14 +1837,14 @@ class _StandingsAvatarFallback extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: kBlack3Color,
-        border: Border.all(color: kDividerColor),
+        color: context.chessColors.hover,
+        border: Border.all(color: context.chessColors.divider),
       ),
       alignment: Alignment.center,
       child: Text(
         initials,
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
@@ -1864,15 +1911,17 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
             ? Colors.transparent
             : cell.playedWhite
             ? const Color(0xFFE8E8E8)
-            : kBlack3Color;
+            : context.chessColors.isLight
+            ? context.chessColors.secondary
+            : context.chessColors.hover;
     final foreground =
         cell.isOngoing || cell.isConflicted
-            ? kWhiteColor70
+            ? context.chessColors.secondary
             : cell.playedWhite
             ? kBlack2Color
             : kWhiteColor;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         childAnchor: Alignment.topCenter,
@@ -1892,18 +1941,21 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
                   ),
                 ),
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (cell.isConflicted)
-                      const Text(
+                      Text(
                         TournamentStandingsRoundCell.conflictMessage,
-                        style: TextStyle(color: kWhiteColor70, fontSize: 11),
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
+                          fontSize: 11,
+                        ),
                       ),
                     if (!cell.isConflicted)
                       Row(
@@ -1912,7 +1964,9 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
                           if (cell.opponentRank != null) ...[
                             Text(
                               '#${cell.opponentRank}',
-                              style: const TextStyle(color: kWhiteColor70),
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
+                              ),
                             ),
                             const SizedBox(width: 6),
                           ],
@@ -1927,8 +1981,8 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
                           if ((cell.opponentTitle ?? '').isNotEmpty) ...[
                             Text(
                               cell.opponentTitle!,
-                              style: const TextStyle(
-                                color: kPrimaryColor,
+                              style: TextStyle(
+                                color: context.chessColors.accent,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -1938,32 +1992,42 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
                             child: Text(
                               cell.opponentName,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: kWhiteColor),
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
+                              ),
                             ),
                           ),
                           if ((cell.opponentRating ?? 0) > 0) ...[
                             const SizedBox(width: 5),
                             Text(
                               '(${cell.opponentRating})',
-                              style: const TextStyle(color: kWhiteColor70),
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
+                              ),
                             ),
                           ],
                         ],
                       ),
                     if (cell.nonPlayed)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 5),
                         child: Text(
                           'NP',
-                          style: TextStyle(color: kWhiteColor70, fontSize: 11),
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     if (cell.recordedGame == null && !cell.isConflicted)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 6),
                         child: Text(
                           'Only the result is available.',
-                          style: TextStyle(color: kWhiteColor70, fontSize: 11),
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                   ],
@@ -2029,7 +2093,9 @@ class _StandingsRoundResultState extends State<StandingsRoundResult>
                         color:
                             cell.playedWhite && !cell.isOngoing
                                 ? const Color(0xFFCECECE)
-                                : kWhiteColor.withValues(alpha: .28),
+                                : context.chessColors.foreground.withValues(
+                                  alpha: .28,
+                                ),
                       ),
                     ),
                     child: Text(
@@ -2105,8 +2171,8 @@ class _StandingsPairIdentity extends StatelessWidget {
               if (member.title != null) ...[
                 Text(
                   member.title!,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -2114,7 +2180,7 @@ class _StandingsPairIdentity extends StatelessWidget {
                 const SizedBox(width: 6),
               ],
               Expanded(
-                child: _PlayerNameLink(
+                child: PlayerNameLink(
                   playerName: member.name,
                   semanticLabel: 'Open ${pair.fullLabel} score card',
                   onTap: onOpenScoreCard,
@@ -2125,99 +2191,6 @@ class _StandingsPairIdentity extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _PlayerNameLink extends StatefulWidget {
-  const _PlayerNameLink({
-    required this.playerName,
-    required this.onTap,
-    this.semanticLabel,
-  });
-
-  final String playerName;
-  final VoidCallback onTap;
-
-  /// Screen-reader text; defaults to opening [playerName]'s score card.
-  final String? semanticLabel;
-
-  @override
-  State<_PlayerNameLink> createState() => _PlayerNameLinkState();
-}
-
-class _PlayerNameLinkState extends State<_PlayerNameLink> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = _hovered || _focused || _pressed;
-    final color =
-        _pressed ? kPrimaryColor.withValues(alpha: 0.82) : kWhiteColor;
-
-    return Semantics(
-      button: true,
-      label: widget.semanticLabel ?? 'Open ${widget.playerName} score card',
-      child: Focus(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent) {
-            return KeyEventResult.ignored;
-          }
-          final key = event.logicalKey;
-          if (key == LogicalKeyboardKey.enter ||
-              key == LogicalKeyboardKey.space) {
-            widget.onTap();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: ClickCursor(
-          child: MouseRegion(
-            onEnter: (_) {
-              if (!scrollHoverSuppressed && !_hovered) {
-                setState(() => _hovered = true);
-              }
-            },
-            onHover: (_) {
-              if (!scrollHoverSuppressed && !_hovered) {
-                setState(() => _hovered = true);
-              }
-            },
-            onExit: (_) {
-              if (_hovered || _pressed) {
-                setState(() {
-                  _hovered = false;
-                  _pressed = false;
-                });
-              }
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              onTapDown: (_) => setState(() => _pressed = true),
-              onTapUp: (_) => setState(() => _pressed = false),
-              onTapCancel: () => setState(() => _pressed = false),
-              child: Text(
-                widget.playerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  decoration:
-                      active ? TextDecoration.underline : TextDecoration.none,
-                  decorationColor: kPrimaryColor,
-                  decorationThickness: 1.2,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

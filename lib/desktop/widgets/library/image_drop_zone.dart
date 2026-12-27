@@ -180,6 +180,7 @@ class _ImageDropZoneState extends State<ImageDropZone> {
                     builder:
                         (context, held, child) => CustomPaint(
                           painter: _SlotPainter(
+                            palette: context.chessColors,
                             held: held,
                             lit: lit,
                             enabled: enabled,
@@ -208,7 +209,9 @@ const Curve _kSlotCurve = Cubic(0.23, 1, 0.32, 1);
 /// The slot's surface: a faint tonal fill inside a dashed edge with round
 /// caps, which becomes the solid accent edge as a file is held over it.
 class _SlotPainter extends CustomPainter {
+  final ChessColors palette;
   const _SlotPainter({
+    required this.palette,
     required this.held,
     required this.lit,
     required this.enabled,
@@ -240,13 +243,13 @@ class _SlotPainter extends CustomPainter {
     if (!resting && held == 0) return;
     final rest =
         resting
-            ? kWhiteColor.withValues(alpha: 0.035 + 0.025 * lit)
-            : kWhiteColor.withValues(alpha: 0);
+            ? palette.foreground.withValues(alpha: 0.035 + 0.025 * lit)
+            : palette.foreground.withValues(alpha: 0);
     canvas.drawRRect(
       shape,
       Paint()
         ..color =
-            Color.lerp(rest, kPrimaryColor.withValues(alpha: 0.10), held)!,
+            Color.lerp(rest, palette.accent.withValues(alpha: 0.10), held)!,
     );
     final edge = Path()..addRRect(shape);
     if (resting && held < 1) {
@@ -255,7 +258,7 @@ class _SlotPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5
             ..strokeCap = StrokeCap.round
-            ..color = kWhiteColor.withValues(
+            ..color = palette.foreground.withValues(
               alpha: (enabled ? 0.18 + 0.12 * lit : 0.10) * (1 - held),
             );
       for (final PathMetric metric in edge.computeMetrics()) {
@@ -275,13 +278,14 @@ class _SlotPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
-          ..color = kPrimaryColor.withValues(alpha: 0.70 * held),
+          ..color = palette.accent.withValues(alpha: 0.70 * held),
       );
     }
   }
 
   @override
   bool shouldRepaint(_SlotPainter old) =>
+      old.palette != palette ||
       old.held != held ||
       old.lit != lit ||
       old.enabled != enabled ||

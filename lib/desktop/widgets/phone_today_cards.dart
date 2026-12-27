@@ -27,8 +27,9 @@ class PhoneTodayCards extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: colors.forui,
       child: Row(
         children: [
           Expanded(
@@ -80,6 +81,7 @@ class _TodayTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return FTappable.static(
       semanticsLabel: title,
@@ -103,9 +105,12 @@ class _TodayTile extends StatelessWidget {
         // A minimum lets larger accessibility type grow the row.
         constraints: const BoxConstraints(minHeight: 108),
         decoration: BoxDecoration(
-          color: const Color(0xFF0C0C0E),
+          color:
+              colors.isLight
+                  ? colors.navigationSurface
+                  : const Color(0xFF0C0C0E),
           borderRadius: _radius,
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: colors.navigationEdge),
         ),
         child: ClipRRect(
           borderRadius: _radius,
@@ -113,24 +118,42 @@ class _TodayTile extends StatelessWidget {
             alignment: Alignment.bottomLeft,
             children: [
               Positioned.fill(child: artwork),
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      // Only the title's lower half is shaded, so the
-                      // pictures read in full above it.
-                      stops: [0.3, 0.62, 1],
-                      colors: [
-                        Color(0x00000000),
-                        Color(0x8C000000),
-                        Color(0xE6000000),
-                      ],
+              if (colors.isLight)
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
+                        colors: [
+                          const Color(0xFFF6FBFF),
+                          colors.navigationSurface,
+                          colors.navigationSurface.withAlpha(0),
+                        ],
+                        stops: const [0, .48, .85],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        // Only the title's lower half is shaded, so the
+                        // pictures read in full above it.
+                        stops: [0.3, 0.62, 1],
+                        colors: [
+                          Color(0x00000000),
+                          Color(0x8C000000),
+                          Color(0xE6000000),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
@@ -141,19 +164,25 @@ class _TodayTile extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color:
+                            colors.isLight
+                                ? colors.navigationTitle
+                                : kWhiteColor,
                         fontSize: 16,
                         height: 24 / 16,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.3,
-                        shadows: [
-                          Shadow(
-                            color: Color(0x73000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 1),
-                          ),
-                        ],
+                        shadows:
+                            colors.isLight
+                                ? null
+                                : const [
+                                  Shadow(
+                                    color: Color(0x73000000),
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -163,21 +192,41 @@ class _TodayTile extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
+                          Text(
                             'Tap to view',
                             maxLines: 1,
                             style: TextStyle(
-                              color: Color(0xD9FFFFFF),
+                              color:
+                                  colors.isLight
+                                      ? colors.navigationLabel
+                                      : const Color(0xD9FFFFFF),
                               fontSize: 12,
                               height: 20 / 12,
                               fontWeight: FontWeight.w400,
-                              shadows: [
-                                Shadow(color: Color(0x66000000), blurRadius: 3),
-                              ],
+                              shadows:
+                                  colors.isLight
+                                      ? null
+                                      : const [
+                                        Shadow(
+                                          color: Color(0x66000000),
+                                          blurRadius: 3,
+                                        ),
+                                      ],
                             ),
                           ),
                           const SizedBox(width: 4),
-                          SvgPicture.string(_arrow, width: 10, height: 10),
+                          SvgPicture.string(
+                            _arrow,
+                            width: 10,
+                            height: 10,
+                            colorFilter:
+                                colors.isLight
+                                    ? ColorFilter.mode(
+                                      colors.navigationLabel,
+                                      BlendMode.srcIn,
+                                    )
+                                    : null,
+                          ),
                         ],
                       ),
                     ),
@@ -238,8 +287,8 @@ class _FlagPlaceholder extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            kWhiteColor.withValues(alpha: 0.1),
-            kWhiteColor.withValues(alpha: 0.05),
+            context.chessColors.foreground.withValues(alpha: 0.1),
+            context.chessColors.foreground.withValues(alpha: 0.05),
           ],
         ),
       ),
@@ -247,7 +296,7 @@ class _FlagPlaceholder extends StatelessWidget {
         child: Icon(
           Icons.public_rounded,
           size: 40,
-          color: kWhiteColor.withValues(alpha: 0.15),
+          color: context.chessColors.foreground.withValues(alpha: 0.15),
         ),
       ),
     );

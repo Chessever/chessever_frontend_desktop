@@ -52,45 +52,46 @@ void main() {
     expect(corpus.map((entry) => entry.name).toSet(), hasLength(corpus.length));
   });
 
-  group('parseKnockoutRoundName', () {
+  test('parseKnockoutRoundName reads every corpus name', () {
     for (final entry in corpus) {
-      test('${entry.lang}: ${entry.name}', () {
-        final parsed = parseKnockoutRoundName(entry.name);
-        expect(
-          (
-            stageKey: parsed.stage?.key,
-            lane: parsed.lane?.id,
-            legKind: parsed.legKind.id,
-            legIndex: parsed.legIndex,
-          ),
-          (
-            stageKey: entry.stageKey,
-            lane: entry.lane,
-            legKind: entry.legKind,
-            legIndex: entry.legIndex,
-          ),
-        );
-      });
+      final parsed = parseKnockoutRoundName(entry.name);
+      expect(
+        (
+          stageKey: parsed.stage?.key,
+          lane: parsed.lane?.id,
+          legKind: parsed.legKind.id,
+          legIndex: parsed.legIndex,
+        ),
+        (
+          stageKey: entry.stageKey,
+          lane: entry.lane,
+          legKind: entry.legKind,
+          legIndex: entry.legIndex,
+        ),
+        reason: entry.name,
+      );
     }
   });
 
-  group('resolveLogicalKnockoutStage', () {
+  test('resolveLogicalKnockoutStage reads every corpus name', () {
     for (final entry in corpus) {
-      test('${entry.lang}: ${entry.name}', () {
-        final stage = resolveLogicalKnockoutStage(entry.name, '');
-        final expected = entry.stageKey;
-        if (expected == null) {
-          expect(stage, isNull);
-          return;
-        }
-        final key = knockoutContractStageKey(stage!.key);
-        final lane = entry.lane;
-        expect(key, lane == null ? expected : '$lane:$expected');
-        // A custom prefix is labelled as written.
-        if (expected.startsWith('custom:')) {
-          expect(entry.name.startsWith(stage.label), isTrue);
-        }
-      });
+      final stage = resolveLogicalKnockoutStage(entry.name, '');
+      final expected = entry.stageKey;
+      if (expected == null) {
+        expect(stage, isNull, reason: entry.name);
+        continue;
+      }
+      final key = knockoutContractStageKey(stage!.key);
+      final lane = entry.lane;
+      expect(
+        key,
+        lane == null ? expected : '$lane:$expected',
+        reason: entry.name,
+      );
+      // A custom prefix is labelled as written.
+      if (expected.startsWith('custom:')) {
+        expect(entry.name.startsWith(stage.label), isTrue);
+      }
     }
   });
 
@@ -105,9 +106,10 @@ void main() {
           id: 'r$index',
           name: corpus[index].name,
           startsAt: DateTime.utc(2026, 8, 1).add(Duration(days: index)),
-          roundStatus: index == corpus.length ~/ 2
-              ? RoundStatus.live
-              : RoundStatus.completed,
+          roundStatus:
+              index == corpus.length ~/ 2
+                  ? RoundStatus.live
+                  : RoundStatus.completed,
         ),
     ];
 
@@ -139,15 +141,14 @@ void main() {
           ),
       ];
       for (final ascending in [true, false]) {
-        final sorted = [...undated, ...dated.take(20)]
-          ..sort(
-            (a, b) => compareRoundsByStart(
-              a,
-              b,
-              ascending: ascending,
-              resolveDate: (round) => round.startsAt,
-            ),
-          );
+        final sorted = [...undated, ...dated.take(20)]..sort(
+          (a, b) => compareRoundsByStart(
+            a,
+            b,
+            ascending: ascending,
+            resolveDate: (round) => round.startsAt,
+          ),
+        );
         expect(sorted.skip(20).map((round) => round.id).toSet(), {
           for (final round in undated) round.id,
         }, reason: 'ascending: $ascending');

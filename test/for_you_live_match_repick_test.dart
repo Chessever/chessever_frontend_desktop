@@ -2,6 +2,7 @@ import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/for_you_games_logic.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
@@ -21,6 +22,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 // quarterfinal: the event and the round of 16 were already live, so nothing
 // the feed listened to changed when the new match started.
 void main() {
+  _refreshRuleTests();
+
   group('forYouEventsNeedingLiveRepick', () {
     ForYouEventGamesSnapshot row(List<Games> games) =>
         buildForYouTopGamesSnapshot(
@@ -207,6 +210,143 @@ void main() {
   );
 }
 
+// Home stayed old until a reload on 2026-12-22: nothing read the event list
+// again while the page was open, and a failed read was never repeated.
+void _refreshRuleTests() {
+  test('an open feed re-reads its list, and recovers from failed reads', () {
+    fakeAsync((async) {
+      final feed = _Feed();
+      final games = _Boards();
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(feed),
+          gameRepositoryProvider.overrideWithValue(games),
+          favoriteEventsProvider.overrideWith(_Stars.new),
+          favoritePlayersProviderNew.overrideWith(_Players.new),
+          liveGroupBroadcastIdsProvider.overrideWith(
+            (ref) => Stream.value(const <String>[_eventId]),
+          ),
+          liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
+        ],
+      );
+      final loading = <bool>[];
+      container.listen(
+        forYouEventsProvider,
+        (_, next) => loading.add(next.isLoading),
+      );
+      async.elapse(const Duration(milliseconds: 100));
+      final notifier = container.read(forYouEventsProvider.notifier);
+      final opened = DateTime.now();
+      void check(Duration later) {
+        notifier.keepListCurrent(now: opened.add(later));
+        async.elapse(const Duration(milliseconds: 100));
+      }
+
+      List<String> shown() => [
+        for (final event in container.read(forYouEventsProvider).events)
+          event.id,
+      ];
+      expect(shown(), [_eventId]);
+      loading.clear();
+
+      feed.newEvents = const ['new_event'];
+      check(const Duration(minutes: 1));
+      expect(feed.reads, 1, reason: 'a fresh list is not read again');
+
+      feed.down = true;
+      check(const Duration(minutes: 6));
+      check(const Duration(minutes: 6, seconds: 1));
+      expect(feed.reads, 2, reason: 'a failed read waits before the next');
+      expect(shown(), [_eventId]);
+
+      feed.down = false;
+      check(const Duration(minutes: 6, seconds: 10));
+      expect(shown(), unorderedEquals([_eventId, 'new_event']));
+      expect(loading, isNot(contains(true)));
+
+      // Applying a filter replaces the feed; the checks follow the new one.
+      container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      async.elapse(const Duration(seconds: 1));
+      container.invalidate(forYouEventsProvider);
+      async.elapse(const Duration(seconds: 1));
+      games.inPlay = [_live('caruana-sindarov-1')];
+      async.elapse(kForYouLiveBoardCheckInterval);
+      expect(
+        container
+            .read(forYouTopGamesSnapshotCacheProvider)[_eventId]
+            ?.visibleGames
+            .first
+            .gameId,
+        'caruana-sindarov-1',
+      );
+
+      container.dispose();
+    });
+  });
+
+  test('a new round is asked for again after its read failed', () {
+    fakeAsync((async) {
+      final games = _Boards();
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(_Feed()),
+          gameRepositoryProvider.overrideWithValue(games),
+          favoriteEventsProvider.overrideWith(_Stars.new),
+          favoritePlayersProviderNew.overrideWith(_Players.new),
+          liveGroupBroadcastIdsProvider.overrideWith(
+            (ref) => Stream.value(const <String>[_eventId]),
+          ),
+          liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
+        ],
+      );
+      container.listen(forYouEventsProvider, (_, _) {});
+      async.elapse(const Duration(milliseconds: 100));
+      final notifier = container.read(forYouEventsProvider.notifier);
+      final opened = DateTime.now();
+
+      games
+        ..inPlay = [_live('caruana-sindarov-1')]
+        ..down = true;
+      notifier.checkLiveBoards(now: opened);
+      async.elapse(const Duration(milliseconds: 100));
+      games.down = false;
+      notifier.checkLiveBoards(now: opened.add(const Duration(minutes: 1)));
+      async.elapse(const Duration(milliseconds: 100));
+
+      expect(
+        container
+            .read(forYouTopGamesSnapshotCacheProvider)[_eventId]
+            ?.visibleGames
+            .first
+            .gameId,
+        'caruana-sindarov-1',
+      );
+      container.dispose();
+    });
+  });
+
+  test('a live-id stream that closed after a failed read is opened again', () {
+    fakeAsync((async) {
+      var opened = 0;
+      final values = StreamProvider.autoDispose<List<String>>(
+        (ref) => keepLiveStream(ref, () async* {
+          opened++;
+          if (opened == 2) throw Exception('statement timeout');
+          yield ['round-$opened'];
+        }),
+      );
+      final container = ProviderContainer();
+      container.listen(values, (_, _) {});
+      async.elapse(const Duration(milliseconds: 100));
+      expect(container.read(values).valueOrNull, ['round-1']);
+      async.elapse(const Duration(seconds: 15));
+      expect(container.read(values).valueOrNull, isNot(['round-1']));
+      expect(container.read(values).hasError, isFalse);
+      container.dispose();
+    });
+  });
+}
+
 const _eventId = 'gb_fqCjSUpE';
 const _tourId = 'fqCjSUpE';
 const _quarterfinalRound = 'qhktidXj';
@@ -279,6 +419,7 @@ class _Boards implements GameRepository {
   List<Games> inPlay = const [];
   bool serverFollowsLiveBoards = true;
   int topGameReads = 0;
+  bool down = false;
   int liveChecks = 0;
 
   @override
@@ -287,6 +428,7 @@ class _Boards implements GameRepository {
     int boardsPerEvent = 4,
   }) async {
     topGameReads++;
+    if (down) throw Exception('statement timeout');
     final rows =
         serverFollowsLiveBoards && inPlay.isNotEmpty
             ? [...inPlay, ..._roundOf16Done]
@@ -323,6 +465,10 @@ class _Boards implements GameRepository {
 }
 
 class _Feed implements GroupBroadcastRepository {
+  List<String> newEvents = const [];
+  bool down = false;
+  int reads = 0;
+
   @override
   Future<List<GroupBroadcast>> getForYouGroupBroadcasts({
     int limit = 20,
@@ -332,9 +478,21 @@ class _Feed implements GroupBroadcastRepository {
     int? maxElo,
     List<String>? statusFilters,
   }) async {
+    reads++;
+    if (down) throw Exception('statement timeout');
     if (offset > 0) return const [];
     final now = DateTime.now();
     return [
+      for (final id in newEvents)
+        GroupBroadcast(
+          id: id,
+          name: id,
+          search: const [],
+          createdAt: now,
+          dateStart: now.subtract(const Duration(days: 1)),
+          dateEnd: now.add(const Duration(days: 3)),
+          maxAvgElo: 2800,
+        ),
       GroupBroadcast(
         id: _eventId,
         name: 'Speed Chess Championship 2026',

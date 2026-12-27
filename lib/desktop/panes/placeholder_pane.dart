@@ -20,7 +20,7 @@ class PlaceholderPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       alignment: Alignment.center,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -32,8 +32,8 @@ class PlaceholderPane extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 28,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.4,
@@ -42,8 +42,8 @@ class PlaceholderPane extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 description,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 14,
                   height: 1.5,
                 ),
@@ -55,22 +55,25 @@ class PlaceholderPane extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       Icons.construction_outlined,
                       size: 14,
-                      color: kLightGreyColor,
+                      color: context.chessColors.muted,
                     ),
                     SizedBox(width: 8),
                     Text(
                       'pane porting in progress — wraps existing mobile screen',
-                      style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                      style: TextStyle(
+                        color: context.chessColors.muted,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),

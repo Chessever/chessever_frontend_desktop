@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:chessground/chessground.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
@@ -16,6 +17,7 @@ import 'package:chessever/desktop/services/local_chess_drop_zone.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
@@ -47,7 +49,7 @@ import 'package:chessever/theme/app_theme.dart';
 ///
 /// Replaces the mobile-first [BoardEditorScreen] with a layout designed
 /// for keyboard+mouse: a large board on the left and a compact control
-/// rail on the right. All chrome uses forui per AGENTS.md §7.
+/// rail on the right. All chrome uses forui (`docs/agents/desktop-ui.md`).
 class BoardEditorPane extends ConsumerStatefulWidget {
   const BoardEditorPane({super.key});
 
@@ -61,11 +63,15 @@ Future<String?> showBoardPositionSetupDialog(
   required String initialFen,
 }) {
   ref.read(boardEditorProvider.notifier).loadFen(initialFen);
+  final compact = isCompactWebLayout(context);
   return showDesktopModal<String>(
     context,
     title: 'Position Setup',
     maxWidth: 1160,
-    maxHeight: 900,
+    maxHeight:
+        compact
+            ? positionSetupCompactMaxHeight(MediaQuery.sizeOf(context).height)
+            : 900,
     barrierDismissible: true,
     builder:
         (dialogContext) => BoardPositionSetupDialog(
@@ -75,6 +81,17 @@ Future<String?> showBoardPositionSetupDialog(
         ),
   );
 }
+
+/// Phone height of the Position Setup dialog. The modal is centred, so
+/// leaving [positionSetupCompactTopClearance] above and below keeps its close
+/// button clear of the page's top bar (the promo banner's own close button
+/// sits there on chessever.com).
+const double positionSetupCompactTopClearance = 60;
+
+double positionSetupCompactMaxHeight(double viewportHeight) =>
+    (viewportHeight - positionSetupCompactTopClearance * 2)
+        .clamp(320.0, 900.0)
+        .toDouble();
 
 class BoardPositionSetupDialog extends ConsumerStatefulWidget {
   const BoardPositionSetupDialog({
@@ -158,6 +175,56 @@ class _BoardPositionSetupDialogState
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
     final validationError = _validationError(editorState);
+    final notifier = ref.read(boardEditorProvider.notifier);
+
+    Widget pieceRail({required bool horizontal}) => _PositionSetupPieceRail(
+      boardSettings: boardSettings,
+      selectedPiece: editorState.selectedPiece,
+      isDeleteMode: editorState.isDeleteMode,
+      horizontal: horizontal,
+      onSelectPiece: notifier.selectPiece,
+      onToggleDeleteMode: notifier.toggleDeleteMode,
+    );
+
+    Widget inspector({required bool scrollable}) =>
+        _PositionSetupModalInspector(
+          editorState: editorState,
+          scrollable: scrollable,
+          onLastPawnMove: notifier.setLastPawnMove,
+          onMoveNumber: notifier.setFullmoves,
+          onSideToMove: notifier.setSideToMove,
+          onToggleCastling: ({
+            bool? whiteKingside,
+            bool? whiteQueenside,
+            bool? blackKingside,
+            bool? blackQueenside,
+          }) {
+            notifier.toggleCastling(
+              whiteKingside: whiteKingside,
+              whiteQueenside: whiteQueenside,
+              blackKingside: blackKingside,
+              blackQueenside: blackQueenside,
+            );
+          },
+          onCopyFen: () => _copyFen(editorState.fullFen),
+          onPasteFen: _pasteFen,
+        );
+
+    final board = _BoardWithEvalBar(
+      editorState: editorState,
+      boardSettings: boardSettings,
+      showEvalBar: false,
+    );
+
+    if (isCompactWebLayout(context)) {
+      return _buildCompact(
+        board: board,
+        pieceRail: pieceRail(horizontal: true),
+        inspector: inspector(scrollable: false),
+        validationError: validationError,
+        editorState: editorState,
+      );
+    }
 
     return SizedBox(
       width: 1140,
@@ -171,73 +238,17 @@ class _BoardPositionSetupDialogState
               children: [
                 Expanded(
                   child: ColoredBox(
-                    color: kBlack3Color,
+                    color: context.chessColors.hover,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-                      child: Center(
-                        child: _BoardWithEvalBar(
-                          editorState: editorState,
-                          boardSettings: boardSettings,
-                          showEvalBar: false,
-                        ),
-                      ),
+                      child: Center(child: board),
                     ),
                   ),
                 ),
-                const VerticalDivider(width: 1, color: kDividerColor),
-                SizedBox(
-                  width: 102,
-                  child: _PositionSetupPieceRail(
-                    boardSettings: boardSettings,
-                    selectedPiece: editorState.selectedPiece,
-                    isDeleteMode: editorState.isDeleteMode,
-                    onSelectPiece:
-                        (piece) => ref
-                            .read(boardEditorProvider.notifier)
-                            .selectPiece(piece),
-                    onToggleDeleteMode:
-                        () =>
-                            ref
-                                .read(boardEditorProvider.notifier)
-                                .toggleDeleteMode(),
-                  ),
-                ),
-                const VerticalDivider(width: 1, color: kDividerColor),
-                SizedBox(
-                  width: 300,
-                  child: _PositionSetupModalInspector(
-                    editorState: editorState,
-                    onLastPawnMove:
-                        (move) => ref
-                            .read(boardEditorProvider.notifier)
-                            .setLastPawnMove(move),
-                    onMoveNumber:
-                        (moveNumber) => ref
-                            .read(boardEditorProvider.notifier)
-                            .setFullmoves(moveNumber),
-                    onSideToMove:
-                        (side) => ref
-                            .read(boardEditorProvider.notifier)
-                            .setSideToMove(side),
-                    onToggleCastling: ({
-                      bool? whiteKingside,
-                      bool? whiteQueenside,
-                      bool? blackKingside,
-                      bool? blackQueenside,
-                    }) {
-                      ref
-                          .read(boardEditorProvider.notifier)
-                          .toggleCastling(
-                            whiteKingside: whiteKingside,
-                            whiteQueenside: whiteQueenside,
-                            blackKingside: blackKingside,
-                            blackQueenside: blackQueenside,
-                          );
-                    },
-                    onCopyFen: () => _copyFen(editorState.fullFen),
-                    onPasteFen: _pasteFen,
-                  ),
-                ),
+                VerticalDivider(width: 1, color: context.chessColors.divider),
+                SizedBox(width: 102, child: pieceRail(horizontal: false)),
+                VerticalDivider(width: 1, color: context.chessColors.divider),
+                SizedBox(width: 300, child: inspector(scrollable: true)),
               ],
             ),
           ),
@@ -248,15 +259,12 @@ class _BoardPositionSetupDialogState
               children: [
                 DesktopDialogButton(
                   label: 'Reset',
-                  onPress:
-                      () => ref
-                          .read(boardEditorProvider.notifier)
-                          .loadFen(widget.initialFen),
+                  onPress: () => notifier.loadFen(widget.initialFen),
                 ),
                 const SizedBox(width: 8),
                 DesktopDialogButton(
                   label: 'Clear board',
-                  onPress: () => ref.read(boardEditorProvider.notifier).clear(),
+                  onPress: notifier.clear,
                 ),
                 const SizedBox(width: 12),
                 if (validationError != null)
@@ -265,8 +273,8 @@ class _BoardPositionSetupDialogState
                       validationError,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kRedColor,
+                      style: TextStyle(
+                        color: context.chessColors.error,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -290,6 +298,156 @@ class _BoardPositionSetupDialogState
           ),
         ],
       ),
+    );
+  }
+
+  /// Phone layout. Portrait: the board fills the width on top, the pieces
+  /// scroll sideways under it, and the position fields scroll below.
+  /// Landscape: the board fills the height on the left and the pieces,
+  /// fields and buttons sit beside it. The board stays put so dragging a
+  /// piece on it never scrolls the dialog.
+  Widget _buildCompact({
+    required Widget board,
+    required Widget pieceRail,
+    required Widget inspector,
+    required String? validationError,
+    required BoardEditorState editorState,
+  }) {
+    final notifier = ref.read(boardEditorProvider.notifier);
+    return LayoutBuilder(
+      key: const ValueKey('position-setup-compact'),
+      builder: (context, constraints) {
+        const padding = 10.0;
+        final width =
+            constraints.hasBoundedWidth
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+        final height =
+            constraints.hasBoundedHeight
+                ? constraints.maxHeight
+                : MediaQuery.sizeOf(context).height;
+        final landscape = width > height;
+        // Portrait keeps room under the board for the pieces, a slice of the
+        // fields and the buttons; landscape gives the board the full height
+        // and at most half the width.
+        final boardSize =
+            landscape
+                ? (height - padding * 2).clamp(0.0, width / 2).toDouble()
+                : (width - padding * 2)
+                    .clamp(0.0, (height - 230).clamp(160.0, double.infinity))
+                    .toDouble();
+
+        final boardPanel = ColoredBox(
+          color: context.chessColors.hover,
+          child: Padding(
+            padding: const EdgeInsets.all(padding),
+            child: Center(
+              child: SizedBox.square(
+                key: const ValueKey('position-setup-compact-board'),
+                dimension: boardSize,
+                child: board,
+              ),
+            ),
+          ),
+        );
+        final controls = <Widget>[
+          SizedBox(height: 62, child: pieceRail),
+          Divider(height: 1, thickness: 1, color: context.chessColors.divider),
+          Expanded(
+            child: DesktopScrollHost(
+              child: SingleChildScrollView(
+                key: const ValueKey('position-setup-compact-fields'),
+                physics: const ClampingScrollPhysics(),
+                child: inspector,
+              ),
+            ),
+          ),
+          const FDivider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (validationError != null) ...[
+                  Text(
+                    validationError,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    DesktopDialogButton(
+                      label: 'Reset',
+                      onPress: () => notifier.loadFen(widget.initialFen),
+                    ),
+                    const SizedBox(width: 6),
+                    DesktopDialogButton(
+                      label: 'Clear',
+                      onPress: notifier.clear,
+                    ),
+                    const Spacer(),
+                    DesktopDialogButton(
+                      label: 'Cancel',
+                      onPress: widget.onCancel,
+                    ),
+                    const SizedBox(width: 6),
+                    DesktopDialogButton(
+                      label: 'OK',
+                      tone: DesktopDialogButtonTone.primary,
+                      onPress:
+                          validationError == null
+                              ? () => _apply(editorState)
+                              : null,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ];
+
+        return SizedBox(
+          width: width,
+          height: height,
+          child:
+              landscape
+                  ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      boardPanel,
+                      VerticalDivider(
+                        width: 1,
+                        color: context.chessColors.divider,
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: controls,
+                        ),
+                      ),
+                    ],
+                  )
+                  : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      boardPanel,
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: context.chessColors.divider,
+                      ),
+                      ...controls,
+                    ],
+                  ),
+        );
+      },
     );
   }
 }
@@ -621,6 +779,70 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
         boardSettingsAsync.valueOrNull ?? const BoardSettingsNew();
     final validationError = _analysisValidationError(editorState);
 
+    final workspace = _BoardWorkspace(
+      editorState: editorState,
+      boardSettings: boardSettings,
+      validationError: validationError,
+      onCopyFen: () => _copyFen(editorState.fullFen),
+      onAnalyze: _onAnalyze,
+      onOpenExplorer: _onSearchGames,
+      onPlayFromHere: validationError == null ? _onPlayFromHere : null,
+    );
+    final inspector = _EditorInspector(
+      editorState: editorState,
+      boardSettings: boardSettings,
+      validationError: validationError,
+      onReset: () {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).reset();
+      },
+      onClear: () {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).clear();
+      },
+      onLastPawnMove: (move) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).setLastPawnMove(move);
+      },
+      onMoveNumber: (moveNumber) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).setFullmoves(moveNumber);
+      },
+      onSideToMove: (side) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).setSideToMove(side);
+      },
+      onToggleCastling: ({
+        bool? whiteKingside,
+        bool? whiteQueenside,
+        bool? blackKingside,
+        bool? blackQueenside,
+      }) {
+        setState(_clearPgnOverride);
+        ref
+            .read(boardEditorProvider.notifier)
+            .toggleCastling(
+              whiteKingside: whiteKingside,
+              whiteQueenside: whiteQueenside,
+              blackKingside: blackKingside,
+              blackQueenside: blackQueenside,
+            );
+      },
+      onSelectPiece: (piece) {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).selectPiece(piece);
+      },
+      onToggleDeleteMode: () {
+        setState(_clearPgnOverride);
+        ref.read(boardEditorProvider.notifier).toggleDeleteMode();
+      },
+      onCopyFen: () => _copyFen(editorState.fullFen),
+      onPasteFen: _pasteFen,
+      onPastePgn: _pastePgn,
+      onOpenLocalFiles: _openLocalFiles,
+      onOpenLocalFolder: _openLocalFolder,
+    );
+
     return LocalChessDropZone(
       onChessPathsDropped:
           (paths) => _openLocalChessPaths(
@@ -628,103 +850,43 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
             sourceLabel: 'Dropped Board Editor files',
           ),
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: ColoredBox(
-          color: kBackgroundColor,
-          child: ResizableSplitView(
-            axis: Axis.horizontal,
-            storageKey: 'board_editor.main',
-            children: [
-              SplitChild(
-                minSize: 380,
-                initialWeight: 0.46,
-                label: 'Board',
-                dismissible: false,
-                child: _BoardWorkspace(
-                  editorState: editorState,
-                  boardSettings: boardSettings,
-                  validationError: validationError,
-                  onCopyFen: () => _copyFen(editorState.fullFen),
-                  onAnalyze: _onAnalyze,
-                  onOpenExplorer: _onSearchGames,
-                  onPlayFromHere:
-                      validationError == null ? _onPlayFromHere : null,
-                ),
-              ),
-              SplitChild(
-                minSize: 280,
-                initialWeight: 0.28,
-                label: 'Inspector',
-                child: _EditorInspector(
-                  editorState: editorState,
-                  boardSettings: boardSettings,
-                  validationError: validationError,
-                  onReset: () {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).reset();
-                  },
-                  onClear: () {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).clear();
-                  },
-                  onLastPawnMove: (move) {
-                    setState(_clearPgnOverride);
-                    ref
-                        .read(boardEditorProvider.notifier)
-                        .setLastPawnMove(move);
-                  },
-                  onMoveNumber: (moveNumber) {
-                    setState(_clearPgnOverride);
-                    ref
-                        .read(boardEditorProvider.notifier)
-                        .setFullmoves(moveNumber);
-                  },
-                  onSideToMove: (side) {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).setSideToMove(side);
-                  },
-                  onToggleCastling: ({
-                    bool? whiteKingside,
-                    bool? whiteQueenside,
-                    bool? blackKingside,
-                    bool? blackQueenside,
-                  }) {
-                    setState(_clearPgnOverride);
-                    ref
-                        .read(boardEditorProvider.notifier)
-                        .toggleCastling(
-                          whiteKingside: whiteKingside,
-                          whiteQueenside: whiteQueenside,
-                          blackKingside: blackKingside,
-                          blackQueenside: blackQueenside,
-                        );
-                  },
-                  onSelectPiece: (piece) {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).selectPiece(piece);
-                  },
-                  onToggleDeleteMode: () {
-                    setState(_clearPgnOverride);
-                    ref.read(boardEditorProvider.notifier).toggleDeleteMode();
-                  },
-                  onCopyFen: () => _copyFen(editorState.fullFen),
-                  onPasteFen: _pasteFen,
-                  onPastePgn: _pastePgn,
-                  onOpenLocalFiles: _openLocalFiles,
-                  onOpenLocalFolder: _openLocalFolder,
-                ),
-              ),
-              SplitChild(
-                minSize: 260,
-                initialWeight: 0.26,
-                label: 'Games',
-                child: _PositionGamesRail(
-                  fen: editorState.fullFen,
-                  enabled: validationError == null,
-                ),
-              ),
-            ],
-          ),
+          color: context.chessColors.background,
+          child:
+              isCompactWebLayout(context)
+                  ? _CompactEditorLayout(
+                    workspace: workspace,
+                    inspector: inspector,
+                  )
+                  : ResizableSplitView(
+                    axis: Axis.horizontal,
+                    storageKey: 'board_editor.main',
+                    children: [
+                      SplitChild(
+                        minSize: 380,
+                        initialWeight: 0.46,
+                        label: 'Board',
+                        dismissible: false,
+                        child: workspace,
+                      ),
+                      SplitChild(
+                        minSize: 280,
+                        initialWeight: 0.28,
+                        label: 'Inspector',
+                        child: inspector,
+                      ),
+                      SplitChild(
+                        minSize: 260,
+                        initialWeight: 0.26,
+                        label: 'Games',
+                        child: _PositionGamesRail(
+                          fen: editorState.fullFen,
+                          enabled: validationError == null,
+                        ),
+                      ),
+                    ],
+                  ),
         ),
       ),
     );
@@ -734,6 +896,55 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Board workspace
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// The full-page editor on a phone (`/analysis?editor=1`), where three panes
+/// side by side leave no board to use. The board stays put, so dragging a
+/// piece never scrolls the page, and the setup scrolls under it (beside it in
+/// landscape). The games of the position are one tap away in the Explorer.
+class _CompactEditorLayout extends StatelessWidget {
+  const _CompactEditorLayout({
+    required this.workspace,
+    required this.inspector,
+  });
+
+  final Widget workspace;
+  final Widget inspector;
+
+  /// The workspace's header above the board.
+  static const double _header = 100;
+
+  /// Room the setup keeps under the board.
+  static const double _setup = 200;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    key: const ValueKey('board-editor-compact'),
+    builder: (context, box) {
+      if (box.maxWidth > box.maxHeight) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: workspace),
+            VerticalDivider(width: 1, color: context.chessColors.divider),
+            Expanded(child: inspector),
+          ],
+        );
+      }
+      final height = math.min(
+        box.maxWidth + _header,
+        math.max(box.maxHeight - _setup, box.maxHeight / 2),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: height, child: workspace),
+          const FDivider(),
+          Expanded(child: inspector),
+        ],
+      );
+    },
+  );
+}
 
 class _BoardWorkspace extends StatelessWidget {
   const _BoardWorkspace({
@@ -774,7 +985,7 @@ class _BoardWorkspace extends StatelessWidget {
         const FDivider(),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(isCompactWebLayout(context) ? 10 : 20),
             child: Center(
               child: _BoardWithEvalBar(
                 editorState: editorState,
@@ -815,33 +1026,36 @@ class _WorkspaceHeader extends StatelessWidget {
     return BucketedLayoutBuilder<bool>(
       bucket: (constraints) => constraints.maxWidth < 560,
       builder: (context, compact) {
+        final title = Text(
+          'Board Editor',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.chessColors.foreground,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0,
+          ),
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
           child: Row(
             children: [
               _StatusDot(isValid: isValid),
               const SizedBox(width: 10),
-              const Text(
-                'Board Editor',
-                style: TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0,
-                ),
-              ),
+              if (compact) Expanded(child: title) else title,
               if (!compact) ...[
                 const SizedBox(width: 12),
                 Text(
                   sideLabel,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                const Spacer(),
               ],
-              const Spacer(),
               DesktopPlayFromHereButton(
                 onPress: onPlayFromHere,
                 label: compact ? 'Play' : 'Play from here',
@@ -995,6 +1209,7 @@ class _BoardWithEvalBar extends ConsumerWidget {
                   enableCoordinates: true,
                   dragFeedbackScale: 2.0,
                   dragFeedbackOffset: const Offset(0.0, -1.0),
+                  enablePickupMagnet: true,
                 ),
                 onEditedSquare: (square) {
                   ref.read(boardEditorProvider.notifier).onEditedSquare(square);
@@ -1123,9 +1338,13 @@ class _PositionSetupModalInspector extends StatelessWidget {
     required this.onToggleCastling,
     required this.onCopyFen,
     required this.onPasteFen,
+    this.scrollable = true,
   });
 
   final BoardEditorState editorState;
+
+  /// False when the caller already scrolls the fields (the phone layout).
+  final bool scrollable;
   final ValueChanged<String> onLastPawnMove;
   final ValueChanged<int> onMoveNumber;
   final void Function(Side side) onSideToMove;
@@ -1141,115 +1360,131 @@ class _PositionSetupModalInspector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: kBlack2Color,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-        child: DesktopScrollHost(
-          child: SingleChildScrollView(
-            physics: const ClampingScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _CompactInspectorSection(
-                  title: 'Castling',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          const _SideGlyph(side: Side.white),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'White',
-                              label: 'O-O',
-                              value: editorState.whiteKingsideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(whiteKingside: v),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'White',
-                              label: 'O-O-O',
-                              value: editorState.whiteQueensideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(whiteQueenside: v),
-                            ),
-                          ),
-                        ],
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _CompactInspectorSection(
+          title: 'Castling',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const _SideGlyph(side: Side.white),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'White',
+                      label: 'O-O',
+                      value: editorState.whiteKingsideCastle,
+                      available: editorState.canCastle(
+                        Side.white,
+                        kingside: true,
                       ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const _SideGlyph(side: Side.black),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'Black',
-                              label: 'O-O',
-                              value: editorState.blackKingsideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(blackKingside: v),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _CastlingSymbolButton(
-                              side: 'Black',
-                              label: 'O-O-O',
-                              value: editorState.blackQueensideCastle,
-                              onChanged:
-                                  (v) => onToggleCastling(blackQueenside: v),
-                            ),
-                          ),
-                        ],
+                      onChanged: (v) => onToggleCastling(whiteKingside: v),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'White',
+                      label: 'O-O-O',
+                      value: editorState.whiteQueensideCastle,
+                      available: editorState.canCastle(
+                        Side.white,
+                        kingside: false,
                       ),
-                    ],
+                      onChanged: (v) => onToggleCastling(whiteQueenside: v),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                _CompactInspectorSection(
-                  title: 'Side to move',
-                  child: _SideToMoveToggle(
-                    sideToMove: editorState.sideToMove,
-                    onChanged: onSideToMove,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _CompactInspectorSection(
-                  title: 'En passant',
-                  child: _PositionMetadataFields(
-                    editorState: editorState,
-                    onLastPawnMove: onLastPawnMove,
-                    onMoveNumber: onMoveNumber,
-                    showMoveNumber: false,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _CompactInspectorSection(
-                  title: 'FEN',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _FenBlock(fen: editorState.fullFen, onCopyFen: onCopyFen),
-                      const SizedBox(height: 7),
-                      _EditorActionButton(
-                        icon: Icons.content_paste_go_rounded,
-                        label: 'Paste FEN',
-                        tone: _EditorButtonTone.secondary,
-                        fillWidth: true,
-                        onPress: onPasteFen,
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const _SideGlyph(side: Side.black),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'Black',
+                      label: 'O-O',
+                      value: editorState.blackKingsideCastle,
+                      available: editorState.canCastle(
+                        Side.black,
+                        kingside: true,
                       ),
-                    ],
+                      onChanged: (v) => onToggleCastling(blackKingside: v),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CastlingSymbolButton(
+                      side: 'Black',
+                      label: 'O-O-O',
+                      value: editorState.blackQueensideCastle,
+                      available: editorState.canCastle(
+                        Side.black,
+                        kingside: false,
+                      ),
+                      onChanged: (v) => onToggleCastling(blackQueenside: v),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
+        const SizedBox(height: 8),
+        _CompactInspectorSection(
+          title: 'Side to move',
+          child: _SideToMoveToggle(
+            sideToMove: editorState.sideToMove,
+            onChanged: onSideToMove,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _CompactInspectorSection(
+          title: 'En passant',
+          child: _PositionMetadataFields(
+            editorState: editorState,
+            onLastPawnMove: onLastPawnMove,
+            onMoveNumber: onMoveNumber,
+            showMoveNumber: false,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _CompactInspectorSection(
+          title: 'FEN',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _FenBlock(fen: editorState.fullFen, onCopyFen: onCopyFen),
+              const SizedBox(height: 7),
+              _EditorActionButton(
+                icon: Icons.content_paste_go_rounded,
+                label: 'Paste FEN',
+                tone: _EditorButtonTone.secondary,
+                fillWidth: true,
+                onPress: onPasteFen,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    return ColoredBox(
+      color: context.chessColors.panel,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child:
+            scrollable
+                ? DesktopScrollHost(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    child: fields,
+                  ),
+                )
+                : fields,
       ),
     );
   }
@@ -1265,9 +1500,11 @@ class _CompactInspectorSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.38),
+        color: context.chessColors.hover.withValues(alpha: 0.38),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor.withValues(alpha: 0.8)),
+        border: Border.all(
+          color: context.chessColors.divider.withValues(alpha: 0.8),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
@@ -1276,8 +1513,8 @@ class _CompactInspectorSection extends StatelessWidget {
           children: [
             Text(
               title.toUpperCase(),
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.55,
@@ -1315,8 +1552,10 @@ class _SideGlyph extends StatelessWidget {
               border: Border.all(
                 color:
                     isWhite
-                        ? kBlack2Color.withValues(alpha: 0.65)
-                        : kWhiteColor.withValues(alpha: 0.36),
+                        ? context.chessColors.panel.withValues(alpha: 0.65)
+                        : context.chessColors.foreground.withValues(
+                          alpha: 0.36,
+                        ),
                 width: 1.2,
               ),
             ),
@@ -1332,68 +1571,86 @@ class _CastlingSymbolButton extends StatelessWidget {
     required this.side,
     required this.label,
     required this.value,
+    required this.available,
     required this.onChanged,
   });
 
   final String side;
   final String label;
   final bool value;
+
+  /// Whether king and rook stand on their castling squares. A right that is
+  /// already on (a loaded Chess960 position) can still be turned off.
+  final bool available;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final enabled = available || value;
     return Semantics(
       button: true,
+      enabled: enabled,
       toggled: value,
       label: '$side castling $label',
       child: PressableScale(
+        enabled: enabled,
         pressedScale: 0.97,
         hoveredScale: 1.01,
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => onChanged(!value),
-            child: AnimatedContainer(
+            onTap: enabled ? () => onChanged(!value) : null,
+            child: AnimatedOpacity(
               duration: const Duration(milliseconds: 120),
               curve: Curves.easeOutCubic,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color:
-                    value
-                        ? kPrimaryColor.withValues(alpha: 0.15)
-                        : kBackgroundColor.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
+              opacity: enabled ? 1 : 0.4,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOutCubic,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
                   color:
                       value
-                          ? kPrimaryColor.withValues(alpha: 0.72)
-                          : kDividerColor,
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Label fades on the fill's clock instead of snapping.
-                  TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(
-                      end: value ? kPrimaryColor : kWhiteColor70,
-                    ),
-                    duration: const Duration(milliseconds: 120),
-                    curve: Curves.easeOutCubic,
-                    builder:
-                        (context, color, _) => Text(
-                          label,
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            height: 1,
+                          ? context.chessColors.accent.withValues(alpha: 0.15)
+                          : context.chessColors.background.withValues(
+                            alpha: 0.45,
                           ),
-                        ),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        value
+                            ? context.chessColors.accent.withValues(alpha: 0.72)
+                            : context.chessColors.divider,
                   ),
-                ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Label fades on the fill's clock instead of snapping.
+                    TweenAnimationBuilder<Color?>(
+                      tween: ColorTween(
+                        end:
+                            value
+                                ? context.chessColors.accent
+                                : context.chessColors.secondary,
+                      ),
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOutCubic,
+                      builder:
+                          (context, color, _) => Text(
+                            label,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              height: 1,
+                            ),
+                          ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1449,7 +1706,7 @@ class _EditorInspector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1458,8 +1715,14 @@ class _EditorInspector extends StatelessWidget {
             title: 'Setup',
             trailing:
                 validationError == null
-                    ? const _HeaderBadge(label: 'Ready', accent: kPrimaryColor)
-                    : const _HeaderBadge(label: 'Check', accent: kRedColor),
+                    ? _HeaderBadge(
+                      label: 'Ready',
+                      accent: context.chessColors.accent,
+                    )
+                    : _HeaderBadge(
+                      label: 'Check',
+                      accent: context.chessColors.error,
+                    ),
           ),
           const FDivider(),
           Expanded(
@@ -1523,6 +1786,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'K',
                                   notation: 'O-O',
                                   value: editorState.whiteKingsideCastle,
+                                  available: editorState.canCastle(
+                                    Side.white,
+                                    kingside: true,
+                                  ),
                                   onChanged:
                                       (v) => onToggleCastling(whiteKingside: v),
                                 ),
@@ -1535,6 +1802,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'Q',
                                   notation: 'O-O-O',
                                   value: editorState.whiteQueensideCastle,
+                                  available: editorState.canCastle(
+                                    Side.white,
+                                    kingside: false,
+                                  ),
                                   onChanged:
                                       (v) =>
                                           onToggleCastling(whiteQueenside: v),
@@ -1552,6 +1823,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'K',
                                   notation: 'O-O',
                                   value: editorState.blackKingsideCastle,
+                                  available: editorState.canCastle(
+                                    Side.black,
+                                    kingside: true,
+                                  ),
                                   onChanged:
                                       (v) => onToggleCastling(blackKingside: v),
                                 ),
@@ -1564,6 +1839,10 @@ class _EditorInspector extends StatelessWidget {
                                   badge: 'Q',
                                   notation: 'O-O-O',
                                   value: editorState.blackQueensideCastle,
+                                  available: editorState.canCastle(
+                                    Side.black,
+                                    kingside: false,
+                                  ),
                                   onChanged:
                                       (v) =>
                                           onToggleCastling(blackQueenside: v),
@@ -1694,14 +1973,17 @@ class _PositionGamesRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _RailHeader(
+          _RailHeader(
             icon: Icons.table_rows_rounded,
             title: 'Position games',
-            trailing: _HeaderBadge(label: 'FEN', accent: kPrimaryColor),
+            trailing: _HeaderBadge(
+              label: 'FEN',
+              accent: context.chessColors.accent,
+            ),
           ),
           const FDivider(),
           Expanded(
@@ -1733,12 +2015,12 @@ class _RailHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
       child: Row(
         children: [
-          Icon(icon, size: 14, color: kPrimaryColor),
+          Icon(icon, size: 14, color: context.chessColors.accent),
           const SizedBox(width: 8),
           Text(
             title,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 13,
               fontWeight: FontWeight.w800,
               letterSpacing: 0,
@@ -1767,8 +2049,8 @@ class _InspectorSection extends StatelessWidget {
         children: [
           Text(
             title.toUpperCase(),
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.muted,
               fontSize: 10,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.65,
@@ -1997,8 +2279,8 @@ class _PositionMetadataFieldsState extends State<_PositionMetadataFields> {
           const SizedBox(height: 6),
           Text(
             _lastPawnMoveError!,
-            style: const TextStyle(
-              color: kRedColor,
+            style: TextStyle(
+              color: context.chessColors.error,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -2016,6 +2298,7 @@ class _CastlingSwitch extends StatelessWidget {
     required this.badge,
     required this.notation,
     required this.value,
+    required this.available,
     required this.onChanged,
   });
 
@@ -2024,155 +2307,182 @@ class _CastlingSwitch extends StatelessWidget {
   final String badge;
   final String notation;
   final bool value;
+
+  /// Whether king and rook stand on their castling squares. A right that is
+  /// already on (a loaded Chess960 position) can still be turned off.
+  final bool available;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final accent = value ? kPrimaryColor : kLightGreyColor;
+    final enabled = available || value;
+    final accent =
+        value ? context.chessColors.accent : context.chessColors.muted;
     final sideIsWhite = side == 'White';
     final badgeFg = sideIsWhite ? kBackgroundColor : kWhiteColor;
     final badgeBg = sideIsWhite ? kWhiteColor : kBlack2Color;
 
     return Semantics(
       button: true,
+      enabled: enabled,
       toggled: value,
       label: '$side $flank castling $notation',
       child: PressableScale(
+        enabled: enabled,
         pressedScale: 0.96,
         hoveredScale: 1.01,
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => onChanged(!value),
-            child: AnimatedContainer(
+            onTap: enabled ? () => onChanged(!value) : null,
+            child: AnimatedOpacity(
               duration: const Duration(milliseconds: 120),
               curve: Curves.easeOutCubic,
-              height: 44,
-              padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
-              decoration: BoxDecoration(
-                color:
-                    value
-                        ? kPrimaryColor.withValues(alpha: 0.12)
-                        : kBlack3Color.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
+              opacity: enabled ? 1 : 0.4,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOutCubic,
+                height: 44,
+                padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+                decoration: BoxDecoration(
                   color:
                       value
-                          ? kPrimaryColor.withValues(alpha: 0.62)
-                          : kDividerColor,
+                          ? context.chessColors.accent.withValues(alpha: 0.12)
+                          : context.chessColors.hover.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        value
+                            ? context.chessColors.accent.withValues(alpha: 0.62)
+                            : context.chessColors.divider,
+                  ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color:
-                            sideIsWhite
-                                ? kWhiteColor.withValues(alpha: 0.2)
-                                : kWhiteColor.withValues(alpha: 0.12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color:
+                              sideIsWhite
+                                  ? context.chessColors.foreground.withValues(
+                                    alpha: 0.2,
+                                  )
+                                  : context.chessColors.foreground.withValues(
+                                    alpha: 0.12,
+                                  ),
+                        ),
+                      ),
+                      child: Text(
+                        badge,
+                        style: TextStyle(
+                          color: badgeFg,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          height: 1,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        color: badgeFg,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        height: 1,
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Both lines fade on the card's 120 ms clock
+                          // instead of snapping while the fill eases.
+                          TweenAnimationBuilder<Color?>(
+                            tween: ColorTween(
+                              end:
+                                  value
+                                      ? context.chessColors.foreground
+                                      : context.chessColors.secondary,
+                            ),
+                            duration: const Duration(milliseconds: 120),
+                            curve: Curves.easeOutCubic,
+                            builder:
+                                (context, color, _) => Text(
+                                  side,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1,
+                                  ),
+                                ),
+                          ),
+                          const SizedBox(height: 4),
+                          TweenAnimationBuilder<Color?>(
+                            tween: ColorTween(
+                              end:
+                                  value
+                                      ? context.chessColors.foreground
+                                          .withValues(alpha: 0.78)
+                                      : context.chessColors.muted,
+                            ),
+                            duration: const Duration(milliseconds: 120),
+                            curve: Curves.easeOutCubic,
+                            builder:
+                                (context, color, _) => Text(
+                                  flank,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Both lines fade on the card's 120 ms clock
-                        // instead of snapping while the fill eases.
-                        TweenAnimationBuilder<Color?>(
-                          tween: ColorTween(
-                            end: value ? kWhiteColor : kWhiteColor70,
-                          ),
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.easeOutCubic,
-                          builder:
-                              (context, color, _) => Text(
-                                side,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1,
-                                ),
-                              ),
-                        ),
-                        const SizedBox(height: 4),
-                        TweenAnimationBuilder<Color?>(
-                          tween: ColorTween(
-                            end:
-                                value
-                                    ? kWhiteColor.withValues(alpha: 0.78)
-                                    : kLightGreyColor,
-                          ),
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.easeOutCubic,
-                          builder:
-                              (context, color, _) => Text(
-                                flank,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    curve: Curves.easeOutCubic,
-                    width: 16,
-                    height: 16,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color:
-                          value
-                              ? accent
-                              : kBackgroundColor.withValues(alpha: 0.7),
-                      border: Border.all(
+                    const SizedBox(width: 8),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOutCubic,
+                      width: 16,
+                      height: 16,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
                         color:
                             value
-                                ? kPrimaryColor.withValues(alpha: 0.9)
-                                : kLightGreyColor.withValues(alpha: 0.38),
+                                ? accent
+                                : context.chessColors.background.withValues(
+                                  alpha: 0.7,
+                                ),
+                        border: Border.all(
+                          color:
+                              value
+                                  ? context.chessColors.accent.withValues(
+                                    alpha: 0.9,
+                                  )
+                                  : context.chessColors.muted.withValues(
+                                    alpha: 0.38,
+                                  ),
+                        ),
                       ),
+                      child:
+                          value
+                              ? Icon(
+                                Icons.check_rounded,
+                                size: 12,
+                                color: context.chessColors.background,
+                              )
+                              : null,
                     ),
-                    child:
-                        value
-                            ? const Icon(
-                              Icons.check_rounded,
-                              size: 12,
-                              color: kBackgroundColor,
-                            )
-                            : null,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -2192,9 +2502,9 @@ class _FenBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color.withValues(alpha: 0.72),
+        color: context.chessColors.hover.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
@@ -2204,8 +2514,8 @@ class _FenBlock extends StatelessWidget {
             Expanded(
               child: SelectableText(
                 fen,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   fontFamily: 'monospace',
                   height: 1.35,
@@ -2239,15 +2549,19 @@ class _InlineIssue extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, size: 15, color: kRedColor),
+          Icon(
+            Icons.error_outline_rounded,
+            size: 15,
+            color: context.chessColors.error,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -2278,13 +2592,13 @@ class _RailEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 24, color: kLightGreyColor),
+            Icon(icon, size: 24, color: context.chessColors.muted),
             const SizedBox(height: 10),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor70,
+              style: TextStyle(
+                color: context.chessColors.secondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -2293,7 +2607,7 @@ class _RailEmptyState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(color: context.chessColors.muted, fontSize: 11),
             ),
           ],
         ),
@@ -2337,7 +2651,8 @@ class _StatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isValid ? kPrimaryColor : kRedColor;
+    final color =
+        isValid ? context.chessColors.accent : context.chessColors.error;
     return Container(
       width: 9,
       height: 9,
@@ -2385,6 +2700,7 @@ class _EditorActionButton extends StatelessWidget {
         builder:
             (context, hover, onHoverChange) => FButton(
               style: _editorButtonStyle(
+                context,
                 tone: tone,
                 selected: selected,
                 hover: hover,
@@ -2427,6 +2743,7 @@ class _EditorIconButton extends StatelessWidget {
           builder:
               (context, hover, onHoverChange) => FButton.icon(
                 style: _editorIconButtonStyle(
+                  context,
                   tone: tone,
                   selected: false,
                   dense: dense,
@@ -2442,7 +2759,8 @@ class _EditorIconButton extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
   required double hover,
@@ -2457,7 +2775,7 @@ FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
   return base(
     (style) => style.copyWith(
       decoration: _hoverBlendDecoration(
-        _editorButtonDecoration(tone: tone, selected: selected),
+        _editorButtonDecoration(context, tone: tone, selected: selected),
         hover,
       ),
       tappableStyle: _noTappableBounce,
@@ -2466,12 +2784,12 @@ FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             spacing: 7,
             textStyle: _hoverBlend(
-              _editorButtonTextStyle(tone: tone, selected: selected),
+              _editorButtonTextStyle(context, tone: tone, selected: selected),
               hover,
               (a, b, t) => TextStyle.lerp(a, b, t)!,
             ),
             iconStyle: _hoverBlend(
-              _editorButtonIconStyle(tone: tone, selected: selected),
+              _editorButtonIconStyle(context, tone: tone, selected: selected),
               hover,
               IconThemeData.lerp,
             ),
@@ -2480,7 +2798,8 @@ FBaseButtonStyle Function(FButtonStyle style) _editorButtonStyle({
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
   required bool dense,
@@ -2496,7 +2815,7 @@ FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
   return base(
     (style) => style.copyWith(
       decoration: _hoverBlendDecoration(
-        _editorButtonDecoration(tone: tone, selected: selected),
+        _editorButtonDecoration(context, tone: tone, selected: selected),
         hover,
       ),
       tappableStyle: _noTappableBounce,
@@ -2504,7 +2823,7 @@ FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
           (content) => content.copyWith(
             padding: EdgeInsets.all(dense ? 7 : 9),
             iconStyle: _hoverBlend(
-              _editorButtonIconStyle(tone: tone, selected: selected),
+              _editorButtonIconStyle(context, tone: tone, selected: selected),
               hover,
               IconThemeData.lerp,
             ),
@@ -2513,14 +2832,16 @@ FBaseButtonStyle Function(FButtonStyle style) _editorIconButtonStyle({
   );
 }
 
-FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
+FWidgetStateMap<BoxDecoration> _editorButtonDecoration(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
 }) {
   final primary = tone == _EditorButtonTone.primary;
   final danger = tone == _EditorButtonTone.danger;
   final ghost = tone == _EditorButtonTone.ghost;
-  final accent = danger ? kRedColor : kPrimaryColor;
+  final accent =
+      danger ? context.chessColors.error : context.chessColors.accent;
   final active = selected || primary;
 
   return FWidgetStateMap({
@@ -2528,44 +2849,48 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
       color:
           active
               ? accent.withValues(alpha: 0.22)
-              : kBlack2Color.withValues(alpha: 0.40),
+              : context.chessColors.panel.withValues(alpha: 0.40),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             active
                 ? accent.withValues(alpha: 0.18)
-                : kDividerColor.withValues(alpha: 0.50),
+                : context.chessColors.divider.withValues(alpha: 0.50),
       ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color:
           primary
-              ? const Color(0xFF22C4F4)
+              ? context.chessColors.accentHover
               : danger
-              ? kRedColor.withValues(alpha: selected ? 0.24 : 0.18)
+              ? context.chessColors.error.withValues(
+                alpha: selected ? 0.24 : 0.18,
+              )
               : ghost
-              ? kBlack3Color.withValues(alpha: 0.74)
+              ? context.chessColors.hover.withValues(alpha: 0.74)
               : (selected
-                  ? kPrimaryColor.withValues(alpha: 0.18)
-                  : kBlack3Color),
+                  ? context.chessColors.accent.withValues(alpha: 0.18)
+                  : context.chessColors.hover),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             primary
-                ? kLightYellowColor.withValues(alpha: 0.60)
+                ? context.chessColors.highlight.withValues(alpha: 0.60)
                 : danger
-                ? kRedColor.withValues(alpha: 0.58)
+                ? context.chessColors.error.withValues(alpha: 0.58)
                 : (selected
-                    ? kPrimaryColor.withValues(alpha: 0.48)
-                    : kWhiteColor.withValues(alpha: ghost ? 0.10 : 0.16)),
+                    ? context.chessColors.accent.withValues(alpha: 0.48)
+                    : context.chessColors.foreground.withValues(
+                      alpha: ghost ? 0.10 : 0.16,
+                    )),
       ),
       boxShadow: [
         BoxShadow(
           color:
               primary
-                  ? kPrimaryColor.withValues(alpha: 0.20)
+                  ? context.chessColors.accent.withValues(alpha: 0.20)
                   : danger
-                  ? kRedColor.withValues(alpha: 0.12)
+                  ? context.chessColors.error.withValues(alpha: 0.12)
                   : Colors.black.withValues(alpha: ghost ? 0.10 : 0.24),
           blurRadius: primary ? 18 : 14,
           offset: const Offset(0, 5),
@@ -2575,32 +2900,36 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
     WidgetState.any: BoxDecoration(
       color:
           primary
-              ? kPrimaryColor
+              ? context.chessColors.accent
               : danger
-              ? kRedColor.withValues(alpha: selected ? 0.18 : 0.09)
+              ? context.chessColors.error.withValues(
+                alpha: selected ? 0.18 : 0.09,
+              )
               : selected
-              ? kPrimaryColor.withValues(alpha: 0.13)
+              ? context.chessColors.accent.withValues(alpha: 0.13)
               : ghost
               ? Colors.transparent
-              : kBlack3Color.withValues(alpha: 0.58),
+              : context.chessColors.hover.withValues(alpha: 0.58),
       borderRadius: BorderRadius.circular(8),
       border: Border.all(
         color:
             primary
-                ? kPrimaryColor.withValues(alpha: 0.62)
+                ? context.chessColors.accent.withValues(alpha: 0.62)
                 : danger
-                ? kRedColor.withValues(alpha: selected ? 0.50 : 0.26)
+                ? context.chessColors.error.withValues(
+                  alpha: selected ? 0.50 : 0.26,
+                )
                 : selected
-                ? kPrimaryColor.withValues(alpha: 0.38)
+                ? context.chessColors.accent.withValues(alpha: 0.38)
                 : ghost
-                ? kWhiteColor.withValues(alpha: 0.06)
-                : kDividerColor.withValues(alpha: 0.88),
+                ? context.chessColors.foreground.withValues(alpha: 0.06)
+                : context.chessColors.divider.withValues(alpha: 0.88),
       ),
       boxShadow: [
         BoxShadow(
           color:
               primary
-                  ? kPrimaryColor.withValues(alpha: 0.11)
+                  ? context.chessColors.accent.withValues(alpha: 0.11)
                   : Colors.black.withValues(alpha: ghost ? 0 : 0.12),
           blurRadius: primary ? 12 : 9,
           offset: const Offset(0, 3),
@@ -2610,7 +2939,8 @@ FWidgetStateMap<BoxDecoration> _editorButtonDecoration({
   });
 }
 
-FWidgetStateMap<TextStyle> _editorButtonTextStyle({
+FWidgetStateMap<TextStyle> _editorButtonTextStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
 }) {
@@ -2622,8 +2952,8 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
     WidgetState.disabled: TextStyle(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.48)
-              : kWhiteColor.withValues(alpha: 0.34),
+              ? context.chessColors.background.withValues(alpha: 0.48)
+              : context.chessColors.foreground.withValues(alpha: 0.34),
       fontSize: 12,
       fontWeight: FontWeight.w800,
       height: 1,
@@ -2632,7 +2962,10 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
     // Same weight as rest: a hover-only bolder label would widen the button
     // and shove its neighbours by a pixel or two on every hover.
     WidgetState.hovered | WidgetState.pressed: TextStyle(
-      color: primary ? kBackgroundColor : kWhiteColor,
+      color:
+          primary
+              ? context.chessColors.background
+              : context.chessColors.foreground,
       fontSize: 12,
       fontWeight: selected || primary ? FontWeight.w800 : FontWeight.w700,
       height: 1,
@@ -2641,12 +2974,16 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
     WidgetState.any: TextStyle(
       color:
           primary
-              ? kBackgroundColor
+              ? context.chessColors.background
               : danger
-              ? (selected ? kWhiteColor : kWhiteColor70)
+              ? (selected
+                  ? context.chessColors.foreground
+                  : context.chessColors.secondary)
               : selected
-              ? kPrimaryColor
-              : (ghost ? kWhiteColor70 : kWhiteColor),
+              ? context.chessColors.accent
+              : (ghost
+                  ? context.chessColors.secondary
+                  : context.chessColors.foreground),
       fontSize: 12,
       fontWeight: selected || primary ? FontWeight.w800 : FontWeight.w700,
       height: 1,
@@ -2655,7 +2992,8 @@ FWidgetStateMap<TextStyle> _editorButtonTextStyle({
   });
 }
 
-FWidgetStateMap<IconThemeData> _editorButtonIconStyle({
+FWidgetStateMap<IconThemeData> _editorButtonIconStyle(
+  BuildContext context, {
   required _EditorButtonTone tone,
   required bool selected,
 }) {
@@ -2666,34 +3004,35 @@ FWidgetStateMap<IconThemeData> _editorButtonIconStyle({
     WidgetState.disabled: IconThemeData(
       color:
           primary
-              ? kBackgroundColor.withValues(alpha: 0.48)
-              : kWhiteColor.withValues(alpha: 0.34),
+              ? context.chessColors.background.withValues(alpha: 0.48)
+              : context.chessColors.foreground.withValues(alpha: 0.34),
       size: 15,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(
       color:
           primary
-              ? kBackgroundColor
+              ? context.chessColors.background
               : danger
-              ? kRedColor
-              : kPrimaryColor,
+              ? context.chessColors.error
+              : context.chessColors.accent,
       size: 15,
     ),
     WidgetState.any: IconThemeData(
       color:
           primary
-              ? kBackgroundColor
+              ? context.chessColors.background
               : danger
-              ? kRedColor
+              ? context.chessColors.error
               : selected
-              ? kPrimaryColor
-              : kLightGreyColor,
+              ? context.chessColors.accent
+              : context.chessColors.muted,
       size: 15,
     ),
   });
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _pieceButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _pieceButtonStyle(
+  BuildContext context, {
   required bool selected,
   required double hover,
 }) {
@@ -2701,6 +3040,7 @@ FBaseButtonStyle Function(FButtonStyle style) _pieceButtonStyle({
     (style) => style.copyWith(
       decoration: _hoverBlendDecoration(
         _editorButtonDecoration(
+          context,
           tone: _EditorButtonTone.ghost,
           selected: selected,
         ),
@@ -2795,6 +3135,7 @@ class _PositionSetupPieceRail extends StatelessWidget {
     required this.isDeleteMode,
     required this.onSelectPiece,
     required this.onToggleDeleteMode,
+    this.horizontal = false,
   });
 
   final BoardSettingsNew boardSettings;
@@ -2802,6 +3143,10 @@ class _PositionSetupPieceRail extends StatelessWidget {
   final bool isDeleteMode;
   final ValueChanged<Piece?> onSelectPiece;
   final VoidCallback onToggleDeleteMode;
+
+  /// One sideways-scrolling row under the board (the phone layout) instead
+  /// of the column beside it.
+  final bool horizontal;
 
   static const _roles = [
     Role.pawn,
@@ -2812,10 +3157,58 @@ class _PositionSetupPieceRail extends StatelessWidget {
     Role.king,
   ];
 
+  Widget _buildHorizontal(BuildContext context) {
+    const pieceExtent = 42.0;
+    const pieceSize = 36.0;
+    const gap = 4.0;
+    Widget piece(Side color, Role role) => Padding(
+      padding: const EdgeInsets.only(right: gap),
+      child: _RailPalettePiece(
+        piece: Piece(color: color, role: role),
+        pieceAssets: boardSettings.pieceAssets,
+        isSelected:
+            !isDeleteMode &&
+            selectedPiece?.color == color &&
+            selectedPiece?.role == role,
+        extent: pieceExtent,
+        pieceSize: pieceSize,
+        // Only a vertical drag lifts a piece, so a sideways swipe scrolls
+        // the row; a tap still selects the piece for tap-to-place.
+        dragAffinity: Axis.vertical,
+        onTap: () => onSelectPiece(Piece(color: color, role: role)),
+      ),
+    );
+    return ColoredBox(
+      color: context.chessColors.panel,
+      child: DesktopScrollHost(
+        child: SingleChildScrollView(
+          key: const ValueKey('position-setup-piece-strip'),
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (final role in _roles.reversed) piece(Side.white, role),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: _PaletteDeleteButton(
+                  selected: isDeleteMode,
+                  onPress: onToggleDeleteMode,
+                ),
+              ),
+              for (final role in _roles.reversed) piece(Side.black, role),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (horizontal) return _buildHorizontal(context);
     return ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
         child: LayoutBuilder(
@@ -2928,6 +3321,7 @@ class _RailPalettePiece extends StatelessWidget {
     required this.extent,
     required this.pieceSize,
     required this.onTap,
+    this.dragAffinity,
   });
 
   final Piece piece;
@@ -2936,6 +3330,7 @@ class _RailPalettePiece extends StatelessWidget {
   final double extent;
   final double pieceSize;
   final VoidCallback onTap;
+  final Axis? dragAffinity;
 
   @override
   Widget build(BuildContext context) {
@@ -2945,36 +3340,98 @@ class _RailPalettePiece extends StatelessWidget {
       pieceAssets: pieceAssets,
     );
 
-    return Draggable<Piece>(
-      data: piece,
-      feedback: PieceDragFeedback(
-        piece: piece,
-        squareSize: 50,
-        pieceAssets: pieceAssets,
+    return _PaletteTile(
+      piece: piece,
+      pieceAssets: pieceAssets,
+      feedbackSquareSize: 50,
+      dragAffinity: dragAffinity,
+      isSelected: isSelected,
+      onTap: onTap,
+      // A light square behind every piece, as on the board: black pieces
+      // drawn straight on the dark tile were near invisible.
+      child: Container(
+        width: extent,
+        height: extent,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: kBoardLightGrey,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: pieceWidget,
       ),
-      childWhenDragging: Opacity(opacity: 0.32, child: pieceWidget),
-      child: PressableScale(
-        pressedScale: 0.94,
-        hoveredScale: 1.03,
+    );
+  }
+}
+
+/// A palette piece: tap to select it, drag it onto the board.
+///
+/// The tile keeps one size and one hit area in every state, so hover, press
+/// and drag only change its colours and opacity. It also stays mounted while
+/// its piece is dragged: swapping in a bare piece shrank the tile and shifted
+/// the whole palette under the pointer.
+class _PaletteTile extends StatefulWidget {
+  const _PaletteTile({
+    required this.piece,
+    required this.pieceAssets,
+    required this.feedbackSquareSize,
+    required this.isSelected,
+    required this.onTap,
+    required this.child,
+    this.dragAffinity,
+    this.fillWidth = false,
+  });
+
+  final Piece piece;
+  final PieceAssets pieceAssets;
+  final double feedbackSquareSize;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final Widget child;
+  final Axis? dragAffinity;
+  final bool fillWidth;
+
+  @override
+  State<_PaletteTile> createState() => _PaletteTileState();
+}
+
+class _PaletteTileState extends State<_PaletteTile> {
+  bool _dragging = false;
+
+  void _setDragging(bool dragging) {
+    if (!mounted || _dragging == dragging) return;
+    setState(() => _dragging = dragging);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Draggable<Piece>(
+      data: widget.piece,
+      affinity: widget.dragAffinity,
+      // PieceDragFeedback places itself relative to the pointer, as it does
+      // for pieces dragged on the board.
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: PieceDragFeedback(
+        piece: widget.piece,
+        squareSize: widget.feedbackSquareSize,
+        pieceAssets: widget.pieceAssets,
+      ),
+      onDragStarted: () => _setDragging(true),
+      onDragEnd: (_) => _setDragging(false),
+      child: Opacity(
+        opacity: _dragging ? 0.32 : 1,
         child: _EditorHoverSpring(
           builder:
               (context, hover, onHoverChange) => FButton(
-                style: _pieceButtonStyle(selected: isSelected, hover: hover),
-                onPress: onTap,
-                onHoverChange: onHoverChange,
-                mainAxisSize: MainAxisSize.min,
-                // A light square behind every piece, as on the board: black
-                // pieces drawn straight on the dark tile were near invisible.
-                child: Container(
-                  width: extent,
-                  height: extent,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: kBoardLightGrey,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: pieceWidget,
+                style: _pieceButtonStyle(
+                  context,
+                  selected: widget.isSelected,
+                  hover: hover,
                 ),
+                onPress: widget.onTap,
+                onHoverChange: onHoverChange,
+                mainAxisSize:
+                    widget.fillWidth ? MainAxisSize.max : MainAxisSize.min,
+                child: widget.child,
               ),
         ),
       ),
@@ -2992,23 +3449,21 @@ class _PaletteDeleteButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return DesktopTooltip(
       message: selected ? 'Done deleting' : 'Delete pieces',
-      child: PressableScale(
-        pressedScale: 0.94,
-        hoveredScale: 1.03,
-        child: _EditorHoverSpring(
-          builder:
-              (context, hover, onHoverChange) => FButton.icon(
-                style: _editorIconButtonStyle(
-                  tone: _EditorButtonTone.danger,
-                  selected: selected,
-                  dense: true,
-                  hover: hover,
-                ),
-                onPress: onPress,
-                onHoverChange: onHoverChange,
-                child: const Icon(Icons.close_rounded, size: 26),
+      // No press or hover scale, like the piece tiles: the hit area stays put.
+      child: _EditorHoverSpring(
+        builder:
+            (context, hover, onHoverChange) => FButton.icon(
+              style: _editorIconButtonStyle(
+                context,
+                tone: _EditorButtonTone.danger,
+                selected: selected,
+                dense: true,
+                hover: hover,
               ),
-        ),
+              onPress: onPress,
+              onHoverChange: onHoverChange,
+              child: const Icon(Icons.close_rounded, size: 26),
+            ),
       ),
     );
   }
@@ -3082,28 +3537,14 @@ class _PalettePiece extends StatelessWidget {
       pieceAssets: pieceAssets,
     );
 
-    return Draggable<Piece>(
-      data: piece,
-      feedback: PieceDragFeedback(
-        piece: piece,
-        squareSize: 44,
-        pieceAssets: pieceAssets,
-      ),
-      childWhenDragging: Opacity(opacity: 0.32, child: pieceWidget),
-      child: PressableScale(
-        pressedScale: 0.96,
-        hoveredScale: 1.018,
-        child: _EditorHoverSpring(
-          builder:
-              (context, hover, onHoverChange) => FButton(
-                style: _pieceButtonStyle(selected: isSelected, hover: hover),
-                onPress: onTap,
-                onHoverChange: onHoverChange,
-                mainAxisSize: MainAxisSize.max,
-                child: SizedBox(height: 38, child: Center(child: pieceWidget)),
-              ),
-        ),
-      ),
+    return _PaletteTile(
+      piece: piece,
+      pieceAssets: pieceAssets,
+      feedbackSquareSize: 44,
+      isSelected: isSelected,
+      onTap: onTap,
+      fillWidth: true,
+      child: SizedBox(height: 38, child: Center(child: pieceWidget)),
     );
   }
 }

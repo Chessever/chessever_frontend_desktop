@@ -192,6 +192,7 @@ final standingsSearchQueryProvider = StateProvider.autoDispose<String>(
 @immutable
 class PlayerTourStandingsSnapshot {
   const PlayerTourStandingsSnapshot({
+    this.fromGamesOnly = false,
     this.broadcastId = '',
     this.selectedTourId = '',
     required this.tourIds,
@@ -203,6 +204,7 @@ class PlayerTourStandingsSnapshot {
     standings: <PlayerStandingModel>[],
   );
 
+  final bool fromGamesOnly;
   final String broadcastId;
   final String selectedTourId;
   final Set<String> tourIds;
@@ -228,6 +230,10 @@ final tournamentRosterRefreshIntervalProvider = Provider<Duration>(
 final tournamentRosterRetryDelayProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 3),
 );
+
+/// Quick retries after a failed roster read, each twice as slow as the last.
+/// After them the read waits for the ordinary refresh.
+const int _rosterQuickRetries = 3;
 
 enum _StandingSnapshotSource { roster, live }
 
@@ -410,6 +416,10 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       var hasListeners = false;
       var listenerGeneration = 0;
       var rosterAuthoritativelyEmpty = false;
+      // The database has no such tour, so asking again cannot help.
+      var tourMissing = false;
+      var failures = 0;
+      List<PlayerStandingModel> gameRows = const [];
       Future<void>? activeRefresh;
       var refreshQueued = false;
       late void Function(Duration delay) schedule;
@@ -423,21 +433,22 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       }) {
         if (disposed) return;
         final rows = standings.toList(growable: false);
-        if (authoritative) {
-          if (source == _StandingSnapshotSource.roster) {
-            controller.add(rows);
-          }
-          return;
-        }
-
         if (source == _StandingSnapshotSource.roster) {
           rosterAuthoritativelyEmpty = rows.isEmpty;
           if (rosterAuthoritativelyEmpty) {
             accumulator.clear();
-            controller.add(const <PlayerStandingModel>[]);
+            // A tour without a roster can still have scored games.
+            controller.add(gameRows);
             return;
           }
         } else if (rosterAuthoritativelyEmpty) {
+          controller.add(gameRows);
+          return;
+        }
+        if (authoritative) {
+          if (source == _StandingSnapshotSource.roster) {
+            controller.add(rows);
+          }
           return;
         }
         controller.add(accumulator.merge(rows, source: source));
@@ -447,7 +458,7 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
         timer?.cancel();
         timer = null;
         dueWhileHidden = null;
-        if (disposed || !hasListeners) return;
+        if (disposed || !hasListeners || tourMissing) return;
         if (!tourOnScreen()) {
           dueWhileHidden = DateTime.now().add(delay);
           return;
@@ -461,6 +472,12 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
           final players =
               section?.players ?? await repository.getTourPlayers(tourId);
           if (disposed || !hasListeners || generation != listenerGeneration) {
+            return;
+          }
+          failures = 0;
+          if (players == null) {
+            tourMissing = true;
+            emit(const [], source: _StandingSnapshotSource.roster);
             return;
           }
           emit(
@@ -479,12 +496,19 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
             return;
           }
           controller.addError(error, stackTrace);
-          schedule(retryDelay);
+          schedule(
+            failures < _rosterQuickRetries
+                ? retryDelay * (1 << failures)
+                : refreshInterval,
+          );
+          failures += 1;
         }
       }
 
       refresh = () {
-        if (disposed || !hasListeners) return Future<void>.value();
+        if (disposed || !hasListeners || tourMissing) {
+          return Future<void>.value();
+        }
         final inFlight = activeRefresh;
         if (inFlight != null) {
           refreshQueued = true;
@@ -512,6 +536,12 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
         playerTourStandingsSnapshotProvider,
         (previous, next) {
           final snapshot = next.valueOrNull;
+          gameRows =
+              snapshot != null &&
+                      snapshot.fromGamesOnly &&
+                      snapshot.tourIds.singleOrNull == tourId
+                  ? snapshot.standings
+                  : const [];
           if (snapshot != null && snapshot.tourIds.contains(tourId)) {
             emit(snapshot.standings, source: _StandingSnapshotSource.live);
           }
@@ -823,7 +853,7 @@ class PlayerTourScreenNotifier
     // Keep provider alive while the page is visible to avoid eager disposal
     ref.keepAlive();
 
-    // IMPORTANT: build() intentionally does NOT watch
+    // build() intentionally does not watch
     // `standingsSearchQueryProvider`. The full ranked standings are
     // recomputed only when the tour / games / broadcast change; search
     // filtering is applied cheaply in-widget so typing doesn't re-run the
@@ -948,6 +978,8 @@ class PlayerTourScreenNotifier
       broadcastId: selectedBroadcast.id,
       selectedTourId: aboutTourModel.id,
       tourIds: {for (final tour in relatedTours) tour.tour.id},
+      fromGamesOnly:
+          !useExternalOrder && allPlayers.isEmpty && scopedGames.isNotEmpty,
       standings: rankedStandings,
     );
   }
@@ -1342,27 +1374,7 @@ class PlayerTourScreenNotifier
 
   /// Normalizes a player's name into a canonical form so that "Magnus Carlsen"
   /// and "Carlsen Magnus" collapse to the same key.
-  String _canonicalName(String name) {
-    final normalized = _normalizeName(name);
-    if (normalized.isEmpty) return normalized;
-
-    final parts = normalized.split(' ');
-    if (parts.length == 2) {
-      final reversed = '${parts[1]} ${parts[0]}';
-      return normalized.compareTo(reversed) <= 0 ? normalized : reversed;
-    }
-    return normalized;
-  }
-
-  String _normalizeName(String name) {
-    return name
-        .toLowerCase()
-        .replaceAll(',', '')
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
-        .join(' ');
-  }
+  String _canonicalName(String name) => _canonicalGameKey(name);
 
   String? _nonEmpty(String? value) =>
       (value != null && value.trim().isNotEmpty) ? value : null;
@@ -1679,12 +1691,25 @@ Iterable<_PlayerGameRef> _expandGameRefs(GamesTourModel game) {
   return <_PlayerGameRef>[whiteRef, blackRef];
 }
 
+final RegExp _whitespace = RegExp(r'\s+');
+
+/// Canonical names by the name as the feed spells it. Standings are worked
+/// out again on every live refresh and look each player up many times.
+final Map<String, String> _canonicalNames = {};
+
 String _canonicalGameKey(String name) {
+  final known = _canonicalNames[name];
+  if (known != null) return known;
+  if (_canonicalNames.length >= 8192) _canonicalNames.clear();
+  return _canonicalNames[name] = _canonicalize(name);
+}
+
+String _canonicalize(String name) {
   final normalized = name
       .toLowerCase()
       .replaceAll(',', '')
       .trim()
-      .split(RegExp(r'\s+'))
+      .split(_whitespace)
       .where((part) => part.isNotEmpty)
       .join(' ');
 

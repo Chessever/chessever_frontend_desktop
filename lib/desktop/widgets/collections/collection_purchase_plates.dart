@@ -44,7 +44,7 @@ class CollectionPurchaseCoverMark extends StatelessWidget {
     final radius = BorderRadius.circular(10);
     final well = DecoratedBox(
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.12),
+        color: context.chessColors.accent.withValues(alpha: 0.12),
         borderRadius: radius,
       ),
       child: Center(
@@ -53,7 +53,7 @@ class CollectionPurchaseCoverMark extends StatelessWidget {
               ? Icons.emoji_events_outlined
               : Icons.auto_stories_outlined,
           size: height * 0.34,
-          color: kPrimaryColor,
+          color: context.chessColors.accent,
         ),
       ),
     );
@@ -64,7 +64,9 @@ class CollectionPurchaseCoverMark extends StatelessWidget {
         height: height,
         foregroundDecoration: BoxDecoration(
           borderRadius: radius,
-          border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
+          border: Border.all(
+            color: context.chessColors.foreground.withValues(alpha: 0.12),
+          ),
         ),
         decoration: BoxDecoration(
           borderRadius: radius,
@@ -153,24 +155,33 @@ class _CollectionPurchasePlateState extends State<CollectionPurchasePlate> {
     final lit = (_hovered || _focused) && _enabled;
     final Color fg;
     if (!_enabled && !widget.busy) {
-      fg = kWhiteColor70;
+      fg = context.chessColors.secondary;
     } else if (accent) {
-      fg = kBackgroundColor;
+      fg = context.chessColors.background;
     } else {
-      fg = kPrimaryColor;
+      fg = context.chessColors.accent;
     }
     Widget plateFor(double hover) {
       final Color fill;
       final Color border;
       if (!_enabled && !widget.busy) {
-        fill = kBlack3Color;
-        border = kDividerColor;
+        fill = context.chessColors.hover;
+        border = context.chessColors.divider;
       } else if (accent) {
-        fill = Color.lerp(kPrimaryColor, kWhiteColor, 0.14 * hover)!;
+        fill =
+            Color.lerp(
+              context.chessColors.accent,
+              context.chessColors.foreground,
+              0.14 * hover,
+            )!;
         border = Colors.transparent;
       } else {
-        fill = kPrimaryColor.withValues(alpha: 0.10 + 0.06 * hover);
-        border = kPrimaryColor.withValues(alpha: 0.35 + 0.2 * hover);
+        fill = context.chessColors.accent.withValues(
+          alpha: 0.10 + 0.06 * hover,
+        );
+        border = context.chessColors.accent.withValues(
+          alpha: 0.35 + 0.2 * hover,
+        );
       }
       return Container(
         constraints: const BoxConstraints(minHeight: 48),
@@ -317,10 +328,12 @@ class _CollectionPurchaseQuietLinkState
                 style: TextStyle(
                   color:
                       !enabled
-                          ? kWhiteColor.withValues(alpha: 0.35)
+                          ? context.chessColors.foreground.withValues(
+                            alpha: 0.35,
+                          )
                           : _lit
-                          ? kWhiteColor
-                          : kWhiteColor70,
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 13,
                   height: 1.3,
                   fontWeight: FontWeight.w600,

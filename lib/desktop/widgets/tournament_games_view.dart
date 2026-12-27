@@ -1,4 +1,7 @@
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/repertoire/repertoire_entry.dart'
     show repertoireReplayFenForPgn;
 import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
@@ -17,6 +20,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +67,7 @@ import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_grouped_game_keyboard_focus.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
@@ -103,6 +108,7 @@ import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart'
     show pgnHasMoves;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 
 /// Per-round expansion for the desktop Games tab.
@@ -172,6 +178,7 @@ List<GamesAppBarModel> orderTournamentGamesTabRounds(
         scheduledStartsAt: round.startsAt,
         games: gamesByRound[round.id] ?? const <GamesTourModel>[],
         factsOf: matchPlayFactsOfTourModel,
+        identityOf: matchPlayIdentityOfTourModel,
         now: effectiveNow,
       ),
   };
@@ -841,10 +848,41 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     }
   }
 
+  /// The event's plan while the selected category has not started. Games that
+  /// are out already (hidden by the live filter, or in another round than the
+  /// one picked) say otherwise, whatever the start time is.
+  EventBeforeStart? _beforeStart(GroupedGamesData grouped) {
+    if (grouped.providerGameCount > 0 ||
+        grouped.allGames.isNotEmpty ||
+        grouped.gamesByRound.values.any((games) => games.isNotEmpty)) {
+      return null;
+    }
+    final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
+    if (detail == null) return null;
+    return watchEventBeforeStart(
+      ref,
+      tours: detail.tours,
+      selectedTourId: detail.aboutTourModel.id,
+      liveTourIds: detail.liveTourIds,
+      // Combined lists every category's rounds, not the selected one's.
+      firstRound:
+          ref.watch(combinedTournamentSelectedProvider)
+              ? null
+              : grouped.rounds
+                  .map((round) => round.startsAt)
+                  .nonNulls
+                  .fold<DateTime?>(
+                    null,
+                    (first, start) =>
+                        first == null || start.isBefore(first) ? start : first,
+                  ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = isCompactWebLayout(context);
-    final gutter = compact ? 12.0 : 24.0;
+    final gutter = compact ? 12.0 : PageGrid.gutter;
     final combinedSelected = ref.watch(combinedTournamentSelectedProvider);
     final sourceExpansion = ref.watch(combinedGroupExpansionProvider);
     if (_lastCombinedSelection != combinedSelected) {
@@ -1009,14 +1047,19 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               gamesByRound: grouped.gamesByRound,
               upcomingPairingRoundIds: grouped.upcomingPairingRoundIds,
             );
+    // A live round may still be in the catalog before it has any boards.
+    // A search should only show rounds that contain actual matches.
+    final searching = persistedQuery.isNotEmpty;
+    final visibleRounds =
+        searching ? orderedRounds.where(hasRoundGames).toList() : orderedRounds;
     final displayRounds =
         compact
             ? phoneRoundOrder(
-              orderedRounds,
+              visibleRounds,
               grouped.gamesByRound,
               selectedRound,
             )
-            : orderedRounds;
+            : visibleRounds;
     final topRoundId =
         (compact &&
                 (selectedRound != null ||
@@ -1135,7 +1178,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       final visibleRoundGames = <GamesTourModel>[];
       final showMatches = shouldShowKnockoutMatchSections(
         isKnockout: grouped.isKnockoutTournament,
-        canGroup: KnockoutMatchDetector.canGroupConfirmedKnockout(roundGames),
+        canGroup:
+            grouped.isKnockoutTournament &&
+            KnockoutMatchDetector.canGroupConfirmedKnockout(roundGames),
         presentation: knockoutPresentation,
       );
       if (expanded) {
@@ -1282,6 +1327,13 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
 
     final matches =
         knockoutPresentation == DesktopKnockoutGamesPresentation.matchSeries;
+    // Keep the search field under the pointer as filtering narrows the list.
+    final canFoldAll = displayRounds.length > 1;
+    final showFoldAll =
+        canFoldAll ||
+        (!compact && buildHeader != null && grouped.rounds.length > 1);
+    final toggleAll =
+        canFoldAll ? () => setAllRoundsExpanded(allRoundsCollapsed) : null;
     final roundActions =
         compact && buildHeader != null
             ? Column(
@@ -1338,24 +1390,28 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                   ),
               ],
             )
-            : displayRounds.length <= 1
+            : !showFoldAll
             ? null
             : DesktopKeyboardAction(
               label: collapseAllLabel,
               focusRingRadius: 6,
-              onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+              onPress: toggleAll,
               child: SizedBox(
                 width: compact ? 44 : null,
                 height: compact ? 44 : null,
                 child: header_icon.DesktopHeaderIconButton(
                   key: const ValueKey<String>('tournament-games-collapse-all'),
                   unboxed: true,
-                  message: collapseAllLabel,
+                  disabled: !canFoldAll,
+                  message:
+                      canFoldAll
+                          ? collapseAllLabel
+                          : 'No other rounds to collapse',
                   icon:
                       allRoundsCollapsed
                           ? Icons.unfold_more_rounded
                           : Icons.unfold_less_rounded,
-                  onPress: () => setAllRoundsExpanded(allRoundsCollapsed),
+                  onPress: toggleAll,
                 ),
               ),
             );
@@ -1388,6 +1444,7 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // fold); any other header stacks above them as before.
     final content = CollapsingHeaderLayout.wrap(
       header: phoneHeader ? null : header,
+      minBodyHeight: 240,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1399,7 +1456,12 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             )
           else if ((watchedGrouped.isLoading || isRestoringSearch) &&
               _lastStableGrouped == null)
-            const Expanded(child: _LoadingState())
+            Expanded(
+              child:
+                  compact
+                      ? const _LoadingState()
+                      : GameCardsPending(layout: layout),
+            )
           else ...[
             if (buildHeader == null && !widget.preview) ...[
               Padding(
@@ -1419,15 +1481,29 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               ),
               const SizedBox(height: 4),
             ],
-            if (displayRounds.isEmpty && grouped.matchFormatHeader == null)
+            if (displayRounds.isEmpty &&
+                (searching || grouped.matchFormatHeader == null))
               Expanded(
-                child:
-                    _searchController.text.trim().isNotEmpty
-                        ? _NoSearchResults(query: _searchController.text.trim())
-                        : TournamentGamesEmptyState(
-                          liveOnly: liveOnly,
-                          roundsScheduled: grouped.rounds.isNotEmpty,
-                        ),
+                child: switch ((
+                  searching ? null : _beforeStart(grouped),
+                  ref.watch(selectedBroadcastModelProvider),
+                )) {
+                  (final event?, final broadcast?) => EventBeforeStartView(
+                    event: event,
+                    broadcast: broadcast,
+                  ),
+                  _ => TournamentGamesEmptyState(
+                    query: persistedQuery,
+                    liveOnly: liveOnly,
+                    roundsScheduled: grouped.rounds.isNotEmpty,
+                    onClearSearch: () {
+                      _searchController.clear();
+                      clearSearch();
+                      _searchFocus.requestFocus();
+                    },
+                    onShowAll: filter,
+                  ),
+                },
               )
             else
               Expanded(
@@ -1673,36 +1749,6 @@ Widget _gamesNotice(BuildContext context, {required Widget child}) => Center(
           : child,
 );
 
-class _NoSearchResults extends StatelessWidget {
-  const _NoSearchResults({required this.query});
-  final String query;
-
-  @override
-  Widget build(BuildContext context) {
-    return _gamesNotice(
-      context,
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.search_off_rounded,
-              size: 28,
-              color: kLightGreyColor,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No games match "$query"',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class TournamentGamesHeaderControls extends ConsumerWidget {
   const TournamentGamesHeaderControls({
     super.key,
@@ -1797,7 +1843,7 @@ class TournamentGamesHeaderControls extends ConsumerWidget {
       children: [
         filters,
         if (presentation != null) presentation,
-        const GameViewModeToggle(),
+        const GameViewModeToggle(segmented: true, buttonSize: 38),
       ],
     );
   }
@@ -1819,24 +1865,24 @@ class TournamentGamesCountLabel extends ConsumerWidget {
     final grouped = ref.watch(gamesTourGroupedProvider);
     final totalGames = grouped.allGames.length;
     if (grouped.loadError != null) {
-      return const Text(
+      return Text(
         'Games unavailable',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
       );
     }
     if (grouped.isLoading) {
-      return const Text(
+      return Text(
         'Loading games…',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
@@ -1849,8 +1895,8 @@ class TournamentGamesCountLabel extends ConsumerWidget {
       totalGames == 1 ? '1 game' : '$totalGames games',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor70,
+      style: TextStyle(
+        color: context.chessColors.secondary,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
@@ -2067,7 +2113,8 @@ class _RoundSliverSection extends ConsumerWidget {
             ),
           ),
         ),
-        if (expanded) const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        if (expanded && isCompactWebLayout(context))
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
         ...contentSlivers,
         const SliverToBoxAdapter(child: SizedBox(height: 12)),
       ],
@@ -2115,12 +2162,12 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!centerSparseRow || games.isEmpty || games.length >= columns) {
-      return _buildGrid(crossAxisCount: columns);
+      return _buildGrid(context, crossAxisCount: columns);
     }
 
     if (isCompactWebLayout(context)) {
       // Centre sparse groups with the same tile width as a full phone row.
-      return _buildGrid(crossAxisCount: games.length);
+      return _buildGrid(context, crossAxisCount: games.length);
     }
 
     // Build the grid and child delegate once outside SliverLayoutBuilder so
@@ -2130,7 +2177,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       itemCount: games.length,
       columns: columns,
     );
-    final grid = _buildGrid(crossAxisCount: sparseColumns);
+    final grid = _buildGrid(context, crossAxisCount: sparseColumns);
     final spacing = DesktopGameCardsFlow.metricsFor(layout).spacing;
     return SliverLayoutBuilder(
       builder: (context, constraints) {
@@ -2148,16 +2195,11 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
     );
   }
 
-  Widget _buildGrid({required int crossAxisCount}) {
+  Widget _buildGrid(BuildContext context, {required int crossAxisCount}) {
     final metrics = DesktopGameCardsFlow.metricsFor(layout);
     final gridDelegate =
         layout == DesktopCardLayout.grid
-            ? SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              mainAxisSpacing: metrics.spacing,
-              crossAxisSpacing: metrics.spacing,
-              childAspectRatio: 0.95,
-            )
+            ? DesktopBoardCardGridDelegate(crossAxisCount: crossAxisCount)
             : SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
               mainAxisSpacing: metrics.spacing,
@@ -2236,7 +2278,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
       // List view: one panel per round holds every row (Home v3).
       return DesktopGameListPanelScope(
         child: DecoratedSliver(
-          decoration: kDesktopGameListPanelDecoration,
+          decoration: desktopGameListPanelDecoration(context),
           sliver: SliverPadding(
             padding: const EdgeInsets.symmetric(
               vertical: kGameListPanelPadding,
@@ -2306,7 +2348,7 @@ class _GameRowSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      listRow ? desktopGameListRowDivider(index, child) : child;
+      listRow ? desktopGameListRowDivider(context, index, child) : child;
 }
 
 class _TeamMatchHeader extends StatelessWidget {
@@ -2321,23 +2363,23 @@ class _TeamMatchHeader extends StatelessWidget {
     final rightScore = formatDesktopTeamMatchScore(score.right);
     final leftColor =
         score.isDraw
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : score.left > score.right
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
     final rightColor =
         score.isDraw
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : score.right > score.left
-            ? kPrimaryColor
-            : kRedColor;
+            ? context.chessColors.accent
+            : context.chessColors.error;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Row(
         children: [
@@ -2365,10 +2407,10 @@ class _TeamMatchHeader extends StatelessWidget {
           const SizedBox(width: 12),
           _TeamScoreText(label: leftScore, color: leftColor),
           const SizedBox(width: 10),
-          const Text(
+          Text(
             'VS',
             style: TextStyle(
-              color: kLightGreyColor,
+              color: context.chessColors.metadata,
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.7,
@@ -2440,8 +2482,8 @@ class _TeamMatchSideLabel extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         textAlign: isRight ? TextAlign.start : TextAlign.end,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 14,
           fontWeight: FontWeight.w700,
         ),
@@ -2748,25 +2790,25 @@ class _TotalChessDayHeader extends StatelessWidget {
                         style: TextStyle(
                           color:
                               points!.player1Score == points!.player2Score
-                                  ? kWhiteColor
+                                  ? context.chessColors.foreground
                                   : points!.player1Score > points!.player2Score
-                                  ? kPrimaryColor
-                                  : kRedColor,
+                                  ? context.chessColors.accent
+                                  : context.chessColors.error,
                         ),
                       ),
-                      const TextSpan(
+                      TextSpan(
                         text: '–',
-                        style: TextStyle(color: kWhiteColor70),
+                        style: TextStyle(color: context.chessColors.secondary),
                       ),
                       TextSpan(
                         text: score!.split('–').last,
                         style: TextStyle(
                           color:
                               points!.player1Score == points!.player2Score
-                                  ? kWhiteColor
+                                  ? context.chessColors.foreground
                                   : points!.player2Score > points!.player1Score
-                                  ? kPrimaryColor
-                                  : kRedColor,
+                                  ? context.chessColors.accent
+                                  : context.chessColors.error,
                         ),
                       ),
                     ],
@@ -2783,7 +2825,7 @@ class _TotalChessDayHeader extends StatelessWidget {
                     ? Icons.keyboard_arrow_down_rounded
                     : Icons.keyboard_arrow_right_rounded,
                 size: 18,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             ],
           ),
@@ -2797,11 +2839,13 @@ class _TotalChessDayHeader extends StatelessWidget {
 Widget buildKnockoutMatchSectionHeaderForTesting(
   MatchHeaderModel header, {
   bool showSchedule = true,
+  bool showScore = true,
   List<MatchTimeControlSegment> timeControlSegments =
       const <MatchTimeControlSegment>[],
 }) => _MatchSectionHeader(
   header: header,
   showSchedule: showSchedule,
+  showScore: showScore,
   timeControlSegments: timeControlSegments,
   expanded: true,
   onToggle: () {},
@@ -2823,8 +2867,8 @@ class _MatchSectionHeader extends StatefulWidget {
   final bool showSchedule;
   final bool showScore;
 
-  /// A match that changes clocks (5+1, 3+1, 1+1): one quiet line of its
-  /// segments under the caption. Empty everywhere else: no extra line.
+  /// A match that changes clocks (5+1, 3+1, 1+1): its segment scoreboard
+  /// under the caption. Empty everywhere else: no extra line.
   final List<MatchTimeControlSegment> timeControlSegments;
 
   @override
@@ -2841,6 +2885,8 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
   Widget build(BuildContext context) {
     final h = widget.header;
     final startsAt = widget.showSchedule ? h.startsAt : null;
+    final segments = widget.timeControlSegments;
+    final captionInStrip = segments.isNotEmpty && startsAt == null;
     return ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
@@ -2862,76 +2908,109 @@ class _MatchSectionHeaderState extends State<_MatchSectionHeader> {
             curve: Curves.easeOutCubic,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : kBlack2Color,
+              color:
+                  _hovered
+                      ? context.chessColors.hover
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color:
                     _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.3)
-                        : kDividerColor,
+                        ? context.chessColors.accent.withValues(alpha: 0.3)
+                        : context.chessColors.divider,
               ),
             ),
-            child: Row(
+            // The chevron sits on the card's vertical center; the pairing and
+            // caption keep an empty chevron-sized slot on each side so they
+            // stay on the true center axis. The segment line spends the
+            // card's full inner width (it never reaches the chevron's
+            // height band), so it can stay one line on a phone.
+            child: Stack(
               children: [
-                // An empty slot the size of the chevron keeps the pairing on
-                // the header's true center axis.
-                const SizedBox(width: _chevronSize + _chevronGap),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // chessever.com's `1fr auto 1fr` match head: the score
-                      // owns the center, the left player ends against it and
-                      // the right player starts from it.
-                      Row(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _chevronSize + _chevronGap,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: _MatchPlayerIdentity(
-                                player: h.player1Card,
+                          // chessever.com's `1fr auto 1fr` match head: the
+                          // score owns the center, the left player ends
+                          // against it and the right player starts from it.
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: _MatchPlayerIdentity(
+                                    player: h.player1Card,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: _MatchScoreSlot(
-                              header: h,
-                              showScore: widget.showScore,
-                            ),
-                          ),
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: _MatchPlayerIdentity(
-                                player: h.player2Card,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                child: _MatchScoreSlot(
+                                  header: h,
+                                  showScore: widget.showScore,
+                                ),
                               ),
-                            ),
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: _MatchPlayerIdentity(
+                                    player: h.player2Card,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
+                          if (!captionInStrip) ...[
+                            const SizedBox(height: 3),
+                            _MatchHeaderCaption(
+                              startsAt: startsAt,
+                              gameCount: h.games.length,
+                            ),
+                          ],
                         ],
                       ),
+                    ),
+                    if (segments.isNotEmpty) ...[
                       const SizedBox(height: 3),
-                      _MatchHeaderCaption(
-                        startsAt: startsAt,
-                        gameCount: h.games.length,
+                      MatchSegmentStrip(
+                        segments: segments,
+                        decimalPoints: true,
+                        showScores: widget.showScore,
+                        // Without a schedule the caption is the game count
+                        // alone, the segment label's style: the strip draws
+                        // it, so a phone can fold it into the segment flow.
+                        caption:
+                            captionInStrip
+                                ? _MatchHeaderCaption.gameCountLabel(
+                                  h.games.length,
+                                )
+                                : null,
                       ),
-                      if (widget.timeControlSegments.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        MatchSegmentStrip(
-                          segments: widget.timeControlSegments,
-                          decimalPoints: true,
-                        ),
-                      ],
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(width: _chevronGap),
-                Icon(
-                  widget.expanded
-                      ? Icons.keyboard_arrow_down_rounded
-                      : Icons.keyboard_arrow_right_rounded,
-                  size: _chevronSize,
-                  color: kWhiteColor70,
+                PositionedDirectional(
+                  top: 0,
+                  bottom: 0,
+                  end: 0,
+                  child: Center(
+                    child: Icon(
+                      widget.expanded
+                          ? Icons.keyboard_arrow_down_rounded
+                          : Icons.keyboard_arrow_right_rounded,
+                      size: _chevronSize,
+                      color: context.chessColors.secondary,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -3037,7 +3116,7 @@ class _MatchScoreSlot extends StatelessWidget {
                         child: Text(
                           '–',
                           style: _dashStyle.copyWith(
-                            color: kWhiteColor.withValues(alpha: 0.42),
+                            color: matchScoreDashColor(context.chessColors),
                           ),
                         ),
                       ),
@@ -3051,7 +3130,7 @@ class _MatchScoreSlot extends StatelessWidget {
                     'vs',
                     key: const ValueKey<String>('pairing'),
                     style: TextStyle(
-                      color: kWhiteColor.withValues(alpha: 0.42),
+                      color: context.chessColors.subduedText(darkAlpha: 0.42),
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -3071,6 +3150,9 @@ class _MatchHeaderCaption extends StatelessWidget {
   final DateTime? startsAt;
   final int gameCount;
 
+  static String gameCountLabel(int gameCount) =>
+      '$gameCount game${gameCount == 1 ? '' : 's'}';
+
   @override
   Widget build(BuildContext context) {
     final startsAt = this.startsAt;
@@ -3081,7 +3163,7 @@ class _MatchHeaderCaption extends StatelessWidget {
           Icon(
             Icons.schedule_rounded,
             size: 12,
-            color: kWhiteColor.withValues(alpha: 0.36),
+            color: context.chessColors.metadata,
           ),
           const SizedBox(width: 5),
           Flexible(
@@ -3091,7 +3173,7 @@ class _MatchHeaderCaption extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               softWrap: false,
               style: TextStyle(
-                color: kWhiteColor.withValues(alpha: 0.46),
+                color: context.chessColors.metadata,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -3101,10 +3183,10 @@ class _MatchHeaderCaption extends StatelessWidget {
           const SizedBox(width: 12),
         ],
         Text(
-          '$gameCount game${gameCount == 1 ? '' : 's'}',
+          gameCountLabel(gameCount),
           maxLines: 1,
           softWrap: false,
-          style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+          style: MatchSegmentStrip.captionStyle(context.chessColors),
         ),
       ],
     );
@@ -3157,8 +3239,8 @@ class _MatchPlayerIdentity extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 softWrap: false,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   height: 1.15,
@@ -3170,7 +3252,7 @@ class _MatchPlayerIdentity extends StatelessWidget {
               Text(
                 '(${player.rating})',
                 style: TextStyle(
-                  color: kWhiteColor.withValues(alpha: 0.48),
+                  color: context.chessColors.metadata,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -3192,17 +3274,17 @@ class _MatchScoreText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (tone) {
-      MatchPlayerResultTone.leading => kPrimaryColor,
-      MatchPlayerResultTone.trailing => kRedColor,
-      MatchPlayerResultTone.neutral => kWhiteColor,
-    };
+    final color = matchScoreToneColor(context.chessColors, tone);
     return Text(label, style: textStyle.copyWith(color: color));
   }
 
+  // The phone's main score (14 px w700, tabular); the segment scores are
+  // this style one step down (12 px, same weight). The names' 1.15 leading
+  // keeps the score line inside the header's pre-redesign height.
   static const TextStyle textStyle = TextStyle(
-    fontSize: 13.5,
-    fontWeight: FontWeight.w800,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    height: 1.15,
     fontFeatures: [FontFeature.tabularFigures()],
   );
 }
@@ -3224,16 +3306,18 @@ class _MatchHeaderBanner extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kPrimaryColor.withValues(alpha: 0.3)),
+          border: Border.all(
+            color: context.chessColors.accent.withValues(alpha: 0.3),
+          ),
         ),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               Icons.sports_kabaddi_outlined,
               size: 18,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -3242,8 +3326,8 @@ class _MatchHeaderBanner extends StatelessWidget {
                 children: [
                   Text(
                     match.matchTitle,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
@@ -3251,8 +3335,8 @@ class _MatchHeaderBanner extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${match.games.length} games · $status',
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.metadata,
                       fontSize: 12,
                     ),
                   ),
@@ -3262,14 +3346,14 @@ class _MatchHeaderBanner extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: kBackgroundColor,
+                color: context.chessColors.background,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
               ),
               child: Text(
                 match.scoreDisplay,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -3437,6 +3521,26 @@ DesktopAccessContext tournamentGameAccessContext(
   ).admissionContext;
 }
 
+/// Membership and PGN lookups may finish after the reader switches country
+/// or tab. A corrected pairing must still belong to the selected federation.
+bool Function(GamesTourModel)? _rankingGameOpenGuard(
+  ProviderContainer container,
+  RankingGameTarget? target,
+) {
+  if (target == null) return null;
+  final tab = container.read(desktopTabsProvider).activeId;
+  final page = container.read(rankingsLocationByTabProvider)[tab];
+  if (page?.page != RankingsPage.countryGames) return null;
+  return (game) =>
+      container.read(desktopTabsProvider).activeId == tab &&
+      container.read(activeTabKindProvider) == TabKind.rankings &&
+      container.read(rankingsLocationByTabProvider)[tab] == page &&
+      game.gameId == target.gameId &&
+      (game.whitePlayer.federation.trim().toUpperCase() == target.federation ||
+          game.blackPlayer.federation.trim().toUpperCase() ==
+              target.federation);
+}
+
 Future<void> openTournamentGameTab(
   WidgetRef ref,
   GamesTourModel game,
@@ -3455,6 +3559,9 @@ Future<void> openTournamentGameTab(
   String? eventBroadcastId,
   bool Function(ProviderContainer container)? canCommitOpen,
   DesktopAccessContext? accessContext,
+  // A browser returning from checkout has already counted the selection.
+  // A changed entitlement must not trigger a second dialog on page load.
+  bool resumingRankingGame = false,
   EventPlayerBoardScope? eventPlayerScope,
   // Position the board seeks to once the PGN loads (a report's story
   // moment); null keeps the board's usual starting cursor.
@@ -3465,8 +3572,9 @@ Future<void> openTournamentGameTab(
   List<String> initialFenCandidates = const <String>[],
   // Show the game's report as soon as it loads (Discovery › Reports).
   bool revealReportOnOpen = false,
+  // Story plies by game id for Reports rails (Missed Chance / Brilliant).
+  Map<String, int> reportStoryPlies = const <String, int>{},
 }) async {
-  WebEvent.gameSelect.track(WebPlacement.event);
   // Capture the ProviderContainer up front. `ref` belongs to the widget
   // that owns the tap (often a LiveDesktopGameCard whose live-stream
   // rebuild can dispose the card while we await the PGN fetch below),
@@ -3483,13 +3591,24 @@ Future<void> openTournamentGameTab(
     viewSource: viewSource,
     eventBroadcastId: eventBroadcastId,
   );
+  final stillSelected = _rankingGameOpenGuard(container, admission.rankingGame);
+  if (!resumingRankingGame) {
+    final federation = admission.rankingGame?.federation;
+    WebEvent.gameSelect.track(
+      federation == null ? WebPlacement.event : WebPlacement.countryRankings,
+      federation: federation,
+    );
+  }
   admission = await resolveDesktopGameEventAccess(
     container,
     game: game,
     access: admission,
     eventBroadcastId: eventBroadcastId,
   );
-  if (container.read(desktopPastEventAccessEnabledProvider) &&
+  if (stillSelected != null && !stillSelected(game)) return;
+  if (!resumingRankingGame &&
+      (admission.rankingGame != null ||
+          container.read(desktopPastEventAccessEnabledProvider)) &&
       !await requireDesktopAction(
         container,
         admission,
@@ -3497,11 +3616,13 @@ Future<void> openTournamentGameTab(
       )) {
     return;
   }
+  if (stillSelected != null && !stillSelected(game)) return;
   // Denied => the PGN hydrate below never starts. The click's window shows
   // the decision; the source list keeps its selection.
   if (!admitBoardSourceOpen(
     container,
     admission,
+    interactive: !resumingRankingGame,
     surface: 'tournament_game_open',
   )) {
     return;
@@ -3519,6 +3640,7 @@ Future<void> openTournamentGameTab(
     gameRepo: gameRepo,
     game: game,
   );
+  if (stillSelected != null && !stillSelected(hydratedGame)) return;
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   // Membership can move while the hydrate is in flight (logout, expiry).
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
@@ -3549,7 +3671,11 @@ Future<void> openTournamentGameTab(
           ));
   if (landing != null) args = args.copyWith(initialFen: landing);
   if (revealReportOnOpen) args = args.copyWith(revealReportOnOpen: true);
+  if (reportStoryPlies.isNotEmpty) {
+    args = args.copyWith(reportStoryPlies: reportStoryPlies);
+  }
   args = await completeCombinedBoardNavigation(container, args);
+  if (stillSelected != null && !stillSelected(hydratedGame)) return;
   if (canCommitOpen != null && !canCommitOpen(container)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
   if (focus && preserveOpeningEventForBack(container, game.tourId)) {
@@ -3601,13 +3727,22 @@ Future<void> openTournamentGameWindow({
     viewSource: viewSource,
     eventBroadcastId: eventBroadcastId,
   );
+  final stillSelected = _rankingGameOpenGuard(container, admission.rankingGame);
+  if (admission.rankingGame case final target?) {
+    WebEvent.gameSelect.track(
+      WebPlacement.countryRankings,
+      federation: target.federation,
+    );
+  }
   admission = await resolveDesktopGameEventAccess(
     container,
     game: game,
     access: admission,
     eventBroadcastId: eventBroadcastId,
   );
-  if (container.read(desktopPastEventAccessEnabledProvider) &&
+  if (stillSelected != null && !stillSelected(game)) return;
+  if ((admission.rankingGame != null ||
+          container.read(desktopPastEventAccessEnabledProvider)) &&
       !await requireDesktopAction(
         container,
         admission,
@@ -3615,6 +3750,7 @@ Future<void> openTournamentGameWindow({
       )) {
     return;
   }
+  if (stillSelected != null && !stillSelected(game)) return;
   if (!admitBoardSourceOpen(
     container,
     admission,
@@ -3648,6 +3784,7 @@ Future<void> openTournamentGameWindow({
     accessContext: admission,
   );
   args = await completeCombinedBoardNavigation(container, args);
+  if (stillSelected != null && !stillSelected(hydratedGame)) return;
   if (!readDesktopAccess(container.read, admission).isAllowed) return;
 
   await windowService.openBoardGameWindow(args);
@@ -4037,6 +4174,7 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.liveBatchKey,
     this.streamingEnabled = true,
+    this.acceptLiveGame,
     this.allowStockfishFallback = true,
     this.federationFallbackForName,
     this.federationFallback,
@@ -4077,6 +4215,11 @@ class LiveDesktopGameCard extends ConsumerWidget {
   final ChessboardView viewSource;
   final LiveGamesBatchKey? liveBatchKey;
   final bool streamingEnabled;
+
+  /// A live pairing correction can move the game out of a filtered feed.
+  /// That feed also removes the row when it declines the new pairing.
+  final bool Function(GamesTourModel original, GamesTourModel latest)?
+  acceptLiveGame;
 
   /// When false, the eval bar inside this card suppresses Stockfish fallback.
   /// Pass `false` while the host list is actively scrolling so we don't burn
@@ -4138,6 +4281,9 @@ class LiveDesktopGameCard extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamingEnabled,
     );
+    if (acceptLiveGame?.call(game, liveGame) == false) {
+      return const SizedBox.shrink();
+    }
     final hydratedPgn =
         _needsDesktopCardPgnHydration(liveGame)
             ? ref.watch(_desktopCardPgnProvider(liveGame.gameId)).valueOrNull
@@ -4613,11 +4759,13 @@ Future<void> _showLiveGameContextMenu({
       eventBroadcastId: eventBroadcastId,
     ).copyWith(action: contentAction, quota: DesktopQuota.none, additions: 0);
     final container = ProviderScope.containerOf(context, listen: false);
-    provenance = await resolveDesktopGameEventAccess(
-      container,
-      game: game,
-      access: provenance,
-      eventBroadcastId: eventBroadcastId,
+    provenance = await UnfinishedWork.track(
+      () => resolveDesktopGameEventAccess(
+        container,
+        game: game,
+        access: provenance,
+        eventBroadcastId: eventBroadcastId,
+      ),
     );
     if (!context.mounted) return;
     if (!admitDesktopAction(
@@ -4798,13 +4946,15 @@ class _LoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 18,
         height: 18,
         child: DesktopSpinner(
+          fixedArc: true,
+          semanticsLabel: 'Loading games',
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );
@@ -4825,24 +4975,33 @@ class TournamentGamesLoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_outlined,
-              size: 32,
-              color: kLightGreyColor,
+            DesktopFeedbackTransition(
+              onMount: true,
+              child: Icon(
+                Icons.cloud_off_outlined,
+                size: 32,
+                color: context.chessColors.secondary,
+              ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Could not load games',
-              style: TextStyle(
-                color: kWhiteColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Could not load games',
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'The tournament feed did not respond. Check your connection and try again.',
-              style: TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 14,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
@@ -4863,10 +5022,16 @@ class TournamentGamesEmptyState extends StatelessWidget {
   const TournamentGamesEmptyState({
     required this.liveOnly,
     this.roundsScheduled = false,
+    this.query = '',
+    this.onClearSearch,
+    this.onShowAll,
     super.key,
   });
 
   final bool liveOnly;
+  final String query;
+  final VoidCallback? onClearSearch;
+  final VoidCallback? onShowAll;
 
   /// The event has rounds, but none has boards yet: the pairings are
   /// not out, so "No rounds yet" would be wrong.
@@ -4874,49 +5039,88 @@ class TournamentGamesEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final searching = query.isNotEmpty;
     final icon =
-        liveOnly
-            ? Icons.radio_button_unchecked_rounded
-            : Icons.event_note_outlined;
+        searching
+            ? FIcons.search
+            : liveOnly
+            ? FIcons.radio
+            : FIcons.calendarDays;
     final title =
-        liveOnly
+        searching
+            ? 'No ${liveOnly ? 'live ' : ''}games match "$query"'
+            : liveOnly
             ? 'No live games right now'
             : roundsScheduled
             ? 'Pairings not published yet'
             : 'No rounds yet';
     final message =
-        !liveOnly
+        searching
+            ? 'Check the spelling or try part of a name.'
+            : !liveOnly
             ? roundsScheduled
                 ? 'Games will appear here once the organizer publishes the pairings.'
-                : 'Tournament rounds will appear here once they\'re scheduled.'
-            : PhoneTournamentCards.of(context)
-            ? 'Open the event menu and choose Show all games.'
+                : "Tournament rounds will appear here once they're scheduled."
             : 'Turn off Live to see all games.';
-
+    final reset =
+        searching
+            ? onClearSearch
+            : liveOnly
+            ? onShowAll
+            : null;
     return _gamesNotice(
       context,
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 32, color: kLightGreyColor),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                color: kWhiteColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DesktopFeedbackTransition(
+                change: icon,
+                onMount: true,
+                child: Icon(
+                  icon,
+                  size: 28,
+                  color: context.chessColors.secondary,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              style: const TextStyle(color: kLightGreyColor, fontSize: 12),
-              textAlign: TextAlign.center,
-            ),
-          ],
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  title,
+                  maxLines: searching ? 2 : null,
+                  overflow: searching ? TextOverflow.ellipsis : null,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 14,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (reset != null) ...[
+                const SizedBox(height: 16),
+                DesktopHeaderActionButton(
+                  label: searching ? 'Clear search' : 'Show all games',
+                  icon: searching ? FIcons.x : FIcons.list,
+                  onPress: reset,
+                  accented: true,
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

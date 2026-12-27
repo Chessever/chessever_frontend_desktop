@@ -26,8 +26,8 @@ class SiteWatchUnavailable extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
       children: [
-        Text(message, style: kSiteBodyStyle),
-        if (detail case final text?) Text(text, style: kSiteBodyStyle),
+        Text(message, style: kSiteBodyStyle(context)),
+        if (detail case final text?) Text(text, style: kSiteBodyStyle(context)),
         Wrap(
           spacing: 8,
           runSpacing: 8,

@@ -3,13 +3,14 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
+import 'package:chessever/web/page_yield.dart';
 import 'package:chessever/web/shims/local_sqlite.dart' as localsql;
 
 import 'package:chessever/desktop/models/player_stats.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart'
     show LocalChessDatabaseRepository, LocalChessCacheDatabase;
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart'
-    show LocalChessGame;
+    show LocalChessGame, LocalChessSource;
 import 'package:chessever/desktop/services/operation_cancellation.dart';
 import 'package:chessever/desktop/services/player_pgn_catalog.dart';
 import 'package:chessever/desktop/services/player_identity_name.dart';
@@ -111,7 +112,7 @@ class PlayerStatsRepository {
       final source = await PlayerPgnCatalog.instance.load(databasePath);
       cancellationToken?.throwIfCanceled();
       return _computePlayerStatsFromCatalog(
-        source.games,
+        source,
         normalizedAliases: normalizedAliases,
         normalizedFideId: normalizedFideId,
         windowDays: windowDays,
@@ -289,8 +290,58 @@ class PlayerStatsRepository {
     );
   }
 
+  /// The player's side of every game in a catalog, read out of its PGN
+  /// headers. That reading is nearly all the work of a snapshot and no filter
+  /// changes it, so it is kept for the sources being looked at.
+  final Map<Object, _DirectGames> _directCache = {};
+
+  Future<_DirectGames> _directGames(
+    LocalChessSource source, {
+    required Set<String> normalizedAliases,
+    required String? normalizedFideId,
+    required String? unclassifiedTimeControlCategory,
+    OperationCancellationToken? cancellationToken,
+  }) async {
+    final key = (
+      source,
+      (normalizedAliases.toList()..sort()).join('\n'),
+      normalizedFideId,
+      unclassifiedTimeControlCategory,
+    );
+    final cached = _directCache.remove(key);
+    if (cached != null) return _directCache[key] = cached;
+    final slice = _FrameSlice();
+    final direct = <_DirectPlayerGame>[];
+    DateTime? newestDate;
+    var order = 0;
+    for (final localGame in source.games) {
+      final game = _directPlayerGame(
+        localGame,
+        order: order++,
+        normalizedAliases: normalizedAliases,
+        normalizedFideId: normalizedFideId,
+        unclassifiedTimeControlCategory: unclassifiedTimeControlCategory,
+      );
+      if (game != null) {
+        direct.add(game);
+        final date = game.date;
+        if (date != null && (newestDate == null || date.isAfter(newestDate))) {
+          newestDate = date;
+        }
+      }
+      if (slice.due) await slice.pause(cancellationToken);
+    }
+    cancellationToken?.throwIfCanceled();
+    final result = (direct: direct, newestDate: newestDate);
+    _directCache[key] = result;
+    while (_directCache.length > 3) {
+      _directCache.remove(_directCache.keys.first);
+    }
+    return result;
+  }
+
   Future<PlayerStatsSnapshot> _computePlayerStatsFromCatalog(
-    List<LocalChessGame> games, {
+    LocalChessSource source, {
     required Set<String> normalizedAliases,
     required String? normalizedFideId,
     int? windowDays,
@@ -304,29 +355,13 @@ class PlayerStatsRepository {
     final fallbackTimeControl = _normalizeUnclassifiedTimeControlFallback(
       unclassifiedTimeControlCategory,
     );
-    final direct = <_DirectPlayerGame>[];
-    DateTime? newestDate;
-    for (var i = 0; i < games.length; i++) {
-      final game = _directPlayerGame(
-        games[i],
-        order: i,
-        normalizedAliases: normalizedAliases,
-        normalizedFideId: normalizedFideId,
-        unclassifiedTimeControlCategory: fallbackTimeControl,
-      );
-      if (game != null) {
-        direct.add(game);
-        final date = game.date;
-        if (date != null && (newestDate == null || date.isAfter(newestDate))) {
-          newestDate = date;
-        }
-      }
-      if (i > 0 && i % 2048 == 0) {
-        cancellationToken?.throwIfCanceled();
-        await Future<void>.delayed(Duration.zero);
-      }
-    }
-    cancellationToken?.throwIfCanceled();
+    final (:direct, :newestDate) = await _directGames(
+      source,
+      normalizedAliases: normalizedAliases,
+      normalizedFideId: normalizedFideId,
+      unclassifiedTimeControlCategory: fallbackTimeControl,
+      cancellationToken: cancellationToken,
+    );
     if (direct.isEmpty) return PlayerStatsSnapshot.empty;
 
     final cutoff =
@@ -342,6 +377,7 @@ class PlayerStatsRepository {
       timeControlCategory,
     );
     final normalizedColor = _normalizePlayerColorFilter(playerColor);
+    final slice = _FrameSlice();
     final windowed = direct.where(inWindow).toList(growable: false);
     final scoped = <_DirectPlayerGame>[];
     for (var i = 0; i < windowed.length; i++) {
@@ -353,10 +389,7 @@ class PlayerStatsRepository {
       if (normalizedColor != null && game.side != normalizedColor) continue;
       if (!_directOutcomeMatches(game.outcome, playerOutcome)) continue;
       scoped.add(game);
-      if (i > 0 && i % 4096 == 0) {
-        cancellationToken?.throwIfCanceled();
-        await Future<void>.delayed(Duration.zero);
-      }
+      if (slice.due) await slice.pause(cancellationToken);
     }
     cancellationToken?.throwIfCanceled();
 
@@ -428,10 +461,7 @@ class PlayerStatsRepository {
                 : 4;
         lengthCounts[bucket]++;
       }
-      if (i > 0 && i % 4096 == 0) {
-        cancellationToken?.throwIfCanceled();
-        await Future<void>.delayed(Duration.zero);
-      }
+      if (slice.due) await slice.pause(cancellationToken);
     }
 
     final overall = white.value + black.value;
@@ -1162,6 +1192,24 @@ ORDER BY yr ASC, c DESC''';
   static const _auxSql = '''
 SELECT AVG(CASE WHEN opp_elo > 0 THEN opp_elo END) AS avg_opp
 FROM scoped''';
+}
+
+typedef _DirectGames = ({List<_DirectPlayerGame> direct, DateTime? newestDate});
+
+/// Hands the UI thread back after a few milliseconds of counting, so a frame
+/// still fits beside it however many games there are.
+class _FrameSlice {
+  static const int _budgetMicros = 4000;
+  final Stopwatch _watch = Stopwatch()..start();
+
+  bool get due => _watch.elapsedMicroseconds >= _budgetMicros;
+
+  Future<void> pause(OperationCancellationToken? token) async {
+    token?.throwIfCanceled();
+    await yieldToPage();
+    token?.throwIfCanceled();
+    _watch.reset();
+  }
 }
 
 class _DirectPlayerGame {

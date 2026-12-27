@@ -1,0 +1,88 @@
+series	date	name	fide_id	federation	title	runner_up	score	photo	profile_name
+weekff	2026-01-02	Magnus Carlsen	1503014	NOR	GM	Matthias Bluebaum		fide	Carlsen, Magnus
+weekff	2026-01-09	Oleksandr Bortnyk	14120828	UKR	GM	Benjamin Bok		fide	Bortnyk, Olexandr
+weekff	2026-01-16	Ian Nepomniachtchi	4168119	RUS	GM	Amin Tabatabaei		fide	Nepomniachtchi, Ian
+weekff	2026-01-23	Pranav Venkatesh	25060783	IND	GM	Martyn Kravtsiv		fide	Pranav, V
+weekff	2026-01-30	Sina Movahed	42520835	IRI	GM	Jan-Krzysztof Duda		none	Movahed, Sina
+weekff	2026-02-06	Vincent Keymer	12940690	GER	GM	Magnus Carlsen		fide	Keymer, Vincent
+weekff	2026-02-13	Haik Martirosyan	13306553	ARM	GM	Reza Mahdavi		fide	Martirosyan, Haik M.
+weekff	2026-02-20	Oleksandr Bortnyk	14120828	UKR	GM	Aleksei Sarana		fide	Bortnyk, Olexandr
+weekff	2026-02-27	Renato Terry	3803457	PER	IM	Oleksandr Bortnyk		fide	Terry, Renato
+weekff	2026-03-06	Jan-Krzysztof Duda	1170546	POL	GM	Martyn Kravtsiv		fide	Duda, Jan-Krzysztof
+weekff	2026-03-13	Pranav Venkatesh	25060783	IND	GM	Parham Maghsoodloo		fide	Pranav, V
+weekff	2026-03-20	Benjamin Bok	1017063	NED	GM	Sina Movahed		fide	Bok, Benjamin
+weekff	2026-03-27	Vincent Keymer	12940690	GER	GM	Nodirbek Yakubboev		fide	Keymer, Vincent
+weekff	2026-04-03	Renato Terry	3803457	PER	IM	Dau Khuong Duy		fide	Terry, Renato
+weekff	2026-04-10	Parham Maghsoodloo	12539929	IRI	GM	Pranav Venkatesh		fide	Maghsoodloo, Parham
+weekff	2026-04-17	Faustino Oro	20000197	ARG	GM	Pranav Venkatesh		fide	Oro, Faustino
+weekff	2026-04-24	Nodirbek Yakubboev	14203987	UZB	GM	Pranav Venkatesh		fide	Yakubboev, Nodirbek
+weekff	2026-05-01	Jan-Krzysztof Duda	1170546	POL	GM	Jose Martinez		fide	Duda, Jan-Krzysztof
+weekff	2026-05-08	Vincent Keymer	12940690	GER	GM	Marco Materia		fide	Keymer, Vincent
+weekff	2026-05-15	Oleksandr Bortnyk	14120828	UKR	GM	Frederik Svane		fide	Bortnyk, Olexandr
+weekff	2026-05-22	Haik Martirosyan	13306553	ARM	GM	Pranav Venkatesh		fide	Martirosyan, Haik M.
+weekff	2026-05-29	Volodar Murzin	44155573	FID	GM	Nodirbek Yakubboev		fide	Murzin, Volodar
+weekff	2026-06-05	Oleksandr Bortnyk	14120828	UKR	GM	Maciej Klekowski		fide	Bortnyk, Olexandr
+weekff	2026-06-12	Pranav Venkatesh	25060783	IND	GM	Dmitry Andreikin		fide	Pranav, V
+weekff	2026-06-19	Ian Nepomniachtchi	4168119	RUS	GM	Reza Mahdavi		fide	Nepomniachtchi, Ian
+weekff	2026-06-26	Pranesh M	35028600	IND	GM	Dmitry Andreikin		fide	Pranesh M
+weekff	2026-10-02	Matthias Bluebaum	24651516	GER	GM	Oleksandr Bortnyk		fide	Bluebaum, Matthias
+weekff	2026-10-09	Parham Maghsoodloo	12539929	IRI	GM	Oleksandr Bortnyk		fide	Maghsoodloo, Parham
+weekff	2026-10-16	Sina Movahed	42520835	IRI	GM	Haowen Xue		none	Movahed, Sina
+weekff	2026-10-23	Hans Niemann	2093596	USA	GM	Sina Movahed		fide	Niemann, Hans Moke
+weekff	2026-10-30	Sina Movahed	42520835	IRI	GM	Nodirbek Yakubboev		none	Movahed, Sina
+weekff	2026-11-06	Nodirbek Yakubboev	14203987	UZB	GM	Ian Nepomniachtchi		fide	Yakubboev, Nodirbek
+weekff	2026-11-13	Dau Khuong Duy	12424722	VIE	IM	Volodar Murzin		fide	Dau Khuong Duy
+weekff	2026-11-20	Sergey Sklokin	55730230	ARM	IM	Jeffery Xiong	9.5	fide	Sklokin-Bagiyan, Sergey
+weekff	2026-11-27	Hikaru Nakamura	2016192	USA	GM	Sina Movahed		fide	Nakamura, Hikaru
+weekff	2026-12-04	Nodirbek Yakubboev	14203987	UZB	GM	Pranav Venkatesh	8.5	fide	Yakubboev, Nodirbek
+weektt	2026-01-06	Magnus Carlsen	1503014	NOR	GM	Vincent Keymer		fide	Carlsen, Magnus
+weektt	2026-01-13	Javokhir Sindarov	14205483	UZB	GM	Arjun Erigaisi		fide	Sindarov, Javokhir
+weektt	2026-01-20	Magnus Carlsen	1503014	NOR	GM	Denis Lazavik		fide	Carlsen, Magnus
+weektt	2026-01-27	Dmitry Andreikin	4158814	FID	GM	Jan-Krzysztof Duda		fide	Andreikin, Dmitry
+weektt	2026-02-03	Maxime Vachier-Lagrave	623539	FRA	GM	Arjun Erigaisi		fide	Vachier-Lagrave, Maxime
+weektt	2026-02-10	Javokhir Sindarov	14205483	UZB	GM	Sam Sevian		fide	Sindarov, Javokhir
+weektt	2026-02-17	Fabiano Caruana	2020009	USA	GM	Denis Lazavik		fide	Caruana, Fabiano
+weektt	2026-02-24	Maxime Vachier-Lagrave	623539	FRA	GM	Jan-Krzysztof Duda		fide	Vachier-Lagrave, Maxime
+weektt	2026-03-03	Javokhir Sindarov	14205483	UZB	GM	Dmitry Andreikin		fide	Sindarov, Javokhir
+weektt	2026-03-10	Sina Movahed	42520835	IRI	GM	Magnus Carlsen		none	Movahed, Sina
+weektt	2026-03-17	Nihal Sarin	25092340	IND	GM	Aleksandar Indjic		fide	Nihal Sarin
+weektt	2026-03-24	Zhamsaran Tsydypov	4108566	RUS	GM	Nihal Sarin		fide	Tsydypov, Zhamsaran
+weektt	2026-03-31	Jan-Krzysztof Duda	1170546	POL	GM	Hans Niemann		fide	Duda, Jan-Krzysztof
+weektt	2026-04-07	Sina Movahed	42520835	IRI	GM	Aleksei Sarana		none	Movahed, Sina
+weektt	2026-04-14	Haik Martirosyan	13306553	ARM	GM	Sina Movahed		fide	Martirosyan, Haik M.
+weektt	2026-04-21	Nihal Sarin	25092340	IND	GM	Wesley So		fide	Nihal Sarin
+weektt	2026-04-28	Jan-Krzysztof Duda	1170546	POL	GM	Nodirbek Abdusattorov		fide	Duda, Jan-Krzysztof
+weektt	2026-05-05	Hikaru Nakamura	2016192	USA	GM	Sina Movahed		fide	Nakamura, Hikaru
+weektt	2026-05-12	Ian Nepomniachtchi	4168119	RUS	GM	Jeffery Xiong		fide	Nepomniachtchi, Ian
+weektt	2026-05-19	Aleksei Sarana	24133795	SRB	GM	Christopher Yoo		fide	Sarana, Alexey
+weektt	2026-05-26	Jose Martinez	3805662	MEX	GM	Parham Maghsoodloo		fide	Martinez Alcantara, Jose Eduardo
+weektt	2026-06-02	Denis Lazavik	13515110	BLR	GM	Aleksei Sarana	10	fide	Lazavik, Denis
+weektt	2026-06-09	Jan-Krzysztof Duda	1170546	POL	GM	Sina Movahed	10	fide	Duda, Jan-Krzysztof
+weektt	2026-06-16	Aleksei Sarana	24133795	SRB	GM	Magnus Carlsen	10.5	fide	Sarana, Alexey
+weektt	2026-06-23	Jules Moussard	642908	FRA	GM	Denis Lazavik	10	fide	Moussard, Jules
+weektt	2026-06-30	Jose Martinez	3805662	MEX	GM	Fabiano Caruana	10	fide	Martinez Alcantara, Jose Eduardo
+weektt	2026-07-07	Arjun Erigaisi	35009192	IND	GM	Hikaru Nakamura	9.5	fide	Erigaisi Arjun
+weektt	2026-07-14	Parham Maghsoodloo	12539929	IRI	GM	Praggnanandhaa Rameshbabu	10	fide	Maghsoodloo, Parham
+weektt	2026-07-21	Maxime Vachier-Lagrave	623539	FRA	GM	Fabiano Caruana	9.5	fide	Vachier-Lagrave, Maxime
+weektt	2026-07-28	Alireza Firouzja	12573981	FRA	GM	Arjun Erigaisi	9.5	fide	Firouzja, Alireza
+weektt	2026-08-04	Magnus Carlsen	1503014	NOR	GM	Arjun Erigaisi	9.5	fide	Carlsen, Magnus
+weektt	2026-08-11	Artin Ashraf	22514805	IRI	FM	Nguyen Ngoc Truong Son	10	none	Ashraf, Artin
+weektt	2026-08-18	Tuan Minh Le	12401153	VIE	GM	Parham Maghsoodloo		fide	Le, Tuan Minh
+weektt	2026-08-25	Jan-Krzysztof Duda	1170546	POL	GM	Arjun Erigaisi	9.5	fide	Duda, Jan-Krzysztof
+weektt	2026-09-01	Hans Niemann	2093596	USA	GM	Jan-Krzysztof Duda	10	fide	Niemann, Hans Moke
+weektt	2026-09-08	Liem Le	12401137	VIE	GM	Hikaru Nakamura	9.5	fide	Le, Quang Liem
+weektt	2026-09-15	Sina Movahed	42520835	IRI	GM	Vincent Keymer	9.5	none	Movahed, Sina
+weektt	2026-09-22	Alireza Firouzja	12573981	FRA	GM	Denis Lazavik	10	fide	Firouzja, Alireza
+weektt	2026-09-29	Wesley So	5202213	USA	GM	Denis Lazavik	9.5	fide	So, Wesley
+weektt	2026-10-06	Vladislav Artemiev	24101605	RUS	GM	Alexander Grischuk	9.5	fide	Artemiev, Vladislav
+weektt	2026-10-13	Fabiano Caruana	2020009	USA	GM	Hikaru Nakamura	9.5	fide	Caruana, Fabiano
+weektt	2026-10-20	Hikaru Nakamura	2016192	USA	GM	Dmitry Andreikin	9.5	fide	Nakamura, Hikaru
+weektt	2026-10-27	Andy Woodward	30953499	USA	GM	Arjun Erigaisi	9.5	none	Woodward, Andy
+weektt	2026-11-03	Alireza Firouzja	12573981	FRA	GM	Hikaru Nakamura	10	fide	Firouzja, Alireza
+weektt	2026-11-10	Sina Movahed	42520835	IRI	GM	Denis Lazavik	9.5	none	Movahed, Sina
+weektt	2026-11-17	Amin Tabatabaei	12521213	IRI	GM	Hikaru Nakamura	9.5	fide	Tabatabaei, M. Amin
+weektt	2026-11-24	Hikaru Nakamura	2016192	USA	GM	Alireza Firouzja		fide	Nakamura, Hikaru
+weektt	2026-12-01	Hikaru Nakamura	2016192	USA	GM	Parham Maghsoodloo		fide	Nakamura, Hikaru
+weektt	2026-12-08	Pranesh M	35028600	IND	GM	Alireza Firouzja	9.5	fide	Pranesh M
+weektt	2026-12-15	Parham Maghsoodloo	12539929	IRI	GM	Tuan Minh Le	9.5	fide	Maghsoodloo, Parham
+weektt	2026-12-22	Maxime Vachier-Lagrave	623539	FRA	GM	Alireza Firouzja	10	fide	Vachier-Lagrave, Maxime

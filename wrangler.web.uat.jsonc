@@ -34,7 +34,7 @@
       "/news", "/news/*", "/auxnews", "/auxnews/*", "/events", "/events/*", "/event", "/event/*",
       "/calendar", "/calendar/*", "/broadcast", "/broadcast/*", "/broadcasts", "/broadcasts/",
       "/chess-players", "/chess-players/*", "/chess-memorial", "/chess-memorial/", "/memorial*",
-      "/rankings*", "/player/*", "/games/*",
+      "/referrals/year-end", "/rankings*", "/player/*", "/games/*",
       "/analysis*", "/account*", "/profile", "/profile/", "/board", "/board/", "/how-to-use*",
       "/settings*", "/play", "/play/", "/botvinnik*", "/search*", "/positions*", "/explorer*", "/openings*",
       "/books*", "/folders*", "/databases*", "/library*", "/collections*", "/players*", "/countrymen*", "/favorites*",

@@ -63,8 +63,7 @@ class CollectionAdminReviewView extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pendingCount =
-        ref.watch(pendingReviewCountProvider).valueOrNull ?? 0;
+    final pendingCount = ref.watch(pendingReviewCountProvider).valueOrNull ?? 0;
     final filter = useState<AdminBookFilter>(AdminBookFilter.review);
     final searchController = useTextEditingController();
     final typed = useState('');
@@ -176,7 +175,7 @@ class CollectionAdminReviewView extends HookConsumerWidget {
         filter.value == AdminBookFilter.review && query.value.isEmpty;
 
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -187,10 +186,10 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Collection submissions & review',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
                       ),
@@ -202,8 +201,8 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                           : pendingCount == 1
                           ? '1 submission waiting for your approval.'
                           : '$pendingCount submissions waiting for your approval.',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                       ),
                     ),
@@ -278,7 +277,7 @@ class CollectionAdminReviewView extends HookConsumerWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: kDividerColor),
+          Divider(height: 1, color: context.chessColors.divider),
           Expanded(
             child:
                 loading.value && items.value.isEmpty
@@ -295,8 +294,8 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                         children: [
                           Text(
                             error.value!,
-                            style: const TextStyle(
-                              color: kWhiteColor70,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
                               fontSize: 13,
                             ),
                           ),
@@ -333,8 +332,7 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                             DesktopToolbarPillButton(
                               label: 'Show all collections',
                               icon: Icons.list_alt_rounded,
-                              onPress:
-                                  () => filter.value = AdminBookFilter.all,
+                              onPress: () => filter.value = AdminBookFilter.all,
                             ),
                           ],
                         ],
@@ -350,7 +348,9 @@ class CollectionAdminReviewView extends HookConsumerWidget {
                         separatorBuilder:
                             (_, _) => Divider(
                               height: 1,
-                              color: kWhiteColor.withValues(alpha: 0.06),
+                              color: context.chessColors.foreground.withValues(
+                                alpha: 0.06,
+                              ),
                             ),
                         itemBuilder: (context, index) {
                           if (index >= items.value.length) {
@@ -438,8 +438,8 @@ class _AdminBookRow extends StatelessWidget {
                                 collection.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -460,8 +460,8 @@ class _AdminBookRow extends StatelessWidget {
                           ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                           ),
                         ),
@@ -471,8 +471,8 @@ class _AdminBookRow extends StatelessWidget {
                             submittedInfo,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kSecondaryTextColor,
+                            style: TextStyle(
+                              color: context.chessColors.hint,
                               fontSize: 12,
                             ),
                           ),
@@ -484,8 +484,8 @@ class _AdminBookRow extends StatelessWidget {
                             'Note sent: ${book.review.note.trim()}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kRedColor,
+                            style: TextStyle(
+                              color: context.chessColors.error,
                               fontSize: 11.5,
                             ),
                           ),
@@ -501,9 +501,7 @@ class _AdminBookRow extends StatelessWidget {
           DesktopToolbarPillButton(
             label: book.inReview ? 'Review' : 'Manage',
             icon:
-                book.inReview
-                    ? Icons.fact_check_outlined
-                    : Icons.edit_outlined,
+                book.inReview ? Icons.fact_check_outlined : Icons.edit_outlined,
             tone:
                 book.inReview
                     ? DesktopToolbarPillTone.primary
@@ -527,14 +525,14 @@ class _CoverThumb extends StatelessWidget {
       width: 44,
       height: 66,
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
-      child: const Icon(
+      child: Icon(
         Icons.auto_stories_outlined,
         size: 18,
-        color: kSubtleIconColor,
+        color: context.chessColors.hint,
       ),
     );
     if (url.isEmpty) return fallback;
@@ -565,26 +563,26 @@ class _StatusChip extends StatelessWidget {
     final (Color fg, Color bg, Color border) =
         book.inReview
             ? (
-              kPrimaryColor,
-              kPrimaryColor.withValues(alpha: 0.14),
-              kPrimaryColor.withValues(alpha: 0.35),
+              context.chessColors.accent,
+              context.chessColors.accent.withValues(alpha: 0.14),
+              context.chessColors.accent.withValues(alpha: 0.35),
             )
             : book.changesRequested
             ? (
-              kRedColor,
-              kRedColor.withValues(alpha: 0.14),
-              kRedColor.withValues(alpha: 0.35),
+              context.chessColors.error,
+              context.chessColors.error.withValues(alpha: 0.14),
+              context.chessColors.error.withValues(alpha: 0.35),
             )
             : book.isPublished
             ? (
-              kGreenColor2,
-              kGreenColor2.withValues(alpha: 0.14),
-              kGreenColor2.withValues(alpha: 0.35),
+              context.chessColors.success,
+              context.chessColors.success.withValues(alpha: 0.14),
+              context.chessColors.success.withValues(alpha: 0.35),
             )
             : (
-              kWhiteColor70,
-              kWhiteColor.withValues(alpha: 0.06),
-              kDividerColor,
+              context.chessColors.secondary,
+              context.chessColors.foreground.withValues(alpha: 0.06),
+              context.chessColors.divider,
             );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

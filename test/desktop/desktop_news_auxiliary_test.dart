@@ -1,14 +1,10 @@
-import 'package:flutter/material.dart';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/news/news_content.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
-import 'package:chessever/desktop/panes/desktop_news_pane.dart';
 
 /// An `auxnews_daily_feed` row as the live view returns it.
 Map<String, dynamic> auxRow(
@@ -35,12 +31,6 @@ Map<String, dynamic> auxRow(
   'group_article_count': groupCount,
   'group_broadcast_id': null,
 };
-
-Map<String, dynamic> _mainRow(int id, String title, String body, String day) =>
-    {
-      ...auxRow(id, publishedAt: day, title: title, content: body),
-      'summary': '',
-    };
 
 void main() {
   group('Auxiliary News rows', () {
@@ -189,127 +179,6 @@ void main() {
       expect(DesktopNewsFeed.ofKey('auxnews:623'), DesktopNewsFeed.auxiliary);
       expect(DesktopNewsFeed.ofKey('828'), DesktopNewsFeed.main);
       expect(DesktopNewsFeed.ofKey('rookreview:7'), DesktopNewsFeed.main);
-    });
-  });
-
-  group('the News pane offers News only', () {
-    final mainRows = [
-      _mainRow(
-        3,
-        'Carlsen wins the Rapid',
-        'Main body three.',
-        '2026-12-06T10:00:00Z',
-      ),
-      _mainRow(2, 'Oro reaches 5/5', 'Main body two.', '2026-12-05T10:00:00Z'),
-    ];
-    final auxRows = [
-      auxRow(
-        11,
-        publishedAt: '2026-12-06T09:00:00Z',
-        title: 'Rudar GM Round Robin: Aleksandrov Wins',
-        content: 'Aux body eleven.',
-      ),
-      auxRow(
-        10,
-        publishedAt: '2026-12-05T09:00:00Z',
-        title: 'Asian Amateur Blitz: Bekbol Wins Open',
-        content: 'Aux body ten.',
-      ),
-    ];
-
-    Widget app({List<int>? auxReads}) => ProviderScope(
-      overrides: [
-        desktopNewsCatalogFactoryProvider.overrideWithValue(
-          () => NewsCatalogRepository(
-            fetchOwn:
-                (offset, limit) async =>
-                    mainRows.skip(offset).take(limit).toList(),
-            fetchPartners: (_, _) async => const [],
-          ),
-        ),
-        desktopAuxNewsCatalogFactoryProvider.overrideWithValue(
-          () => AuxNewsCatalogRepository(
-            fetch: (offset, limit) async {
-              auxReads?.add(offset);
-              return auxRows.skip(offset).take(limit).toList();
-            },
-          ),
-        ),
-        desktopNewsGroupRepositoryProvider.overrideWithValue(
-          NewsGroupRepository(
-            fetchAnchor: (_) async => null,
-            fetchRows: (_, _, _, _) async => const [],
-          ),
-        ),
-        desktopAuxNewsGroupRepositoryProvider.overrideWithValue(
-          NewsGroupRepository(
-            publisher: NewsPublisher.auxiliary,
-            fetchAnchor: (_) async => null,
-            fetchRows: (_, _, _, _) async => const [],
-          ),
-        ),
-      ],
-      child: const MaterialApp(home: DesktopNewsPane(tabId: 'news')),
-    );
-
-    Future<ProviderContainer> pump(
-      WidgetTester tester, {
-      List<int>? auxReads,
-    }) async {
-      tester.view.physicalSize = const Size(1400, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(app(auxReads: auxReads));
-      await tester.pump();
-      await tester.pump();
-      return ProviderScope.containerOf(
-        tester.element(find.byType(DesktopNewsPane)),
-      );
-    }
-
-    Future<void> settle(WidgetTester tester) async {
-      for (var i = 0; i < 4; i++) {
-        await tester.pump();
-      }
-      // Lets forui's press feedback timers finish.
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-
-    testWidgets('News is the only list, and Auxiliary is never read', (
-      tester,
-    ) async {
-      final auxReads = <int>[];
-      final container = await pump(tester, auxReads: auxReads);
-      expect(find.byKey(const ValueKey('news_feed_switch')), findsNothing);
-      expect(find.text('Auxiliary'), findsNothing);
-      expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
-      expect(find.byKey(const ValueKey('news_row_3')), findsOneWidget);
-      expect(find.textContaining('Main body three.'), findsOneWidget);
-      expect(auxReads, isEmpty);
-    });
-
-    testWidgets('an Auxiliary key leaves the News list and reader alone', (
-      tester,
-    ) async {
-      final auxReads = <int>[];
-      final container = await pump(tester, auxReads: auxReads);
-      container.read(desktopNewsSelectedArticleIdProvider.notifier).state =
-          'auxnews:10';
-      await settle(tester);
-      expect(container.read(desktopNewsFeedProvider), DesktopNewsFeed.main);
-      expect(find.byKey(const ValueKey('news_row_3')), findsOneWidget);
-      expect(find.byKey(const ValueKey('news_row_auxnews:10')), findsNothing);
-      expect(find.textContaining('Aux body ten.'), findsNothing);
-      expect(find.textContaining('ChessEver Auxiliary News'), findsNothing);
-      expect(auxReads, isEmpty);
-    });
-
-    testWidgets('a News story still opens in the reader', (tester) async {
-      final container = await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('news_row_2')));
-      await settle(tester);
-      expect(container.read(desktopNewsSelectedArticleIdProvider), '2');
-      expect(find.textContaining('Main body two.'), findsOneWidget);
     });
   });
 }

@@ -7,6 +7,7 @@ import 'package:chessever/desktop/services/engine/game_report_book_lookup.dart';
 import 'package:chessever/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
+import 'package:chessever/utils/report_progress_pace.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -483,9 +484,65 @@ void main() {
     });
   });
 
-  // The analysis Worker queues the job, cold-starts a container, and only then
-  // sends its first fraction. Nothing arrives for that whole stretch, so these
-  // cover the one thing the user sees: the bar must never stand still.
+  group('the pace of a server report\'s bar', () {
+    ReportProgressPace fiftyMoves() =>
+        ReportProgressPace(expectedSeconds: reportExpectedSeconds(plies: 100));
+
+    test('starts at once, moves steadily, then slows without stopping', () {
+      final pace = fiftyMoves();
+      expect(pace.at(0.6), closeTo(0.10, 0.001));
+      expect(pace.at(3), closeTo(0.25, 0.01));
+      expect(pace.at(8), closeTo(0.56, 0.01));
+      expect(pace.at(13), closeTo(0.87, 0.001));
+      expect(pace.at(20), closeTo(0.92, 0.01));
+      expect(pace.at(60), closeTo(0.96, 0.01));
+      expect(pace.at(1800), lessThan(0.97));
+    });
+
+    test('moves forward all the way to a minute, whatever the server says', () {
+      final pace = fiftyMoves();
+      var last = 0.0;
+      for (var tick = 1; tick <= 600; tick++) {
+        final seconds = tick / 10;
+        // Late, low, high, repeated and impossible fractions.
+        if (tick == 20) pace.serverFraction(0.02, seconds);
+        if (tick == 40) pace.serverFraction(0.54, seconds);
+        if (tick == 41) pace.serverFraction(0.54, seconds);
+        if (tick == 60) pace.serverFraction(double.nan, seconds);
+        if (tick == 200) pace.serverFraction(1, seconds);
+        final value = pace.at(seconds);
+        expect(value, greaterThan(last), reason: 'stood still at $seconds s');
+        expect(value, lessThan(0.97));
+        last = value;
+      }
+      // A clock that steps back does not take the bar with it.
+      expect(pace.at(1), last);
+    });
+
+    test('keeps its pace after a server fraction moved it ahead', () {
+      final pace = fiftyMoves()..serverFraction(0.5, 2);
+      final pushed = pace.at(2);
+      expect(pushed, closeTo(0.5, 0.001));
+      expect(pace.at(3) - pushed, closeTo(0.062, 0.001));
+    });
+
+    test('expects longer games to take longer, evaluated ones less', () {
+      expect(reportExpectedSeconds(plies: 100), 13);
+      expect(reportExpectedSeconds(plies: 4), 5);
+      expect(reportExpectedSeconds(plies: 500), 25);
+      expect(reportExpectedSeconds(plies: 100, evaluatedPlies: 99), 4);
+      expect(reportExpectedSeconds(plies: 100, evaluatedPlies: 40), 13);
+    });
+
+    test('this device goes on where the server left the bar', () {
+      expect(reportProgressAfterHandover(0.6, 0), 0.6);
+      expect(reportProgressAfterHandover(0.6, 0.5), closeTo(0.8, 0.001));
+      expect(reportProgressAfterHandover(0.6, 1), 1);
+    });
+  });
+
+  // Nothing arrives from the Worker until its first fraction, so these cover
+  // the one thing the user sees: the bar must never stand still.
   group('server-backed report progress', () {
     final game = ChessGame.fromPgn('remote', '1. e4 e5 2. Nf3 Nc6 *');
 
@@ -514,20 +571,20 @@ void main() {
       addTearDown(controller.dispose);
 
       final analysing = controller.analyze(game);
-      await Future<void>.delayed(const Duration(milliseconds: 900));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       final crept = controller.state.progress;
 
       expect(controller.state.status, GameReportStatus.running);
       expect(crept, greaterThan(0));
-      expect(
-        crept,
-        lessThan(GameAnalysisReportController.remoteProgressCeiling),
-      );
 
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(controller.state.progress, greaterThan(crept));
 
+      // The bar fills before the report replaces it.
       pending.complete(finishedReport());
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.status, GameReportStatus.running);
+      expect(controller.state.progress, 1.0);
       await analysing;
       expect(controller.state.status, GameReportStatus.completed);
       expect(controller.state.progress, 1.0);
@@ -553,7 +610,7 @@ void main() {
       addTearDown(controller.dispose);
 
       final analysing = controller.analyze(game);
-      await Future<void>.delayed(const Duration(milliseconds: 900));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       final crept = controller.state.progress;
       expect(crept, greaterThan(0));
 
@@ -590,14 +647,14 @@ void main() {
         addTearDown(controller.dispose);
 
         unawaited(controller.analyze(game));
-        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(controller.state.progress, greaterThan(0));
 
         await controller.cancel();
         expect(controller.state.status, GameReportStatus.cancelled);
 
         final settled = controller.state.progress;
-        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(controller.state.status, GameReportStatus.cancelled);
         expect(controller.state.progress, settled);
       },

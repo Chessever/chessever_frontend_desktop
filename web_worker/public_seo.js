@@ -47,7 +47,7 @@ function publicCanonical(source, fallback, upstream) {
 
 // Next can stream metadata after </head>. Read only SEO fields and rebuild
 // them as escaped data, never inserting upstream HTML into the Flutter shell.
-export function collectPublicHead(rewriter, collect, decode, source) {
+export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
   const fields = [];
   const metadata = [];
   let title = '';
@@ -88,10 +88,18 @@ export function collectPublicHead(rewriter, collect, decode, source) {
       if (value.length <= 16384) metadata.push({ attr, key, value });
     },
   });
-  return (fallbackCanonical) => {
+  return (content = {}, fallbackCanonical) => {
     // Next can stream a not-found page with status 200 and no canonical.
     if (robots && (!title || (!canonical && source.pathname.startsWith('/events')))) return missingPage();
-    if (!title) return {};
+    const collection = source.pathname.startsWith('/collections/');
+    const get = key => metadata.find(field => field.key === key)?.value;
+    if (!title) {
+      const heading = content.heading || get('og:title') || get('twitter:title');
+      if (!heading || (collection && !content.collectionImage)) return {};
+      title = heading + ' | ChessEver';
+      canonical ||= SITE + source.pathname;
+    }
+    if (/^Game Not Found(?: -| \||$)/i.test(title) && source.pathname.startsWith('/games/')) return missingPage();
     // Some public routes use noindex in Next (notably shared books,
     // player game filters and game search). On the website, consolidate
     // variants via their canonical URL while keeping valid pages indexable.
@@ -101,14 +109,14 @@ export function collectPublicHead(rewriter, collect, decode, source) {
     if (indexable) robots = undefined;
     // Next inherits the root canonical and brand card on pages with only
     // a title and description. Preserve intentional aliases and custom cards.
-    const inherited = canonical === SITE + '/' && !robots && source.pathname !== '/';
-    const destination = publicCanonical(source, fallbackCanonical,
-      inherited || !canonical ? fallbackCanonical || SITE + source.pathname : canonical);
-    const get = key => metadata.find(field => field.key === key)?.value;
-    const description = get('description');
+    if (canonical === SITE + '/' && !robots && source.pathname !== '/') canonical = SITE + source.pathname;
+    canonical = shareUrl || publicCanonical(source, fallbackCanonical,
+      canonical || fallbackCanonical || SITE + source.pathname);
+    const description = get('description') || decode(content.description || '');
     const generic = key => get(key) === 'ChessEver: Follow Live Chess Better';
     const socialTitle = title.replace(/ \| ChessEver$/, '');
-    const tags = metadata.map(({ attr, key, value }) => {
+    const completed = socialFields(metadata, source, canonical, socialTitle, description, content.collectionImage);
+    const tags = completed.map(({ attr, key, value }) => {
       if (indexable && (key === 'robots' || key === 'googlebot')) {
         value = value.replace(/\bnoindex\b/gi, 'index').replace(/\bnofollow\b/gi, 'follow');
       }
@@ -116,27 +124,103 @@ export function collectPublicHead(rewriter, collect, decode, source) {
       if ((family === 'og' || family === 'twitter') && generic(family + ':title')) {
         if (key.endsWith(':title')) value = socialTitle;
         if (key.endsWith(':description') && description) value = description;
-        if (key === 'twitter:image' && get('og:image')) value = get('og:image');
       }
-      if (key === 'og:url' && (generic('og:title') || value === SITE + '/' || destination !== canonical || /^\/player\/.+\/games$/.test(source.pathname))) value = destination;
-      return `<meta ${attr}="${key}" content="${escape(value)}">`;
+      if (key === 'og:url') value = canonical;
+      return metaTag({ attr, key, value });
     });
     if (indexable && !get('robots')) tags.push('<meta name="robots" content="index, follow">');
     return {
-      canonical: destination, robots,
-      head: [`<title>${escape(title)}</title>`, `<link rel="canonical" href="${escape(destination)}">`, ...fields, ...tags]
+      canonical, robots,
+      head: [`<title>${escape(title)}</title>`, `<link rel="canonical" href="${escape(canonical)}">`, ...fields, ...tags]
         .filter(Boolean).join('\n'),
     };
   };
 }
 
-export function fallbackHead(heading, description, canonical) {
-  if (!heading || !canonical) return '';
-  return `<title>${escape(heading)} | ChessEver</title>` +
-    `<link rel="canonical" href="${escape(canonical)}">` +
-    (description ? `<meta name="description" content="${escape(description)}">` : '');
+// `missing` also covers a page the website could not read just now, which it
+// answers with 200 and a bare noindex head. Only its real 404 is `gone`.
+export function gonePage(status) {
+  return { ...missingPage(status), gone: true };
 }
 
 export function missingPage(status) {
   return { status, markup: '', robots: 'noindex, nofollow', head: '<title>ChessEver</title><meta name="robots" content="noindex, nofollow">', missing: true };
+}
+
+// Use the already filtered public URL, never the visitor's query or cookies.
+const brand = SITE + '/api/og/card?kind=brand';
+function previewImage(source) {
+  const path = source.pathname;
+  if (path !== '/games/search' && /^\/games\/[\w.-]+(?:(?:%3A|:)[\w.-]+)*$/i.test(path)) {
+    const id = path.slice('/games/'.length).replace(/%3A/gi, ':');
+    return SITE + '/api/og/game?gameId=' + encodeURIComponent(id);
+  }
+  if (path === '/analysis') return SITE + '/api/og/analysis' + source.search;
+  const player = /^\/player\/(?:[^/]+\/)?(\d+)(?:\/|$)/.exec(path);
+  if (player) return SITE + '/api/og/player-profile?fideId=' + player[1];
+  const news = /^\/(news|auxnews)\/(?:partners\/(rookreview)\/)?(\d+)(?:\/|$)/.exec(path);
+  if (news) {
+    const publisher = news[2] || (news[1] === 'auxnews' ? 'auxnews' : '');
+    return SITE + '/api/og/news?id=' + news[3] + (publisher ? '&source=' + publisher : '');
+  }
+  if (/^\/(?:watch|events|broadcast)(?:\/|$)/.test(path)) return SITE + '/api/og/card?kind=broadcasts';
+  return brand;
+}
+
+function absoluteImage(value) {
+  if (!value?.trim()) return;
+  const url = URL.parse(value, SITE);
+  if (url?.protocol === 'https:' && !url.username && !url.password) return url.href;
+}
+
+// Complete partial Next metadata once, retaining curated copy, article tags
+// and structured data. A parent layout's brand image can mask the real card.
+function socialFields(metadata, source, canonical, title, copy, collectionImage) {
+  const get = key => metadata.find(field => field.key === key)?.value;
+  const description = copy ||
+    get('og:description') || get('twitter:description') || title;
+  const og = absoluteImage(get('og:image'));
+  const twitter = absoluteImage(get('twitter:image'));
+  const fallback = collectionImage || previewImage(source);
+  const game = fallback.startsWith(SITE + '/api/og/game?');
+  const primary = game || collectionImage ? fallback :
+    [og, twitter].find(image => image && image !== brand) || fallback;
+  const secondary = game || collectionImage || !twitter || twitter === brand ||
+    get('twitter:title') === 'ChessEver: Follow Live Chess Better' ? primary : twitter;
+  const defaults = {
+    description, 'og:type': 'website', 'og:site_name': 'ChessEver',
+    'og:url': canonical || SITE + source.pathname, 'og:title': title, 'og:description': description,
+    'og:image': primary, 'og:image:alt': title, 'twitter:card': 'summary_large_image',
+    'twitter:site': '@chesseverapp', 'twitter:creator': '@chesseverapp',
+    'twitter:title': get('og:title') === 'ChessEver: Follow Live Chess Better' ? title : get('og:title') || title,
+    'twitter:description': description, 'twitter:image': secondary, 'twitter:image:alt': title,
+    'telegram:card': 'summary_large_image',
+  };
+  if (get('og:image:secure_url')) defaults['og:image:secure_url'] = primary;
+  if (primary === fallback) {
+    defaults['og:image:width'] = '1200';
+    defaults['og:image:height'] = '630';
+  }
+  const result = metadata.filter(({ key }) => !Object.hasOwn(defaults, key));
+  for (const [key, value] of Object.entries(defaults)) {
+    const image = key === 'og:image' || key === 'og:image:secure_url' || key === 'twitter:image';
+    result.push({ attr: key.startsWith('og:') ? 'property' : 'name', key,
+      value: image ? value : get(key)?.trim() || value });
+  }
+  return result;
+}
+
+function metaTag({ attr, key, value }) {
+  return `<meta ${attr}="${key}" content="${escape(value)}">`;
+}
+
+// Keep transient failures out of the metadata cache. Only use public route
+// labels here. A book or collection needs a successful publication lookup.
+export function fallbackHead({ source, title, canonical, description, type = 'website' }) {
+  if (!source || /^\/(?:books|collections)\//.test(source.pathname)) return '';
+  const url = canonical || SITE + source.pathname;
+  const tags = socialFields([{ key: 'og:type', value: type }], source, url, title, description);
+  // A route with no title of its own is labelled "ChessEver": never suffix it twice.
+  const label = title === 'ChessEver' ? title : `${title} | ChessEver`;
+  return `<title>${escape(label)}</title>\n<link rel="canonical" href="${escape(url)}">\n` + tags.map(metaTag).join('\n');
 }

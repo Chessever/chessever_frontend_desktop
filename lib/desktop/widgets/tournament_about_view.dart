@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/events/event_past_winners.dart';
+import 'package:chessever/utils/event_dates.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
     show tournamentDetailAboutScrollByTabIdProvider;
@@ -19,6 +22,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
+import 'package:chessever/utils/past_winners.dart';
 import 'package:chessever/utils/url_launcher_provider.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/logo_pattern_fallback.dart';
@@ -58,6 +62,20 @@ class TournamentAboutView extends ConsumerWidget {
     final detail = ref.watch(desktopTournamentAboutModelProvider);
     final locationService = ref.read(locationServiceProvider);
     final urlLauncher = ref.read(urlLauncherProvider);
+    final winners = watchPastWinners(
+      ref,
+      query: (event: tournament.id, title: tournament.title),
+      section: detail.valueOrNull?.name ?? tournament.title,
+      sections: [
+        for (final model
+            in ref.watch(tourDetailScreenProvider).valueOrNull?.tours ??
+                const [])
+          model.tour.name,
+      ],
+      start: tournament.startDate,
+      end: tournament.endDate,
+      finished: tournament.tourEventCategory == TourEventCategory.completed,
+    );
 
     return detail.when(
       data: (aboutModel) {
@@ -69,6 +87,7 @@ class TournamentAboutView extends ConsumerWidget {
           tabId: tabId,
           eventId: tournamentId,
           about: about,
+          winners: winners,
           urlLauncher: urlLauncher,
         );
       },
@@ -77,6 +96,7 @@ class TournamentAboutView extends ConsumerWidget {
             tabId: tabId,
             eventId: tournamentId,
             about: _EventAboutData.fromEvent(tournament, locationService),
+            winners: winners,
             urlLauncher: urlLauncher,
             loading: true,
           ),
@@ -85,6 +105,7 @@ class TournamentAboutView extends ConsumerWidget {
             tabId: tabId,
             eventId: tournamentId,
             about: _EventAboutData.fromEvent(tournament, locationService),
+            winners: winners,
             urlLauncher: urlLauncher,
           ),
     );
@@ -165,7 +186,7 @@ class _EventAboutData {
       imageUrl: '',
       players: const <String>[],
       timeControl: event.timeControl.trim(),
-      date: event.dates.trim(),
+      date: groupEventDatesLabel(event),
       locationTitle: location.title,
       locationDescription: location.description,
       countryCode: location.countryCode,
@@ -239,6 +260,7 @@ class _AboutContent extends ConsumerStatefulWidget {
     required this.tabId,
     required this.eventId,
     required this.about,
+    required this.winners,
     required this.urlLauncher,
     this.loading = false,
   });
@@ -248,6 +270,7 @@ class _AboutContent extends ConsumerStatefulWidget {
   /// The event's group broadcast id: what collections are bound to.
   final String eventId;
   final _EventAboutData about;
+  final ({PastWinnersHistory history, String? section})? winners;
   final UrlLauncherService urlLauncher;
   final bool loading;
 
@@ -307,49 +330,58 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
       child: SingleChildScrollView(
         controller: _controller,
         physics: const DesktopScrollPhysics(),
-        padding: const EdgeInsets.all(24),
+        padding: PageGrid.sides(context, top: 24, bottom: 24),
         child: Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 940),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _HeroImage(about: about, loading: widget.loading),
-              const SizedBox(height: 22),
-              if (about.hasDescription) ...[
-                Text(
-                  about.description,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
-                    fontSize: 14,
-                    height: 1.55,
-                    fontWeight: FontWeight.w500,
+              children: [
+                _HeroImage(about: about, loading: widget.loading),
+                const SizedBox(height: 22),
+                if (about.hasDescription) ...[
+                  Text(
+                    about.description,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 14,
+                      height: 1.55,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                _DetailsPanel(about: about),
+                if (about.hasTourUrl || about.hasWebsite || about.hasStandings)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: _EventLinks(
+                      about: about,
+                      urlLauncher: widget.urlLauncher,
+                    ),
+                  ),
+                if (widget.winners case final winners?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 28),
+                    child: EventPastWinners(
+                      key: ValueKey(('past-winners', widget.eventId)),
+                      history: winners.history,
+                      section: winners.section,
+                    ),
+                  ),
+                // The published collections about this event, when there are
+                // any. Drawn at the reading width of a collection's own page.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: CollectionsBoundToEvent(
+                    anchors: CollectionEventAnchors(groups: [widget.eventId]),
                   ),
                 ),
-                const SizedBox(height: 20),
               ],
-              _DetailsPanel(about: about),
-              if (about.hasTourUrl || about.hasWebsite || about.hasStandings)
-                Padding(
-                  padding: const EdgeInsets.only(top: 18),
-                  child: _EventLinks(
-                    about: about,
-                    urlLauncher: widget.urlLauncher,
-                  ),
-                ),
-              // The published collections about this event, when there are
-              // any. Drawn at the reading width of a collection's own page.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: CollectionsBoundToEvent(
-                  anchors: CollectionEventAnchors(groups: [widget.eventId]),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -369,8 +401,8 @@ class _HeroImage extends StatelessWidget {
         aspectRatio: 3.1,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
-            border: Border.all(color: kDividerColor),
+            color: context.chessColors.panel,
+            border: Border.all(color: context.chessColors.divider),
           ),
           child:
               loading
@@ -454,10 +486,10 @@ class _DetailsPanel extends StatelessWidget {
           description: about.locationDescription,
           leading:
               about.isOnlineLocation
-                  ? const Icon(
+                  ? Icon(
                     Icons.language_rounded,
                     size: 15,
-                    color: kLightGreyColor,
+                    color: context.chessColors.muted,
                   )
                   : (about.countryCode.isEmpty
                       ? null
@@ -475,10 +507,10 @@ class _DetailsPanel extends StatelessWidget {
     }
 
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          top: BorderSide(color: kDividerColor),
-          bottom: BorderSide(color: kDividerColor),
+          top: BorderSide(color: context.chessColors.divider),
+          bottom: BorderSide(color: context.chessColors.divider),
         ),
       ),
       child: Column(children: rows),
@@ -501,8 +533,8 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 13),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,8 +543,8 @@ class _DetailRow extends StatelessWidget {
             width: 124,
             child: Text(
               title,
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.2,
@@ -528,8 +560,8 @@ class _DetailRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     description,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       height: 1.45,
                       fontWeight: FontWeight.w500,
@@ -602,8 +634,8 @@ class _InlineLinkRow extends StatelessWidget {
       children: [
         Text(
           '$prefix ',
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -638,7 +670,9 @@ class _InlineLinkState extends State<_InlineLink> {
   Widget build(BuildContext context) {
     final active = _hovered || _focused || _pressed;
     final color =
-        _pressed ? kPrimaryColor.withValues(alpha: 0.78) : kPrimaryColor;
+        _pressed
+            ? context.chessColors.accent.withValues(alpha: 0.78)
+            : context.chessColors.accent;
 
     return Semantics(
       button: true,
@@ -685,7 +719,7 @@ class _InlineLinkState extends State<_InlineLink> {
                           active
                               ? TextDecoration.underline
                               : TextDecoration.none,
-                      decorationColor: kPrimaryColor,
+                      decorationColor: context.chessColors.accent,
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -705,13 +739,13 @@ class _LoadingAbout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: SizedBox(
         width: 18,
         height: 18,
         child: DesktopSpinner(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+          valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
         ),
       ),
     );

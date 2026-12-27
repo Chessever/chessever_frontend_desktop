@@ -40,29 +40,33 @@ String _relative(String absolute) {
 
 void main() {
   group('desktop never builds the push-writing notifier', () {
-    test('the override resolves to an inert notifier that never forwards', () async {
-      final container = ProviderContainer(
-        overrides: desktopPushIsolationOverrides,
-      );
-      addTearDown(container.dispose);
+    test(
+      'the override resolves to an inert notifier that never forwards',
+      () async {
+        final container = ProviderContainer(
+          overrides: desktopPushIsolationOverrides,
+        );
+        addTearDown(container.dispose);
 
-      final notifier = container.read(notificationsSettingsProvider.notifier);
-      expect(notifier, isA<DesktopInertNotificationsSettingsNotifier>());
-      expect(container.read(notificationsSettingsProvider).enabled, isFalse);
+        final notifier = container.read(notificationsSettingsProvider.notifier);
+        expect(notifier, isA<DesktopInertNotificationsSettingsNotifier>());
+        expect(container.read(notificationsSettingsProvider).enabled, isFalse);
 
-      await notifier.setEnabled(true);
-      expect(container.read(notificationsSettingsProvider).enabled, isFalse);
-      await notifier.setEnabled(false);
-      expect(container.read(notificationsSettingsProvider).enabled, isFalse);
-    });
+        await notifier.setEnabled(true);
+        expect(container.read(notificationsSettingsProvider).enabled, isFalse);
+        await notifier.setEnabled(false);
+        expect(container.read(notificationsSettingsProvider).enabled, isFalse);
+      },
+    );
 
     test('every desktop root container installs the isolation override', () {
       final rootContainers = <String, int>{};
       for (final entity in Directory('lib/desktop').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        final count = RegExp(
-          r'\bProviderContainer\(',
-        ).allMatches(entity.readAsStringSync()).length;
+        final count =
+            RegExp(
+              r'\bProviderContainer\(',
+            ).allMatches(entity.readAsStringSync()).length;
         if (count > 0) rootContainers[_relative(entity.path)] = count;
       }
       // The only root containers desktop creates live in desktop_main.dart.
@@ -72,17 +76,19 @@ void main() {
       expect(
         RegExp(r'\.\.\.desktopPushIsolationOverrides').allMatches(main).length,
         rootContainers['lib/desktop/desktop_main.dart'],
-        reason: 'each ProviderContainer in desktop_main must spread the '
+        reason:
+            'each ProviderContainer in desktop_main must spread the '
             'push isolation overrides',
       );
     });
 
     test('the only push_enabled writes are unreachable except through the '
         'overridden provider', () {
-      final closure = _libraryClosure([
-        'lib/desktop/desktop_main.dart',
-        'lib/main.dart',
-      ]).map(_relative).toSet();
+      final closure =
+          _libraryClosure([
+            'lib/desktop/desktop_main.dart',
+            'lib/main.dart',
+          ]).map(_relative).toSet();
       expect(closure, contains('lib/desktop/desktop_main.dart'));
 
       final writes = <String>{};

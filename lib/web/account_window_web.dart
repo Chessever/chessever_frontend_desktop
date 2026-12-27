@@ -6,6 +6,10 @@ import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/web/shared_auth_cookie_jar.dart';
 import 'package:chessever/web/web_analytics.dart';
 
+/// Whether a sign-in window is open and this page waits for its session.
+bool get accountWindowOpen => _openWindows > 0;
+int _openWindows = 0;
+
 /// Keep the initiating workspace alive. Only use this on hosts where
 /// SharedAuthSessionSync already observes the callback's session. No token
 /// or message passes between windows. A blocked popup uses normal redirect.
@@ -34,6 +38,7 @@ Future<Session?> _waitForAccount(
   final auth = Supabase.instance.client.auth;
   final started = DateTime.now();
   final previousUser = auth.currentUser?.id;
+  _openWindows++;
   try {
     final response = await auth.getOAuthSignInUrl(
       provider: provider,
@@ -67,6 +72,7 @@ Future<Session?> _waitForAccount(
     }
     throw TimeoutException('Sign-in timed out.');
   } finally {
+    _openWindows--;
     if (!popup.closed) popup.close();
   }
 }

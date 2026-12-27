@@ -1,5 +1,7 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
 /// The size [text] takes on one line in [style], laid out as a [Text] in
@@ -27,6 +29,25 @@ double desktopTextLineWidth(
   String text,
   TextStyle style,
 ) => desktopTextLineSize(context, text, style).width;
+
+/// The most a browser's font size setting enlarges the app's text: Chrome's
+/// "Very large". Past it the dense desktop layout has no room for its labels;
+/// browser zoom enlarges the whole page instead.
+const double kWebMaxTextScale = 1.5;
+
+/// How much larger than designed the reader's browser draws text, 1 for the
+/// default size or smaller. Always 1 in the native app.
+double webTextGrowth(BuildContext context) =>
+    kIsWeb ? math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14) : 1;
+
+/// The height a line of [fontSize] text needs at [webTextGrowth]. [height] is
+/// the style's line-height factor; in the browser an extension or user style
+/// sheet that sets its own replaces it.
+double webTextLineHeight(BuildContext context, double fontSize, double height) {
+  final override =
+      kIsWeb ? MediaQuery.maybeLineHeightScaleFactorOverrideOf(context) : null;
+  return fontSize * webTextGrowth(context) * (override ?? height);
+}
 
 typedef _Key = (String, TextStyle, TextScaler, TextDirection);
 

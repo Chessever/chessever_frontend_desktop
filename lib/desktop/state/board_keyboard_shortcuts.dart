@@ -43,6 +43,7 @@ enum BoardActionKey {
   enterNullMove,
   deleteVariation,
   switchNotationView,
+  toggleRawPgn,
   rightRailPreviousTab,
   rightRailNextTab,
   rightRailPreviousTable,
@@ -171,6 +172,8 @@ extension BoardActionKeyMeta on BoardActionKey {
         return 'Delete variation';
       case BoardActionKey.switchNotationView:
         return 'Switch notation view';
+      case BoardActionKey.toggleRawPgn:
+        return 'Toggle raw PGN mode';
       case BoardActionKey.rightRailPreviousTab:
         return 'Right pane previous tab';
       case BoardActionKey.rightRailNextTab:
@@ -333,6 +336,9 @@ extension BoardActionKeyMeta on BoardActionKey {
         return 'Delete the active variation and return to its parent line.';
       case BoardActionKey.switchNotationView:
         return 'Cycle the right rail between notation/reference views.';
+      case BoardActionKey.toggleRawPgn:
+        return 'Show mainline moves only, hiding variations, comments and '
+            'annotations, or bring them back. Applies on every device.';
       case BoardActionKey.rightRailPreviousTab:
         return 'Move the in-game right pane to the previous top-level tab.';
       case BoardActionKey.rightRailNextTab:
@@ -485,6 +491,8 @@ extension BoardActionKeyMeta on BoardActionKey {
         return 'delete_variation';
       case BoardActionKey.switchNotationView:
         return 'switch_notation_view';
+      case BoardActionKey.toggleRawPgn:
+        return 'toggle_raw_pgn';
       case BoardActionKey.rightRailPreviousTab:
         return 'right_rail_previous_tab';
       case BoardActionKey.rightRailNextTab:
@@ -851,8 +859,27 @@ KeyChord _ctrlAlt(LogicalKeyboardKey key) =>
 KeyChord _ctrlShift(LogicalKeyboardKey key) =>
     KeyChord(keyId: key.keyId, ctrl: true, shift: true);
 
-KeyChord _primary(LogicalKeyboardKey key, {bool shift = false}) =>
-    KeyChord(keyId: key.keyId, meta: true, shift: shift, crossPlatform: true);
+KeyChord _primary(
+  LogicalKeyboardKey key, {
+  bool shift = false,
+  bool alt = false,
+}) => KeyChord(
+  keyId: key.keyId,
+  meta: true,
+  shift: shift,
+  alt: alt,
+  crossPlatform: true,
+);
+
+/// Raw PGN mode flips an account setting shared by every device, so its
+/// default needs the primary modifier: ⌥⌘P on macOS, Ctrl+Alt+P on Windows,
+/// Linux and the web ("P" for PGN). Free in the app, the macOS menu bar,
+/// Chrome, Edge, Firefox and Safari, and the Windows/GNOME/KDE defaults.
+/// The nearby choices are taken: ⌘/Ctrl+R and ⇧⌘/Ctrl+Shift+R reload,
+/// ⌥⌘R reloads from origin in Safari, ⇧⌘/Ctrl+Shift+P opens a private
+/// window in Firefox, and Ctrl+P is the Players pane.
+KeyChord get kToggleRawPgnDefaultChord =>
+    _primary(LogicalKeyboardKey.keyP, alt: true);
 
 Map<BoardActionKey, List<KeyChord>> defaultBoardShortcuts() {
   return <BoardActionKey, List<KeyChord>>{
@@ -927,6 +954,7 @@ Map<BoardActionKey, List<KeyChord>> defaultBoardShortcuts() {
     BoardActionKey.enterNullMove: [_ctrlAlt(LogicalKeyboardKey.digit0)],
     BoardActionKey.deleteVariation: [_ctrl(LogicalKeyboardKey.keyY)],
     BoardActionKey.switchNotationView: [_key(LogicalKeyboardKey.tab)],
+    BoardActionKey.toggleRawPgn: [kToggleRawPgnDefaultChord],
     BoardActionKey.rightRailPreviousTab: [
       _primary(LogicalKeyboardKey.comma, shift: true),
       _alt(LogicalKeyboardKey.arrowLeft),
@@ -1032,7 +1060,7 @@ List<KeyChord> _chordsFor(List<KeyChord>? chords) {
 }
 
 /// Whether [chord] opens global search (Cmd/Ctrl+F, with or without
-/// Shift), which no binding may take (AGENTS.md section 7).
+/// Shift), which no binding may take (`docs/agents/desktop-ui.md`).
 bool isReservedSearchChord(KeyChord chord) => _isReservedSearchFindChord(chord);
 
 bool _isReservedSearchFindChord(KeyChord chord) {
@@ -1273,7 +1301,28 @@ void _upgradeDefaultLikeOverrides(
     overrides[BoardActionKey.rightRailNextTab] =
         defaults[BoardActionKey.rightRailNextTab]!;
   }
+
+  // 23.15.111–23.15.112 bound bare R to raw PGN mode, and any saved
+  // customisation persisted it with the rest of the map. A list that is
+  // exactly that old default moves to the modifier combo; anything else the
+  // reader recorded stays theirs, as does a combo another action now holds.
+  final rawPgn = overrides[BoardActionKey.toggleRawPgn];
+  final rawPgnDefault = defaults[BoardActionKey.toggleRawPgn]!;
+  final rawPgnComboClaimed = overrides.entries.any(
+    (entry) =>
+        entry.key != BoardActionKey.toggleRawPgn &&
+        entry.value.any(
+          (chord) => rawPgnDefault.any((wanted) => chord.matches(wanted)),
+        ),
+  );
+  if (!rawPgnComboClaimed && _sameChords(rawPgn, _oldToggleRawPgnDefault)) {
+    overrides[BoardActionKey.toggleRawPgn] = rawPgnDefault;
+  }
 }
+
+final _oldToggleRawPgnDefault = <KeyChord>[
+  KeyChord(keyId: LogicalKeyboardKey.keyR.keyId),
+];
 
 bool _sameChords(List<KeyChord>? a, List<KeyChord> b) {
   if (a == null || a.length != b.length) return false;

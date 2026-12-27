@@ -69,7 +69,11 @@ class DesktopLockGlyph extends StatelessWidget {
       childAnchor: Alignment.centerRight,
       child: Semantics(
         label: reason,
-        child: Icon(Icons.lock_rounded, size: size, color: kWhiteColor70),
+        child: Icon(
+          Icons.lock_rounded,
+          size: size,
+          color: context.chessColors.secondary,
+        ),
       ),
     );
   }

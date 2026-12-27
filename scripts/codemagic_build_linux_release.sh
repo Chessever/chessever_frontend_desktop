@@ -111,4 +111,23 @@ rm -rf dist
 python3 scripts/ci/stage_onnxruntime.py linux
 dart run desktop_updater:release linux --release "${DART_DEFINES[@]}"
 
+# One engine per bundle. pubspec lists the macOS and Windows Stockfish for
+# every platform, so the build copied ~200 MB of engines the Linux app never
+# reads (uci_engine.dart reads only its own). Drop them from the Flutter build
+# bundle and the staged release (the archive, AppImage and .deb come from the
+# staged copy) before anything is packaged.
+for bundle_assets in \
+  build/linux/x64/release/bundle/data/flutter_assets/assets/engine \
+  dist/*/*-linux/data/flutter_assets/assets/engine; do
+  [ -d "$bundle_assets" ] || continue
+  for foreign_engine in macos windows; do
+    rm -rf -- "${bundle_assets:?}/$foreign_engine"
+  done
+done
+LINUX_STAGED_ENGINE="$(find dist -path '*-linux/data/flutter_assets/assets/engine/linux/stockfish' -type f | head -n 1)"
+[ -n "$LINUX_STAGED_ENGINE" ] || die "missing bundled Linux Stockfish in the staged release under dist/"
+if find dist -path '*-linux/data/flutter_assets/assets/engine/*' -type d \( -name macos -o -name windows \) | grep -q .; then
+  die "the staged Linux release still carries another platform's Stockfish"
+fi
+
 echo "Linux release bundle staged under dist/"

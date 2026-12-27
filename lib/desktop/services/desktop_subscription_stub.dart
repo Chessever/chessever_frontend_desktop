@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart'
     show debugPrint, kDebugMode, visibleForTesting;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/services/billing/billing_return_watch.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/mac_app_store_billing.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
@@ -48,8 +50,11 @@ class DesktopSubscriptionDependencies {
     required this.readOfflineVerification,
     required this.recordEntitlement,
     required this.signOut,
+    this.appResumes,
+    this.billingPageOpen = _never,
     this.now = DateTime.now,
     this.refreshPeriod = const Duration(minutes: 5),
+    this.resumeCheckGap = const Duration(minutes: 1),
     this.maxTimerDelay = desktopMaxTimerDelay,
   });
 
@@ -84,7 +89,26 @@ class DesktopSubscriptionDependencies {
           DesktopOfflineAccessCache.readOfflineVerification,
       recordEntitlement: DesktopOfflineAccessCache.recordEntitlement,
       signOut: () => Supabase.instance.client.auth.signOut(),
+      appResumes: _appResumes,
+      billingPageOpen: () => BillingReturnWatch.instance.isOpen,
     );
+  }
+
+  /// Fires when the app (desktop window, or browser tab) comes back to the
+  /// foreground. The listener lives only while the notifier listens.
+  static Stream<void> _appResumes() {
+    AppLifecycleListener? listener;
+    late final StreamController<void> controller;
+    controller = StreamController<void>.broadcast(
+      onListen: () {
+        listener = AppLifecycleListener(onResume: () => controller.add(null));
+      },
+      onCancel: () {
+        listener?.dispose();
+        listener = null;
+      },
+    );
+    return controller.stream;
   }
 
   final bool Function() isBackendAvailable;
@@ -97,8 +121,22 @@ class DesktopSubscriptionDependencies {
   final Future<DesktopOfflineVerification> Function() readOfflineVerification;
   final DesktopRecordEntitlement recordEntitlement;
   final Future<void> Function() signOut;
+
+  /// App returned to the foreground: re-check the membership then, not only
+  /// at the next poll. Null in tests that do not exercise it.
+  final Stream<void> Function()? appResumes;
+
+  /// Whether the reader may be coming back from a checkout or billing page.
+  final bool Function() billingPageOpen;
+  static bool _never() => false;
+
   final DateTime Function() now;
   final Duration refreshPeriod;
+
+  /// Focus alone does not re-check a membership verified this recently. On
+  /// desktop and web every window or tab switch is a resume, and each check
+  /// can cost a store lookup on the server.
+  final Duration resumeCheckGap;
 
   /// Longest single wait the expiry timer schedules. See [desktopMaxTimerDelay].
   final Duration maxTimerDelay;
@@ -143,10 +181,17 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
   /// billing deep-link listener) that need to trigger a refresh.
   static DesktopSubscriptionNotifier? current;
 
-  DesktopSubscriptionNotifier({DesktopSubscriptionDependencies? dependencies})
-    : _deps = dependencies ?? DesktopSubscriptionDependencies.live(),
-      super.stub(SubscriptionState(isLoading: true)) {
-    current = this;
+  /// [registerAsCurrent] is false for a detached board or picture in
+  /// picture container. It still becomes [current] in its own engine (a
+  /// desktop board window), but never replaces the main window's notifier in
+  /// a shared one (browser picture in picture), so closing it cannot leave
+  /// the main window without [current].
+  DesktopSubscriptionNotifier({
+    DesktopSubscriptionDependencies? dependencies,
+    bool registerAsCurrent = true,
+  }) : _deps = dependencies ?? DesktopSubscriptionDependencies.live(),
+       super.stub(SubscriptionState(isLoading: true)) {
+    if (registerAsCurrent || current == null) current = this;
     _wire();
   }
 
@@ -155,12 +200,16 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
   Timer? _refreshTimer;
   Timer? _expiryTimer;
   StreamSubscription<DesktopAccountIdentity?>? _authSub;
+  StreamSubscription<void>? _resumeSub;
   Future<EntitlementSnapshot?>? _refreshFuture;
   String? _accountId;
   bool _isAnonymous = false;
   int _generation = 0;
   DesktopOfflineVerification _offline = DesktopOfflineVerification.none;
   bool _offlineGraceActive = false;
+
+  /// When the current account's membership was last read from the server.
+  DateTime? _verifiedAt;
 
   static const _unreachableMessage =
       'Membership could not be verified. Check your connection and retry.';
@@ -198,23 +247,49 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _accountId = identity?.id;
     _isAnonymous = identity?.isAnonymous ?? false;
     _authSub = _deps.authChanges().listen(_onAuthChange);
+    _resumeSub = _deps.appResumes?.call().listen((_) {
+      if (_resumeNeedsCheck) unawaited(refreshFromBackend());
+    });
     _refreshTimer = Timer.periodic(_deps.refreshPeriod, (_) {
       unawaited(refreshFromBackend());
     });
     unawaited(_loadOfflineVerification(_generation, _accountId));
-    unawaited(refreshFromBackend(forceSessionRefresh: true));
+    // Not forced at launch: /entitlement reads the subscriptions table and
+    // the token only names the account, so a fresh token adds nothing but
+    // an auth round trip per window (and one more refresh-token rotation
+    // racing the other windows). An expired session is still refreshed,
+    // and a 401/403 retries once with a forced refresh
+    // (DesktopBillingService.currentEntitlement). Billing returns and
+    // account changes keep forcing.
+    unawaited(refreshFromBackend());
+  }
+
+  bool get _resumeNeedsCheck {
+    final verifiedAt = _verifiedAt;
+    if (verifiedAt == null || _offlineGraceActive || state.error != null) {
+      return true;
+    }
+    if (_deps.billingPageOpen()) return true;
+    final age = _deps.now().difference(verifiedAt);
+    return age.isNegative || age >= _deps.resumeCheckGap;
   }
 
   void _onAuthChange(DesktopAccountIdentity? identity) {
     final account = identity?.id;
     if (account == _accountId) {
       _isAnonymous = identity?.isAnonymous ?? _isAnonymous;
+      // Same account, new session (token refresh, a repeated sign-in): a
+      // check that could not finish before gets another chance now.
+      if (account != null && state.error != null) {
+        unawaited(refreshFromBackend());
+      }
       return;
     }
     if (kDebugMode) debugPrint('[desktop-sub] account changed; resetting');
     _accountId = account;
     _isAnonymous = identity?.isAnonymous ?? false;
     _generation++;
+    _verifiedAt = null;
     _refreshFuture = null;
     _expiryTimer?.cancel();
     _expiryTimer = null;
@@ -361,6 +436,7 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     final active = ent.isActive && !lapsed;
 
     _offlineGraceActive = false;
+    _verifiedAt = now;
     _offline = DesktopOfflineVerification(
       accountId: account,
       verifiedAt: now,
@@ -374,6 +450,9 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
       willRenew: ent.willRenew,
       provider: ent.provider,
       inBillingGracePeriod: ent.inBillingGracePeriod,
+      productId: ent.productId.isEmpty ? null : ent.productId,
+      billingInterval: ent.interval,
+      inTrial: active && ent.status == 'trialing',
     );
     _armExpiry(
       generation,
@@ -480,21 +559,35 @@ class DesktopSubscriptionNotifier extends SubscriptionNotifier {
     _refreshTimer?.cancel();
     _expiryTimer?.cancel();
     unawaited(_authSub?.cancel());
+    unawaited(_resumeSub?.cancel());
     if (identical(current, this)) current = null;
     super.dispose();
   }
 }
 
+/// Starts the membership of a root [ProviderContainer] (main window, detached
+/// board window, browser tab, browser picture in picture).
+///
+/// [subscriptionProvider] is not autoDispose, so once read it lives as long
+/// as the container and follows every sign-in, sign-out, account switch and
+/// resume by itself. Reading it at the root means no widget's lifetime
+/// decides when membership is first checked.
+void startDesktopMembership(ProviderContainer container) {
+  container.read(subscriptionProvider);
+}
+
 /// Riverpod override that swaps the mobile RevenueCat-driven notifier for
 /// the desktop one. Wired into [ProviderScope] in `desktop_main.dart`.
-final Override desktopSubscriptionOverride = subscriptionProvider.overrideWith(
-  (ref) => DesktopSubscriptionNotifier(
+final Override desktopSubscriptionOverride = subscriptionProvider.overrideWith((
+  ref,
+) {
+  final main = ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main;
+  return DesktopSubscriptionNotifier(
     dependencies: DesktopSubscriptionDependencies.live(
       // The native SDK has one customer identity per process. Detached
       // boards verify the backend mirror; only the main engine owns the SDK.
-      useAppleStore:
-          isMacAppStore &&
-          ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
+      useAppleStore: isMacAppStore && main,
     ),
-  ),
-);
+    registerAsCurrent: main,
+  );
+});

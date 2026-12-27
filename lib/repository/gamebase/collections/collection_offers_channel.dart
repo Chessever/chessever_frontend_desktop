@@ -9,7 +9,7 @@ import 'package:chessever/utils/host_platform.dart';
 /// Mac App Store edition, which therefore never sees a paid collection.
 ///
 /// `kIsWeb` is asked before `isMacAppStore`, so native builds take the same
-/// branch as before (AGENTS.md, Desktop distribution editions).
+/// branch as before (`docs/agents/distribution-editions.md`).
 String currentCollectionOffersChannel() => collectionOffersChannelFor(
   isWeb: kIsWeb,
   isMacAppStore: !kIsWeb && isMacAppStore,

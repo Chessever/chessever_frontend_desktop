@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -36,9 +37,12 @@ class EventPlayersView extends StatelessWidget {
                 '${players.hasCountBySection ? ' in this section' : ''}';
     return LayoutBuilder(
       builder: (context, constraints) {
-        final margin = math.max(
-          phone ? 12.0 : 24.0,
-          (constraints.maxWidth - 840) / 2,
+        final margin = phone ? 12.0 : PageGrid.gutter;
+        // A name and its rating stay close: a wide page lists the players in
+        // columns instead of stretching one.
+        final columns = math.max(
+          1,
+          (constraints.maxWidth - 2 * margin) ~/ _columnWidth,
         );
         return CustomScrollView(
           slivers: [
@@ -54,16 +58,19 @@ class EventPlayersView extends StatelessWidget {
                   ),
                   if (players.sections.isEmpty && players.named != null)
                     SliverToBoxAdapter(
-                      child: Text(players.named!, style: _nameStyle),
+                      child: Text(players.named!, style: _nameStyle(context)),
                     ),
                   for (final section in players.sections)
                     _PlayerSection(
+                      columns: columns,
                       section: section,
                       pending: pending,
                       onOpen: (player) => onOpen(section, player),
                     ),
                   if (players.note case final note?)
-                    SliverToBoxAdapter(child: Text(note, style: _detailStyle)),
+                    SliverToBoxAdapter(
+                      child: Text(note, style: _detailStyle(context)),
+                    ),
                 ],
               ),
             ),
@@ -94,24 +101,29 @@ class _Heading extends StatelessWidget {
           child: Text(
             title,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: subsection ? 15 : 19,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
-        if (subtitle != null) Text(subtitle!, style: _detailStyle),
+        if (subtitle != null) Text(subtitle!, style: _detailStyle(context)),
       ],
     ),
   );
 }
 
+/// The least width of a column of players.
+const double _columnWidth = 420;
+
 class _PlayerSection extends StatelessWidget {
   const _PlayerSection({
+    required this.columns,
     required this.section,
     required this.onOpen,
     required this.pending,
   });
+  final int columns;
   final EventPlayerSection section;
   final ValueChanged<EventPlayer> onOpen;
   final EventPlayer? pending;
@@ -136,22 +148,37 @@ class _PlayerSection extends StatelessWidget {
           if (players.isNotEmpty)
             DecoratedSliver(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(12),
               ),
               sliver: SliverList.separated(
-                itemCount: players.length,
-                itemBuilder:
-                    (_, index) => _PlayerRow(
-                      player: players[index],
-                      onOpen: onOpen,
-                      loading: identical(pending, players[index]),
-                    ),
+                itemCount: (players.length / columns).ceil(),
+                itemBuilder: (_, line) {
+                  Widget row(int index) => _PlayerRow(
+                    player: players[index],
+                    onOpen: onOpen,
+                    loading: identical(pending, players[index]),
+                  );
+                  if (columns == 1) return row(line);
+                  // Read across, so the seeding stays in order.
+                  return Row(
+                    spacing: PageGrid.space6,
+                    children: [
+                      for (var c = 0; c < columns; c++)
+                        Expanded(
+                          child:
+                              line * columns + c < players.length
+                                  ? row(line * columns + c)
+                                  : const SizedBox.shrink(),
+                        ),
+                    ],
+                  );
+                },
                 separatorBuilder:
-                    (_, _) => const Padding(
+                    (_, _) => Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
                       child: ColoredBox(
-                        color: kDividerColor,
+                        color: context.chessColors.divider,
                         child: SizedBox(height: 1),
                       ),
                     ),
@@ -163,7 +190,7 @@ class _PlayerSection extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   '${partial ? 'Announced players average' : 'Average rating'} $average',
-                  style: _detailStyle,
+                  style: _detailStyle(context),
                 ),
               ),
             ),
@@ -173,17 +200,14 @@ class _PlayerSection extends StatelessWidget {
   }
 }
 
-const _nameStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _nameStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 14,
   fontWeight: FontWeight.w600,
   height: 1.3,
 );
-const _detailStyle = TextStyle(
-  color: kWhiteColor70,
-  fontSize: 13,
-  height: 1.45,
-);
+TextStyle _detailStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 13, height: 1.45);
 
 class _PlayerRow extends StatelessWidget {
   const _PlayerRow({
@@ -218,20 +242,20 @@ class _PlayerRow extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          Expanded(child: Text(player.name, style: _nameStyle)),
+          Expanded(child: Text(player.name, style: _nameStyle(context))),
           if (player.rating case final rating?)
             Text(
               '$rating',
-              style: _nameStyle.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: _nameStyle(
+                context,
+              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
             ),
           SizedBox(
             width: 14,
@@ -239,15 +263,15 @@ class _PlayerRow extends StatelessWidget {
                 href == null
                     ? null
                     : loading
-                    ? const Icon(
+                    ? Icon(
                       FIcons.ellipsis,
                       size: 14,
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                     )
-                    : const Icon(
+                    : Icon(
                       FIcons.chevronRight,
                       size: 14,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
           ),
         ],
@@ -266,7 +290,7 @@ class _PlayerRow extends StatelessWidget {
       semanticsLabel: 'Open player, $label',
       onPress: () => onOpen(player),
       borderRadius: BorderRadius.circular(8),
-      hoverColor: kBlack3Color,
+      hoverColor: context.chessColors.hover,
       child: ExcludeSemantics(
         child: Builder(
           builder:
@@ -275,7 +299,7 @@ class _PlayerRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   border:
                       Focus.of(context).hasPrimaryFocus
-                          ? Border.all(color: kPrimaryColor)
+                          ? Border.all(color: context.chessColors.accent)
                           : null,
                 ),
                 child: row,

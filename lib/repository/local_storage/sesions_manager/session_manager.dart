@@ -126,7 +126,7 @@ class SessionManager {
         if (kDebugMode) {
           debugPrint('⚠️ Session refresh failed: $e');
         }
-        // IMPORTANT: Do NOT call signOut here. The refresh token may have been
+        // Do not call signOut here. The refresh token may have been
         // consumed by a concurrent SDK refresh. Calling signOut(local) would
         // nuke the SDK's freshly refreshed session and fire a signedOut event,
         // causing a false logout. Just clean our own backup storage silently.

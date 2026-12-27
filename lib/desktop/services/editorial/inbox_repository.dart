@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'inbox_message.dart';
@@ -115,6 +117,9 @@ class SupabaseInboxSource implements InboxSource {
       messages.addAll(page);
       if (page.length < 100) break;
       cursor = page.last;
+    }
+    if (!kIsWeb && isMacAppStore) {
+      messages.removeWhere((message) => message.hiddenInStoreEdition);
     }
     return messages;
   }

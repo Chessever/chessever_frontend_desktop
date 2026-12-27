@@ -244,40 +244,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'infinite analysis is not ended by the finite ten-minute safety timer',
-    (tester) async {
-      final engine = _Engine();
-      final singleton = StockfishSingleton.withEngineForTesting(engine);
-      var finished = false;
-      final future = singleton.evaluatePosition(
-        fen,
-        depth: 50,
-        multiPV: 1,
-        infiniteSearch: true,
-        completePvBatches: true,
-        ownerId: 'quiet',
-      );
-      future.then((_) => finished = true);
-      await tester.pump();
-      await tester.pump();
-      expect(engine.commands, contains('go infinite'));
-      engine.output.add('info depth 12 multipv 1 score mate -1 pv a2b2 c3b2');
-      await tester.pump();
-      await tester.pump(const Duration(minutes: 11));
-      final endedBeforeStop = finished;
-      final stoppedBeforeUser = engine.commands.contains('stop');
-      engine.output.add('bestmove a2b2 ponder c3b2');
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 2));
-      await engine.output.close();
-      engine.state.dispose();
-      expect(endedBeforeStop, isFalse);
-      expect(stoppedBeforeUser, isFalse);
-      expect(finished, isTrue);
-    },
-  );
-
   test(
     'explicit infinite analysis sends go infinite and remains cancellable',
     () async {

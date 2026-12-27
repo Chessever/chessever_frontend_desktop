@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
@@ -113,7 +114,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     int? maxAvgElo,
     String? dates,
     Map<String, dynamic>? extraMetadata,
-  }) async {
+  }) => UnfinishedWork.track(() async {
     final userId = _getCurrentUserId();
     if (userId == null) {
       throw Exception('User must be logged in to favorite events');
@@ -175,10 +176,10 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       await _cacheEvents(currentEvents, userId);
       rethrow;
     }
-  }
+  });
 
   /// Remove event from favorites (optimistic update)
-  Future<void> removeFavorite(String eventId) async {
+  Future<void> removeFavorite(String eventId) => UnfinishedWork.track(() async {
     final userId = _getCurrentUserId();
     if (userId == null) {
       throw Exception('User must be logged in to remove favorites');
@@ -216,7 +217,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       await _cacheEvents(currentEvents, userId);
       rethrow;
     }
-  }
+  });
 
   /// Merge [patch] into a saved favorite's `metadata` JSONB (optimistic local
   /// update + Supabase UPDATE). No-op if the event isn't currently saved.
@@ -224,47 +225,45 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   /// Used to persist per-row data such as a smart event's refreshed member
   /// snapshot on the owning favorite row, so it syncs across devices and is
   /// deleted with the event.
-  Future<void> updateMetadata(
-    String eventId,
-    Map<String, dynamic> patch,
-  ) async {
-    final userId = currentUserIdForWrites();
-    if (userId == null) return;
+  Future<void> updateMetadata(String eventId, Map<String, dynamic> patch) =>
+      UnfinishedWork.track(() async {
+        final userId = currentUserIdForWrites();
+        if (userId == null) return;
 
-    final currentEvents = state.valueOrNull ?? [];
-    final index = currentEvents.indexWhere((e) => e.eventId == eventId);
-    if (index < 0) return; // not saved — nothing to update
+        final currentEvents = state.valueOrNull ?? [];
+        final index = currentEvents.indexWhere((e) => e.eventId == eventId);
+        if (index < 0) return; // not saved — nothing to update
 
-    final existing = currentEvents[index];
-    final newMetadata = <String, dynamic>{...existing.metadata, ...patch};
-    final optimistic = FavoriteEvent(
-      id: existing.id,
-      userId: existing.userId,
-      eventId: existing.eventId,
-      eventName: existing.eventName,
-      metadata: newMetadata,
-      createdAt: existing.createdAt,
-      updatedAt: DateTime.now(),
-    );
-    final updatedEvents = [...currentEvents]..[index] = optimistic;
-    state = AsyncValue.data(updatedEvents);
-    await cacheFavoriteEventsLocally(updatedEvents, userId);
+        final existing = currentEvents[index];
+        final newMetadata = <String, dynamic>{...existing.metadata, ...patch};
+        final optimistic = FavoriteEvent(
+          id: existing.id,
+          userId: existing.userId,
+          eventId: existing.eventId,
+          eventName: existing.eventName,
+          metadata: newMetadata,
+          createdAt: existing.createdAt,
+          updatedAt: DateTime.now(),
+        );
+        final updatedEvents = [...currentEvents]..[index] = optimistic;
+        state = AsyncValue.data(updatedEvents);
+        await cacheFavoriteEventsLocally(updatedEvents, userId);
 
-    try {
-      await updateFavoriteRowRemote(
-        userId: userId,
-        matchEventId: eventId,
-        values: {'metadata': newMetadata},
-      );
-      debugPrint('[FavoriteEvents] Updated metadata for $eventId');
-    } catch (e, st) {
-      debugPrint('[FavoriteEvents] Error updating metadata: $e');
-      debugPrint('[FavoriteEvents] Stack: $st');
-      state = AsyncValue.data(currentEvents);
-      await cacheFavoriteEventsLocally(currentEvents, userId);
-      rethrow;
-    }
-  }
+        try {
+          await updateFavoriteRowRemote(
+            userId: userId,
+            matchEventId: eventId,
+            values: {'metadata': newMetadata},
+          );
+          debugPrint('[FavoriteEvents] Updated metadata for $eventId');
+        } catch (e, st) {
+          debugPrint('[FavoriteEvents] Error updating metadata: $e');
+          debugPrint('[FavoriteEvents] Stack: $st');
+          state = AsyncValue.data(currentEvents);
+          await cacheFavoriteEventsLocally(currentEvents, userId);
+          rethrow;
+        }
+      });
 
   /// Re-keys the favourite row [previousEventId] to [eventId] atomically.
   ///
@@ -290,7 +289,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     required String eventName,
     required Map<String, dynamic> Function(Map<String, dynamic> existing)
     buildMetadata,
-  }) async {
+  }) => UnfinishedWork.track(() async {
     final userId = currentUserIdForWrites();
     if (userId == null) {
       throw StateError('User must be logged in to update favorites');
@@ -387,7 +386,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     await cacheFavoriteEventsLocally(after, userId);
     debugPrint('[FavoriteEvents] Re-keyed $previousEventId -> $eventId');
     return saved;
-  }
+  });
 
   /// Signed-in user id for writes. Overridable so tests can drive the write
   /// paths without a Supabase session.
@@ -402,12 +401,13 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     required String matchEventId,
     required Map<String, dynamic> values,
   }) async {
-    final response = await _supabase
-        .from('user_favorite_events')
-        .update(values)
-        .eq('user_id', userId)
-        .eq('event_id', matchEventId)
-        .select();
+    final response =
+        await _supabase
+            .from('user_favorite_events')
+            .update(values)
+            .eq('user_id', userId)
+            .eq('event_id', matchEventId)
+            .select();
     return (response as List)
         .map((row) => Map<String, dynamic>.from(row as Map))
         .toList(growable: false);

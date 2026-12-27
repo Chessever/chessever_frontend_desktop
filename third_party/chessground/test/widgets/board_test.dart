@@ -637,6 +637,228 @@ void main() {
       }
     });
 
+    group('pickup magnet', () {
+      const magnet = ChessboardSettings(enablePickupMagnet: true);
+
+      /// Presses [from], moves in [steps] and releases at [to], both given in
+      /// squares from the top left corner of the board.
+      Future<void> drag(
+        WidgetTester tester,
+        Offset from,
+        Offset to, {
+        int steps = 4,
+        ChessboardSettings settings = magnet,
+        String fen = kInitialFEN,
+        int stepMs = 60,
+      }) async {
+        await tester.pumpWidget(
+          _TestApp(
+            key: UniqueKey(),
+            initialPlayerSide: PlayerSide.both,
+            fen: fen,
+            settings: settings,
+          ),
+        );
+        final board = tester.getTopLeft(find.byType(Chessboard));
+        final gesture = await tester.startGesture(
+          board + from * squareSize,
+          pointer: 7,
+          kind: PointerDeviceKind.mouse,
+        );
+        for (var i = 1; i <= steps; i++) {
+          await gesture.moveTo(
+            board + Offset.lerp(from, to, i / steps)! * squareSize,
+            timeStamp: Duration(milliseconds: i * stepMs),
+          );
+          await tester.pump();
+        }
+        if (steps == 0) {
+          // The browser delivered nothing between the press and the release.
+          await tester.sendEventToBinding(
+            PointerUpEvent(
+              pointer: 7,
+              kind: PointerDeviceKind.mouse,
+              position: board + to * squareSize,
+              timeStamp: const Duration(milliseconds: 20),
+            ),
+          );
+        } else {
+          await gesture.up(
+            timeStamp: Duration(milliseconds: steps * stepMs + 1),
+          );
+        }
+        await tester.pumpAndSettle();
+      }
+
+      Set<Square> pieces(WidgetTester tester) =>
+          _piecesPainter(tester).pieces.keys.toSet();
+
+      // The top edge of the e2 pawn's square is at y = 6.
+      testWidgets('a drag pressed just outside a piece moves it', (
+        tester,
+      ) async {
+        for (final steps in [4, 0]) {
+          await drag(
+            tester,
+            const Offset(4.5, 5.8),
+            const Offset(4.5, 4.5),
+            steps: steps,
+          );
+          expect(pieces(tester), contains(Square.e4), reason: '$steps moves');
+          expect(pieces(tester), isNot(contains(Square.e2)));
+        }
+      });
+
+      testWidgets('nothing moves without the magnet or out of reach', (
+        tester,
+      ) async {
+        await drag(
+          tester,
+          const Offset(4.5, 5.8),
+          const Offset(4.5, 4.5),
+          settings: const ChessboardSettings(),
+        );
+        expect(pieces(tester), contains(Square.e2));
+        await drag(tester, const Offset(4.5, 5.5), const Offset(4.5, 4.5));
+        expect(pieces(tester), contains(Square.e2));
+      });
+
+      testWidgets('a press between two pieces picks up neither', (
+        tester,
+      ) async {
+        await drag(tester, const Offset(5, 5.9), const Offset(4.5, 4.5));
+        expect(pieces(tester), containsAll([Square.e2, Square.f2]));
+      });
+
+      testWidgets('a fast flick pressed on the wrong pawn moves its neighbour', (
+        tester,
+      ) async {
+        // Pressed just inside d2, released on e4, where only e2 can go.
+        const from = Offset(3.9, 6.5);
+        const to = Offset(4.5, 4.5);
+        await drag(tester, from, to, stepMs: 15);
+        expect(pieces(tester), containsAll([Square.e4, Square.d2]));
+        // Slowly, it is a drag of the d pawn that misses.
+        await drag(tester, from, to, stepMs: 700);
+        expect(pieces(tester), containsAll([Square.e2, Square.d2]));
+        // From the far side of d2 the e pawn was not meant.
+        await drag(tester, const Offset(3.3, 6.5), to, stepMs: 15);
+        expect(pieces(tester), contains(Square.e2));
+      });
+
+      testWidgets('a drag pressed just outside the board moves its edge piece', (
+        tester,
+      ) async {
+        var beside = 0;
+        // The board has a button on its left and a drag handle on its right.
+        var dragged = 0;
+        Widget page({Widget? cover}) => MaterialApp(
+          home: Stack(
+            children: [
+              Center(
+                child: SizedBox.square(
+                  dimension: boardSize + 60,
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => beside++,
+                        child: const SizedBox(width: 30, height: boardSize),
+                      ),
+                      const _TestApp(
+                        initialPlayerSide: PlayerSide.both,
+                        settings: magnet,
+                      ),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onPanEnd: (_) => dragged++,
+                        child: const SizedBox(width: 30, height: boardSize),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (cover != null) Positioned.fill(child: cover),
+            ],
+          ),
+        );
+
+        Future<void> drag(Offset from, Offset to, {Widget? cover}) async {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(page(cover: cover));
+          await tester.pumpAndSettle();
+          await tester.dragFrom(
+            tester.getTopLeft(find.byType(Chessboard)) + from * squareSize,
+            (to - from) * squareSize,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Below g1, and back to where it was pressed.
+        await drag(const Offset(6.5, 8.25), const Offset(5.5, 5.5));
+        expect(pieces(tester), contains(Square.f3));
+        await drag(const Offset(6.5, 8.25), const Offset(6.3, 8.2));
+        expect(pieces(tester), contains(Square.g1));
+        // Too far below the board.
+        await drag(const Offset(6.5, 8.6), const Offset(5.5, 5.5));
+        expect(pieces(tester), contains(Square.g1));
+        // The button keeps its click, but a drag from it moves the a pawn.
+        await drag(const Offset(-0.2, 6.5), const Offset(-0.2, 6.5));
+        expect(pieces(tester), contains(Square.a2));
+        expect(beside, 1);
+        await drag(const Offset(-0.2, 6.5), const Offset(0.5, 4.5));
+        expect(pieces(tester), contains(Square.a4));
+        expect(beside, 1);
+        // The handle keeps its drag.
+        await drag(const Offset(8.2, 6.5), const Offset(7.5, 4.5));
+        expect(pieces(tester), contains(Square.h2));
+        expect(dragged, 1);
+        // Something covers the board.
+        await drag(
+          const Offset(6.5, 8.25),
+          const Offset(5.5, 5.5),
+          cover: const ColoredBox(color: Color(0xFF000000)),
+        );
+        expect(pieces(tester), contains(Square.g1));
+      });
+
+      testWidgets('a click or a drop on the pressed square moves nothing', (
+        tester,
+      ) async {
+        for (final to in [const Offset(4.5, 5.8), const Offset(4.6, 5.3)]) {
+          await drag(tester, const Offset(4.5, 5.8), to);
+          expect(pieces(tester), contains(Square.e2), reason: '$to');
+          expect(pieces(tester), isNot(contains(Square.e3)), reason: '$to');
+        }
+      });
+
+      testWidgets('a press on the opponent piece picks up nothing', (
+        tester,
+      ) async {
+        // Kd1 stands right behind the black pawn and could take it.
+        await drag(
+          tester,
+          const Offset(3.5, 6.8),
+          const Offset(4.5, 6.5),
+          fen: '4k3/8/8/8/8/8/3p4/3K4 w - - 0 1',
+        );
+        expect(pieces(tester), containsAll([Square.d1, Square.d2]));
+      });
+
+      testWidgets('a fast flick let go inside its own square still plays', (
+        tester,
+      ) async {
+        const from = Offset(4.5, 6.5);
+        const to = Offset(4.5, 6.05);
+        await drag(tester, from, to, stepMs: 8);
+        expect(pieces(tester), contains(Square.e3));
+        // The same distance moved slowly is not a move.
+        await drag(tester, from, to, stepMs: 200);
+        expect(pieces(tester), contains(Square.e2));
+      });
+    });
+
     testWidgets('e2-e4 drag move', (WidgetTester tester) async {
       for (final settings in [
         const ChessboardSettings(),
@@ -674,7 +896,20 @@ void main() {
         // destination but within the magnet radius.
         final release =
             squareOffset(tester, Square.e4) + const Offset(0, -squareSize * 0.75);
-        await tester.dragFrom(e2, release - e2);
+        // The same release after a slow drag is a deliberate miss.
+        await tester.timedDragFrom(
+          e2,
+          release - e2,
+          const Duration(seconds: 3),
+        );
+        await tester.pumpAndSettle();
+        expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+
+        await tester.timedDragFrom(
+          e2,
+          release - e2,
+          const Duration(milliseconds: 60),
+        );
         await tester.pumpAndSettle();
 
         expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
@@ -4559,6 +4794,229 @@ void main() {
     );
   });
 
+  group('DragPieceLayer', () {
+    // Presses e2 with a mouse, drags to [to] and returns what the layer saw.
+    Future<_FakeDragPieceLayer> drag(
+      WidgetTester tester, {
+      Square? to,
+      bool ready = true,
+    }) async {
+      final asset =
+          const ChessboardSettings().pieceAssets[Piece.whitePawn.kind]!;
+      ChessgroundImages.instance.add(asset, await _createFakeImage(45, 45));
+      final layer = _FakeDragPieceLayer(ready: ready);
+      DragPieceLayer.instance = layer;
+      addTearDown(() {
+        DragPieceLayer.instance = null;
+        ChessgroundImages.instance.evict(asset);
+      });
+      await tester.pumpWidget(
+        const _TestApp(initialPlayerSide: PlayerSide.both),
+      );
+      await TestAsyncUtils.guard<void>(() async {
+        final from = squareOffset(tester, Square.e2);
+        final gesture = await tester.startGesture(
+          from,
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveTo(from - const Offset(0, 20));
+        await tester.pump();
+        expect(layer.letGoCount, 0);
+        if (to == null) {
+          await gesture.cancel();
+        } else {
+          await gesture.moveTo(squareOffset(tester, to));
+          await tester.pump();
+          await gesture.up();
+        }
+      });
+      await tester.pumpAndSettle();
+      return layer;
+    }
+
+    testWidgets('a drag it draws still plays the move', (tester) async {
+      final layer = await drag(tester, to: Square.e4);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+      expect((layer.pickedUp, layer.letGoCount), (1, 1));
+      expect(
+        layer.landedAt,
+        squareOffset(tester, Square.e4) -
+            const Offset(squareSize / 2, squareSize / 2),
+      );
+    });
+
+    testWidgets('goes back to its square when the move is not allowed', (
+      tester,
+    ) async {
+      final layer = await drag(tester, to: Square.e6);
+      expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+      expect(
+        layer.landedAt,
+        squareOffset(tester, Square.e2) -
+            const Offset(squareSize / 2, squareSize / 2),
+      );
+    });
+
+    testWidgets('gives the piece back when the drag is cancelled', (
+      tester,
+    ) async {
+      final layer = await drag(tester);
+      expect(_piecesPainter(tester).pieces[Square.e2], Piece.whitePawn);
+      expect((layer.pickedUp, layer.letGoCount), (1, 1));
+    });
+
+    testWidgets('the board draws the piece when it cannot', (tester) async {
+      final layer = await drag(tester, to: Square.e4, ready: false);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+      expect((layer.pickedUp, layer.letGoCount), (1, 0));
+    });
+  });
+
+  group('DragPieceLayer slides', () {
+    const start = kInitialFEN;
+    const e4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const e4e5 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+
+    GameData game(String fen) => GameData(
+      fen: fen,
+      playerSide: PlayerSide.both,
+      sideToMove: fen == e4 ? Side.black : Side.white,
+      validMoves: const {},
+    );
+
+    Offset corner(WidgetTester tester, Square square) =>
+        squareOffset(tester, square) -
+        const Offset(squareSize / 2, squareSize / 2);
+
+    Future<(ChessboardController, _FakeDragPieceLayer)> board(
+      WidgetTester tester, {
+      bool covered = false,
+    }) async {
+      final assets = const ChessboardSettings().pieceAssets;
+      for (final asset in assets.values.toSet()) {
+        ChessgroundImages.instance.add(asset, await _createFakeImage(45, 45));
+      }
+      final layer = _FakeDragPieceLayer(ready: true);
+      DragPieceLayer.instance = layer;
+      final controller = ChessboardController(game: game(start));
+      addTearDown(() {
+        DragPieceLayer.instance = null;
+        for (final asset in assets.values.toSet()) {
+          ChessgroundImages.instance.evict(asset);
+        }
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              Chessboard(
+                size: boardSize,
+                controller: controller,
+                orientation: Side.white,
+              ),
+              if (covered)
+                const Positioned.fill(child: ColoredBox(color: Colors.black)),
+            ],
+          ),
+        ),
+      );
+      return (controller, layer);
+    }
+
+    bool drawn(WidgetTester tester) => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.painter)
+        .whereType<TranslatingPiecesPainter>()
+        .any((painter) => !(painter.drawnOutside?.value ?? false));
+
+    testWidgets('a step slides once and is handed back once', (tester) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      final slide = layer.slides.single;
+      expect(slide.from, corner(tester, Square.e2));
+      expect(slide.to, corner(tester, Square.e4));
+      expect(drawn(tester), isFalse);
+      expect(slide.letGoCount, 0);
+      await tester.pumpAndSettle();
+      expect((slide.letGoCount, slide.removeCount), (1, 0));
+      expect(drawn(tester), isTrue);
+      expect(_piecesPainter(tester).pieces[Square.e4], Piece.whitePawn);
+    });
+
+    testWidgets('a step back in the middle starts where the piece is', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      controller.updatePosition(game(start));
+      await tester.pump();
+      final [there, back] = layer.slides;
+      expect(back.from, there.position);
+      expect(back.to, corner(tester, Square.e2));
+      expect(there.removeCount, 1);
+      await tester.pumpAndSettle();
+      expect((back.letGoCount, back.removeCount), (1, 0));
+    });
+
+    testWidgets('a fast second step leaves the first piece on its way', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      controller.updatePosition(game(e4e5));
+      await tester.pump();
+      final [first, second] = layer.slides;
+      expect(second.to, corner(tester, Square.e5));
+      expect((first.letGoCount, first.removeCount), (0, 0));
+      await tester.pumpAndSettle();
+      expect((first.letGoCount, second.letGoCount), (1, 1));
+    });
+
+    testWidgets('steps faster than a slide hand arrived pieces back', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      layer.slides.single.hasArrived = true;
+      controller.updatePosition(game(e4e5));
+      await tester.pump();
+      final [first, second] = layer.slides;
+      expect((first.letGoCount, second.letGoCount), (1, 0));
+      expect(
+        _piecesPainter(tester).translatingPiecesNotifier.value.keys,
+        [Square.e5],
+      );
+      await tester.pumpAndSettle();
+      expect((first.letGoCount, second.letGoCount), (1, 1));
+    });
+
+    testWidgets('the board draws the slide when something covers it', (
+      tester,
+    ) async {
+      final (controller, layer) = await board(tester, covered: true);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      expect(layer.slides, isEmpty);
+      expect(drawn(tester), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a slide never outlives its board', (tester) async {
+      final (controller, layer) = await board(tester);
+      controller.updatePosition(game(e4));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      expect(layer.slides.single.removeCount, 1);
+    });
+  });
+
   group('no unnecessary rebuilds', () {
     testWidgets('selecting a piece does not rebuild the board widget', (
       WidgetTester tester,
@@ -4975,4 +5433,75 @@ Future<Color> _renderedColorAt(
     return Color.fromARGB(bytes[i + 3], bytes[i], bytes[i + 1], bytes[i + 2]);
   });
   return color!;
+}
+
+class _FakeDragPieceLayer implements DragPieceLayer, DraggedPiece {
+  _FakeDragPieceLayer({required this.ready});
+
+  final bool ready;
+  int pickedUp = 0;
+  int letGoCount = 0;
+
+  @override
+  void prepare(PieceAssets assets, double devicePixelRatio) {}
+
+  @override
+  DraggedPiece? pickUp({
+    required AssetImage asset,
+    required int viewId,
+    required Offset pointer,
+    required double size,
+    required bool upsideDown,
+  }) {
+    pickedUp++;
+    return ready ? this : null;
+  }
+
+  Offset? landedAt;
+
+  @override
+  void letGo({Offset? topLeft}) {
+    letGoCount++;
+    landedAt = topLeft;
+  }
+
+  final slides = <_FakeSlide>[];
+
+  @override
+  SlidingPiece? slide({
+    required AssetImage asset,
+    required int viewId,
+    required Offset from,
+    required Offset to,
+    required double size,
+    required Duration duration,
+    required Cubic curve,
+    required bool upsideDown,
+  }) {
+    if (!ready) return null;
+    final slide = _FakeSlide(from, to);
+    slides.add(slide);
+    return slide;
+  }
+}
+
+class _FakeSlide implements SlidingPiece {
+  _FakeSlide(this.from, this.to);
+
+  final Offset from;
+  final Offset to;
+  int letGoCount = 0;
+  int removeCount = 0;
+
+  @override
+  bool hasArrived = false;
+
+  @override
+  Offset get position => Offset.lerp(from, to, 0.5)!;
+
+  @override
+  void letGo() => letGoCount++;
+
+  @override
+  void remove() => removeCount++;
 }

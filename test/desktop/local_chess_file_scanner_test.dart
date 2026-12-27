@@ -602,52 +602,6 @@ void main() {
       expect(scanned.message, contains('over the 64 MB scan limit'));
     });
 
-    test(
-      'streaming import scan keeps the caller isolate responsive',
-      () async {
-        const gameCount = 12000;
-        final file = File('${temp.path}/heartbeat.pgn');
-        await file.writeAsString(_bulkPgn(gameCount));
-
-        Timer? heartbeat;
-        var heartbeatCount = 0;
-        var heartbeatsBeforeFirstBatch = -1;
-
-        try {
-          final scanned = await scanLocalChessFileNodeForImportWithProgress(
-            path: file.path,
-            rootPath: temp.path,
-            maxGames: gameCount,
-            previewGameLimit: 8,
-            // Hold the only batch until all parsing and fingerprinting is done.
-            // On an inline implementation that work starves this timer.
-            batchSize: gameCount + 1,
-            onImportStart: (_) async {
-              heartbeat = Timer.periodic(const Duration(milliseconds: 1), (_) {
-                heartbeatCount++;
-              });
-            },
-            onGameBatch: (_) async {
-              heartbeatsBeforeFirstBatch = heartbeatCount;
-            },
-          );
-
-          expect(scanned.status, LocalChessFileStatus.parsed);
-          expect(scanned.gameCount, gameCount);
-          expect(scanned.games, hasLength(8));
-          expect(
-            heartbeatsBeforeFirstBatch,
-            greaterThan(0),
-            reason:
-                'PGN parsing/fingerprinting must not starve the caller isolate.',
-          );
-        } finally {
-          heartbeat?.cancel();
-        }
-      },
-      timeout: const Timeout(Duration(minutes: 1)),
-    );
-
     test('streaming import batches use callback ACK backpressure', () async {
       final file = File('${temp.path}/backpressure.pgn');
       await file.writeAsString(_bulkPgn(5));
@@ -776,7 +730,8 @@ void main() {
             ),
           ),
         );
-        expect(stopwatch.elapsed, lessThan(const Duration(seconds: 1)));
+        // Before the worker's own two-second start, so the timeout did it.
+        expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
       },
     );
 

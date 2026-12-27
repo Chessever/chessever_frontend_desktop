@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -51,9 +52,10 @@ const _languages = [
   'Ukrainian',
 ];
 
-const _caption = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.55);
-const _label = TextStyle(
-  color: kWhiteColor70,
+TextStyle _caption(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.55);
+TextStyle _label(BuildContext context) => TextStyle(
+  color: context.chessColors.secondary,
   fontSize: 11,
   fontWeight: FontWeight.w700,
   letterSpacing: .45,
@@ -119,7 +121,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     final details = useState(false);
     final query = useState(initialQuery);
     final expanded = useState(<String>{});
-    final limit = useState(40);
+    final limit = useState(_kRowsPerPage);
     final filter = (
       language: language.value,
       gender: gender.value,
@@ -166,7 +168,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
     }
 
     void resetListing() {
-      limit.value = 40;
+      limit.value = _kRowsPerPage;
       expanded.value = <String>{};
     }
 
@@ -194,7 +196,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       ],
       onSearch: (value) {
         query.value = value.trim().characters.take(160).toString();
-        limit.value = 40;
+        limit.value = _kRowsPerPage;
       },
       onLanguage: (value) {
         if (location != null) {
@@ -240,7 +242,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
       searchFocus: searchFocus,
       searchTooltip: 'Search creators',
       revealLabel: 'Show creator filters',
-      controls: filters.controls,
+      controls: filters.controls(context),
       search: filters.searchField,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,10 +254,10 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 710),
-                  child: const Text(
+                  child: Text(
                     'Creators have a verified YouTube or Twitch account linked to a player profile. The active list excludes only confirmed inactive creators. Languages describe recorded commentary.\n\n'
                     'Audience totals and averages use YouTube subscribers and Twitch followers. People can follow both. A missing count leaves the total and average unavailable. Shared channels count once in the directory total. Classical ratings come from FIDE.',
-                    style: _caption,
+                    style: _caption(context),
                   ),
                 ),
               ),
@@ -304,15 +306,15 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                   child: sitePagePill(
                     label: 'Show more',
                     icon: FIcons.chevronDown,
-                    onPress: () => limit.value += 40,
+                    onPress: () => limit.value += _kRowsPerPage,
                   ),
                 ),
               ),
             const SizedBox(height: PageGrid.space4),
             if (directory.partial)
-              const Text(
+              Text(
                 'Some event coverage could not be loaded. Languages, audience counts and live actions may be unavailable.',
-                style: _caption,
+                style: _caption(context),
               ),
             SiteRichText(
               spans: const [
@@ -326,7 +328,7 @@ class SiteCreatorsDirectory extends HookConsumerWidget {
                 SiteSpan('.'),
               ],
               onLink: onLink,
-              style: _caption,
+              style: _caption(context),
             ),
           ],
         ],
@@ -387,11 +389,11 @@ class _CreatorFilters {
     ),
   );
 
-  List<Widget> get controls => [
+  List<Widget> controls(BuildContext context) => [
     SizedBox(
       width: 190,
       child: FTheme(
-        data: sitePageControlsTheme,
+        data: sitePageControlsTheme(context),
         child: Semantics(
           label: 'Commentary language',
           child: FSelect<String>.search(
@@ -412,7 +414,7 @@ class _CreatorFilters {
     SizedBox(
       width: 150,
       child: FTheme(
-        data: sitePageControlsTheme,
+        data: sitePageControlsTheme(context),
         child: Semantics(
           label: 'Gender',
           child: FSelect<String>(
@@ -458,7 +460,7 @@ class _CreatorFilters {
                       SizedBox(
                         width: 170,
                         child: FTheme(
-                          data: sitePageControlsTheme,
+                          data: sitePageControlsTheme(context),
                           child: Semantics(
                             label: 'Sort by',
                             child: FSelect<CreatorMetric>(
@@ -501,6 +503,57 @@ class _CreatorFilters {
 /// Below this width the table lists cards without a sortable header.
 const double _kCreatorTableMinWidth = 980;
 
+/// The table opens with the rows that fill a window and adds the others over
+/// the next frames. All forty at once made one long frame.
+const int _kRowsPerPage = 40;
+const int _kRowsAtOnce = 12;
+const int _kRowsPerFrame = 7;
+const double _kRowHeight = 70;
+
+/// Keeps [height] free and builds its content [frames] frames after it first
+/// appears. Once built it stays built.
+class _BuiltLater extends StatefulWidget {
+  const _BuiltLater({
+    super.key,
+    required this.frames,
+    required this.height,
+    required this.builder,
+  });
+
+  final int frames;
+  final double height;
+  final WidgetBuilder builder;
+
+  @override
+  State<_BuiltLater> createState() => _BuiltLaterState();
+}
+
+class _BuiltLaterState extends State<_BuiltLater> {
+  late int _left = widget.frames;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_left > 0) _wait();
+  }
+
+  void _wait() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (--_left > 0) {
+        WidgetsBinding.instance.scheduleFrame();
+        _wait();
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _left > 0 ? SizedBox(height: widget.height) : widget.builder(context);
+}
+
 class _CreatorTable extends StatelessWidget {
   const _CreatorTable({
     required this.rows,
@@ -528,19 +581,27 @@ class _CreatorTable extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       final compact = bounds.maxWidth < _kCreatorTableMinWidth;
+      final growth = PageGrid.columnGrowth(
+        bounds.maxWidth,
+        CreatorMetric.values.fold(0, (sum, key) => sum + key.width),
+        // The row's padding, rank, chevron and gaps.
+        fixedWidth: 24 + 32 + 36 + 14.0 * (CreatorMetric.values.length + 2),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!compact)
             DecoratedBox(
-              decoration: const BoxDecoration(
-                color: kBlack2Color,
+              decoration: BoxDecoration(
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
               ),
               child: _line(
+                context,
                 compact: false,
-                rank: const Text('#', style: _label),
-                identity: const Text('Creator', style: _label),
+                growth: growth,
+                rank: Text('#', style: _label(context)),
+                identity: Text('Creator', style: _label(context)),
                 metric:
                     (key) => DesktopKeyboardAction(
                       label: 'Sort by ${key.label}',
@@ -556,19 +617,19 @@ class _CreatorTable extends StatelessWidget {
                                   ? FIcons.arrowUp
                                   : FIcons.arrowDown,
                               size: 13,
-                              color: kPrimaryColor,
+                              color: context.chessColors.accent,
                             ),
                           Flexible(
                             child: Text(
                               key.label,
                               textAlign: TextAlign.end,
-                              style: _label.copyWith(
+                              style: _label(context).copyWith(
                                 fontSize: 12,
                                 letterSpacing: 0,
                                 color:
                                     key == sort.metric
-                                        ? kPrimaryColor
-                                        : kWhiteColor70,
+                                        ? context.chessColors.accent
+                                        : context.chessColors.secondary,
                               ),
                             ),
                           ),
@@ -579,68 +640,44 @@ class _CreatorTable extends StatelessWidget {
                 header: true,
               ),
             ),
-          for (final (index, row) in rows.indexed) ...[
-            // The whole row opens the profile, as a Rankings row does; the
-            // chevron, live and country links inside it keep their own.
-            DesktopRankingsButton(
-              onPress: () => onLink(row.path),
-              borderRadius: BorderRadius.zero,
-              child: _line(
-                compact: compact,
-                rank: Text(
-                  '${index + 1}',
-                  style: _tableNumber.copyWith(
-                    color: kWhiteColor70,
-                    fontSize: 12,
+          for (final (index, row) in rows.take(_kRowsAtOnce).indexed)
+            ..._row(context, index, row, compact: compact, growth: growth),
+          for (
+            var start = _kRowsAtOnce;
+            start < rows.length;
+            start += _kRowsPerFrame
+          )
+            _BuiltLater(
+              key: ValueKey(start),
+              // Counted within each page: the first rows Show more adds are
+              // there in the same frame, where the button was.
+              frames: (start % _kRowsPerPage) ~/ _kRowsPerFrame,
+              height:
+                  _kRowHeight * math.min(_kRowsPerFrame, rows.length - start),
+              builder:
+                  (context) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (
+                        var index = start;
+                        index < math.min(start + _kRowsPerFrame, rows.length);
+                        index++
+                      )
+                        ..._row(
+                          context,
+                          index,
+                          rows[index],
+                          compact: compact,
+                          growth: growth,
+                        ),
+                    ],
                   ),
-                ),
-                identity: _CreatorIdentity(
-                  row: row,
-                  onLink: onLink,
-                  compact: compact,
-                ),
-                metric: (key) {
-                  final cell = row.metrics[key];
-                  final active = key == sort.metric;
-                  final value = Text(
-                    cell?.label ?? '–',
-                    textAlign: TextAlign.end,
-                    style: _tableNumber.copyWith(
-                      color: active ? kPrimaryColor : kWhiteColor70,
-                      fontSize: compact ? 13 : 14,
-                    ),
-                  );
-                  // Align the whole tooltip. Its child can shrink to the text width.
-                  return Align(
-                    alignment: Alignment.centerRight,
-                    child: DesktopTooltip(
-                      message: cell?.description ?? '',
-                      child: value,
-                    ),
-                  );
-                },
-                end: DesktopDialogIconButton(
-                  icon:
-                      expanded.contains(row.path)
-                          ? FIcons.chevronUp
-                          : FIcons.chevronDown,
-                  onPress: () => onExpand(row),
-                  tooltip:
-                      '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
-                ),
-              ),
             ),
-            if (expanded.contains(row.path))
-              _AccountsPanel(
-                row: row,
-                filter: filter,
-                onLink: onLink,
-                compact: compact,
-              ),
-          ],
           for (var index = 0; index < placeholders; index++)
             _line(
+              context,
               compact: compact,
+              growth: growth,
               rank: const _Bar(width: 12, height: 10),
               identity: _IdentityPlaceholder(compact: compact, seed: index),
               metric:
@@ -651,30 +688,102 @@ class _CreatorTable extends StatelessWidget {
               end: const SizedBox.shrink(),
             ),
           if (rows.isEmpty && placeholders == 0)
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(20),
-              child: Text('No creators match these filters.', style: _caption),
+              child: Text(
+                'No creators match these filters.',
+                style: _caption(context),
+              ),
             ),
         ],
       );
     },
   );
 
-  Widget _line({
+  List<Widget> _row(
+    BuildContext context,
+    int index,
+    CreatorRow row, {
+    required bool compact,
+    required double growth,
+  }) => [
+    // The whole row opens the profile, as a Rankings row does; the
+    // chevron, live and country links inside it keep their own.
+    DesktopRankingsButton(
+      onPress: () => onLink(row.path),
+      borderRadius: BorderRadius.zero,
+      child: _line(
+        context,
+        compact: compact,
+        growth: growth,
+        rank: Text(
+          '${index + 1}',
+          style: _tableNumber.copyWith(
+            color: context.chessColors.secondary,
+            fontSize: 12,
+          ),
+        ),
+        identity: _CreatorIdentity(row: row, onLink: onLink, compact: compact),
+        metric: (key) {
+          final cell = row.metrics[key];
+          final active = key == sort.metric;
+          final value = Text(
+            cell?.label ?? '–',
+            textAlign: TextAlign.end,
+            style: _tableNumber.copyWith(
+              color:
+                  active
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
+              fontSize: compact ? 13 : 14,
+            ),
+          );
+          // Align the whole tooltip. Its child can shrink to the text width.
+          return Align(
+            alignment: Alignment.centerRight,
+            child: DesktopTooltip(
+              message: cell?.description ?? '',
+              child: value,
+            ),
+          );
+        },
+        end: DesktopDialogIconButton(
+          icon:
+              expanded.contains(row.path)
+                  ? FIcons.chevronUp
+                  : FIcons.chevronDown,
+          onPress: () => onExpand(row),
+          tooltip:
+              '${expanded.contains(row.path) ? 'Collapse' : 'Expand'} accounts for ${row.name}',
+        ),
+      ),
+    ),
+    if (expanded.contains(row.path))
+      _AccountsPanel(
+        row: row,
+        filter: filter,
+        onLink: onLink,
+        compact: compact,
+      ),
+  ];
+
+  Widget _line(
+    BuildContext context, {
     required bool compact,
     required Widget rank,
     required Widget identity,
     required Widget Function(CreatorMetric) metric,
     required Widget end,
     bool header = false,
+    required double growth,
   }) => Container(
     constraints: BoxConstraints(minHeight: header ? 44 : 70),
     padding: EdgeInsets.symmetric(
       horizontal: compact ? 0 : 12,
       vertical: header ? 0 : 10,
     ),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: kDividerColor)),
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: context.chessColors.divider)),
     ),
     child: Row(
       spacing: compact ? 5 : 14,
@@ -685,7 +794,7 @@ class _CreatorTable extends StatelessWidget {
           SizedBox(width: 70, child: metric(sort.metric))
         else
           for (final key in CreatorMetric.values)
-            SizedBox(width: key.width, child: metric(key)),
+            SizedBox(width: key.width * growth, child: metric(key)),
         SizedBox(width: 36, child: end),
       ],
     ),
@@ -702,9 +811,9 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: height,
-    child: const DecoratedBox(
+    child: DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.all(Radius.circular(3)),
       ),
     ),
@@ -731,9 +840,9 @@ class _IdentityPlaceholder extends StatelessWidget {
             if (bounds.maxWidth >= (compact ? 140 : 175))
               SizedBox.square(
                 dimension: size,
-                child: const DecoratedBox(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: kBlack3Color,
+                    color: context.chessColors.hover,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -831,8 +940,8 @@ class _CreatorIdentity extends StatelessWidget {
                           maxWidth: 320,
                           child: Semantics(
                             label: note,
-                            child: const ExcludeSemantics(
-                              child: Text('*', style: _caption),
+                            child: ExcludeSemantics(
+                              child: Text('*', style: _caption(context)),
                             ),
                           ),
                         ),
@@ -861,13 +970,13 @@ class _CreatorIdentity extends StatelessWidget {
                                 ),
                               ),
                           if (row.title.isNotEmpty)
-                            Text(row.title, style: _label),
+                            Text(row.title, style: _label(context)),
                           if (!narrow && ranking != null)
                             Text(
                               ranking.label
                                   .replaceFirst('Browse ', '')
                                   .replaceFirst(RegExp(r' players$'), ''),
-                              style: _caption,
+                              style: _caption(context),
                             ),
                           for (final link in row.live.take(2))
                             DesktopTooltip(
@@ -879,10 +988,10 @@ class _CreatorIdentity extends StatelessWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   spacing: 4,
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       FIcons.tvMinimalPlay,
                                       size: 14,
-                                      color: kPrimaryColor,
+                                      color: context.chessColors.accent,
                                     ),
                                     Flexible(
                                       child: Text(
@@ -891,8 +1000,8 @@ class _CreatorIdentity extends StatelessWidget {
                                             ).host.contains('twitch')
                                             ? 'Live on Twitch'
                                             : 'Live on YouTube',
-                                        style: _caption.copyWith(
-                                          color: kPrimaryColor,
+                                        style: _caption(context).copyWith(
+                                          color: context.chessColors.accent,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
@@ -930,7 +1039,9 @@ class _Portrait extends StatelessWidget {
     final id = row.path.split('/').last;
     final base = DesktopEnv.maybeGet('SUPABASE_URL') ?? '';
     final initials = ExcludeSemantics(
-      child: Center(child: Text(getPlayerInitials(row.name), style: _label)),
+      child: Center(
+        child: Text(getPlayerInitials(row.name), style: _label(context)),
+      ),
     );
 
     final url =
@@ -947,8 +1058,8 @@ class _Portrait extends StatelessWidget {
         radius: size / 2,
         storageUrl: url,
         placeholder: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: kBlack3Color,
+          decoration: BoxDecoration(
+            color: context.chessColors.hover,
             shape: BoxShape.circle,
           ),
           child: initials,
@@ -959,8 +1070,8 @@ class _Portrait extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: const BoxDecoration(
-        color: kBlack3Color,
+      decoration: BoxDecoration(
+        color: context.chessColors.hover,
         shape: BoxShape.circle,
       ),
       child:
@@ -1018,8 +1129,8 @@ class _AccountsPanel extends ConsumerWidget {
               ? const EdgeInsets.fromLTRB(12, 12, 12, 16)
               : const EdgeInsets.fromLTRB(58, 8, 24, 16),
       decoration: BoxDecoration(
-        color: kBlack2Color.withValues(alpha: .55),
-        border: const Border(bottom: BorderSide(color: kDividerColor)),
+        color: context.chessColors.panel.withValues(alpha: .55),
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1034,15 +1145,16 @@ class _AccountsPanel extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(key.label, style: _caption),
+                      Text(key.label, style: _caption(context)),
                       Text(row.metrics[key]?.label ?? '–', style: _tableNumber),
                     ],
                   ),
               ],
             ),
-          if (row.sharedNote case final note?) Text(note, style: _caption),
+          if (row.sharedNote case final note?)
+            Text(note, style: _caption(context)),
           if (result?.isLoading == true)
-            const Text('Loading accounts…', style: _caption)
+            Text('Loading accounts…', style: _caption(context))
           else if (result?.hasError == true)
             DesktopDialogButton(
               label: 'Retry accounts',
@@ -1060,7 +1172,7 @@ class _AccountsPanel extends ConsumerWidget {
               onPress: () => onLink(row.path),
             ),
           if (accounts?.languages case final languages?)
-            Text('Commentary languages · $languages', style: _caption),
+            Text('Commentary languages · $languages', style: _caption(context)),
           if (accounts?.watch case final link?)
             DesktopDialogButton(
               label: link.label,
@@ -1088,11 +1200,11 @@ class _AccountLinks extends HookWidget {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Linked accounts',
                 style: TextStyle(
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1109,7 +1221,9 @@ class _AccountLinks extends HookWidget {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text(
                     showDates.value ? 'Hide dates' : 'Show dates',
-                    style: _caption.copyWith(color: kPrimaryColor),
+                    style: _caption(
+                      context,
+                    ).copyWith(color: context.chessColors.accent),
                   ),
                 ),
               ),
@@ -1230,17 +1344,17 @@ class _CreatorAccountLink extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const Icon(
+                            Icon(
                               FIcons.arrowUpRight,
                               size: 13,
-                              color: kWhiteColor70,
+                              color: context.chessColors.secondary,
                             ),
                           ],
                         ),
                         if (handle.isNotEmpty)
                           Text(
                             handle,
-                            style: _caption,
+                            style: _caption(context),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1255,9 +1369,10 @@ class _CreatorAccountLink extends StatelessWidget {
         if (showDate && account.observed != null)
           Padding(
             padding: const EdgeInsets.only(left: 27),
-            child: Text(account.observed!, style: _caption),
+            child: Text(account.observed!, style: _caption(context)),
           ),
-        if (account.shared case final shared?) Text(shared, style: _caption),
+        if (account.shared case final shared?)
+          Text(shared, style: _caption(context)),
       ],
     );
   }

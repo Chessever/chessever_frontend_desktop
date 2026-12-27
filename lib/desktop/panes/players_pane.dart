@@ -7,6 +7,10 @@ import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/panes/countrymen_pane.dart';
+import 'package:chessever/desktop/share/share_poster.dart' show sharePosterName;
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
@@ -20,13 +24,16 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
+import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/desktop/widgets/new_tab_modifier.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/tempo_icon.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:forui/forui.dart';
@@ -35,12 +42,15 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/rankings/rankings_frame_native.dart'
+    if (dart.library.js_interop) 'package:chessever/desktop/rankings/rankings_frame_web.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 
 part '../rankings/rankings_country_details.dart';
 part '../rankings/rankings_country_news.dart';
 part '../rankings/rankings_layout.dart';
 part '../rankings/rankings_memorial.dart';
+part '../rankings/rankings_prize_money.dart';
 
 typedef _Navigate = void Function(RankingsLocation);
 
@@ -58,10 +68,15 @@ class RankingsPane extends ConsumerWidget {
         rankingsHome;
     final container = ProviderScope.containerOf(context, listen: false);
     void navigate(RankingsLocation next) {
-      if (next != location) WebEvent.rankingFilter.track(WebPlacement.player);
+      if (next != location && next.page != RankingsPage.countryGames) {
+        WebEvent.rankingFilter.track(WebPlacement.player);
+      }
       setRankingsLocation(container, tabId, next);
     }
 
+    final phone = isCompactWebLayout(context);
+    final focus = rankingsFocusProvider((tabId, location.page));
+    final focused = phone && location.page.isHistory && ref.watch(focus);
     final content = switch (location.page) {
       RankingsPage.hub => _RankingsHub(
         anchor: location.anchor,
@@ -73,23 +88,42 @@ class RankingsPane extends ConsumerWidget {
         navigate: navigate,
       ),
       RankingsPage.federations => _FederationDirectory(navigate: navigate),
-      RankingsPage.memorial => _MemorialPage(navigate: navigate),
-      RankingsPage.country || RankingsPage.countryNews => _CountryPage(
+      RankingsPage.timeMachine || RankingsPage.game => RankingsFrame(
         location: location,
+        light: context.chessColors.isLight,
         navigate: navigate,
+        onFocus: (on) {
+          if (phone) ref.read(focus.notifier).state = on;
+        },
       ),
+      RankingsPage.memorial => _MemorialPage(navigate: navigate),
+      RankingsPage.country ||
+      RankingsPage.countryNews ||
+      RankingsPage
+          .countryGames => _CountryPage(location: location, navigate: navigate),
     };
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         children: [
-          if (isCompactWebLayout(context))
+          if (phone && !focused)
             _PhoneRankingBar(
               page: location.page,
               navigate: navigate,
               onBack:
                   PhoneWebActions.maybeOf(context)?.onBack ??
                   () => ref.read(desktopTabsProvider.notifier).showHome(),
+            )
+          else if (!phone && location.page.isHistory)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _HistoryBreadcrumbs(
+                  page: location.page,
+                  navigate: navigate,
+                ),
+              ),
             ),
           // Keep the loaded rows and search when the phone bar comes and goes.
           Expanded(key: const ValueKey('rankings-content'), child: content),
@@ -141,6 +175,10 @@ class _RankingsHub extends HookWidget {
         showFederations();
         return;
       }
+      if (next == 'time-machine') {
+        navigate(rankingsLocation(RankingsPage.timeMachine));
+        return;
+      }
       if (next == 'memorial') {
         navigate(rankingsLocation(RankingsPage.memorial));
         return;
@@ -155,7 +193,6 @@ class _RankingsHub extends HookWidget {
         subtitle: null,
         leading: null,
         trail: const [],
-        // The hub's sections and the Memorial, as the app's tabs.
         tabs:
             (_) => DesktopSegmentedTabs<String>(
               tabs: const [
@@ -163,6 +200,10 @@ class _RankingsHub extends HookWidget {
                 DesktopSegmentedTab(
                   value: 'federations',
                   label: 'Federation rankings',
+                ),
+                DesktopSegmentedTab(
+                  value: 'time-machine',
+                  label: 'Time Machine',
                 ),
                 DesktopSegmentedTab(value: 'memorial', label: 'Memorial'),
               ],
@@ -188,29 +229,37 @@ class _RankingsHub extends HookWidget {
                     if (phone) ...[
                       _RankingsSearch(navigate: navigate),
                       const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                      Row(
+                        spacing: 4,
                         children: [
-                          for (final (next, label) in const [
-                            ('players', 'Players'),
-                            ('federations', 'Countries'),
+                          for (final (next, label, flex) in const [
+                            ('players', 'Players', 7),
+                            ('federations', 'Countries', 9),
+                            ('time-machine', 'Time Machine', 12),
+                            ('memorial', 'Memorial', 9),
                           ])
-                            _Action(label, () {
-                              navigate(
-                                rankingsLocation(
-                                  RankingsPage.hub,
-                                  anchor: next,
-                                ),
-                              );
-                              goTo(next);
-                            }, selected: next == section),
-                          _Action(
-                            'Memorial',
-                            () => navigate(
-                              rankingsLocation(RankingsPage.memorial),
+                            Expanded(
+                              flex: flex,
+                              child: _Action(
+                                label,
+                                () {
+                                  if (next == 'federations') {
+                                    navigate(
+                                      rankingsLocation(
+                                        RankingsPage.hub,
+                                        anchor: next,
+                                      ),
+                                    );
+                                    goTo(next);
+                                  } else {
+                                    choose(next);
+                                  }
+                                },
+                                selected: next == section,
+                                compact: true,
+                                segment: true,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 26),
@@ -771,12 +820,12 @@ class _CategoryPage extends StatelessWidget {
         tabs: null,
       ),
       heading:
-          (players, search) => [
+          (rows, search) => [
             _RankingHero(
               title: category.label,
               eyebrow: _ratingLabel(category.list, location.all),
               description: category.description,
-              players: players,
+              players: rows.players,
               list: category.list,
             ),
             SizedBox(height: phone ? 8 : PageGrid.space5),
@@ -843,7 +892,12 @@ class _FederationDirectory extends HookConsumerWidget {
               builder: (context, constraints) {
                 const gap = 8.0;
                 final columns =
-                    _contentWidth(context, constraints.maxWidth) >= 900 ? 2 : 1;
+                    _contentWidth(context, constraints.maxWidth) >= 900
+                        ? PageGrid.columnsFor(
+                          _contentWidth(context, constraints.maxWidth),
+                          2,
+                        )
+                        : 1;
                 return CustomScrollView(
                   slivers: [
                     SliverPadding(
@@ -967,22 +1021,27 @@ class _FederationPreview extends ConsumerWidget {
           return const _Message('No federation rankings available.');
         }
         return _Panel(
-          child: Column(
-            children: [
-              const _Row(
-                rank: 'Rank',
-                label: 'Federation',
-                value: 'Top 10 avg.',
-                header: true,
-              ),
-              _RankingGrid(
-                columns: 2,
-                breakpoint: 690,
-                children: [
-                  for (final entry in rows) _FederationRow(entry, navigate),
-                ],
-              ),
-            ],
+          child: LayoutBuilder(
+            builder:
+                (context, bounds) => Column(
+                  children: [
+                    const _Row(
+                      rank: 'Rank',
+                      label: 'Federation',
+                      value: 'Top 10 avg.',
+                      header: true,
+                    ),
+                    _RankingGrid(
+                      // The ten fill whole rows at either count.
+                      columns: bounds.maxWidth >= 1900 ? 5 : 2,
+                      breakpoint: 690,
+                      children: [
+                        for (final entry in rows)
+                          _FederationRow(entry, navigate),
+                      ],
+                    ),
+                  ],
+                ),
           ),
         );
       },
@@ -1039,6 +1098,14 @@ class _CountryPage extends ConsumerWidget {
           final overview = ref.watch(federationOverviewProvider(query));
           final details = overview.valueOrNull;
           final showingNews = location.page == RankingsPage.countryNews;
+          final useSummary = location.page == RankingsPage.country;
+          final description =
+              useSummary
+                  ? 'Explore FIDE ${location.list.name} ratings for '
+                      '${location.all ? '' : 'active '}chess players representing '
+                      '${rankingPlace(country.code, country.name)}.'
+                  : 'Compare the highest-rated players representing ${country.name} '
+                      'on FIDE’s ${location.list.name} rating list.';
           final newsQuery = (country: country.code, page: location.newsPage);
           final news =
               showingNews ? ref.watch(federationNewsProvider(newsQuery)) : null;
@@ -1064,12 +1131,37 @@ class _CountryPage extends ConsumerWidget {
             'News',
             news?.valueOrNull?.totalCount ?? details?.newsCount,
           );
-          void showPlayers() {
-            if (showingNews) select(location.list, location.all);
-          }
+          final tabs = [
+            DesktopSegmentedTab(
+              value: RankingsPage.country,
+              label: playersLabel,
+            ),
+            DesktopSegmentedTab(
+              value: RankingsPage.countryNews,
+              label: newsLabel,
+            ),
+            const DesktopSegmentedTab(
+              value: RankingsPage.countryGames,
+              label: 'Games',
+            ),
+          ];
 
-          void showNews() {
-            if (!showingNews) selectNews(1);
+          void showTab(RankingsPage page) {
+            if (page == location.page) return;
+            if (page == RankingsPage.countryGames) {
+              WebEvent.tabSelect.track(
+                WebPlacement.countryRankings,
+                federation: country.code,
+              );
+            }
+            navigate(
+              rankingsLocation(
+                page,
+                slug: country.slug,
+                list: location.list,
+                all: location.all,
+              ),
+            );
           }
 
           final _RankingHeader header = (
@@ -1084,59 +1176,88 @@ class _CountryPage extends ConsumerWidget {
               'Federation rankings',
               RankingsPage.federations,
             )),
-            // The country's players and its news, as the app's tabs.
             tabs:
-                (_) => DesktopSegmentedTabs<String>(
-                  tabs: [
-                    DesktopSegmentedTab(value: 'players', label: playersLabel),
-                    DesktopSegmentedTab(value: 'news', label: newsLabel),
-                  ],
-                  selected: showingNews ? 'news' : 'players',
-                  onChanged:
-                      (value) => value == 'news' ? showNews() : showPlayers(),
+                (_) => DesktopSegmentedTabs<RankingsPage>(
+                  tabs: tabs,
+                  selected: location.page,
+                  onChanged: showTab,
                 ),
           );
-          List<Widget> heading(List<RankedPlayer> players) => [
+          List<Widget> heading([_RankingRows? rows]) => [
             _RankingHero(
               title: title,
               eyebrow: _ratingLabel(location.list, location.all),
-              description:
-                  'Compare the highest-rated players representing ${country.name} '
-                  'on FIDE’s ${location.list.name} rating list.',
+              description: rows?.summary ?? description,
               note: [
-                if (details?.dataMonth case final month?)
+                if (details?.dataMonth case final month? when !useSummary)
                   'FIDE rating-list snapshot: $month.',
                 if (country.rank case final rank?)
                   'Classical federation rank: $rank.',
                 'Federation does not necessarily indicate citizenship.',
               ].join(' '),
-              players: players,
+              players: rows?.players ?? const [],
               list: location.list,
               federation: country,
               federationOverview: details,
               showCountryFacts: true,
+              useCountrySummary: useSummary,
               allCountryPlayers: location.all,
               officialAverage:
                   location.list == RankingList.classical && !location.all,
             ),
             if (phone) ...[
               _FederationTabs(
-                showingNews: showingNews,
-                playersLabel: playersLabel,
-                newsLabel: newsLabel,
-                onPlayers: showPlayers,
-                onNews: showNews,
+                tabs: tabs,
+                selected: location.page,
+                onChanged: showTab,
               ),
               const SizedBox(height: 8),
             ] else
               const SizedBox(height: PageGrid.space5),
           ];
 
+          if (location.page == RankingsPage.countryGames) {
+            final games = RankingCountryGames(
+              key: ValueKey(country.code),
+              federation: country.code,
+              countryName: country.name,
+            );
+            return _RankingPageFrame(
+              header: header,
+              child:
+                  !phone
+                      ? games
+                      : LayoutBuilder(
+                        builder:
+                            (context, constraints) => Column(
+                              children: [
+                                // The phone's expandable facts can be taller than the
+                                // viewport. Keep the game list usable while they are open.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: constraints.maxHeight * .45,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    padding: _pageInsets(context),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: heading(),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(child: games),
+                              ],
+                            ),
+                      ),
+            );
+          }
+
           if (news != null) {
             return _FederationNewsPage(
               key: ValueKey(location),
               header: header,
-              heading: heading(const []),
+              heading: heading(),
               countryName: country.name,
               news: news,
               page: location.newsPage,
@@ -1151,8 +1272,8 @@ class _CountryPage extends ConsumerWidget {
             countryName: country.name,
             header: header,
             heading:
-                (players, search) => [
-                  ...heading(players),
+                (rows, search) => [
+                  ...heading(rows),
                   if (overview.hasError)
                     _Message(
                       'Could not load federation statistics.',
@@ -1178,6 +1299,7 @@ class _CountryPage extends ConsumerWidget {
                   list: location.list,
                   all: location.all,
                   overview: details,
+                  useSummary: useSummary,
                   leader: players.firstOrNull,
                 ),
             footer:
@@ -1206,7 +1328,7 @@ class _RankingTable extends ConsumerStatefulWidget {
   final RankingQuery query;
   final _RankingHeader header;
   final String? countryName;
-  final List<Widget> Function(List<RankedPlayer>, Widget) heading;
+  final List<Widget> Function(_RankingRows, Widget) heading;
   final Widget Function(List<RankedPlayer>) about;
   final Widget? footer;
 
@@ -1223,6 +1345,7 @@ class _RankingRows {
   final seenPlayers = <int>{};
   final usedCursors = <String>{};
   String? nextCursor;
+  String? summary;
   bool loading = false;
   String? error;
 }
@@ -1245,8 +1368,48 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
   // its cursor for a different publication or combine two sets of ranks.
   void _openList() {
     final saved = ref.read(rankingsReaderProvider).previews.page(widget.query);
-    if (saved != null) _all.players.addAll(saved.players);
+    if (saved != null) {
+      _all.players.addAll(saved.players);
+      _all.summary = saved.summary;
+    }
     unawaited(_load(_all));
+    if (saved != null) _warmCountryLists(_all);
+  }
+
+  // Wait for the visible rows to paint. The regular reader shares pending
+  // requests with taps and checks saved pages against the FIDE publication.
+  void _warmCountryLists(_RankingRows rows) {
+    final query = widget.query;
+    if (query.country == null) return;
+    bool active() =>
+        mounted &&
+        rows == _all &&
+        _matches == null &&
+        TickerMode.getValuesNotifier(context).value.enabled;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!active()) return;
+      final reader = ref.read(rankingsReaderProvider);
+      Future<void> warm(RankingList list) async {
+        final other = (
+          category: null,
+          country: query.country,
+          list: list,
+          all: query.all,
+        );
+        try {
+          await reader.players(other);
+          if (active()) await reader.federationOverview(other);
+        } catch (_) {
+          // A background failure must leave the selected list usable.
+          // The reader drops failed requests so the next tap can retry.
+        }
+      }
+
+      for (final list in RankingList.values) {
+        if (list != query.list) unawaited(warm(list));
+      }
+    });
   }
 
   @override
@@ -1309,8 +1472,10 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
           .read(rankingsReaderProvider)
           .players(widget.query, cursor: cursor, search: rows.term);
       if (!mounted || (rows != _all && rows != _matches)) return;
+      final firstPage = rows == _all && cursor == null && rows.players.isEmpty;
       setState(() {
         if (cursor == null) {
+          rows.summary = result.summary;
           rows.players.clear();
           rows.seenPlayers.clear();
           rows.usedCursors.clear();
@@ -1323,6 +1488,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
         rows.nextCursor = rows.usedCursors.contains(next) ? null : next;
         rows.loading = false;
       });
+      if (firstPage) _warmCountryLists(rows);
     } catch (error) {
       if (!mounted || (rows != _all && rows != _matches)) return;
       setState(() {
@@ -1394,7 +1560,10 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
               icon: Icon(
                 _expanded ? FIcons.x : FIcons.search,
                 size: 19,
-                color: _expanded ? kPrimaryColor : kWhiteColor,
+                color:
+                    _expanded
+                        ? context.chessColors.accent
+                        : context.chessColors.foreground,
               ),
               onPress: _toggleSearch,
             )
@@ -1407,8 +1576,8 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                     widget.countryName == null
                         ? 'Search this list'
                         : 'Search in ${widget.countryName}',
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1441,7 +1610,7 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  ...widget.heading(_all.players, search),
+                                  ...widget.heading(_all, search),
                                   if (phone && _expanded)
                                     Padding(
                                       padding: const EdgeInsets.only(
@@ -1455,9 +1624,11 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                           ),
                           DecoratedSliver(
                             decoration: BoxDecoration(
-                              color: kBlack2Color,
+                              color: context.chessColors.panel,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: kDividerColor),
+                              border: Border.all(
+                                color: context.chessColors.divider,
+                              ),
                             ),
                             sliver: SliverMainAxisGroup(
                               slivers: [
@@ -1483,6 +1654,8 @@ class _RankingTableState extends ConsumerState<_RankingTable> {
                                       (_, index) => _PlayerRow(
                                         rows.players[index],
                                         widget.query.list,
+                                        countryRanking:
+                                            widget.query.country != null,
                                         rank:
                                             rows.term.isEmpty
                                                 ? index + 1
@@ -1538,14 +1711,19 @@ class _PlayerRow extends ConsumerWidget {
     this.player,
     this.list, {
     this.rank,
+    this.countryRanking = false,
     this.compact = false,
     this.showDetails = false,
     this.wide = false,
+    this.row,
   });
 
+  /// Shown instead of the player's rating row, for another kind of ranking.
+  final Widget? row;
   final RankedPlayer player;
   final RankingList list;
   final int? rank;
+  final bool countryRanking;
   final bool compact;
   final bool showDetails;
   final bool wide;
@@ -1553,10 +1731,11 @@ class _PlayerRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = stripDesktopPlayerTitlePrefix(player.name, player.title);
+    final countryPath = countryRanking ? player.countryProfilePath : null;
     void open() {
       WebEvent.playerSelect.track(WebPlacement.player);
       final path = player.profilePath;
-      if (path != null) {
+      if (!countryRanking && path != null) {
         final uri = Uri.tryParse(path);
         if (uri != null &&
             !uri.hasScheme &&
@@ -1576,6 +1755,7 @@ class _PlayerRow extends ConsumerWidget {
         PlayerProfileArgs(
           playerName: name,
           fideId: player.id,
+          canonicalPath: countryPath,
           title: player.title,
           federation: player.federation,
           rating: player.classical,
@@ -1584,7 +1764,7 @@ class _PlayerRow extends ConsumerWidget {
       );
     }
 
-    final displayName = _presentPlayerName(name);
+    final displayName = _presentPlayerName(name, player.federation);
     final peak = player.peak(list);
     late final born = player.birthYear?.toString() ?? '–';
     late final peakRating = peak.rating?.toString() ?? '–';
@@ -1597,25 +1777,25 @@ class _PlayerRow extends ConsumerWidget {
       if (peak.rating != null) 'Peak $peakRating',
       if (peak.period != null) peakPeriod,
     ].join(' · ');
-    final row = DesktopRankingsButton(
-      onPress: open,
-      child: _Row(
-        rank: rank == null ? null : desktopPlayerRankLabel(rank!),
-        label: displayName,
-        title: player.title,
-        flag: player.federation,
-        value: player.rating(list)?.toString() ?? '–',
-        inactive: showDetails && player.inactive,
-        subtitle:
-            !showDetails || wide
-                ? null
-                : isCompactWebLayout(context)
-                ? (phoneDetails.isEmpty ? null : phoneDetails)
-                : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
-        extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
-        compact: compact,
-      ),
-    );
+    final row =
+        this.row ??
+        _Row(
+          rank: rank == null ? null : desktopPlayerRankLabel(rank!),
+          label: displayName,
+          title: player.title,
+          flag: player.federation,
+          value: player.rating(list)?.toString() ?? '–',
+          inactive: showDetails && player.inactive,
+          subtitle:
+              !showDetails || wide
+                  ? null
+                  : isCompactWebLayout(context)
+                  ? (phoneDetails.isEmpty ? null : phoneDetails)
+                  : 'Born $born  ·  Peak $peakRating  ·  $peakPeriod',
+          extra: showDetails && wide ? [born, peakRating, peakPeriod] : null,
+          compact: compact,
+        );
+    if (countryRanking && countryPath == null) return row;
     return GestureDetector(
       onSecondaryTapUp: (event) async {
         final favorites = ref.read(favoritePlayersProviderNew).valueOrNull;
@@ -1640,7 +1820,7 @@ class _PlayerRow extends ConsumerWidget {
             DesktopContextMenuItem(
               value: 'favorite',
               label: favorite ? 'Remove from favorites' : 'Add to favorites',
-              icon: favorite ? FIcons.starOff : FIcons.star,
+              icon: favorite ? FIcons.heartOff : FIcons.heart,
             ),
           ],
         );
@@ -1659,7 +1839,7 @@ class _PlayerRow extends ConsumerWidget {
           );
         }
       },
-      child: row,
+      child: DesktopRankingsButton(onPress: open, child: row),
     );
   }
 }
@@ -1695,8 +1875,8 @@ class _FederationRow extends StatelessWidget {
 
 const _wideRankingTable = 850.0;
 const _tableWidths = [76.0, 112.0, 102.0];
-const _ratingText = TextStyle(
-  color: kPrimaryColor,
+TextStyle _ratingText(BuildContext context) => TextStyle(
+  color: context.chessColors.accent,
   fontWeight: FontWeight.w700,
   fontFeatures: [FontFeature.tabularFigures()],
 );
@@ -1714,8 +1894,19 @@ class _Row extends StatelessWidget {
     this.compact = false,
     this.inactive = false,
     this.directory = false,
+    this.leading,
+    this.valueWidth = 72,
+    this.dense = false,
   });
 
+  /// One line per name on a phone too, in a list with photos.
+  final bool dense;
+
+  /// A photo before the flag.
+  final Widget? leading;
+
+  /// The value column's width beside [extra] columns.
+  final double valueWidth;
   final String? rank;
   final String label;
   final String? flag;
@@ -1729,12 +1920,32 @@ class _Row extends StatelessWidget {
   final bool directory;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) =>
+      extra == null
+          ? _line(context, 1)
+          : LayoutBuilder(
+            builder:
+                (context, bounds) => _line(
+                  context,
+                  PageGrid.columnGrowth(
+                    bounds.maxWidth,
+                    valueWidth +
+                        _tableWidths
+                            .take(extra!.length)
+                            .fold(0, (sum, width) => sum + width),
+                    // The row's padding, its rank and the gap before the
+                    // numbers.
+                    fixedWidth: 32 + 48 + 8,
+                  ),
+                ),
+          );
+
+  Widget _line(BuildContext context, double growth) => DecoratedBox(
     decoration: BoxDecoration(
       border:
           directory
               ? null
-              : const Border(bottom: BorderSide(color: kDividerColor)),
+              : Border(bottom: BorderSide(color: context.chessColors.divider)),
     ),
     child: Padding(
       padding: EdgeInsets.symmetric(
@@ -1761,18 +1972,26 @@ class _Row extends StatelessWidget {
                     compact
                         ? 26
                         : isCompactWebLayout(context)
-                        ? (rank!.length > 4 ? 54 : 32)
+                        ? (rank!.length > 4
+                            ? 54
+                            : dense
+                            ? 26
+                            : 32)
                         : (rank!.length > 5 ? 66 : 48),
                 child: Text(
                   rank!,
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: header ? 11 : 13,
                     fontWeight: FontWeight.w700,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
+            if (leading != null) ...[
+              leading!,
+              SizedBox(width: isCompactWebLayout(context) ? 8 : 10),
+            ],
             if (flag != null) ...[
               FederationFlag(
                 federation: flag,
@@ -1792,7 +2011,10 @@ class _Row extends StatelessWidget {
                         child: Text.rich(
                           TextSpan(
                             style: TextStyle(
-                              color: header ? kWhiteColor70 : kWhiteColor,
+                              color:
+                                  header
+                                      ? context.chessColors.secondary
+                                      : context.chessColors.foreground,
                               fontSize: header ? 11 : 14,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1800,7 +2022,9 @@ class _Row extends StatelessWidget {
                               if (title case final title? when title.isNotEmpty)
                                 TextSpan(
                                   text: '$title ',
-                                  style: const TextStyle(color: kPrimaryColor),
+                                  style: TextStyle(
+                                    color: context.chessColors.accent,
+                                  ),
                                 ),
                               TextSpan(
                                 text: header ? label.toUpperCase() : label,
@@ -1810,6 +2034,7 @@ class _Row extends StatelessWidget {
                           maxLines:
                               isCompactWebLayout(context) &&
                                       !compact &&
+                                      !dense &&
                                       !directory
                                   ? 2
                                   : 1,
@@ -1831,8 +2056,8 @@ class _Row extends StatelessWidget {
                               ? 2
                               : 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 11,
                       ),
                     ),
@@ -1843,7 +2068,7 @@ class _Row extends StatelessWidget {
             if (value != null) ...[
               const SizedBox(width: 8),
               SizedBox(
-                width: extra != null ? 72 : null,
+                width: extra != null ? valueWidth * growth : null,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -1853,14 +2078,14 @@ class _Row extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style:
                           header
-                              ? const TextStyle(
-                                color: kWhiteColor70,
+                              ? TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                               )
-                              : _ratingText.copyWith(
-                                fontSize: compact ? 14 : 16,
-                              ),
+                              : _ratingText(
+                                context,
+                              ).copyWith(fontSize: compact ? 14 : 16),
                     ),
                     if (inactive && isCompactWebLayout(context))
                       const _Eyebrow('Inactive', muted: true),
@@ -1872,12 +2097,12 @@ class _Row extends StatelessWidget {
             if (extra case final values?)
               for (final (index, text) in values.indexed)
                 SizedBox(
-                  width: _tableWidths[index],
+                  width: _tableWidths[index] * growth,
                   child: Text(
                     header ? text.toUpperCase() : text,
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: header ? 11 : 13,
                       fontWeight: header ? FontWeight.w700 : FontWeight.w500,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1891,12 +2116,8 @@ class _Row extends StatelessWidget {
   );
 }
 
-String _presentPlayerName(String name) {
-  final comma = name.indexOf(',');
-  if (comma < 0) return name;
-  return '${name.substring(comma + 1).trim()} ${name.substring(0, comma).trim()}'
-      .trim();
-}
+String _presentPlayerName(String name, [String? federation]) =>
+    sharePosterName(name, federation: federation ?? '');
 
 class _Message extends StatelessWidget {
   const _Message(this.label, {this.action});
@@ -1910,7 +2131,7 @@ class _Message extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (label != null)
-          Text(label!, style: const TextStyle(color: kWhiteColor70)),
+          Text(label!, style: TextStyle(color: context.chessColors.secondary)),
         if (action != null) action!,
       ],
     ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:chessever/desktop/widgets/desktop_player_card.dart'
+    show DesktopPlayerPhoto;
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
@@ -30,7 +32,6 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
-import 'package:chessever/desktop/widgets/desktop_like_count_heart.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/library/library_table_row_style.dart';
 import 'package:chessever/desktop/widgets/library/my_likes/my_likes_view.dart'
@@ -392,8 +393,8 @@ class _PeriodSteps extends StatelessWidget {
       maxLines: compact ? 2 : 1,
       overflow: TextOverflow.ellipsis,
       semanticsLabel: 'Most liked, ${query.label(now)}',
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w600,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -463,7 +464,7 @@ class _StepButton extends StatelessWidget {
     final button = DesktopTooltip(
       message: tooltip,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: FButton.icon(
           style: FButtonStyle.ghost(),
           onPress: onPress,
@@ -559,9 +560,8 @@ String _emptyTitle(CommunityLikesQuery query, DateTime now) {
 }
 
 /// The ranked games, in rank order and in the viewer's own games view (the
-/// Card / List / Grid toggle every games list shares). Boards carry their
-/// like count on the corner; a scorecard has no board, so its count and
-/// event ride on a line above it, as on the phone.
+/// Card / List / Grid toggle every games list shares). A line above each game
+/// carries its rank, its event and its likes, so nothing covers the board.
 class _RankedGamesView extends ConsumerStatefulWidget {
   const _RankedGamesView({
     required this.tabId,
@@ -585,8 +585,8 @@ class _RankedGamesView extends ConsumerStatefulWidget {
 
 class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
     with LiveCardsScrollPause<_RankedGamesView> {
-  /// The compact scorecard's likes line, and the gap under it.
-  static const double _metaHeight = 22;
+  /// The line above each game, and the gap under it.
+  static const double _metaHeight = 32;
 
   final ScrollController _scroll = DesktopScrollController();
   int _columns = 1;
@@ -695,33 +695,23 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
                           itemKey: keyFor(game.gameId),
                           gameId: game.gameId,
                           onSelect: select,
-                          child:
-                              compact
-                                  ? Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _LikesMeta(entry: entry),
-                                      Expanded(
-                                        child:
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _LikesMeta(entry: entry),
+                              Expanded(
+                                child:
+                                    compact &&
                                             phone &&
-                                                    _LikesFooter.hasDetails(
-                                                      game,
-                                                    )
-                                                ? PhonePairingFooter(
-                                                  footer: _LikesFooter(
-                                                    game: game,
-                                                  ),
-                                                  child: card,
-                                                )
-                                                : card,
-                                      ),
-                                    ],
-                                  )
-                                  : DesktopBoardLikeBadge(
-                                    likes: entry.likes,
-                                    child: card,
-                                  ),
+                                            _LikesFooter.hasDetails(game)
+                                        ? PhonePairingFooter(
+                                          footer: _LikesFooter(game: game),
+                                          child: card,
+                                        )
+                                        : card,
+                              ),
+                            ],
+                          ),
                         );
                       }
 
@@ -741,7 +731,7 @@ class _RankedGamesViewState extends ConsumerState<_RankedGamesView>
                             PhoneGameSliver(
                               itemCount: entries.length,
                               itemBuilder: buildCard,
-                              extraHeight: compact ? _metaHeight : 0,
+                              extraHeight: _metaHeight,
                               onColumnsResolved: (count) => _columns = count,
                             )
                           else
@@ -810,14 +800,13 @@ class _DesktopRankingGrid extends StatelessWidget {
               crossAxisCount: columns,
               mainAxisSpacing: metrics.spacing,
               crossAxisSpacing: metrics.spacing,
-              childAspectRatio: .95,
               mainAxisExtent:
-                  layout == DesktopCardLayout.grid
-                      ? null
-                      : metrics.tileHeight +
-                          (layout == DesktopCardLayout.compact
-                              ? _RankedGamesViewState._metaHeight
-                              : 0),
+                  DesktopGameCardsFlow.cellHeightFor(
+                    layout,
+                    constraints.crossAxisExtent,
+                    columns,
+                  ) +
+                  _RankedGamesViewState._metaHeight,
             ),
             delegate: delegate,
           );
@@ -847,8 +836,8 @@ class _LikesFooter extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 11,
           fontWeight: FontWeight.w500,
         ),
@@ -872,8 +861,7 @@ class _LikesFooter extends StatelessWidget {
   }
 }
 
-/// "♥ 1.2K · Sinquefield Cup" over a scorecard: the card has no board for
-/// the heart, so the count rides here with the game's event.
+/// "1  Sinquefield Cup  ♥ 1.2K" over a game.
 class _LikesMeta extends StatelessWidget {
   const _LikesMeta({required this.entry});
 
@@ -881,48 +869,47 @@ class _LikesMeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
     final game = entry.game;
-    final event = (game.eventName ?? game.tourName)?.trim();
-    const muted = Color(0xB3FFFFFF);
+    final event = (game.eventName ?? game.tourName)?.trim() ?? '';
+    final number = TextStyle(
+      color: colors.foreground,
+      fontSize: 13,
+      height: 1.2,
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return Semantics(
       label: [
+        'Number ${entry.rank}',
         communityLikesLabel(entry.likes),
-        if (event != null && event.isNotEmpty) event,
+        if (event.isNotEmpty) event,
       ].join(', '),
       excludeSemantics: true,
       child: SizedBox(
         height: _RankedGamesViewState._metaHeight,
         child: Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          padding: const EdgeInsets.fromLTRB(2, 6, 2, 7),
           child: Row(
             children: [
-              const Icon(Icons.favorite_rounded, size: 12, color: muted),
-              const SizedBox(width: 5),
-              Text(
-                compactLikeCount(entry.likes),
-                style: const TextStyle(
-                  color: kWhiteColor,
-                  fontSize: 12,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              if (event != null && event.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    event,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: 12,
-                      height: 1,
-                    ),
+              Text('${entry.rank}', style: number),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  event,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.metadata,
+                    fontSize: 12.5,
+                    height: 1.2,
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.favorite_rounded, size: 13, color: colors.error),
+              const SizedBox(width: 4),
+              Text(compactLikeCount(entry.likes), style: number),
             ],
           ),
         ),
@@ -948,14 +935,14 @@ class _PlayerFilterBar extends StatelessWidget {
             child: Text.rich(
               TextSpan(
                 children: [
-                  const TextSpan(
+                  TextSpan(
                     text: 'Games with ',
-                    style: TextStyle(color: kWhiteColor70),
+                    style: TextStyle(color: context.chessColors.secondary),
                   ),
                   TextSpan(
                     text: player.player.name,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1086,38 +1073,69 @@ const double _kGamesColumn = 64;
 const double _kLikesColumn = 72;
 const double _kProfileColumn = 40;
 
+/// The number columns take a wide page's extra room ([PageGrid.columnGrowth]).
+double _numbersGrowth(double width) => PageGrid.columnGrowth(
+  width,
+  _kRatingColumn + _kGamesColumn + _kLikesColumn,
+  fixedWidth: _kRankColumn + 14 + _kProfileColumn,
+);
+
 class _PlayerColumnsHeader extends StatelessWidget {
   const _PlayerColumnsHeader();
 
-  static const TextStyle _style = TextStyle(
-    color: kLightGreyColor,
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.chessColors.muted,
     fontSize: 11.5,
     fontWeight: FontWeight.w600,
   );
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return LayoutBuilder(
+      builder:
+          (context, bounds) =>
+              _columns(context, _numbersGrowth(bounds.maxWidth)),
+    );
+  }
+
+  Widget _columns(BuildContext context, double growth) {
+    return Padding(
       padding: EdgeInsets.fromLTRB(3, 0, 0, 0),
       child: Row(
         children: [
           SizedBox(
             width: _kRankColumn,
-            child: Text('#', textAlign: TextAlign.right, style: _style),
+            child: Text(
+              '#',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(width: 14),
-          Expanded(child: Text('Player', style: _style)),
+          Expanded(child: Text('Player', style: _style(context))),
           SizedBox(
-            width: _kRatingColumn,
-            child: Text('Rating', textAlign: TextAlign.right, style: _style),
+            width: _kRatingColumn * growth,
+            child: Text(
+              'Rating',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(
-            width: _kGamesColumn,
-            child: Text('Games', textAlign: TextAlign.right, style: _style),
+            width: _kGamesColumn * growth,
+            child: Text(
+              'Games',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(
-            width: _kLikesColumn,
-            child: Text('Likes', textAlign: TextAlign.right, style: _style),
+            width: _kLikesColumn * growth,
+            child: Text(
+              'Likes',
+              textAlign: TextAlign.right,
+              style: _style(context),
+            ),
           ),
           SizedBox(width: _kProfileColumn),
         ],
@@ -1211,16 +1229,16 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
                     children: [
                       Text(
                         likes,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
                         games,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                         ),
                       ),
@@ -1233,8 +1251,11 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
           PhoneEventButton(
             label: favorite ? 'Remove favorite player' : 'Favorite this player',
             icon: Icon(
-              favorite ? Icons.star_rounded : Icons.star_border_rounded,
-              color: favorite ? kPrimaryColor : kWhiteColor70,
+              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              color:
+                  favorite
+                      ? context.chessColors.accent
+                      : context.chessColors.secondary,
             ),
             onPress:
                 () => setDesktopPlayerFavorite(
@@ -1252,7 +1273,6 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
         ],
       );
     }
-    const tabular = [FontFeature.tabularFigures()];
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -1277,103 +1297,128 @@ class _PlayerRowState extends ConsumerState<_PlayerRow> {
         child: DesktopKeyboardAction(
           excludeChildFocus: false,
           onPress: widget.onPick,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 40),
-            decoration: librarySelectedRowDecoration(
-              selected: widget.selected,
-              hovered: _hovered,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: _kRankColumn,
-                  child: Text(
-                    '${row.rank}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
-                      fontSize: 12,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: LibraryTablePlayerCell(
-                    name: p.name,
-                    federation: p.countryCode,
-                    fideId: p.fideId,
-                    title: p.title,
-                    abbreviate: false,
-                  ),
-                ),
-                SizedBox(
-                  width: _kRatingColumn,
-                  child: Text(
-                    p.rating > 0 ? '${p.rating}' : '',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _kGamesColumn,
-                  child: Text(
-                    '${row.games}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
-                      fontSize: 12,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _kLikesColumn,
-                  child: Text(
-                    compactLikeCount(row.likes),
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: _kProfileColumn,
-                  child: Center(
-                    child: DesktopTooltip(
-                      message: 'Open profile',
-                      child: FTheme(
-                        data: FThemes.zinc.dark,
-                        child: FButton.icon(
-                          style: FButtonStyle.ghost(),
-                          onPress: _openProfile,
-                          child: Icon(
-                            Icons.north_east_rounded,
-                            size: 16,
-                            color:
-                                _hovered || widget.selected
-                                    ? kWhiteColor
-                                    : kWhiteColor70,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          child: LayoutBuilder(
+            builder:
+                (context, bounds) =>
+                    _numbers(context, _numbersGrowth(bounds.maxWidth)),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _numbers(BuildContext context, double growth) {
+    final row = widget.row;
+    final p = row.player;
+    const tabular = [FontFeature.tabularFigures()];
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.easeOutCubic,
+      constraints: const BoxConstraints(minHeight: 52),
+      decoration: librarySelectedRowDecoration(
+        context,
+        selected: widget.selected,
+        hovered: _hovered,
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _kRankColumn,
+            child: Text(
+              '${row.rank}',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.muted,
+                fontSize: 12,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          DesktopPlayerPhoto(
+            player: PlayerStandingModel(
+              name: p.name,
+              fideId: p.fideId,
+              countryCode: p.countryCode,
+              title: p.title,
+              score: p.rating,
+              scoreChange: 0,
+              matchScore: null,
+            ),
+            size: 36,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: LibraryTablePlayerCell(
+              name: p.name,
+              federation: p.countryCode,
+              fideId: p.fideId,
+              title: p.title,
+              abbreviate: false,
+            ),
+          ),
+          SizedBox(
+            width: _kRatingColumn * growth,
+            child: Text(
+              p.rating > 0 ? '${p.rating}' : '',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kGamesColumn * growth,
+            child: Text(
+              '${row.games}',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kLikesColumn * growth,
+            child: Text(
+              compactLikeCount(row.likes),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: tabular,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kProfileColumn,
+            child: Center(
+              child: DesktopTooltip(
+                message: 'Open profile',
+                child: FTheme(
+                  data: context.chessColors.forui,
+                  child: FButton.icon(
+                    style: FButtonStyle.ghost(),
+                    onPress: _openProfile,
+                    child: Icon(
+                      Icons.north_east_rounded,
+                      size: 16,
+                      color:
+                          _hovered || widget.selected
+                              ? context.chessColors.foreground
+                              : context.chessColors.secondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1430,22 +1475,22 @@ class _LikesAboutView extends ConsumerWidget {
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: kBlack3Color,
+                        color: context.chessColors.hover,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           Icon(
                             Icons.favorite_rounded,
                             size: 26,
-                            color: kPrimaryColor,
+                            color: context.chessColors.accent,
                           ),
                           SizedBox(width: 14),
                           Expanded(
                             child: Text(
                               'My Likes',
                               style: TextStyle(
-                                color: kWhiteColor,
+                                color: context.chessColors.foreground,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1454,7 +1499,7 @@ class _LikesAboutView extends ConsumerWidget {
                           Icon(
                             FIcons.chevronRight,
                             size: 19,
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                           ),
                         ],
                       ),
@@ -1462,16 +1507,18 @@ class _LikesAboutView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 24),
                 ],
-                const Text(
+                Text(
                   'Games the community loves.',
-                  style: PageTitleRow.sectionStyle,
+                  style: PageTitleRow.sectionStyle.copyWith(
+                    color: context.chessColors.foreground,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   'Every like on ChessEver, on desktop, web and phone, counts '
                   'toward one shared ranking.',
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 13.5,
                     height: 1.5,
                   ),
@@ -1493,8 +1540,8 @@ class _LikesAboutView extends ConsumerWidget {
                             ),
                             child: Text(
                               _rules[i].$1,
-                              style: const TextStyle(
-                                color: kWhiteColor70,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 height: 1.5,
@@ -1507,8 +1554,8 @@ class _LikesAboutView extends ConsumerWidget {
                             ),
                             child: Text(
                               _rules[i].$2,
-                              style: const TextStyle(
-                                color: kWhiteColor,
+                              style: TextStyle(
+                                color: context.chessColors.foreground,
                                 fontSize: 13,
                                 height: 1.5,
                               ),
@@ -1520,11 +1567,11 @@ class _LikesAboutView extends ConsumerWidget {
                 ),
                 if (!isCompactWebLayout(context)) ...[
                   const SizedBox(height: 30),
-                  const Text(
+                  Text(
                     'The games you liked are saved in Library, under My Likes. '
                     'Most liked there brings you back here.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.5,
                     ),
@@ -1630,14 +1677,14 @@ class _Spinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.all(24),
       child: Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -1707,8 +1754,8 @@ class _Message extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -1719,7 +1766,10 @@ class _Message extends StatelessWidget {
               child: Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             if (actionLabel != null && onAction != null) ...[

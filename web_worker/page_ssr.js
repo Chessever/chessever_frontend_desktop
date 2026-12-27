@@ -1,8 +1,8 @@
 import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
 import { watchMetadata } from './watch_thumbnail.js';
-import { collectPublicHead, fallbackHead, missingPage } from './public_seo.js';
-import { homePageInfo } from '../web/home_seo.js';
-import { rankingNav, rankingTable } from './rankings_ssr.js';
+import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
+import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
+import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
@@ -88,10 +88,27 @@ function workspaceSource(path, query) {
   return source;
 }
 
+// Only public rules belong in the first response. Flutter loads the signed-in
+// player's link, score and leaderboard after the session has been checked.
+export function contestMarkup(page) {
+  const intro = page.closed
+    ? 'The contest has ended. See the leaderboard, and the confirmed winners after review.'
+    : 'Bring the most chess friends to ChessEver. Share your link or invite them by email. Each friend who verifies a new account earns you one referral and 100 points.';
+  return appShell(page.path, 'Referral contest',
+    `<article><h1>${escape(page.heading)}</h1><p>${intro}</p>` +
+    '<h2>The prizes</h2><p>Free Premium for the top five: 1 year for 1st place, 9 months for 2nd, 6 months for 3rd, 3 months for 4th and 1 month for 5th. Winners announced January 5 after review.</p>' +
+    '<h2>How referrals count</h2><p>Friends must verify between December 24, 2026 at 20:37:25 UTC and the end of January 4, 2027 UTC. Each new friend counts once.</p>' +
+    '<p>The last referral link used in the 30 days before signup gets credit. Otherwise the first matching email invitation in that period counts.</p>' +
+    '<p>If scores tie, the player who reached that total first ranks higher.</p></article>');
+}
+
 export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  if (path === contestPath) return contestPageInfo();
+  const history = rankingHistoryPage(path, SITE);
+  if (history) return history;
   const logical = path.replace(/^\/app(?=\/)/, '');
   const author = COLLECTION_AUTHOR.exec(path);
   if (author) {
@@ -101,7 +118,7 @@ export function pageDocument(request, url) {
   }
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
-  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures\/(?:about|games|players)|reports\/[a-z0-9-]+|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
+  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures(?:\/(?:about|games|players))?|reports(?:\/[a-z0-9_-]+)?|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
     const source = new URL(path, SITE);
     for (const key of ['date', 'tab', 'view']) {
       const value = url.searchParams.get(key);
@@ -110,8 +127,24 @@ export function pageDocument(request, url) {
     return { path, source, title: 'ChessEver', canonical: source.href,
       noindex: !/^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(path) };
   }
+  if (/^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/.test(path)) {
+    const source = new URL(path.replace('/app/players/', '/player/'), SITE);
+    return { path, source, title: 'Chess player profile', canonical: SITE + path, shareUrl: SITE + path };
+  }
+  // These public destinations have phone landing pages with share metadata.
+  if (/^\/(?:miniatures\/(?:about|games|players)|smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)|openings\/[A-E]\d{2})$/.test(path)) {
+    const source = new URL('/app' + path, SITE);
+    const date = url.searchParams.get('date');
+    if (path.startsWith('/miniatures/') && /^\d{4}-\d{2}-\d{2}$/.test(date)) source.searchParams.set('date', date);
+    const shareUrl = SITE + path + source.search;
+    return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl };
+  }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
-  const exactWorkspace = WORKSPACES.get(logical);
+  // One player in Prepare. The name in the address is not looked up, so it is
+  // never repeated in the title.
+  const exactWorkspace = WORKSPACES.get(logical) ??
+    (/^\/players\/(?:[1-9]\d{0,11}-[a-z0-9-]{1,120}|saved)$/.test(logical)
+      ? ['Prepare', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
     const source = workspaceSource(path, url.searchParams);
@@ -125,6 +158,12 @@ export function pageDocument(request, url) {
   if (!title || (!appOnlyPreview && !isApexAppPage(url))) return null;
   if (logical === '/' || logical === '/home') {
     return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
+  }
+  // Games is a shareable view of the country ranking. Use its existing
+  // public document for metadata and crawler links. Next has no /games page.
+  if (/^\/chess-players\/country\/[a-z0-9-]+\/games$/.test(logical)) {
+    const source = new URL(logical.slice(0, -'/games'.length), SITE);
+    return { path: logical, source, title, canonical: source.href };
   }
   const source = new URL(logical, SITE);
   const playerGames = /^\/player\/.+\/games$/.test(logical);
@@ -189,8 +228,8 @@ function addSchema(raw, schema) {
   }
 }
 
-export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, fallbackCanonical) {
-  const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
+export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, shareUrl, fallbackCanonical) {
+  const content = { heading: '', description: '', blocks: [], schema: [], sources: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
   });
@@ -245,7 +284,8 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
     });
   };
-  const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source);
+  const biography = /^\/player\/[^/]+\/[^/]+\/about$/.test(source.pathname);
+  const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source, shareUrl);
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly && !metadataOnly) {
     collect('main h2, main h3, main p, article h2, article h3, article p, main h4, main li, main blockquote, main summary', 8000, (text, tag) => {
@@ -294,6 +334,12 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (!href || href.startsWith('#')) return;
       const target = URL.parse(decodeEntities(href), source);
       const label = normalized(text);
+      if (label && biography && target?.protocol === 'https:' && target.origin !== SITE) {
+        // Only what stands under the biography's own "Sources" heading.
+        const heading = content.blocks.findLast(([tag]) => tag === 'h2')?.[1];
+        if (heading === 'Sources' && content.sources.length < 20) content.sources.push([target.href, label]);
+        return;
+      }
       if (!label || target?.origin !== SITE) return;
       if (COUNTRY_NEWS.test(target.pathname) && content.links.size < 120) {
         const news = pageDocument(new Request(SITE + target.pathname), target);
@@ -323,7 +369,8 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       const url = new URL(request.url);
       const page = pageDocument(request, url);
       if ((page?.source && !page.noindex) || page?.authorId || page?.period || eventDocument(request, url)) {
-        content.links.set(path, label);
+        const month = path === '/rankings/time-machine' && /^#players-\d{4}-(0[1-9]|1[0-2])$/.test(target.hash);
+        content.links.set(month ? path + target.hash : path, label);
       }
     });
   }
@@ -343,17 +390,23 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
   } finally {
     await reader.cancel().catch(() => {});
   }
-  content.seo = publicHead(fallbackCanonical);
+  content.seo = publicHead(content, fallbackCanonical);
   return content;
 }
 
 export function publicContent(upstream, omit = []) {
   const blocks = [];
-  const seen = new Set(omit);
+  const sources = upstream?.sources ?? [];
+  // A source is also read as plain text, without its link.
+  const seen = new Set([...omit, ...sources.map(([, label]) => label)]);
   for (const [tag, copy] of upstream?.blocks ?? []) {
     if (seen.has(copy)) continue;
     seen.add(copy);
     blocks.push(`<${tag}>${escape(copy)}</${tag}>`);
+    if (tag === 'h2' && copy === 'Sources' && sources.length) {
+      blocks.push('<ul>' + sources.map(([href, label]) =>
+        `<li><a href="${escape(href)}" rel="noopener">${escape(label)}</a></li>`).join('') + '</ul>');
+    }
   }
   const tables = (upstream?.tables ?? []).map(rows =>
     '<div class="scroll"><table>' + rows.map(cells =>
@@ -450,36 +503,8 @@ export async function loadHomeCards(site, page) {
     '<p><a href="events">Browse chess events</a></p>';
 }
 
-// Build the card from the same public read as the body. Never copy upstream HTML
-// or advertise a card for a missing or temporarily unavailable collection.
-function collectionHead(page, content) {
-  if (!content.collectionImage || !content.heading) return '';
-  const title = escape(content.heading);
-  const description = escape(normalized(content.description) || content.heading);
-  const image = escape(content.collectionImage);
-  return `<title>${title} | ChessEver</title>
-  <meta name="description" content="${description}">
-  <link rel="canonical" href="${escape(page.canonical)}">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="ChessEver">
-  <meta property="og:url" content="${escape(page.canonical)}">
-  <meta property="og:title" content="${title}">
-  <meta property="og:description" content="${description}">
-  <meta property="og:image" content="${image}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${title}">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:site" content="@chesseverapp">
-  <meta name="twitter:creator" content="@chesseverapp">
-  <meta name="twitter:title" content="${title}">
-  <meta name="twitter:description" content="${description}">
-  <meta name="twitter:image" content="${image}">
-  <meta name="twitter:image:alt" content="${title}">
-  <meta name="telegram:card" content="summary_large_image">`;
-}
-
 export async function loadPageDocument(site, page) {
+  if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
   const events = /^\/events(?:\/|$)/.test(page.source.pathname);
@@ -499,9 +524,10 @@ export async function loadPageDocument(site, page) {
       const allowed = next?.origin === SITE && (events
         ? eventDocument(new Request(next), next) || pageDocument(new Request(next), next)?.source?.pathname.startsWith('/events/')
         : ['/broadcast', '/events'].includes(next.pathname) || pageDocument(new Request(next), next)?.source);
-      if (!allowed) return { markup: preview(page, null, await listing) };
+      if (!allowed) {
+        return { skipCard: true, markup: preview(page, null, await listing) };
+      }
       if (page.watchEmbed) {
-        // A legacy stream can redirect to a new ID or back to the directory.
         const target = pageDocument(new Request(next), next);
         if (!target?.watchEmbed) return { markup: preview(page) };
         page = target;
@@ -510,20 +536,18 @@ export async function loadPageDocument(site, page) {
     }
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
-      return missingPage(response.status);
+      return gonePage(response.status);
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
-      return { markup: preview(page, null, await listing) };
+      return { skipCard: response.status < 500, markup: preview(page, null, await listing) };
     }
-    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.canonical);
+    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl, page.canonical);
     if (content.seo?.missing) return missingPage();
-    const head = content.seo.head || collectionHead(page, content) ||
-      fallbackHead(content.heading, normalized(content.description), page.canonical);
     return {
       ...content.seo,
       canonical: content.seo.canonical || (page.watchEmbed ? page.canonical : undefined),
-      head: page.watchEmbed ? await watchMetadata(page, content, head) : head,
+      head: page.watchEmbed ? await watchMetadata(page, content, content.seo.head || '') : content.seo.head,
       schema: content.schema,
       markup: page.metadataOnly ? '' : preview(page, content, await listing),
     };

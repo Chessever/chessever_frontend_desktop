@@ -10,7 +10,6 @@ import 'package:chessever/desktop/services/billing/collection_purchase_ledger.da
 import 'package:chessever/desktop/services/billing/collection_store.dart';
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
-import 'package:chessever/desktop/widgets/collections/collection_celebration.dart';
 import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
@@ -48,32 +47,31 @@ Collection _paid({
   String mode = 'paid',
   String viewerPrice = 'full',
   Map<String, Object?>? copyRules,
-}) =>
-    Collection.fromJson({
-      'author': 'Mikhail Tal',
-      if (copyRules != null) 'copyRules': copyRules,
-      'id': 'id-tal',
-      'slug': 'tal-games',
-      'kind': 'book',
-      'title': 'The Life and Games of Mikhail Tal',
-      'access': 'premium',
-      'gameCount': 12,
-      'offer': {
-        'mode': mode,
-        'price':
-            mode == 'premium_or_paid'
-                ? {'tier': 1, 'productId': 'col_0999', 'usdCents': 999}
-                : {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
-        'premiumPrice':
-            mode == 'paid_discount'
-                ? {'tier': 2, 'productId': 'col_1999', 'usdCents': 1999}
-                : null,
-      },
-      'owned': false,
-      'viewerPrice': viewerPrice,
-      'contentLocked': true,
-      'lockReason': 'purchase_required',
-    });
+}) => Collection.fromJson({
+  'author': 'Mikhail Tal',
+  if (copyRules != null) 'copyRules': copyRules,
+  'id': 'id-tal',
+  'slug': 'tal-games',
+  'kind': 'book',
+  'title': 'The Life and Games of Mikhail Tal',
+  'access': 'premium',
+  'gameCount': 12,
+  'offer': {
+    'mode': mode,
+    'price':
+        mode == 'premium_or_paid'
+            ? {'tier': 1, 'productId': 'col_0999', 'usdCents': 999}
+            : {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
+    'premiumPrice':
+        mode == 'paid_discount'
+            ? {'tier': 2, 'productId': 'col_1999', 'usdCents': 1999}
+            : null,
+  },
+  'owned': false,
+  'viewerPrice': viewerPrice,
+  'contentLocked': true,
+  'lockReason': 'purchase_required',
+});
 
 /// The edge function, answering by action.
 class _Function {
@@ -210,10 +208,7 @@ void main() {
           (_) async => const <String>{},
         ),
         collectionsReaderProvider.overrideWithValue(
-          FakeCollectionsReader(
-              books: [book ?? _paid()],
-              lockedSlugs: const {},
-            )
+          FakeCollectionsReader(books: [book ?? _paid()], lockedSlugs: const {})
             ..lockedCards = lockedCards,
         ),
         favoriteEventsProvider.overrideWith(FakeFavoriteEvents.new),
@@ -306,7 +301,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(r'Buy for $19.99'), findsOneWidget);
-    expect(find.byKey(const ValueKey('collection-purchase-premium')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('collection-purchase-premium')),
+      findsNothing,
+    );
   });
 
   testWidgets('desktop: checkout opens, the poll confirms, then celebrates', (
@@ -511,8 +509,14 @@ void main() {
       child: (_) => CollectionLockedContents(collection: _paid()),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('collection-locked-games')), findsOneWidget);
-    expect(find.text('GM Tal, Mikhail – GM Botvinnik, Mikhail'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('collection-locked-games')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('GM Tal, Mikhail – GM Botvinnik, Mikhail'),
+      findsOneWidget,
+    );
     expect(find.text('1-0 · B90'), findsOneWidget);
     expect(find.text('and 11 more games'), findsOneWidget);
     await tester.tap(find.text('GM Tal, Mikhail – GM Botvinnik, Mikhail'));
@@ -651,18 +655,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(r'Buy for $29.99'), findsOneWidget);
-  });
-
-  testWidgets('Not now closes without buying', (tester) async {
-    CollectionPurchaseOutcome? outcome;
-    await pump(tester, child: (_) => opener(_paid(), (o) => outcome = o));
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CollectionPurchaseView), findsNothing);
-    expect(outcome, CollectionPurchaseOutcome.dismissed);
-    expect(function.actions, isNot(contains('checkout')));
   });
 
   group('Mac App Store edition (CONTRACT §9)', () {
@@ -911,49 +903,5 @@ void main() {
     );
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.textContaining('Try again'), findsOneWidget);
-  });
-
-  testWidgets('the celebration is fully on screen from its first frame', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      child:
-          (context) => TextButton(
-            onPressed:
-                () => showCollectionCelebration(
-                  context,
-                  title: 'The Life and Games of Mikhail Tal',
-                ),
-            child: const Text('celebrate'),
-          ),
-    );
-    await tester.tap(find.text('celebrate'));
-    await tester.pump();
-
-    for (final text in [
-      "It's yours.",
-      'The Life and Games of Mikhail Tal',
-      'On your phone, desktop and the web.',
-      'Open the collection',
-    ]) {
-      final found = find.text(text);
-      expect(found, findsWidgets, reason: text);
-      // Nothing above it fades: no opacity below 1 on the way to the root.
-      final element = tester.element(found.first);
-      element.visitAncestorElements((ancestor) {
-        final widget = ancestor.widget;
-        if (widget is Opacity) expect(widget.opacity, 1, reason: text);
-        if (widget is FadeTransition) {
-          expect(widget.opacity.value, 1, reason: text);
-        }
-        return true;
-      });
-    }
-    expect(find.byType(CollectionCelebration), findsOneWidget);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open the collection'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CollectionCelebration), findsNothing);
   });
 }

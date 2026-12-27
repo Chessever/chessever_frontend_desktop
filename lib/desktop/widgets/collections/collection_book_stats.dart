@@ -11,14 +11,15 @@ import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/repository/gamebase/collections/collection_offer.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-const _noteStyle = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5);
-const _headingStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _noteStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.5);
+TextStyle _headingStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 15,
   fontWeight: FontWeight.w600,
 );
-const _figureStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _figureStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 20,
   fontWeight: FontWeight.w600,
 );
@@ -153,7 +154,7 @@ class _CollectionBookStatsState extends ConsumerState<CollectionBookStats> {
         ),
         const SizedBox(height: 14),
         if (_loading && !_loaded)
-          const Text('Reading the figures…', style: _noteStyle)
+          Text('Reading the figures…', style: _noteStyle(context))
         else ...[
           Wrap(
             spacing: 28,
@@ -177,14 +178,14 @@ class _CollectionBookStatsState extends ConsumerState<CollectionBookStats> {
           ),
           if (_sales == null) ...[
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Sales figures are not available for this account yet.',
-              style: _noteStyle,
+              style: _noteStyle(context),
             ),
           ],
           if (shownDays.isNotEmpty) ...[
             const SizedBox(height: 14),
-            const Text('By day', style: _headingStyle),
+            Text('By day', style: _headingStyle(context)),
             const SizedBox(height: 6),
             for (final day in shownDays.reversed)
               Padding(
@@ -193,15 +194,15 @@ class _CollectionBookStatsState extends ConsumerState<CollectionBookStats> {
                   children: [
                     SizedBox(
                       width: 110,
-                      child: Text(day.date, style: _noteStyle),
+                      child: Text(day.date, style: _noteStyle(context)),
                     ),
                     Expanded(
                       child: Text(
                         '${day.views ?? day.newReaders} reads',
-                        style: _noteStyle,
+                        style: _noteStyle(context),
                       ),
                     ),
-                    Text('${day.stars} stars', style: _noteStyle),
+                    Text('${day.stars} stars', style: _noteStyle(context)),
                   ],
                 ),
               ),
@@ -216,8 +217,8 @@ class _CollectionBookStatsState extends ConsumerState<CollectionBookStats> {
   Widget _figure(String label, String value) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(value, style: _figureStyle),
-      Text(label, style: _noteStyle),
+      Text(value, style: _figureStyle(context)),
+      Text(label, style: _noteStyle(context)),
     ],
   );
 }

@@ -1,7 +1,11 @@
 import 'package:chessever/desktop/services/player_games_location.dart';
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
+import 'package:chessever/desktop/state/toby_enabled.dart'
+    show tobyForegroundSyncProvider;
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
@@ -60,6 +64,10 @@ import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
+import 'package:chessever/desktop/setup/account_visitor_pages.dart';
+import 'package:chessever/desktop/setup/favorites_visitor_page.dart';
+import 'package:chessever/desktop/setup/library_visitor_page.dart';
+import 'package:chessever/desktop/setup/repertoire_visitor_page.dart';
 import 'package:chessever/desktop/panes/board_settings_pane.dart';
 import 'package:chessever/desktop/panes/collections_pane.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -124,8 +132,10 @@ import 'package:chessever/desktop/state/board_tab_sound_mute.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -212,6 +222,9 @@ class DesktopShell extends HookConsumerWidget {
       // Play games, ratings, profile and rewards uploaded and merged per account.
       ref.watch(playCloudSyncProvider);
     }
+    // Raw PGN mode in step with the account, as on the phone and the site.
+    ref.watch(rawPgnModeSyncProvider);
+    ref.watch(tobyForegroundSyncProvider);
     // Mac App Store edition only: a collection purchase the server has not
     // credited yet is claimed once per account, a few seconds after start.
     ref.watch(storeCollectionPurchaseRecoveryProvider);
@@ -468,6 +481,10 @@ class DesktopShell extends HookConsumerWidget {
             if (!m.containsKey(t.id)) return m;
             return <String, String>{...m}..remove(t.id);
           });
+          ref.read(prepareViewByTabIdProvider.notifier).update((m) {
+            if (!m.containsKey(t.id)) return m;
+            return <String, PrepareView>{...m}..remove(t.id);
+          });
           ref.read(boardTabGameArgsByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;
             final next = <String, dynamic>{...m}..remove(t.id);
@@ -673,7 +690,7 @@ class DesktopShell extends HookConsumerWidget {
             onOpenTab: (id) {
               closeCompactChat();
               WebEvent.tabSelect.track(WebPlacement.tabs);
-              tabsNotifier.activate(id);
+              tabsNotifier.pick(id);
             },
             onCloseTab: (id) => unawaited(closeTabWithUnsavedAnalysisGuard(id)),
             onProfile: () {
@@ -1075,7 +1092,7 @@ class DesktopShell extends HookConsumerWidget {
                 ),
               },
               child: Scaffold(
-                backgroundColor: kBackgroundColor,
+                backgroundColor: context.chessColors.background,
                 body: DesktopBillingIssueGate(
                   child: Stack(
                     children: [
@@ -1193,7 +1210,7 @@ class DesktopShell extends HookConsumerWidget {
                                             feedbackScreenshotKey,
                                         compact: compactWeb,
                                         boardFocus: boardFocusActive,
-                                        onActivate: tabsNotifier.activate,
+                                        onActivate: tabsNotifier.pick,
                                       ),
                                     ),
                                   ),
@@ -1282,14 +1299,23 @@ class _ShellWorkspaces extends ConsumerWidget {
           excluding: chatInForeground,
           child: ExcludeSemantics(
             excluding: chatInForeground,
-            child: workspace,
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification:
+                  (notification) => trackBotvinnikLauncherScroll(
+                    ref,
+                    notification,
+                    tabId: tabs.activeId,
+                  ),
+              child: workspace,
+            ),
           ),
         ),
         if (!compact)
           Positioned(
-            right: 24,
-            bottom: 24,
+            right: 16,
+            bottom: 16,
             child: BotvinnikFloatingLauncherHost(
+              tabId: tabs.activeId,
               activeTabKind: tabs.active?.kind,
               activeTabInPlayGame: activeTabInPlayGame,
               boardFocus: boardFocus,
@@ -1324,13 +1350,15 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
     final title = _localProgressTitle(phase);
     return Positioned.fill(
       child: ColoredBox(
-        color: kBackgroundColor.withValues(alpha: 0.72),
+        color: context.chessColors.background.withValues(alpha: 0.72),
         child: Center(
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: kBlack2Color.withValues(alpha: 0.96),
+              color: context.chessColors.panel.withValues(alpha: 0.96),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.28)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.28),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.28),
@@ -1352,8 +1380,11 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                       child: DesktopSpinner(
                         value: fraction,
                         strokeWidth: 2.5,
-                        valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
-                        backgroundColor: kWhiteColor.withValues(alpha: 0.12),
+                        valueColor: AlwaysStoppedAnimation(
+                          context.chessColors.accent,
+                        ),
+                        backgroundColor: context.chessColors.foreground
+                            .withValues(alpha: 0.12),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -1368,8 +1399,8 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                                 : '$title $percentLabel',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                             ),
@@ -1381,7 +1412,8 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: kWhiteColor.withValues(alpha: 0.72),
+                                color: context.chessColors.foreground
+                                    .withValues(alpha: 0.72),
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -1393,12 +1425,11 @@ class _DesktopPgnLoadingOverlay extends ConsumerWidget {
                             child: DesktopLinearProgress(
                               value: fraction,
                               minHeight: 4,
-                              valueColor: const AlwaysStoppedAnimation(
-                                kPrimaryColor,
+                              valueColor: AlwaysStoppedAnimation(
+                                context.chessColors.accent,
                               ),
-                              backgroundColor: kWhiteColor.withValues(
-                                alpha: 0.12,
-                              ),
+                              backgroundColor: context.chessColors.foreground
+                                  .withValues(alpha: 0.12),
                             ),
                           ),
                         ],
@@ -1432,7 +1463,7 @@ String _localProgressTitle(String? phase) {
 }
 
 /// Home is a retained sibling of real tabs, never an item in their strip.
-class DesktopWorkspaceStack extends StatelessWidget {
+class DesktopWorkspaceStack extends StatefulWidget {
   const DesktopWorkspaceStack({
     super.key,
     required this.tabs,
@@ -1459,14 +1490,51 @@ class DesktopWorkspaceStack extends StatelessWidget {
   final ValueChanged<String>? onActivateCell;
 
   @override
+  State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
+}
+
+class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
+  /// The page widget of every open tab, made from the tab's id and kind
+  /// alone. Handing back the same instance when the shell rebuilds makes
+  /// Flutter skip the page. With new instances, one tab switch rebuilt every
+  /// open tab, hidden ones included, in the frame that shows the new one.
+  final _pages = <String, ({TabKind kind, GlobalKey key, Widget page})>{};
+
+  @override
+  void didUpdateWidget(DesktopWorkspaceStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The tab being shown gets a new page widget, so it still rebuilds once:
+    // the score cards claim the shared selected player and event in build.
+    if (oldWidget.activeId != widget.activeId) {
+      _pages.remove(widget.activeId ?? desktopHomeTabId);
+    }
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    // Hot reload: edited pages rebuild with their new code.
+    _pages.clear();
+  }
+
+  Widget _page(DesktopTab tab) {
+    final builder = widget.contentBuilder;
+    if (builder != null) return builder(tab);
+    final key = widget.feedbackScreenshotKey;
+    final kept = _pages[tab.id];
+    if (kept != null && kept.kind == tab.kind && kept.key == key) {
+      return kept.page;
+    }
+    final page = resolveDesktopTabContent(tab, feedbackScreenshotKey: key);
+    _pages[tab.id] = (kind: tab.kind, key: key, page: page);
+    return page;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tabs = widget.tabs;
+    final activeId = widget.activeId;
     final activeIndex = tabs.indexWhere((tab) => tab.id == activeId);
-    Widget content(DesktopTab tab) =>
-        contentBuilder?.call(tab) ??
-        resolveDesktopTabContent(
-          tab,
-          feedbackScreenshotKey: feedbackScreenshotKey,
-        );
     const home = DesktopTab(
       id: desktopHomeTabId,
       kind: TabKind.tournaments,
@@ -1475,7 +1543,10 @@ class DesktopWorkspaceStack extends StatelessWidget {
     );
     final pages = [home, ...tabs];
     final openIds = {for (final tab in tabs) tab.id};
-    final candidate = split;
+    _pages.removeWhere(
+      (id, _) => id != desktopHomeTabId && !openIds.contains(id),
+    );
+    final candidate = widget.split;
     final visibleSplit =
         candidate != null &&
                 candidate.isSplit &&
@@ -1485,27 +1556,30 @@ class DesktopWorkspaceStack extends StatelessWidget {
             : null;
     return DesktopWorkspaceSlots(
       activeIndex:
-          arrivalPending
+          widget.arrivalPending
               ? -1
               : activeIndex < 0
               ? 0
               : activeIndex + 1,
       split: visibleSplit,
-      onActivateCell: onActivateCell,
+      onActivateCell: widget.onActivateCell,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(
             slotId: 'desktop-tab:${tab.id}:${tab.kind.name}',
             tabId: tab.id,
             lazy: identical(tab, home),
-            child: PaneKeyboardScroll(
-              // In a split several panes run tickers at once; only the
-              // focused one keeps the keyboard scroll fallback.
-              active:
-                  visibleSplit != null && visibleSplit.contains(tab.id)
-                      ? tab.id == activeId
-                      : null,
-              child: content(tab),
+            child: DesktopTabScope(
+              tabId: tab.id,
+              child: PaneKeyboardScroll(
+                // In a split several panes run tickers at once; only the
+                // focused one keeps the keyboard scroll fallback.
+                active:
+                    visibleSplit != null && visibleSplit.contains(tab.id)
+                        ? tab.id == activeId
+                        : null,
+                child: _page(tab),
+              ),
             ),
           ),
       ],
@@ -1526,8 +1600,8 @@ Future<void> showDesktopHowToUseDialog(
             width: size.width > 1000 ? 1000 : size.width - 32,
             height: size.height * 0.88,
             decoration: BoxDecoration(
-              color: kBlack2Color,
-              border: Border.all(color: kDividerColor),
+              color: dialogContext.chessColors.panel,
+              border: Border.all(color: dialogContext.chessColors.divider),
               borderRadius: BorderRadius.circular(12),
             ),
             clipBehavior: Clip.antiAlias,
@@ -1537,11 +1611,11 @@ Future<void> showDesktopHowToUseDialog(
                   padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'How to use',
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: dialogContext.chessColors.foreground,
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1578,6 +1652,7 @@ Widget resolveDesktopTabContent(
       return WebAccountSignInPane(
         action: 'view your inbox',
         gate: VisitorGateAction.viewInbox,
+        preview: const InboxVisitorPage(),
         child: InboxPane(tabId: tab.id),
       );
     case TabKind.board:
@@ -1607,6 +1682,7 @@ Widget resolveDesktopTabContent(
       return WebAccountSignInPane(
         action: 'open your repertoire',
         gate: VisitorGateAction.openRepertoire,
+        preview: const RepertoireVisitorPage(),
         child: RepertoirePane(tabId: tab.id),
       );
     case TabKind.sitePage:
@@ -1627,6 +1703,7 @@ Widget resolveDesktopTabContent(
                 likes
                     ? VisitorGateAction.myLikes
                     : VisitorGateAction.openLibrary,
+            preview: likes ? null : const LibraryVisitorPage(),
             child: child!,
           );
         },
@@ -1656,6 +1733,7 @@ Widget resolveDesktopTabContent(
       return const WebAccountSignInPane(
         action: 'view your favorites',
         gate: VisitorGateAction.viewFavorites,
+        preview: FavoritesVisitorPage(),
         child: FavoritesPane(),
       );
     case TabKind.players:
@@ -1698,10 +1776,26 @@ Widget resolveDesktopTabContent(
       return PlayerScoreCardPane(tabId: tab.id);
     case TabKind.playerProfile:
       return PlayerProfilePane(tabId: tab.id);
+    case TabKind.referralContest:
+      if (!contestWebEnabled) return const SizedBox.shrink();
+      return const WebAccountSignInPane(
+        action: 'join the referral contest',
+        gate: VisitorGateAction.openProfile,
+        preview: ReferralContest(visitor: true),
+        child: ReferralContest(),
+      );
+    case TabKind.referrals:
+    case TabKind.points:
+      return WebAccountSignInPane(
+        action: 'view your referrals and points',
+        gate: VisitorGateAction.openProfile,
+        child: RewardDetails(points: tab.kind == TabKind.points),
+      );
     case TabKind.userProfile:
       return WebAccountSignInPane(
         action: 'open your profile',
         gate: VisitorGateAction.openProfile,
+        preview: const ProfileVisitorPage(),
         child: PlayProfilePane(hostTabId: tab.id),
       );
     case TabKind.boardSettings:

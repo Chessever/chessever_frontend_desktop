@@ -43,6 +43,25 @@ enum HolidayPhase {
   };
 }
 
+/// Whether the site wears its winter look at [now]: the strip and
+/// the night on the gift and Premium pages. It starts and ends with the season,
+/// and `chessever-season` in web/index.html turns all of it off at once.
+/// Prices and the sale never depend on it.
+bool seasonLookOn(DateTime now) =>
+    browser.seasonSwitchOn() &&
+    switch (HolidayPhase.at(now)) {
+      HolidayPhase.sale || HolidayPhase.gift => true,
+      HolidayPhase.before || HolidayPhase.ended => false,
+    };
+
+/// The holidays turn into New Year on December 29, where the visitor is. The
+/// strip in web/index.html and the gift card's front change on the same day.
+bool newYearLookOn(DateTime now) {
+  final here = now.toLocal();
+  return seasonLookOn(now) &&
+      (here.month == 1 || (here.month == 12 && here.day >= 29));
+}
+
 /// The strip's height on a wide window.
 const double kHolidayStripHeight = 36;
 
@@ -50,8 +69,23 @@ const double kHolidayStripHeight = 36;
 /// links and close button give a finger a 44 px target (strip.css).
 const double kCompactHolidayStripHeight = 44;
 
+/// The legal pages carry no offer: the App Store's Privacy and Terms links
+/// open them. The head script in web/index.html has the same rule.
+final _stripFreePath = RegExp(
+  r'^(?:/(?:app|webapp))?/(?:privacy-policy|terms-of-use)/?$',
+);
+
+/// Whether the page at [location] (a path, with any query or fragment) is
+/// shown without the strip.
+bool isHolidayStripFree(String location) =>
+    _stripFreePath.hasMatch(Uri.tryParse(location)?.path ?? '');
+
 /// Website paths the strip links to that the app shows itself.
-const Set<String> _inAppStripPaths = {'/premium', '/gift'};
+const Set<String> _inAppStripPaths = {
+  '/premium',
+  '/gift',
+  '/referrals/year-end',
+};
 
 /// Whether a link from the strip names a page the app opens in place
 /// (chessever.com/premium, /gift) instead of loading the site again.
@@ -72,6 +106,7 @@ class HolidayStripLayout extends StatefulWidget {
   const HolidayStripLayout({
     super.key,
     required this.child,
+    this.hidden = false,
     this.now = DateTime.now,
     this.buildStrip,
     this.isDismissed = browser.isDismissed,
@@ -81,6 +116,9 @@ class HolidayStripLayout extends StatefulWidget {
   });
 
   final Widget child;
+
+  /// Focus mode and the legal pages must not dismiss the offer elsewhere.
+  final bool hidden;
   final DateTime Function() now;
 
   /// Draws the strip; the browser's HTML strip when null.
@@ -95,7 +133,7 @@ class HolidayStripLayout extends StatefulWidget {
   final ValueListenable<int>? modalDepth;
 
   /// Opens a chessever.com page from the strip inside the app (Premium,
-  /// Give Premium). Without it the strip's links load the website.
+  /// Gift Premium). Without it the strip's links load the website.
   final void Function(Uri)? openLink;
 
   @override
@@ -186,7 +224,9 @@ class _HolidayStripLayoutState extends State<HolidayStripLayout> {
   @override
   Widget build(BuildContext context) {
     final shown =
+        !widget.hidden &&
         !_dismissed &&
+        browser.seasonSwitchOn() &&
         (_phase == HolidayPhase.sale || _phase == HolidayPhase.gift);
     final height =
         isCompactWebLayout(context)

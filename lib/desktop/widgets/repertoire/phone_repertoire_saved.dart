@@ -85,13 +85,13 @@ class _PhoneRepertoireSavedState extends State<PhoneRepertoireSaved> {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Text(
           label,
-          style: RepertoireType.body.copyWith(
+          style: RepertoireType.body(context).copyWith(
             color:
                 action == null
-                    ? kWhiteColor70
+                    ? context.chessColors.secondary
                     : remove
-                    ? kRedColor
-                    : kPrimaryColor,
+                    ? context.chessColors.error
+                    : context.chessColors.accent,
           ),
         ),
       ),
@@ -143,14 +143,16 @@ class _PhoneRepertoireSavedState extends State<PhoneRepertoireSaved> {
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(
           children: [
-            Text(title, style: RepertoireType.heading.copyWith(fontSize: 17)),
+            Text(
+              title,
+              style: RepertoireType.heading(context).copyWith(fontSize: 17),
+            ),
             const SizedBox(width: 8),
             Text(
               '${items.length}',
-              style: RepertoireType.count.copyWith(
-                fontSize: 17,
-                fontWeight: FontWeight.w500,
-              ),
+              style: RepertoireType.count(
+                context,
+              ).copyWith(fontSize: 17, fontWeight: FontWeight.w500),
             ),
           ],
         ),
@@ -235,13 +237,15 @@ class _Empty extends StatelessWidget {
       Text(
         'Follow your openings',
         textAlign: TextAlign.center,
-        style: RepertoireType.heading.copyWith(fontSize: 18),
+        style: RepertoireType.heading(context).copyWith(fontSize: 18),
       ),
       const SizedBox(height: 8),
       Text(
         'Save an opening or a position with +.\nEvery game that reaches it gathers here.',
         textAlign: TextAlign.center,
-        style: RepertoireType.note.copyWith(fontSize: 14, height: 20 / 14),
+        style: RepertoireType.note(
+          context,
+        ).copyWith(fontSize: 14, height: 20 / 14),
       ),
       const SizedBox(height: 16),
       const _PrivacyNote(),
@@ -260,25 +264,25 @@ class _PrivacyNote extends StatelessWidget {
     crossAxisAlignment: WrapCrossAlignment.center,
     spacing: 6,
     children: [
-      const Icon(FIcons.lock, size: 13, color: kWhiteColor70),
-      const Text(
+      Icon(FIcons.lock, size: 13, color: context.chessColors.secondary),
+      Text(
         'Only you can see your repertoire',
-        style: RepertoireType.meta,
+        style: RepertoireType.meta(context),
       ),
       if (freeCount case final count?)
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('· ', style: RepertoireType.meta),
+            Text('· ', style: RepertoireType.meta(context)),
             Flexible(
               child: Text(
                 count > freeRepertoireEntries
                     ? '$count saved, $freeRepertoireEntries free'
                     : '$count of $freeRepertoireEntries free',
                 key: const ValueKey('repertoire_free_count'),
-                style: RepertoireType.count.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
+                style: RepertoireType.count(
+                  context,
+                ).copyWith(fontWeight: FontWeight.w500),
               ),
             ),
           ],
@@ -311,7 +315,10 @@ class _Card extends StatelessWidget {
       borderRadius: radius,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: selected ? kPrimaryColor.withValues(alpha: .12) : kBlack2Color,
+          color:
+              selected
+                  ? context.chessColors.accent.withValues(alpha: .12)
+                  : context.chessColors.panel,
           borderRadius: radius,
         ),
         child: Row(
@@ -333,7 +340,7 @@ class _Card extends StatelessWidget {
                     entry.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: RepertoireType.body.copyWith(
+                    style: RepertoireType.body(context).copyWith(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
                       height: 1.2,
@@ -345,9 +352,9 @@ class _Card extends StatelessWidget {
                       entry.caption,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: RepertoireType.meta.copyWith(
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: RepertoireType.meta(
+                        context,
+                      ).copyWith(fontWeight: FontWeight.w500),
                     ),
                   ],
                 ],
@@ -362,10 +369,10 @@ class _Card extends StatelessWidget {
                   child: PhoneEventButton(
                     key: ValueKey('repertoire_more_${entry.id}'),
                     label: 'Actions for ${entry.title}',
-                    icon: const Icon(
+                    icon: Icon(
                       FIcons.ellipsisVertical,
                       size: 22,
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                     ),
                     onPress: onMore,
                   ),
@@ -377,7 +384,10 @@ class _Card extends StatelessWidget {
                 child: Icon(
                   key: ValueKey('repertoire_check:${entry.id}'),
                   selected ? FIcons.circleCheck : FIcons.circle,
-                  color: selected ? kPrimaryColor : kWhiteColor70,
+                  color:
+                      selected
+                          ? context.chessColors.accent
+                          : context.chessColors.secondary,
                   size: 22,
                 ),
               ),
@@ -494,9 +504,9 @@ class _RemoveSwipeState extends State<_RemoveSwipe> {
           child: Stack(
             children: [
               if (_delta < 0)
-                const Positioned.fill(
+                Positioned.fill(
                   child: ColoredBox(
-                    color: kRedColor,
+                    color: context.chessColors.error,
                     child: Align(
                       alignment: Alignment.centerRight,
                       child: Padding(
@@ -504,7 +514,7 @@ class _RemoveSwipeState extends State<_RemoveSwipe> {
                         child: Icon(
                           FIcons.trash2,
                           size: 24,
-                          color: kWhiteColor,
+                          color: context.chessColors.background,
                         ),
                       ),
                     ),

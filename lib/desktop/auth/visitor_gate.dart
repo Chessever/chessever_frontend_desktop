@@ -11,10 +11,9 @@ import 'package:chessever/web/web_analytics.dart';
 ///
 /// Each entry carries the copy of the one visitor sign-in sheet (and of the
 /// full-pane preview in [WebAccountSignInPane]): an icon, a contextual title,
-/// one sentence on why it is worth it and two or three short "a free account
-/// gets you" bullets. [placement] is the fixed GA4 area its
-/// `visitor_gate_*` events are reported under; only fixed labels cross the
-/// browser boundary.
+/// one sentence on why it is worth it and optional free-account benefits.
+/// [placement] is the fixed GA4 area for its `visitor_gate_*` events.
+/// Only fixed labels cross the browser boundary.
 ///
 /// Signed-in readers and the native apps never see this sheet:
 /// [requestVisitorGate] resolves `true` at once for them.
@@ -102,7 +101,7 @@ enum VisitorGateAction {
     legacy: ['save favorite players', 'follow players'],
   ),
   favoriteEvent(
-    icon: DesktopNavIcons.favorites,
+    icon: Icons.star_border_rounded,
     title: 'Save this event, free',
     value: 'Keep the events you follow one tap away, on every device.',
     bullets: [
@@ -195,10 +194,10 @@ enum VisitorGateAction {
   openProfile(
     icon: DesktopNavIcons.myProfile,
     title: 'Your games and profile',
-    value: 'Your games against bots and friends, with your rating over time.',
+    value: 'Every game you play on ChessEver, with a rating for each clock.',
     bullets: [
-      'Every game you play, saved',
-      'Your rating curve and achievements',
+      'Your ratings for bullet, blitz and rapid',
+      'Your results over time',
       'Settings that follow you everywhere',
     ],
     placement: WebPlacement.account,
@@ -208,11 +207,11 @@ enum VisitorGateAction {
   viewInbox(
     icon: DesktopNavIcons.inbox,
     title: 'Your Inbox',
-    value: 'Round alerts, gifts and replies, in one place.',
+    value: 'News from ChessEver and tips for your chess.',
     bullets: [
-      'Alerts when your players start a round',
-      'Gifts and messages from ChessEver',
-      'Replies to the games you shared',
+      'What’s new on ChessEver',
+      'Tips for getting more out of it',
+      'Read them wherever you sign in',
     ],
     placement: WebPlacement.account,
     surface: 'web_account_pane',
@@ -389,13 +388,9 @@ enum VisitorGateAction {
   ),
   upgrade(
     icon: DesktopNavIcons.premium,
-    title: 'Sign in to upgrade',
-    value: 'Premium belongs to your account, so it follows you everywhere.',
-    bullets: [
-      'You review the price before paying',
-      'Premium on desktop, phone and web',
-      'Cancel any time from your account',
-    ],
+    title: 'Sign in for Premium',
+    value: 'You’ll review your purchase before confirming.',
+    bullets: [],
     placement: WebPlacement.premium,
     surface: 'premium_checkout',
     legacy: ['upgrade', 'subscribe'],
@@ -407,7 +402,7 @@ enum VisitorGateAction {
     bullets: [
       'Favorites, likes and saved games',
       'Your Library and Repertoire on every device',
-      'Free forever, no card needed',
+      'Follow players and events, get their games first',
     ],
     placement: WebPlacement.account,
     surface: 'web_account',
@@ -426,13 +421,13 @@ enum VisitorGateAction {
 
   final IconData icon;
 
-  /// The sheet's heading, naming the action and that it is free.
+  /// The sheet's heading, naming the action.
   final String title;
 
   /// One sentence on what the visitor gets out of it.
   final String value;
 
-  /// Two or three short "a free account gets you" lines.
+  /// Free-account benefits. Empty for a purchase, which has its own terms.
   final List<String> bullets;
 
   /// The GA4 area of this gate's `visitor_gate_*` events.
@@ -467,7 +462,7 @@ enum VisitorGateAction {
   }
 }
 
-/// The short line under the visitor sheet's buttons.
+/// The short line under the buttons when offering a free account.
 const String kVisitorGateTrustLine =
     'Free forever · No card needed · 30 seconds';
 

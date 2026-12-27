@@ -8,16 +8,23 @@ import 'package:web/web.dart' as web;
 import 'package:chessever/desktop/state/web_arrival.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_analytics_navigation.dart';
+import 'package:chessever/web/web_auto_update_browser.dart';
+import 'package:chessever/web/web_update_question.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show phoneHomePageProvider;
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/web/web_mount.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart'
     show collectionWorkspaceArgsByTabIdProvider;
@@ -74,6 +81,7 @@ class WebUrlSync {
   static String? _pinnedPath;
   static String? _pinnedGeneratedPath;
   static String _mount = '/';
+  static WebAutoUpdate? _autoUpdate;
 
   /// Closes the open overlay (the global search) that owns a Back entry.
   static void Function()? _overlayClose;
@@ -183,10 +191,21 @@ class WebUrlSync {
   static bool _usesCanonicalPath(String location) {
     final uri = Uri.parse(location);
     return _isEventsPath(location) ||
+        _isReportsPath(uri) ||
+        isPreparePath(uri) ||
         isPositionSearchLocation(uri) ||
         parseRankingsLocation(uri) != null ||
         SitePage.ofPath(uri.path) != null ||
         NewsLink.fromAppLocation(uri) != null;
+  }
+
+  static bool _isReportsPath(Uri uri) {
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final root =
+        segments.firstOrNull == 'app'
+            ? segments.elementAtOrNull(1)
+            : segments.firstOrNull;
+    return root == 'reports';
   }
 
   static String _browserPath() {
@@ -197,6 +216,14 @@ class WebUrlSync {
 
   static Uri _currentUri() =>
       webAppUri(Uri.parse(web.window.location.href), _mount);
+
+  /// An arrival at one of Home's addresses selects that phone Home page
+  /// (`/discovery` opens Discovery, not the Today feed).
+  static void _selectHomePage(ProviderContainer container, Uri uri) {
+    final page = desktopWebHomePage(uri);
+    if (page == null) return;
+    container.read(phoneHomePageProvider.notifier).state = page;
+  }
 
   static void _pin(ProviderContainer container, String path) {
     _pinnedTab = container.read(desktopTabsProvider).activeId;
@@ -240,18 +267,25 @@ class WebUrlSync {
     final kind = tabs.active?.kind;
     final waiting = _waitingForEvent(container);
     final id = switch (kind) {
+      // While an event resolves, a location the tab still holds belongs to
+      // the event before it.
       TabKind.eventDetail =>
-        container.read(eventLocationByTabProvider)[tabs.activeId]?.slug ??
-            container
+        container
                 .read(eventPreviewByTabProvider)[tabs.activeId]
                 ?.opening
-                ?.groupId,
+                ?.groupId ??
+            switch (container.read(eventLocationByTabProvider)[tabs.activeId]) {
+              // Editions of a series are separate workspaces.
+              final event? => '${event.slug}?${event.edition ?? ''}',
+              null => null,
+            },
       TabKind.tournamentDetail =>
         container.read(tournamentByTabIdProvider)[tabs.activeId]?.id,
       TabKind.collectionWorkspace =>
         container
             .read(collectionWorkspaceArgsByTabIdProvider)[tabs.activeId]
             ?.slug,
+      TabKind.players => tabs.active?.subtitle,
       TabKind.likes || TabKind.reports => tabs.activeId,
       _ => null,
     };
@@ -316,7 +350,61 @@ class WebUrlSync {
     } else {
       web.window.history.pushState(state, '', url);
     }
-    web.window.dispatchEvent(web.Event('chessever-location'));
+    // The page's own title goes along: web/home_seo.js clears the first
+    // page's metadata here, and Flutter rewrites only a title that changed.
+    final title = _container?.read(desktopPageTitleProvider);
+    final appName = DesktopBuildIdentity.current.displayName;
+    web.window.dispatchEvent(
+      web.CustomEvent(
+        'chessever-location',
+        web.CustomEventInit(
+          detail: (title == null ? appName : '$title | $appName').toJS,
+        ),
+      ),
+    );
+    if (_container case final container? when !overlay) {
+      _autoUpdate?.pageChanged(
+        moved: !replace,
+        settled: !_waitingForEvent(container),
+      );
+    }
+  }
+
+  /// A board that Back would show again, with whatever was analysed on it.
+  static bool _boardInHistory() {
+    final container = _container;
+    if (container == null) return true;
+    final open = {
+      for (final tab in container.read(desktopTabsProvider).tabs) tab.id,
+    };
+    return _pages.values.any(
+      (page) => page.kind == TabKind.board && open.contains(page.tabId),
+    );
+  }
+
+  /// Opens the tabs a page had before it reloaded for a new build, in order.
+  static Future<void> _reopen(
+    ProviderContainer container,
+    List<({String address, String title})> tabs,
+    Map<int, String> ids,
+    int from,
+  ) async {
+    for (final (offset, tab) in tabs.indexed) {
+      final before = {
+        for (final open in container.read(desktopTabsProvider).tabs) open.id,
+      };
+      try {
+        await openDesktopWebLocation(Uri.parse(tab.address), container);
+      } catch (_) {
+        // One tab that cannot open must not hold back the page asked for.
+      }
+      final opened = container.read(desktopTabsProvider).activeId;
+      if (opened == null || before.contains(opened)) continue;
+      ids[from + offset] = opened;
+      container
+          .read(desktopTabsProvider.notifier)
+          .rename(opened, title: tab.title);
+    }
   }
 
   static Future<void> start(
@@ -330,8 +418,41 @@ class WebUrlSync {
     _restoring = true;
     _mount = webMountPath;
     final arrival = _currentUri();
+    final handoff = WebAutoUpdate.take();
+    final reopened = <int, String>{};
+    // The reader may have gone somewhere else while the page was reloading:
+    // that page then comes after the tabs, at its own place in the history.
+    final asAsked = handoff?.address == web.window.location.href;
+    final before = asAsked ? handoff!.active : handoff?.tabs.length ?? 0;
+    if (handoff != null) {
+      _index =
+          asAsked
+              ? handoff.historyIndex
+              : _stateIndex(web.window.history.state) ??
+                  handoff.historyIndex + 1;
+    }
     try {
-      if (await openDesktopWebLocation(arrival, container) &&
+      if (handoff != null) {
+        WebAutoUpdate.restoreHome(container, handoff);
+        if (before > 0) {
+          await _reopen(
+            container,
+            handoff.tabs.sublist(0, before),
+            reopened,
+            0,
+          );
+        }
+      }
+      _selectHomePage(container, arrival);
+      if (await openDesktopWebLocation(
+            arrival,
+            container,
+            directEntry: handoff == null,
+          ) &&
+          // A retired address takes the address of the page shown instead.
+          !isRetiredWebLocation(arrival) &&
+          // A shared Prepare link can open the public player.
+          !isPreparePath(arrival) &&
           (arrival.path != '/' ||
               arrival.host == chesseverComHost && _mount == '/') &&
           !_usesCanonicalPath(container.read(desktopWebLocationProvider))) {
@@ -339,6 +460,20 @@ class WebUrlSync {
           container,
           arrival.hasQuery ? '${arrival.path}?${arrival.query}' : arrival.path,
         );
+      }
+      if (handoff != null) {
+        final tabs = container.read(desktopTabsProvider.notifier);
+        final shown = container.read(desktopTabsProvider).activeId;
+        final after = asAsked ? before + 1 : before;
+        await _reopen(container, handoff.tabs.sublist(after), reopened, after);
+        for (final index in handoff.recent.reversed) {
+          if (reopened[index] case final id?) tabs.activate(id);
+        }
+        if (shown == null || shown == desktopHomeTabId) {
+          tabs.showHome();
+        } else {
+          tabs.activate(shown);
+        }
       }
     } finally {
       _restoring = false;
@@ -348,7 +483,7 @@ class WebUrlSync {
     if (generation != _generation) return;
     _container = container;
     final path = _target(container);
-    _pages[0] = _capture(container, path, 0);
+    _pages[_index] = _capture(container, path, _index);
     // Stamp even when the path already matches. Otherwise the first Back has
     // no state and is mistaken for a closed tab or a navigation out of the app.
     _stamp(path, replace: true);
@@ -527,6 +662,12 @@ class WebUrlSync {
           unawaited(_restores);
         }).toJS;
     web.window.addEventListener('popstate', _onPopState);
+    _autoUpdate = WebAutoUpdate(
+      container,
+      boardInHistory: _boardInHistory,
+      historyIndex: () => _index,
+      askToLose: confirmWebUpdate,
+    )..start();
     // An overlay opened while the arrival was still routing (`/search`).
     _pushOverlayEntry();
   }
@@ -561,10 +702,18 @@ class WebUrlSync {
           _activateProvisionalTab(container, page)) {
         // The tab still holds this event, loading or loaded.
       } else {
+        _selectHomePage(container, uri);
         await openDesktopWebLocation(uri, container);
       }
+      // Reopening an address is not a step of its own.
+      container.read(desktopWebPushNextLocationProvider.notifier).state = false;
       final generated = container.read(desktopWebLocationProvider);
-      final restoredPath = _usesCanonicalPath(generated) ? generated : path;
+      final restoredPath =
+          _usesCanonicalPath(generated) ||
+                  isRetiredWebLocation(uri) ||
+                  isPreparePath(uri)
+              ? generated
+              : path;
       _pin(container, restoredPath);
       final savedStart = decoded is Map ? decoded['workspaceStart'] : null;
       final workspaceStart =
@@ -615,6 +764,8 @@ class WebUrlSync {
 
   static void stop() {
     _generation++;
+    _autoUpdate?.stop();
+    _autoUpdate = null;
     _container = null;
     _analytics.reset();
     _activeTab?.close();

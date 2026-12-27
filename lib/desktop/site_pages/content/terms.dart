@@ -254,7 +254,13 @@ const SitePageDocument kTermsPage = SitePageDocument(
         SiteSpan('Free Trials:', bold: true),
         SiteSpan(
           ' If a free trial is offered, any unused portion will be forfeited '
-          'when you purchase a subscription.',
+          'when you purchase a subscription. On ChessEver.com, eligible '
+          'first-time Premium subscribers may receive one free trial per '
+          'account. The trial lasts 7 days on Annual or 3 days on Monthly. '
+          'A payment card is required. Unless you cancel in your account '
+          'before the trial ends, we charge the price shown at checkout '
+          'when the trial ends and renew your subscription automatically '
+          'until you cancel. Lifetime purchases have no trial.',
         ),
       ],
       [

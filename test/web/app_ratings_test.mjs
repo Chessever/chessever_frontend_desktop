@@ -47,7 +47,7 @@ function fixture(t) {
 test('only fixed US listings supply the public aggregate, with no credentials forwarded', async t => {
   const { calls } = fixture(t);
   const res = await appRatings(request());
-  assert.deepEqual(await res.json(), { ios: 4.9, android: 4.8 });
+  assert.deepEqual(await res.json(), { ios: 4.9, android: 4.8, iosCount: 3, androidCount: 12 });
   assert.equal(res.headers.get('Cache-Control'), 'public, max-age=900');
   assert.deepEqual(calls.map(c => c.url).sort(), [
     'https://itunes.apple.com/lookup?id=6752567269&country=us',
@@ -67,7 +67,7 @@ test('serves both mounts without a call to the website', async t => {
   const { calls } = fixture(t);
   for (const base of ['https://app.chessever.com', 'https://chessever.com/webapp']) {
     const response = await worker.fetch(new Request(base + '/_rankings/app-ratings'), {});
-    assert.deepEqual(await response.json(), { ios: 4.9, android: 4.8 });
+    assert.deepEqual(await response.json(), { ios: 4.9, android: 4.8, iosCount: 3, androidCount: 12 });
   }
   assert.equal(calls.length, 4);
 });
@@ -83,7 +83,7 @@ test('invalid, unrelated or unrated listings never produce stars', async t => {
   ]) {
     stores.apple = apple;
     stores.google = google;
-    assert.deepEqual(await read(), { ios: null, android: null });
+    assert.deepEqual(await read(), { ios: null, android: null, iosCount: null, androidCount: null });
     advance(900);
   }
 });
@@ -99,8 +99,8 @@ test('an unavailable Apple lookup falls back to the official US listing and cach
   const { stores, calls, read } = fixture(t);
   stores.apple = () => { throw new Error('timeout'); };
   stores.listing = listing;
-  assert.deepEqual(await read(), { ios: 5, android: 4.8 });
-  assert.deepEqual(await read(), { ios: 5, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 5, android: 4.8, iosCount: 56, androidCount: 12 });
+  assert.deepEqual(await read(), { ios: 5, android: 4.8, iosCount: 56, androidCount: 12 });
   assert.equal(calls.length, 3);
   const fallback = calls.find(c => c.url.startsWith('https://apps.apple.com/'));
   assert.equal(fallback.url, 'https://apps.apple.com/us/app/chessever-follow-live-chess/id6752567269');
@@ -113,7 +113,7 @@ test('Apple fallback rejects wrong app IDs, unrelated software and zero reviews'
   stores.apple = () => new Response('', {status: 429});
   for (const source of [() => listing('1234'), () => listing(undefined, 'Other'), () => listing(undefined, undefined, 0)]) {
     stores.listing = source;
-    assert.deepEqual(await read(), { ios: null, android: 4.8 });
+    assert.deepEqual(await read(), { ios: null, android: 4.8, iosCount: null, androidCount: 12 });
     advance(900);
   }
 });
@@ -121,30 +121,30 @@ test('Apple fallback rejects wrong app IDs, unrelated software and zero reviews'
 test('a cold partial failure retries only the missing store after 15 minutes', async t => {
   const { stores, calls, read, advance } = fixture(t);
   stores.apple = () => new Response('', {status: 503});
-  assert.deepEqual(await read(), { ios: null, android: 4.8 });
+  assert.deepEqual(await read(), { ios: null, android: 4.8, iosCount: null, androidCount: 12 });
   stores.apple = () => ios(4.964);
   advance(899);
-  assert.deepEqual(await read(), { ios: null, android: 4.8 });
+  assert.deepEqual(await read(), { ios: null, android: 4.8, iosCount: null, androidCount: 12 });
   advance(1);
-  assert.deepEqual(await read(), { ios: 5, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 5, android: 4.8, iosCount: 3, androidCount: 12 });
   assert.equal(calls.length, 4);
 });
 
 test('refreshes in the background daily and drops an unavailable score at 72 hours', async t => {
   const { stores, calls, read, advance } = fixture(t);
   const day = 86400;
-  assert.deepEqual(await read(), { ios: 4.9, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 4.9, android: 4.8, iosCount: 3, androidCount: 12 });
   stores.apple = () => ios(4.67);
   stores.google = () => new Response('unavailable');
   advance(day - 1);
-  assert.deepEqual(await read(), { ios: 4.9, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 4.9, android: 4.8, iosCount: 3, androidCount: 12 });
   assert.equal(calls.length, 2);
   advance(1);
-  assert.deepEqual(await read(), { ios: 4.9, android: 4.8 });
-  assert.deepEqual(await read(), { ios: 4.7, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 4.9, android: 4.8, iosCount: 3, androidCount: 12 });
+  assert.deepEqual(await read(), { ios: 4.7, android: 4.8, iosCount: 3, androidCount: 12 });
   assert.equal(calls.length, 4);
   advance(day * 2 - 1);
-  assert.deepEqual(await read(), { ios: 4.7, android: 4.8 });
+  assert.deepEqual(await read(), { ios: 4.7, android: 4.8, iosCount: 3, androidCount: 12 });
   advance(1);
-  assert.deepEqual(await read(), { ios: 4.7, android: null });
+  assert.deepEqual(await read(), { ios: 4.7, android: null, iosCount: 3, androidCount: null });
 });

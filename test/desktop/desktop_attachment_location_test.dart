@@ -5,9 +5,8 @@ import 'package:chessever/desktop/news/news_providers.dart'
         DesktopNewsFeed,
         desktopNewsFeedProvider,
         desktopNewsSelectedArticleIdProvider;
-import 'package:chessever/desktop/reports/report_game_type.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show reportsDateProvider, reportsGameTypeProvider;
+    show reportsQueryProvider;
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
@@ -241,11 +240,10 @@ void main() {
         true,
       );
       expect(container.read(desktopTabsProvider).active?.kind, TabKind.reports);
-      expect(
-        container.read(reportsGameTypeProvider),
-        ReportGameType.missedChance,
-      );
-      expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 1));
+      final reportQuery = container.read(reportsQueryProvider);
+      expect(reportQuery.types, ['missed_chance']);
+      expect(reportQuery.dateFrom, DateTime.utc(2026, 10, 1));
+      expect(reportQuery.dateTo, DateTime.utc(2026, 10, 1));
       // Unknown or retired types open All.
       expect(
         await openDesktopWebLocation(
@@ -255,8 +253,7 @@ void main() {
         ),
         true,
       );
-      expect(container.read(reportsGameTypeProvider), isNull);
-      expect(container.read(reportsDateProvider), isNull);
+      expect(container.read(reportsQueryProvider).isDefault, isTrue);
       expect(website, isEmpty);
     },
   );

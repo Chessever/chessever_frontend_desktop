@@ -86,8 +86,10 @@ class LocalTreeActionButton extends StatelessWidget {
                               progress.fraction < 1
                           ? progress.fraction
                           : null,
-                  valueColor: const AlwaysStoppedAnimation(kPrimaryColor),
-                  backgroundColor: kDividerColor,
+                  valueColor: AlwaysStoppedAnimation(
+                    context.chessColors.accent,
+                  ),
+                  backgroundColor: context.chessColors.divider,
                 ),
               )
               : null,

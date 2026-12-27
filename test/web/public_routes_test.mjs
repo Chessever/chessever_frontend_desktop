@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import worker from '../../web_worker/index.js';
+import worker, { RankingsMatch } from '../../web_worker/apex.js';
 import { isApexAppPage, isCrawlerRequest, publicRedirect } from '../../web_worker/public_routes.js';
 
 const apex = 'https://chessever.com';
@@ -44,6 +44,105 @@ test('document routes run the Worker first on app and staging within the route l
     assert.equal(matches('/flutter_bootstrap.js'), false);
     assert.equal(matches('/favicon.png'), false);
   }
+});
+
+function friendGames() {
+  const matches = new Map();
+  const env = {
+    ...environment(),
+    MATCH_LIMITER: { limit: async () => ({ success: true }) },
+    RANKINGS_MATCHES: {
+      idFromName: id => id,
+      get(id) {
+        if (!matches.has(id)) {
+          const store = new Map();
+          const storage = {
+            get: key => structuredClone(store.get(key)),
+            put: (key, value) => store.set(key, structuredClone(value)),
+            setAlarm: time => store.set('alarm', time),
+            deleteAll: () => store.clear(),
+          };
+          const object = new RankingsMatch({ storage, blockConcurrencyWhile: fn => fn() });
+          matches.set(id, { store, object, fetch: (url, init) => object.fetch(new Request(url, init)) });
+        }
+        return matches.get(id);
+      },
+    },
+  };
+  function post(data, origin = apex) {
+    return worker.fetch(new Request(apex + '/rankings-history/match', {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    }), env);
+  }
+  return { env, post, matches };
+}
+
+test('a guest can finish first, refresh and compare the same two immutable scores', async () => {
+  const { post } = friendGames();
+  const game = 'higher-open-48213', a = 'a'.repeat(32), b = 'b'.repeat(32);
+  const response = await post({ game, seat: a });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const { room, expires } = await response.json();
+  const guest = { room, game, seat: b, score: 0 };
+  const host = { room, game, seat: a, score: 5 };
+  assert.deepEqual(await (await post(guest)).json(), { other: null, expires });
+  assert.deepEqual(await (await post(host)).json(), { other: 0, expires });
+  assert.deepEqual(await (await post({ room, game, seat: 'd'.repeat(32) })).json(),
+    { target: null, expires });
+  assert.deepEqual(await (await post(guest)).json(), { other: 5, expires });
+  assert.equal((await post({ ...guest, score: 42 })).status, 409);
+  assert.equal((await post({ ...guest, seat: 'c'.repeat(32) })).status, 409);
+  assert.equal((await post({ ...guest, game: 'higher-women-48213' })).status, 400);
+  assert.deepEqual(await (await post(host)).json(), { other: 0, expires });
+});
+
+test('a scored challenge expires one hour from creation, even after a draw and retries', async () => {
+  const { post, matches } = friendGames();
+  const start = Date.now(), game = 'ten-countries-20261224';
+  const host = { game, seat: 'a'.repeat(32), score: 1578 };
+  const { room, expires } = await (await post(host)).json();
+  assert.ok(expires >= start + 3600000 && expires <= Date.now() + 3600000);
+  const { store, object } = matches.get(room);
+  assert.equal(store.get('alarm'), expires);
+  const guest = { ...host, room, seat: 'b'.repeat(32) };
+  assert.deepEqual(await (await post({ ...guest, score: undefined })).json(), { target: 1578, expires });
+  assert.deepEqual(await (await post(guest)).json(), { other: 1578, expires });
+  assert.deepEqual(await (await post({ ...host, room })).json(), { other: 1578, expires });
+  assert.equal(store.get('alarm'), expires);
+  store.get('match').expires = Date.now() - 1;
+  assert.equal((await post({ ...guest, score: undefined })).status, 410);
+  assert.equal((await post(guest)).status, 410);
+  await object.alarm();
+  assert.equal(store.size, 0);
+  assert.equal((await post(guest)).status, 410);
+});
+
+test('only valid, same-origin score submissions reach a match', async () => {
+  const { post, matches, env } = friendGames();
+  const valid = { seat: '6'.repeat(32), game: 'year-women-12345', score: 5000 };
+  assert.equal((await post(valid, 'https://example.org')).status, 403);
+  for (const invalid of [{ score: -1 }, { score: 5001 }, { score: 1.2 }, { score: null },
+    { room: '12345' }, { game: 'other-open-12345' }, { seat: undefined }]) {
+    assert.equal((await post({ ...valid, ...invalid })).status, 400);
+  }
+  assert.equal((await post({ ...valid, text: 'a'.repeat(600) })).status, 413);
+  env.MATCH_LIMITER.limit = async () => ({ success: false });
+  assert.equal((await post(valid)).status, 429);
+  assert.equal(matches.size, 0);
+});
+
+test('history data revalidates with the asset binding, including missing files', async () => {
+  const env = environment({ assets: req => new Response(null, {
+    status: new URL(req.url).pathname.endsWith('/missing.json') ? 404 : 304,
+    headers: { ETag: '"monthly"' },
+  }) });
+  const data = await worker.fetch(request('/rankings-history/players.json'), env);
+  assert.equal(data.status, 304);
+  assert.equal(data.headers.get('etag'), '"monthly"');
+  assert.match(data.headers.get('cache-control'), /must-revalidate/);
+  assert.equal((await worker.fetch(request('/rankings-history/missing.json'), env)).status, 404);
 });
 
 test('Home redirects in one hop and advertises the final canonical on both hosts', async () => {
@@ -126,14 +225,15 @@ test('every carried SitePage loads Flutter on its exact public path', async () =
   const paths = [...model.matchAll(/^  \w+\('([^']+)', /gm)].map(match => match[1]);
   assert.ok(paths.includes('/premium'));
   assert.ok(paths.includes('/watch/about'));
-  assert.ok(paths.includes('/events/chesscom'));
-  for (const path of [...paths, '/', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
+  for (const path of [...paths, '/', '/events/chesscom', '/premium?utm_source=home', '/download/app', '/use-cases/chess-opening-training',
     '/events/chesscom/titled-tuesday', '/events/chesscom/results',
+    '/events/chesscom/results?series=speed-chess-championship',
     '/events/chesscom/earnings', '/events/chesscom/thursday/results?year=all',
     '/events/chesscom/titled-tuesday/earnings?q=Nakamura',
     '/events/chesscom/editions/titled-tuesday-2026-12-01',
     '/events/chesscom/players/hikaru-nakamura', '/watch/creators/language/french?gender=women&q=Botez',
     '/events/example/games?round=round-2', '/chess-players/country/india/news?page=2',
+    '/chess-players/country/uzbekistan/games',
     '/player/magnus-carlsen/1503014/overview', '/player/magnus-carlsen/1503014/games', '/news', '/news/123/old-slug',
     '/news/partners/rookreview/456/story-title',
     '/watch/group/club-open/youtube-sample-id', '/watch/tour/event-123/twitch-channel',
@@ -211,6 +311,7 @@ test('old mounts and trailing slashes redirect within the apex origin', async ()
     ['/webapp/watch/about?ref=old', '/watch/about?ref=old'],
     ['/webapp//elsewhere.example', '/elsewhere.example'],
     ['/watch/about/?ref=old', '/watch/about?ref=old'],
+    ['/chess-players/country/wales/games/', '/chess-players/country/wales/games'],
     ['/collections', '/app/collections'],
     ['/miniatures', '/app/miniatures'],
   ]) {
@@ -229,6 +330,13 @@ test('apex canonicalization preserves functional queries and OAuth returns', asy
       '/events/titled-tuesday/about?edition=2026', 307],
     ['/events/titled-tuesday/games?tour=abc&tab=about',
       '/events/titled-tuesday/about?tour=abc', 307],
+    ['/events/cup/games?round=R1&tab=players', '/events/cup/player-standings?round=R1', 307],
+    ['/events/cup/players?edition=2026&tab=roster', '/events/cup/players?edition=2026', 307],
+    ['/events/cup/roster?edition=2026&tour=open', '/events/cup/players?edition=2026&tour=open', 307],
+    ['/events/cup/roster', '/events/cup/players', 307],
+    ['/events/cup/games?tab=board-prizes&round=2', '/events/cup/board-prizes?round=2', 307],
+    ['/events/cup/games?tour=abc&tab=standings&combined=1', '/events/cup/standings?tour=abc&combined=1', 307],
+    ['/events/cup/games?tour=abc&tab=bracket&round=2', '/events/cup/bracket?tour=abc&round=2', 307],
     ['/calendar?date=2026-12-14&utm_medium=example', '/calendar?date=2026-12-14', 308],
     ['/calendar?date=2026-12-14', '/events?filter=fide&date=2026-12-14', 308],
   ];
@@ -255,7 +363,7 @@ test('dynamic broadcast redirects use the bound catalog and preserve context', a
   );
   assert.equal(response.status, 307);
   assert.equal(response.headers.get('Location'),
-    '/events/chess-cup/games?edition=2026&tour=abcdefgh&round=round-2&tab=standings&combined=1');
+    '/events/chess-cup/standings?edition=2026&tour=abcdefgh&round=round-2&combined=1');
 });
 
 test('ordinary Premium links stay in Flutter and checkout stays on the website API', async () => {
@@ -439,6 +547,8 @@ test('namespaced game IDs and previously leaked routes open Flutter on apex', as
     '/app/favorites/events',
     '/app/countrymen/rankings',
     '/app/players/1503014/games',
+    '/players/13402935-vasif-durarbayli?tab=games&source=lichess-2',
+    '/players/saved',
     '/app/library/database',
     '/app/databases/folder-1',
     '/app/folders/folder-1',
@@ -475,10 +585,12 @@ test('legacy game, player, broadcast, likes, profile, and legal aliases redirect
     ['/app/calendar?date=2026-12-14', '/calendar?date=2026-12-14', 307],
     ['/likes', '/app/likes', 308],
     ['/likes/week?view=players', '/app/likes/week?view=players', 308],
-    ['/app', '/mobile', 308],
+    ['/app', '/mobile', 302],
     ['/gtc', '/privacy-policy', 308],
     ['/profile', '/app/profile', 307],
     ['/prep', '/players', 308],
+    ['/prepare', '/players', 308],
+    ['/app/prepare', '/players', 308],
   ]) {
     const res = await worker.fetch(request(path), environment());
     assert.equal(res.status, expectedStatus, path);

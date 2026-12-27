@@ -9,7 +9,6 @@ import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
-import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -72,10 +71,6 @@ class _DesktopSubscriptionViewState
   String? _error;
   String? _notice;
 
-  /// A created Checkout Session held back because the trial it was sold
-  /// with turned out not to be granted. Same shape as the website's
-  /// pending checkout: declining just never opens it.
-  DesktopCheckoutSession? _pendingTrialCheckout;
   StreamSubscription<EntitlementSnapshot>? _checkoutSub;
 
   @override
@@ -88,9 +83,6 @@ class _DesktopSubscriptionViewState
   Widget build(BuildContext context) {
     final pricingState = ref.watch(desktopPricingProvider);
     final pricing = pricingState.valueOrNull?.pricing;
-    final showsTrial = DesktopPricing.offersTrial(
-      effectiveTrialEligibility(ref),
-    );
     final subscriptionError = ref.watch(
       subscriptionProvider.select((state) => state.error),
     );
@@ -103,7 +95,7 @@ class _DesktopSubscriptionViewState
     final visibleError = _error ?? subscriptionError;
 
     return forui.FTheme(
-      data: forui.FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -124,13 +116,9 @@ class _DesktopSubscriptionViewState
             _PriceLine(pricing: pricing, interval: _interval),
             const SizedBox(height: 8),
             Text(
-              DesktopPricing.planSubtext(
-                pricing: pricing,
-                interval: _interval,
-                showsTrial: showsTrial,
-              ),
+              DesktopPricing.planSubtext(pricing: pricing, interval: _interval),
               style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.6),
+                color: context.chessColors.secondary,
                 fontSize: 13,
               ),
             ),
@@ -143,7 +131,7 @@ class _DesktopSubscriptionViewState
           if (visibleError != null) ...[
             Text(
               visibleError,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+              style: TextStyle(color: context.chessColors.error, fontSize: 13),
             ),
             const SizedBox(height: 12),
           ],
@@ -185,21 +173,13 @@ class _DesktopSubscriptionViewState
           ),
           const SizedBox(height: 10),
           Text(
-            DesktopPricing.premiumAssuranceLabel(showsTrial: showsTrial),
+            'Secure checkout · Cancel anytime · Every device',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.55),
+              color: context.chessColors.secondary,
               fontSize: 12,
             ),
           ),
-          if (_pendingTrialCheckout != null) ...[
-            const SizedBox(height: 12),
-            _PendingTrialConfirm(
-              busy: _busy,
-              onConfirm: _confirmPendingTrialCheckout,
-              onDismiss: () => setState(() => _pendingTrialCheckout = null),
-            ),
-          ],
           const SizedBox(height: 12),
           Center(
             child: DesktopPaywallButton(
@@ -247,30 +227,10 @@ class _DesktopSubscriptionViewState
       _waitingForCheckout = false;
       _error = null;
       _notice = null;
-      _pendingTrialCheckout = null;
     });
     try {
-      // Whether THIS purchase was sold as a trial, read before the round trip.
-      final soldAsTrial = DesktopPricing.offersTrial(
-        ref.read(desktopTrialEligibilityOverrideProvider) ??
-            ref.read(desktopTrialEligibilityProvider).valueOrNull,
-      );
       final created = await DesktopBillingService.instance
           .createCheckoutSession(tier: tier, interval: _interval);
-      // We promised a trial and Stripe is not giving one: stop and let the
-      // user choose, the same stop chessever.com/premium makes. The price
-      // line above re-renders without the trial first.
-      if (soldAsTrial && created.trialDays == 0) {
-        ref.read(desktopTrialEligibilityOverrideProvider.notifier).state =
-            false;
-        if (mounted) {
-          setState(() {
-            _busy = false;
-            _pendingTrialCheckout = created;
-          });
-        }
-        return;
-      }
       await DesktopBillingService.instance.launchCheckoutUrl(created.url);
       await _watchInAppCheckout(tier: tier, authToken: created.authToken);
       if (mounted) setState(() => _waitingForCheckout = true);
@@ -293,39 +253,8 @@ class _DesktopSubscriptionViewState
     }
   }
 
-  Future<void> _confirmPendingTrialCheckout() async {
-    final pending = _pendingTrialCheckout;
-    if (pending == null || _busy || _waitingForCheckout) return;
-    final pricing = ref.read(desktopPricingProvider).valueOrNull?.pricing;
-    if (pricing == null) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await DesktopBillingService.instance.launchCheckoutUrl(pending.url);
-      await _watchInAppCheckout(
-        tier: pricing.tier,
-        authToken: pending.authToken,
-      );
-      if (mounted) {
-        setState(() {
-          _waitingForCheckout = true;
-          _pendingTrialCheckout = null;
-        });
-      }
-    } catch (e, st) {
-      ErrorReporter.report(e, stackTrace: st, tag: 'billing.checkout_start');
-      if (mounted) {
-        setState(() => _error = ErrorReporter.genericUserMessage);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   /// Watches the entitlement after the browser was opened for an in-app
-  /// checkout. Shared by Continue and the withheld-trial confirm.
+  /// checkout.
   Future<void> _watchInAppCheckout({
     required int tier,
     required String authToken,
@@ -526,88 +455,19 @@ class _NoticeBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.26)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.26),
+        ),
       ),
       child: Text(
         message,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
-      ),
-    );
-  }
-}
-
-/// The withheld-trial stop: same copy as chessever.com/premium's pending
-/// checkout. The price line above has already re-rendered without the
-/// trial, so this explains a change the user can see.
-class _PendingTrialConfirm extends StatelessWidget {
-  const _PendingTrialConfirm({
-    required this.busy,
-    required this.onConfirm,
-    required this.onDismiss,
-  });
-
-  final bool busy;
-  final VoidCallback onConfirm;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.26)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            "You've already used your free trial",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Continuing starts your subscription today at the price shown above.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: kWhiteColor70,
-              fontSize: 12.5,
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: DesktopPaywallButton(
-                  label: busy ? 'Opening Stripe...' : 'Continue to checkout',
-                  tone: DesktopPaywallButtonTone.primary,
-                  fillWidth: true,
-                  loading: busy,
-                  onPress: busy ? null : onConfirm,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DesktopPaywallButton(
-                  label: 'Not now',
-                  tone: DesktopPaywallButtonTone.ghost,
-                  fillWidth: true,
-                  onPress: busy ? null : onDismiss,
-                ),
-              ),
-            ],
-          ),
-        ],
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 12,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -619,23 +479,32 @@ class _CheckoutStatus extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.10),
+        color: context.chessColors.accent.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.28)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.28),
+        ),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: 16,
             height: 16,
-            child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+            child: DesktopSpinner(
+              strokeWidth: 2,
+              color: context.chessColors.accent,
+            ),
           ),
           SizedBox(width: 10),
           Expanded(
             child: Text(
               'Finish checkout in your browser. This screen unlocks as soon as Stripe confirms the subscription or the browser returns here.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 12,
+                height: 1.4,
+              ),
             ),
           ),
         ],
@@ -656,17 +525,17 @@ class _Header extends StatelessWidget {
         Text(
           'ChessEver Premium',
           style: TextStyle(
-            color: kPrimaryColor,
+            color: context.chessColors.accent,
             fontSize: 11,
             fontWeight: FontWeight.w600,
             letterSpacing: 2.0,
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'Follow chess like a pro.',
           style: TextStyle(
-            color: Colors.white,
+            color: context.chessColors.foreground,
             fontSize: 22,
             fontWeight: FontWeight.w700,
           ),
@@ -676,7 +545,7 @@ class _Header extends StatelessWidget {
           Text(
             reason!,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
+              color: context.chessColors.secondary,
               fontSize: 13,
             ),
           ),
@@ -713,7 +582,11 @@ class _FeatureList extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.check_circle, size: 16, color: kPrimaryColor),
+                Icon(
+                  Icons.check_circle,
+                  size: 16,
+                  color: context.chessColors.accent,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -721,8 +594,8 @@ class _FeatureList extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -730,7 +603,7 @@ class _FeatureList extends StatelessWidget {
                       Text(
                         body,
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.6),
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                         ),
                       ),
@@ -788,15 +661,18 @@ class _PriceLinePlaceholder extends StatelessWidget {
           width: 140,
           height: 38,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.08),
+            color: context.chessColors.foreground.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(8),
           ),
         ),
         const SizedBox(width: 12),
-        const SizedBox(
+        SizedBox(
           width: 16,
           height: 16,
-          child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+          child: DesktopSpinner(
+            strokeWidth: 2,
+            color: context.chessColors.accent,
+          ),
         ),
       ],
     );
@@ -823,8 +699,8 @@ class _PriceLine extends StatelessWidget {
       children: [
         Text(
           DesktopPricing.formatUsd(amount),
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 32,
             fontWeight: FontWeight.w700,
           ),
@@ -832,17 +708,14 @@ class _PriceLine extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           unit,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.6),
-            fontSize: 14,
-          ),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 14),
         ),
         const Spacer(),
         if (interval == 'year')
           Text(
             'Just ${DesktopPricing.formatUsd(monthlyEquiv)}/mo',
             style: TextStyle(
-              color: kPrimaryColor.withValues(alpha: 0.85),
+              color: context.chessColors.accent.withValues(alpha: 0.85),
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),

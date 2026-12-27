@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 
 /// Purchase number that darkens each square, in row-major order. This is
@@ -46,22 +47,33 @@ class LifetimeSeatBoard extends StatelessWidget {
                 children: [
                   TextSpan(
                     text: '$remaining',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 36,
                       height: 1.1,
-                      color: Color(0xffffffff),
+                      color: context.chessColors.foreground,
                     ),
                   ),
                   const TextSpan(text: '  of $lifetimeSeatTotal left'),
                 ],
               ),
-              style: const TextStyle(color: Color(0xffb2b7bc)),
+              style: TextStyle(
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.secondary
+                        : const Color(0xffb2b7bc),
+              ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Founding seats',
-              style: TextStyle(fontSize: 12, color: Color(0xffb2b7bc)),
+              style: TextStyle(
+                fontSize: 12,
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.secondary
+                        : const Color(0xffb2b7bc),
+              ),
             ),
           ],
         ),

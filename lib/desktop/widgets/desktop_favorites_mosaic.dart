@@ -69,21 +69,22 @@ final desktopMosaicFacesProvider = FutureProvider.autoDispose
 
       ids.shuffle(math.Random());
       final candidates = ids.take(_kMaxCandidates).toList(growable: false);
-      final urls = await Future.wait(
-        candidates.map((id) async {
-          try {
-            return await FidePhotoService.getPhotoUrlOrNull(id);
-          } catch (_) {
-            return null;
-          }
-        }),
-      );
       final faces = <MosaicFace>[];
       final seenUrls = <String>{};
-      for (var i = 0; i < candidates.length; i++) {
-        final url = urls[i];
-        if (url == null || url.isEmpty || !seenUrls.add(url)) continue;
-        faces.add(MosaicFace(fideId: candidates[i], photoUrl: url));
+      // Ask for as many as are still missing: Home is most visitors' first
+      // page, and nearly every player asked for has a photo.
+      for (var asked = 0; asked < candidates.length;) {
+        final next = candidates.skip(asked).take(_kMaxFaces - faces.length);
+        asked += next.length;
+        final urls = await Future.wait([
+          for (final id in next)
+            FidePhotoService.getPhotoUrlOrNull(id, checkSize: false),
+        ]);
+        for (final (i, id) in next.indexed) {
+          final url = urls[i];
+          if (url == null || url.isEmpty || !seenUrls.add(url)) continue;
+          faces.add(MosaicFace(fideId: id, photoUrl: url));
+        }
         if (faces.length == _kMaxFaces) break;
       }
       return faces;
@@ -230,7 +231,7 @@ class DesktopFavoritesMosaic extends ConsumerStatefulWidget {
     this.animate = false,
     this.tilt = kMosaicTilt,
     this.feather = true,
-    this.featherColor = kBlack2Color,
+    this.featherColor,
     this.targetCell = 52,
   });
 
@@ -242,7 +243,7 @@ class DesktopFavoritesMosaic extends ConsumerStatefulWidget {
 
   /// Surface colour the feather dissolves into (avoids an offscreen ShaderMask
   /// saveLayer on every scroll frame).
-  final Color featherColor;
+  final Color? featherColor;
   final double targetCell;
 
   @override
@@ -375,7 +376,7 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
       ),
     );
     if (widget.feather) {
-      final surface = widget.featherColor;
+      final surface = widget.featherColor ?? context.chessColors.panel;
       // Paint a foreground gradient matching the opaque tile surface instead
       // of a dstIn ShaderMask, eliminating an offscreen saveLayer on every
       // scroll frame in Skwasm.
@@ -416,8 +417,11 @@ class _Disc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(shape: BoxShape.circle, color: kBlack3Color),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: context.chessColors.hover,
+      ),
     );
   }
 }
@@ -442,7 +446,9 @@ class _FaceCircle extends StatelessWidget {
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.12),
+        ),
       ),
       child: ClipOval(
         child: Image.network(

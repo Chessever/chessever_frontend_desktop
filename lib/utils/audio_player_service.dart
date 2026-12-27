@@ -15,7 +15,7 @@ enum SfxType { move, castling, check, checkmate, draw, promotion, takeover }
 class AudioPlayerService with WidgetsBindingObserver {
   static final AudioPlayerService _instance = AudioPlayerService._internal();
 
-  // Note: These MUST NOT be `final` - they need to be reassignable
+  // Note: These must not be `final` - they need to be reassignable
   // after the native SoLoud engine is torn down and reinitialized
   // (e.g., when app returns from background)
   late AudioSource pieceMoveSfx;
@@ -165,8 +165,17 @@ class AudioPlayerService with WidgetsBindingObserver {
     unawaited(_playWithRecovery(type));
   }
 
+  @visibleForTesting
+  static void Function(String san)? debugOnPlaySfxForSan;
+
   /// Convenience: determine sound from SAN notation and play it.
-  void playSfxForSan(String san) => playSound(sfxTypeForSan(san));
+  void playSfxForSan(String san) {
+    if (kDebugMode && debugOnPlaySfxForSan != null) {
+      debugOnPlaySfxForSan!(san);
+      return;
+    }
+    playSound(sfxTypeForSan(san));
+  }
 
   Future<void> _playWithRecovery(SfxType type) async {
     if (kIsWeb) return _playWeb(type);
@@ -332,7 +341,7 @@ class AudioPlayerService with WidgetsBindingObserver {
 
   /// Dispose the native engine to avoid stale handles when the app goes
   /// background or is torn down by the OS.
-  // SoLoud.instance is per-isolate state, so deinit MUST run on the main
+  // SoLoud.instance is per-isolate state, so deinit must run on the main
   // isolate. A previous version off-loaded this to Isolate.run, which both
   // failed to sendport-encode the closure (it captured `this`, which holds a
   // non-sendable Future) and would have deinit'd an empty fresh SoLoud
@@ -379,7 +388,7 @@ class AudioPlayerService with WidgetsBindingObserver {
     // and tearing down there causes sound to disappear on Android.
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      // IMPORTANT: Skip native teardown in debug mode to prevent hot-restarts
+      // Skip native teardown in debug mode to prevent hot-restarts
       // from triggering native FFI teardowns that crash the VM (Service disappeared).
       if (!kDebugMode) {
         _teardownPlayer();

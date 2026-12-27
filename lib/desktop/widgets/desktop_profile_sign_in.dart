@@ -27,26 +27,30 @@ class DesktopProfileSignIn extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Sign in to your ChessEver account',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 24,
                 fontWeight: FontWeight.w700,
                 height: 1.25,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               "You're browsing as a guest. Sign in to sync your favorites, "
               'library and settings across devices.',
-              style: TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.5),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+                height: 1.5,
+              ),
             ),
             const SizedBox(height: 20),
             ConstrainedBox(
@@ -91,7 +95,10 @@ class DesktopProfileSignIn extends StatelessWidget {
                         (_, true) => 'Finish signing in with Apple.',
                       },
                   style: TextStyle(
-                    color: error == null ? kWhiteColor70 : kRedColor,
+                    color:
+                        error == null
+                            ? context.chessColors.secondary
+                            : context.chessColors.error,
                     fontSize: 13,
                     height: 1.5,
                   ),

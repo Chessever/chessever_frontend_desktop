@@ -2,6 +2,7 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider
 import 'dart:async';
 
 import 'package:chessever/desktop/state/combined_tournament.dart';
+import 'package:chessever/desktop/combined/combined_section_labels.dart';
 import 'package:chessever/desktop/combined/tour_category_ordering.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -104,10 +105,14 @@ class _TournamentCategorySwitcherState
       (m) => m.tour.id == selectedId,
       orElse: () => tours.first,
     );
+    final labels = tournamentCategoryLabels(
+      tours,
+      eventName: ref.watch(selectedBroadcastModelProvider)?.name,
+    );
     final label =
         showingCombined
             ? kCombinedCategoryLabel
-            : tournamentCategoryLabel(selected.tour.name);
+            : labels[selected.tour.id] ?? selected.tour.name;
 
     void select(String tourId) {
       if (eventId == null) return;
@@ -138,7 +143,7 @@ class _TournamentCategorySwitcherState
           ),
         for (final model in tours)
           (
-            label: tournamentCategoryLabel(model.tour.name),
+            label: labels[model.tour.id] ?? model.tour.name,
             selected: !showingCombined && model.tour.id == selectedId,
             select: () => select(model.tour.id),
           ),
@@ -146,12 +151,13 @@ class _TournamentCategorySwitcherState
     }
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder:
             (context, _) => _CategoryMenu(
               tours: tours,
+              labels: labels,
               selectedId:
                   showingCombined ? combinedTournamentCategoryId : selectedId,
               canCombine: canCombine,
@@ -172,8 +178,8 @@ class _TournamentCategorySwitcherState
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.1,
@@ -187,16 +193,16 @@ class _TournamentCategorySwitcherState
                     vertical: 1,
                   ),
                   decoration: BoxDecoration(
-                    color: kPrimaryColor.withValues(alpha: 0.16),
+                    color: context.chessColors.accent.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: kPrimaryColor.withValues(alpha: 0.4),
+                      color: context.chessColors.accent.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Text(
                     '${tours.length}',
-                    style: const TextStyle(
-                      color: kPrimaryColor,
+                    style: TextStyle(
+                      color: context.chessColors.accent,
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -204,10 +210,10 @@ class _TournamentCategorySwitcherState
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(
+                Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 17,
-                  color: kWhiteColor70,
+                  color: context.chessColors.secondary,
                 ),
               ],
             ),
@@ -245,13 +251,16 @@ class _SwitcherTriggerState extends State<_SwitcherTrigger> {
             curve: Curves.easeOut,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: _hovered ? kBlack3Color : kBlack2Color,
+              color:
+                  _hovered
+                      ? context.chessColors.hover
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
                 color:
                     _hovered
-                        ? kPrimaryColor.withValues(alpha: 0.45)
-                        : kDividerColor,
+                        ? context.chessColors.accent.withValues(alpha: 0.45)
+                        : context.chessColors.divider,
               ),
             ),
             child: widget.child,
@@ -265,12 +274,16 @@ class _SwitcherTriggerState extends State<_SwitcherTrigger> {
 class _CategoryMenu extends StatefulWidget {
   const _CategoryMenu({
     required this.tours,
+    required this.labels,
     required this.selectedId,
     required this.onPick,
     required this.canCombine,
   });
 
   final List<TourModel> tours;
+
+  /// Each category's name, by tour id ([tournamentCategoryLabels]).
+  final Map<String, String> labels;
   final String selectedId;
   final ValueChanged<String> onPick;
   final bool canCombine;
@@ -327,9 +340,9 @@ class _CategoryMenuState extends State<_CategoryMenu> {
       constraints: BoxConstraints(maxHeight: maxHeight),
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -342,12 +355,12 @@ class _CategoryMenuState extends State<_CategoryMenu> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(10, 6, 10, 8),
             child: Text(
               'CATEGORY',
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.muted,
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.9,
@@ -388,6 +401,7 @@ class _CategoryMenuState extends State<_CategoryMenu> {
                   return _CategoryRow(
                     key: selected ? _selectedRowKey : null,
                     model: model,
+                    label: widget.labels[model.tour.id] ?? model.tour.name,
                     selected: selected,
                     onTap: () => widget.onPick(model.tour.id),
                   );
@@ -405,11 +419,13 @@ class _CategoryRow extends StatefulWidget {
   const _CategoryRow({
     super.key,
     required this.model,
+    required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final TourModel model;
+  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -445,17 +461,17 @@ class _CategoryRowState extends State<_CategoryRow> {
             decoration: BoxDecoration(
               color:
                   selected
-                      ? kPrimaryColor.withValues(alpha: 0.14)
+                      ? context.chessColors.accent.withValues(alpha: 0.14)
                       // Same-hue transparent rest, so the hover fade does
                       // not dip through translucent black.
                       : (_hovered
-                          ? kBlack3Color
-                          : kBlack3Color.withValues(alpha: 0)),
+                          ? context.chessColors.hover
+                          : context.chessColors.hover.withValues(alpha: 0)),
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
                 color:
                     selected
-                        ? kPrimaryColor.withValues(alpha: 0.45)
+                        ? context.chessColors.accent.withValues(alpha: 0.45)
                         : Colors.transparent,
               ),
             ),
@@ -467,11 +483,11 @@ class _CategoryRowState extends State<_CategoryRow> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        tournamentCategoryLabel(tour.name),
+                        widget.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight:
                               selected ? FontWeight.w800 : FontWeight.w600,
@@ -487,8 +503,8 @@ class _CategoryRowState extends State<_CategoryRow> {
                                 tour.info.tc!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kLightGreyColor,
+                                style: TextStyle(
+                                  color: context.chessColors.muted,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -516,6 +532,74 @@ class _CategoryRowState extends State<_CategoryRow> {
       ),
     );
   }
+}
+
+/// Each category's name in the switcher, by tour id.
+Map<String, String> tournamentCategoryLabels(
+  List<TourModel> tours, {
+  String? eventName,
+}) {
+  final labels = distinctCategoryLabels([
+    for (final model in tours) model.tour.name,
+  ], eventName: eventName);
+  return {
+    for (final (index, model) in tours.indexed) model.tour.id: labels[index],
+  };
+}
+
+/// The last part of a name is enough while every category has its own.
+/// World Rapid & Blitz has "Women" three times and "Boards 1-30" twice, so
+/// when any two would read the same, every category takes its whole title
+/// ("Rapid | Women", "Blitz | Stage 1 | Women"), as in the event directory.
+List<String> distinctCategoryLabels(List<String> names, {String? eventName}) {
+  final short = [for (final name in names) tournamentCategoryLabel(name)];
+  final distinct = {for (final label in short) label.toLowerCase()};
+  if (distinct.length == short.length) return short;
+  return combinedSwitcherLabels(
+    names,
+    groupName: _sharedEventName(names) ?? eventName,
+  );
+}
+
+/// The opening every category's name shares. The event's page may spell its
+/// title another way ("and" for "&"), so this comes before that title.
+String? _sharedEventName(List<String> names) {
+  for (final separator in const [' | ', ': ', ' - ']) {
+    for (final name in names) {
+      final head = name.split(separator).first.trim();
+      if (head.isNotEmpty &&
+          names.any((name) => name.contains(separator)) &&
+          names.every(
+            (name) => name.toLowerCase().startsWith(head.toLowerCase()),
+          )) {
+        return head;
+      }
+    }
+  }
+  return null;
+}
+
+/// The names in the event header's Section box: whole, without the event's
+/// own name that every one of them opens with. A section the organizer calls
+/// "Combined" keeps its whole name, since the app's own choice has that one.
+/// [eventName] serves sections named without a separator ("4NCL Division 1").
+List<String> eventSectionLabels(List<String> names, {String? eventName}) {
+  final title = eventName?.trim().toLowerCase() ?? '';
+  final event =
+      _sharedEventName(names) ??
+      (title.isNotEmpty &&
+              names.every((name) => name.toLowerCase().startsWith('$title '))
+          ? title
+          : null);
+  if (names.length < 2 || event == null) return names;
+  final labels = combinedSwitcherLabels(names, groupName: event);
+  bool taken(String label) =>
+      label.toLowerCase() == kCombinedCategoryLabel.toLowerCase() ||
+      labels.where((other) => other == label).length > 1;
+  return [
+    for (final (index, label) in labels.indexed)
+      taken(label) ? names[index] : label,
+  ];
 }
 
 /// Strip the parent broadcast title so the chip reads "Open" / "Women" /

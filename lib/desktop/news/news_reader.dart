@@ -16,6 +16,9 @@ import 'package:chessever/desktop/news/news_models.dart';
 import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/news/news_repository.dart';
 import 'package:chessever/desktop/news/news_rich_blocks.dart';
+import 'package:chessever/desktop/news/news_story.dart';
+import 'package:chessever/desktop/news/news_story_board.dart';
+import 'package:chessever/desktop/news/news_story_view.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
@@ -131,7 +134,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                             right: 8,
                             top: 8,
                             child: ColoredBox(
-                              color: kBlack2Color,
+                              color: context.chessColors.panel,
                               child: NewsIconButton(
                                 'Close photo',
                                 Icons.close_rounded,
@@ -195,9 +198,32 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           constraints.maxWidth - margin.horizontal,
         );
         final column = math.min(kNewsReadingWidth, available);
-        final start = margin.left + (available - column) / 2;
-        final end = math.max(0.0, constraints.maxWidth - start - column);
-        final items = _items(news, document, column);
+        // The text keeps its measure and starts where the page does.
+        final start = margin.left;
+        final story =
+            news.publisher == NewsPublisher.chessever &&
+            isNewsStory(document.blocks);
+        final end = math.max(
+          0.0,
+          constraints.maxWidth -
+              start -
+              (story ? math.min(kNewsStoryWidth, available) : column),
+        );
+        final tabs =
+            newsDayLabel(news.title) == null
+                ? null
+                : NewsDayTabs(news: news, onOpen: widget.onOpenArticle);
+        final items =
+            story
+                ? const <Widget Function()>[]
+                : [
+                  if (tabs != null)
+                    () => Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: tabs,
+                    ),
+                  ..._items(news, document, column),
+                ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -263,47 +289,121 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                 ),
               ),
             Expanded(
-              child: SelectionArea(
-                child: CustomScrollView(
-                  key: ValueKey('news_reader_${news.key}'),
-                  controller: widget.controller,
-                  physics: const DesktopScrollPhysics(),
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        start,
-                        PageGrid.space2,
-                        end,
-                        // Leave the last control above the shell's 56px chat
-                        // launcher, its 24px bottom inset and a 16px gap.
-                        96,
-                      ),
-                      sliver: SliverList.builder(
-                        itemCount: items.length,
-                        itemBuilder: (context, index) {
-                          final child = items[index]();
-                          if (size == 0) return child;
-                          final media = MediaQuery.of(context);
-                          final sizePx = kNewsBodyStyle.fontSize!;
-                          final scale = media.textScaler.scale(sizePx) / sizePx;
-                          return MediaQuery(
-                            data: media.copyWith(
-                              textScaler: TextScaler.linear(
-                                scale * (1 + size / 10),
+              child:
+                  story
+                      ? NewsStoryView(
+                        key: ValueKey('news_reader_${news.key}'),
+                        blocks: document.blocks,
+                        controller: widget.controller,
+                        margin: margin,
+                        onLink: _openLink,
+                        block: _block,
+                        scaled: (child) => _scaled(context, size, child),
+                        tabs: tabs,
+                        head: (column) => _storyHead(news, document, column),
+                        foot: [
+                          for (final item in _foot(news, document)) item(),
+                        ],
+                      )
+                      : SelectionArea(
+                        child: CustomScrollView(
+                          key: ValueKey('news_reader_${news.key}'),
+                          controller: widget.controller,
+                          physics: const DesktopScrollPhysics(),
+                          slivers: [
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                start,
+                                PageGrid.space2,
+                                end,
+                                // Leave the last control above the shell's
+                                // 56px chat launcher, its 24px bottom inset
+                                // and a 16px gap.
+                                96,
+                              ),
+                              sliver: SliverList.builder(
+                                itemCount: items.length,
+                                itemBuilder:
+                                    (context, index) =>
+                                        _scaled(context, size, items[index]()),
                               ),
                             ),
-                            child: child,
-                          );
-                        },
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _scaled(BuildContext context, int size, Widget child) {
+    if (size == 0) return child;
+    final media = MediaQuery.of(context);
+    final sizePx = kNewsBodyStyle.fontSize!;
+    final scale = media.textScaler.scale(sizePx) / sizePx;
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: TextScaler.linear(scale * (1 + size / 10)),
+      ),
+      child: child,
+    );
+  }
+
+  /// A story opens on its headline and lead: the event and the round stand
+  /// in the line above, and the board takes the place of the photo.
+  Widget _storyHead(FeedNews news, NewsReaderDocument document, double column) {
+    final title = newsStoryTitle(news.title);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title.event case final event?)
+          Wrap(
+            spacing: 14,
+            runSpacing: 2,
+            children: [
+              Text(
+                event,
+                style: TextStyle(
+                  color: context.chessColors.accent,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                formatNewsDate(news.publishedAt),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          )
+        else
+          _PublisherLine(news: news),
+        const SizedBox(height: 12),
+        Semantics(
+          header: true,
+          child: Text(
+            title.headline,
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: (column * 0.075).clamp(28.0, 40.0),
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (document.showLead)
+          NewsMarkdown.lead(
+            markdown: newsLinkedNames(news.summary, document.blocks),
+            onLink: _openLink,
+          ),
+        const SizedBox(height: 20),
+      ],
     );
   }
 
@@ -335,7 +435,8 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                   right: 12,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xB3151517),
+                      color: context.chessColors.panel,
+                      border: Border.all(color: context.chessColors.divider),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: NewsIconButton(
@@ -357,7 +458,7 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           child: Text(
             news.title,
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: (column * 0.049).clamp(27.0, 32.0),
               height: 1.16,
               fontWeight: FontWeight.w700,
@@ -375,15 +476,18 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
                 const TextSpan(text: 'By '),
                 TextSpan(
                   text: author.displayName,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 TextSpan(text: '  ·  ${author.role}'),
               ],
             ),
-            style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13.5,
+            ),
           ),
         ),
       if (document.showLead)
@@ -391,10 +495,20 @@ class _DesktopNewsReaderState extends ConsumerState<DesktopNewsReader> {
           28,
           Text(
             news.summary,
-            style: kNewsBodyStyle.copyWith(color: kWhiteColor70, height: 1.55),
+            style: kNewsBodyStyle.copyWith(
+              color: context.chessColors.secondary,
+              height: 1.55,
+            ),
           ),
         ),
       for (final block in document.blocks) () => gap(22, _block(block, column)),
+      ..._foot(news, document),
+    ];
+  }
+
+  /// What closes every article: its events, sources and neighbours.
+  List<Widget Function()> _foot(FeedNews news, NewsReaderDocument document) {
+    return [
       if (news.publisher == NewsPublisher.chessever)
         () => ArticleEventLinks(
           key: ValueKey('article_events_${news.key}'),
@@ -491,10 +605,10 @@ class _PublisherLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      const SizedBox(
+      SizedBox(
         width: 20,
         height: 2,
-        child: ColoredBox(color: kPrimaryColor),
+        child: ColoredBox(color: context.chessColors.accent),
       ),
       const SizedBox(width: 8),
       Expanded(
@@ -503,15 +617,18 @@ class _PublisherLine extends StatelessWidget {
             children: [
               TextSpan(
                 text: news.publisher.name,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               TextSpan(text: '   ·   ${formatNewsDate(news.publishedAt)}'),
             ],
           ),
-          style: const TextStyle(color: kWhiteColor70, fontSize: 13.5),
+          style: TextStyle(
+            color: context.chessColors.secondary,
+            fontSize: 13.5,
+          ),
         ),
       ),
     ],
@@ -598,19 +715,23 @@ class _FooterLink extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           decoration: BoxDecoration(
-            color: hovered ? kBlack3Color : kBlack2Color,
-            border: Border.all(color: kDividerColor),
+            color:
+                hovered ? context.chessColors.hover : context.chessColors.panel,
+            border: Border.all(color: context.chessColors.divider),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: kWhiteColor70),
+              Icon(icon, size: 18, color: context.chessColors.secondary),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   label,
                   style: TextStyle(
-                    color: hovered ? kWhiteColor : kWhiteColor70,
+                    color:
+                        hovered
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -620,10 +741,18 @@ class _FooterLink extends StatelessWidget {
                 Icon(
                   open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                   size: 20,
-                  color: hovered ? kWhiteColor : kWhiteColor70,
+                  color:
+                      hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                 )
               else
-                NewsOutArrow(color: hovered ? kWhiteColor : kWhiteColor70),
+                NewsOutArrow(
+                  color:
+                      hovered
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
+                ),
             ],
           ),
         ),
@@ -727,7 +856,10 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: hovered ? kBlack3Color : Colors.transparent,
+                        color:
+                            hovered
+                                ? context.chessColors.hover
+                                : Colors.transparent,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Column(
@@ -737,8 +869,8 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                             item.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                               height: 1.4,
@@ -747,8 +879,8 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                           const SizedBox(height: 3),
                           Text(
                             time.format(item.publishedAt.toLocal()),
-                            style: const TextStyle(
-                              color: kWhiteColor70,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
                               fontSize: 12,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
@@ -758,12 +890,15 @@ class _RelatedArticlesState extends ConsumerState<NewsRelatedArticles>
                     ),
               ),
             if (_loading)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(16),
                 child: Center(
                   child: SizedBox.square(
                     dimension: 18,
-                    child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+                    child: DesktopSpinner(
+                      strokeWidth: 2,
+                      color: context.chessColors.accent,
+                    ),
                   ),
                 ),
               )
@@ -853,10 +988,13 @@ class DesktopNewsReaderForKey extends ConsumerWidget {
     return article.when(
       loading:
           () => status(
-            const Center(
+            Center(
               child: SizedBox.square(
                 dimension: 20,
-                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+                child: DesktopSpinner(
+                  strokeWidth: 2,
+                  color: context.chessColors.accent,
+                ),
               ),
             ),
           ),
@@ -918,8 +1056,8 @@ class NewsPaneMessage extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -930,7 +1068,10 @@ class NewsPaneMessage extends StatelessWidget {
               child: Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             if (actionLabel != null && onAction != null) ...[

@@ -1,4 +1,6 @@
+import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
@@ -6,10 +8,37 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/web/visitor_computer.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  test(
+    'the Events globe has an address of its own, and Back leaves it',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      String shown() => container.read(desktopWebLocationProvider);
+      const list = '/events?filter=all&status=upcoming';
+      await openDesktopWebLocation(Uri.parse(list), container);
+      expect(shown(), list);
+      final back = captureDesktopWebPage(container);
+      await openDesktopWebLocation(Uri.parse('$list&view=globe'), container);
+      expect(shown(), '$list&view=globe');
+      back();
+      expect(shown(), list);
+    },
+  );
+
+  test('the server can switch the globe off', () {
+    expect(EventDirectoryPage({'groups': const []}).globe, isTrue);
+    expect(
+      EventDirectoryPage({'globe': false, 'groups': const []}).globe,
+      isFalse,
+    );
+  });
+
   test('every carried page keeps its chessever.com path', () {
     // chessever_web_frontend/src/components/footer.tsx and the marketing
     // routes under src/app/.
@@ -53,58 +82,164 @@ void main() {
     );
   });
 
-  test(
-    'archive URLs and the download alias retain their full app location',
-    () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      for (final (path, page) in [
-        ('/events/chesscom/titled-tuesday', SitePage.chesscomEvents),
-        (
-          '/events/chesscom/thursday/results?year=all&q=Hikaru',
-          SitePage.chesscomEvents,
+  test('Chess.com addresses open the matching Events view', () async {
+    final container = ProviderContainer(
+      overrides: [
+        chesscomArchiveProvider.overrideWith(
+          (_) async => (
+            editions: [
+              ChesscomEdition.fromJson({
+                'id': 'titled-tuesday-2026-12-01',
+                'series': 'titled-tuesday',
+                'name': 'Titled Tuesday',
+                'date': '2026-12-01',
+                'awards': [
+                  {
+                    'playerId': 'hikaru-nakamura',
+                    'name': 'Hikaru Nakamura',
+                    'category': 'placing',
+                    'amount': 2500,
+                    'fideId': '2016192',
+                  },
+                ],
+              }),
+            ],
+            fallback: false,
+          ),
         ),
-        ('/events/chesscom/earnings', SitePage.chesscomEvents),
-        (
-          '/events/chesscom/editions/titled-tuesday-2026-12-01',
-          SitePage.chesscomEvents,
-        ),
-        ('/events/chesscom/players/hikaru-nakamura', SitePage.chesscomEvents),
-        ('/download/app', SitePage.download),
-      ]) {
-        final uri = Uri.parse(path);
-        expect(SitePage.ofPath(uri.path), page);
-        expect(await openDesktopWebLocation(uri, container), isTrue);
-        expect(container.read(desktopWebLocationProvider), path);
-        expect(
-          container.read(desktopTabsProvider).active?.kind,
-          TabKind.sitePage,
-        );
-      }
-      expect(SitePage.ofPath('/events/chesscom/unknown-series'), isNull);
-      expect(SitePage.ofPath('/download/windows'), isNull);
-    },
-  );
-
-  test('archive resolves legacy selectors and keeps explicit path selectors', () {
-    expect(
-      chesscomArchiveLocation(
-        Uri.parse('/events/chesscom?series=titled-tuesday&view=earnings'),
+      ],
+    );
+    addTearDown(container.dispose);
+    // Each old address, the view it opens and the address it then shows.
+    for (final (path, series, period, leaderboard, year, query, shown) in [
+      ('', null, 'current', false, null, '', ''),
+      ('/titled-tuesday', 'titled-tuesday', 'current', false, null, '', null),
+      ('/results', null, 'past', false, null, '', null),
+      (
+        '/thursday/results?year=all&q=Hikaru',
+        'thursday',
+        'past',
+        false,
+        null,
+        'Hikaru',
+        '/thursday/results?q=Hikaru',
+      ),
+      ('/results?year=2026', null, 'past', false, '2026', '', null),
+      ('/earnings', null, 'current', true, null, '', null),
+      (
+        '/titled-tuesday/earnings?q=Nakamura&year=2026',
+        'titled-tuesday',
+        'current',
+        true,
+        '2026',
+        'Nakamura',
+        null,
       ),
       (
-        view: ChesscomArchiveView.earnings,
-        series: 'titled-tuesday',
-        detail: null,
+        '?series=titled-tuesday&view=earnings',
+        'titled-tuesday',
+        'current',
+        true,
+        null,
+        '',
+        '/titled-tuesday/earnings',
       ),
-    );
-    expect(
-      chesscomArchiveLocation(
-        Uri.parse(
-          '/events/chesscom/thursday/results?series=bullet-brawl&view=earnings',
+      // The website has no page for this series, so it stays a filter.
+      (
+        '/results?series=speed-chess-championship',
+        'speed-chess-championship',
+        'past',
+        false,
+        null,
+        '',
+        null,
+      ),
+      // An explicit path wins over the old selectors.
+      (
+        '/thursday/results?series=bullet-brawl&view=earnings',
+        'thursday',
+        'past',
+        false,
+        null,
+        '',
+        '/thursday/results',
+      ),
+      ('?status=upcoming', null, 'upcoming', false, null, '', null),
+    ]) {
+      final uri = Uri.parse('$chesscomArchiveRoot$path');
+      expect(await openDesktopWebLocation(uri, container), isTrue);
+      final tab = container.read(desktopTabsProvider).active!;
+      expect(tab.kind, TabKind.events, reason: path);
+      final view = container.read(eventDirectoryByTabProvider)[tab.id]!;
+      expect(
+        (
+          view.filter,
+          view.series,
+          view.period.name,
+          view.leaderboard,
+          view.year,
+          view.query,
         ),
+        (
+          EventDirectoryFilter.chesscom,
+          series,
+          period,
+          leaderboard,
+          year,
+          query,
+        ),
+        reason: path,
+      );
+      expect(
+        container.read(desktopWebLocationProvider),
+        '$chesscomArchiveRoot${shown ?? path}',
+      );
+    }
+    expect(container.read(desktopTabsProvider).tabs, hasLength(1));
+
+    for (final (path, kind, shown) in [
+      (
+        '/editions/titled-tuesday-2026-12-01',
+        TabKind.eventDetail,
+        '/events/titled-tuesday/results?edition=titled-tuesday-2026-12-01',
       ),
-      (view: ChesscomArchiveView.results, series: 'thursday', detail: null),
-    );
+      (
+        '/editions/3-0-thursday-2026-12-17-3',
+        TabKind.eventDetail,
+        '/events/thursday/results?edition=3-0-thursday-2026-12-17-3',
+      ),
+      (
+        '/editions/chesscom-open-2026-playoffs',
+        TabKind.events,
+        '/events/chesscom/chesscom-open/results',
+      ),
+      (
+        '/players/hikaru-nakamura',
+        TabKind.playerProfile,
+        '/player/hikaru-nakamura/2016192/overview',
+      ),
+      (
+        '/players/unknown-player',
+        TabKind.events,
+        '/events/chesscom/earnings?q=unknown+player',
+      ),
+    ]) {
+      final uri = Uri.parse('$chesscomArchiveRoot$path');
+      expect(await openDesktopWebLocation(uri, container), isTrue);
+      expect(container.read(desktopTabsProvider).active?.kind, kind);
+      expect(container.read(desktopWebLocationProvider), shown);
+    }
+  });
+
+  test('the download alias retains its full app location', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final uri = Uri.parse('/download/app');
+    expect(SitePage.ofPath(uri.path), SitePage.download);
+    expect(await openDesktopWebLocation(uri, container), isTrue);
+    expect(container.read(desktopWebLocationProvider), '/download/app');
+    expect(container.read(desktopTabsProvider).active?.kind, TabKind.sitePage);
+    expect(SitePage.ofPath('/download/windows'), isNull);
   });
 
   test(
@@ -236,5 +371,45 @@ void main() {
     const tab = DesktopTab(id: 't9', kind: TabKind.sitePage, title: 'FAQ');
     expect(sitePageForTab(tab, const {}), SitePage.faq);
     expect(sitePageForTab(tab, const {'t9': SitePage.about}), SitePage.about);
+  });
+
+  test('a tab restored under a former label still finds its page', () {
+    const tab = DesktopTab(
+      id: 't10',
+      kind: TabKind.sitePage,
+      title: 'Give Premium',
+    );
+    expect(SitePage.gift.label, 'Gift Premium');
+    expect(sitePageForTab(tab, const {}), SitePage.gift);
+  });
+
+  test('only a real computer is offered the desktop download first', () {
+    String? computer(
+      TargetPlatform platform, {
+      String userAgent = 'Mozilla/5.0',
+      bool touchFirst = false,
+    }) => computerFor(
+      platform: platform,
+      userAgent: userAgent,
+      touchFirst: touchFirst,
+    );
+
+    expect(computer(TargetPlatform.windows), 'windows');
+    expect(computer(TargetPlatform.macOS), 'macos');
+    expect(computer(TargetPlatform.linux), 'linux');
+    expect(computer(TargetPlatform.android), isNull);
+    expect(computer(TargetPlatform.iOS), isNull);
+    // An Android tablet that asks for the desktop site, a Chromebook, and
+    // search engines, which keep the page they know.
+    expect(computer(TargetPlatform.linux, touchFirst: true), isNull);
+    for (final agent in [
+      'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/143.0.0.0',
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+      'facebookexternalhit/1.1',
+    ]) {
+      expect(computer(TargetPlatform.linux, userAgent: agent), isNull);
+    }
+    // The installed app is not a visitor.
+    expect(visitorComputer(), isNull);
   });
 }

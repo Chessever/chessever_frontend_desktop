@@ -11,6 +11,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/country_utils.dart';
@@ -86,7 +87,7 @@ Future<VersusSide?> showVersusSidePicker(
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: _VersusPickerDialog(
               kind: kind,
@@ -139,6 +140,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
   /// The latest player search; an older one that lands later is dropped.
   int _searchId = 0;
   List<ChessPlayer>? _found;
+
+  /// The search failed, wholly or in part, so [_found] may be missing players.
   bool _failed = false;
 
   /// The rows on show, and the one Up, Down and Enter act on.
@@ -179,18 +182,27 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     }
   }
 
+  void _retry() {
+    final id = ++_searchId;
+    setState(() {
+      _found = null;
+      _failed = false;
+    });
+    unawaited(_searchPlayers(_query, id));
+  }
+
   Future<void> _searchPlayers(String query, int id) async {
     final repo = ref.read(chessPlayerRepositoryProvider);
     try {
-      var found = await repo.searchPlayersByNameWords(query: query, limit: 40);
+      final result = await repo.searchPlayersByNameOrTitle(
+        query: query,
+        limit: 40,
+      );
       if (!mounted || id != _searchId) return;
-      // A title or a federation typed alone ("GM", "NOR") matches no name
-      // word; the general search reads those too.
-      if (found.isEmpty) {
-        found = await repo.searchAllPlayers(query: query, limit: 40);
-      }
-      if (!mounted || id != _searchId) return;
-      setState(() => _found = found);
+      setState(() {
+        _found = result.players;
+        _failed = !result.complete;
+      });
     } catch (_) {
       if (!mounted || id != _searchId) return;
       setState(() {
@@ -243,9 +255,9 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
         constraints: const BoxConstraints(maxWidth: 440, maxHeight: 560),
         child: Container(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.4),
@@ -264,8 +276,8 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
                     Expanded(
                       child: Text(
                         _isPlayers ? 'Choose a player' : 'Choose a country',
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
@@ -306,12 +318,12 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
     final suggestions = top == null || top.isEmpty ? _starterPlayers : top;
     final players = _query.isEmpty ? suggestions : _found;
     if (players == null) {
-      return const Center(
+      return Center(
         child: SizedBox.square(
           dimension: 20,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       );
@@ -330,10 +342,15 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
             trailing: p.rating != null && p.rating! > 0 ? '${p.rating}' : null,
           ),
     ];
-    return _list(
-      rows,
-      empty:
-          _failed ? "Couldn't search players" : 'No player found for "$_query"',
+    if (!_failed) return _list(rows, empty: 'No player found for "$_query"');
+    return Column(
+      children: [
+        PlayerSearchFailedNotice(
+          onRetry: _retry,
+          padding: const EdgeInsets.fromLTRB(18, 4, 14, 8),
+        ),
+        Expanded(child: _list(rows, empty: '')),
+      ],
     );
   }
 
@@ -381,7 +398,7 @@ class _VersusPickerDialogState extends ConsumerState<_VersusPickerDialog> {
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12.5),
+        style: TextStyle(color: context.chessColors.secondary, fontSize: 12.5),
       ),
     ),
   );
@@ -447,15 +464,15 @@ class _PickerRowState extends State<_PickerRow> {
               decoration: BoxDecoration(
                 color:
                     widget.selected
-                        ? kPrimaryColor.withValues(alpha: 0.10)
+                        ? context.chessColors.accent.withValues(alpha: 0.10)
                         : (_hovered || widget.highlighted
-                            ? kBlack3Color
+                            ? context.chessColors.hover
                             : Colors.transparent),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color:
                       widget.selected
-                          ? kPrimaryColor.withValues(alpha: 0.35)
+                          ? context.chessColors.accent.withValues(alpha: 0.35)
                           : Colors.transparent,
                 ),
               ),
@@ -473,8 +490,8 @@ class _PickerRowState extends State<_PickerRow> {
                       widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
+                      style: TextStyle(
+                        color: context.chessColors.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
@@ -484,8 +501,8 @@ class _PickerRowState extends State<_PickerRow> {
                     const SizedBox(width: 12),
                     Text(
                       widget.trailing!,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         fontFeatures: [FontFeature.tabularFigures()],

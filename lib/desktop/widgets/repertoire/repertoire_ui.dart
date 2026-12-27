@@ -11,36 +11,36 @@ import 'package:chessever/theme/app_theme.dart';
 /// The type sizes Repertoire uses, on the app's own tokens. One scale for
 /// the pane and its dialogs.
 abstract final class RepertoireType {
-  static const title = TextStyle(
-    color: kWhiteColor,
+  static TextStyle title(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 22,
     fontWeight: FontWeight.w700,
     height: 1.2,
   );
-  static const heading = TextStyle(
-    color: kWhiteColor,
+  static TextStyle heading(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 15,
     fontWeight: FontWeight.w700,
     height: 1.3,
   );
-  static const body = TextStyle(
-    color: kWhiteColor,
+  static TextStyle body(BuildContext context) => TextStyle(
+    color: context.chessColors.foreground,
     fontSize: 13,
     fontWeight: FontWeight.w600,
     height: 1.35,
   );
-  static const meta = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle meta(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 12,
     height: 1.4,
   );
-  static const note = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle note(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 13,
     height: 1.5,
   );
-  static const count = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle count(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 12,
     fontWeight: FontWeight.w600,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -59,12 +59,14 @@ class RepertoireAddedNote extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.check_rounded, size: 16, color: kPrimaryColor),
+        Icon(Icons.check_rounded, size: 16, color: context.chessColors.accent),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
             message,
-            style: RepertoireType.count.copyWith(color: kPrimaryColor),
+            style: RepertoireType.count(
+              context,
+            ).copyWith(color: context.chessColors.accent),
           ),
         ),
       ],
@@ -103,7 +105,7 @@ class RepertoireBoard extends ConsumerWidget {
           dimension: size,
           child:
               position == null
-                  ? const ColoredBox(color: kBlack3Color)
+                  ? ColoredBox(color: context.chessColors.hover)
                   : cg.StaticChessboard(
                     size: size,
                     fen: position,
@@ -138,7 +140,7 @@ class RepertoireMoveLine extends StatelessWidget {
             if (i.isEven)
               TextSpan(
                 text: '${i ~/ 2 + 1}.',
-                style: const TextStyle(color: kWhiteColor70),
+                style: TextStyle(color: context.chessColors.secondary),
               ),
             TextSpan(text: '${moves[i]}${i == moves.length - 1 ? '' : ' '}'),
           ],
@@ -146,8 +148,8 @@ class RepertoireMoveLine extends StatelessWidget {
       ),
       maxLines: 3,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         height: 1.6,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -181,9 +183,9 @@ class RepertoireDialogFrame extends StatelessWidget {
             type: MaterialType.transparency,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
                 boxShadow: const [
                   BoxShadow(
                     color: Color(0x55000000),
@@ -220,9 +222,9 @@ Future<bool> showRepertoireConfirm(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(title, style: RepertoireType.heading),
+              Text(title, style: RepertoireType.heading(context)),
               const SizedBox(height: 10),
-              Text(message, style: RepertoireType.note),
+              Text(message, style: RepertoireType.note(context)),
               const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -284,18 +286,21 @@ class RepertoireField extends StatelessWidget {
       onSubmitted: onSubmitted,
       minLines: 1,
       maxLines: maxLines,
-      cursorColor: kPrimaryColor,
+      cursorColor: context.chessColors.accent,
       style: TextStyle(
-        color: kWhiteColor,
+        color: context.chessColors.foreground,
         fontSize: 13,
         height: 1.4,
         fontFamily: monospace ? 'monospace' : null,
       ),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(color: kWhiteColor70, fontSize: 13),
+        hintStyle: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 13,
+        ),
         filled: true,
-        fillColor: kBlack3Color,
+        fillColor: context.chessColors.hover,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
@@ -303,15 +308,17 @@ class RepertoireField extends StatelessWidget {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: kDividerColor),
+          borderSide: BorderSide(color: context.chessColors.divider),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: kDividerColor),
+          borderSide: BorderSide(color: context.chessColors.divider),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: kPrimaryColor.withValues(alpha: 0.6)),
+          borderSide: BorderSide(
+            color: context.chessColors.accent.withValues(alpha: 0.6),
+          ),
         ),
       ),
     );

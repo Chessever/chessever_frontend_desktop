@@ -135,6 +135,7 @@ class BroadcastVideoPublication {
     this.status,
     this.confirmedAt,
     this.sessionMismatch,
+    this.madeForKids = false,
   });
 
   final String? title;
@@ -149,6 +150,9 @@ class BroadcastVideoPublication {
   final String? status;
   final String? confirmedAt;
   final bool? sessionMismatch;
+
+  /// YouTube wants tracking off for these; the site's embed page sees to it.
+  final bool madeForKids;
 
   bool get isLive => status == 'live';
 
@@ -172,6 +176,7 @@ class BroadcastVideoPublication {
       status: text('status'),
       confirmedAt: text('confirmedAt'),
       sessionMismatch: value['sessionMismatch'] == true ? true : null,
+      madeForKids: value['madeForKids'] == true,
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:chessever/utils/broadcast_game_date.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
@@ -55,6 +56,33 @@ void main() {
       expect(merged['WhiteElo'], '2788');
       expect(merged['BlackElo'], '2776');
     });
+  });
+
+  test('a broadcast game carries the day of its round', () {
+    String dateOf(String stamped, DateTime start, Duration lastMove) {
+      final metadata = <String, dynamic>{'Date': stamped, 'UTCDate': stamped};
+      correctBroadcastPgnDate(
+        metadata,
+        roundStartsAt: start,
+        lastMoveTime: start.add(lastMove),
+      );
+      expect(metadata['UTCDate'], metadata['Date']);
+      return metadata['Date'] as String;
+    }
+
+    const game = Duration(hours: 4);
+    // Groningen, round 9: boards created a week before.
+    final start = DateTime.utc(2026, 12, 24, 9);
+    expect(dateOf('2026.12.17', start, game), '2026.12.24');
+    expect(dateOf('2026.12.23', start, game), '2026.12.24');
+    expect(dateOf('2026.12.24', start, game), '2026.12.24');
+    // An evening round in the Americas is already the next day in UTC.
+    final evening = DateTime.utc(2026, 4, 5, 0, 10);
+    expect(dateOf('2026.04.04', evening, game), '2026.04.04');
+    // Played off schedule, stamped later, or a classic replayed.
+    expect(dateOf('2026.12.17', start, const Duration(days: 2)), '2026.12.17');
+    expect(dateOf('2026.12.26', start, game), '2026.12.26');
+    expect(dateOf('1972.07.11', start, game), '1972.07.11');
   });
 }
 

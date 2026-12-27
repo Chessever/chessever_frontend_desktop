@@ -5,7 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart'
+    show kRawPgnModeDescription, rawPgnModeSettingsTooltip;
+import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/toby_enabled.dart';
@@ -80,7 +85,7 @@ class SettingsLoadingGroup extends StatelessWidget {
       width: width,
       height: 10,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(4),
       ),
     );
@@ -315,8 +320,8 @@ class SettingsSoundSection extends HookConsumerWidget {
                       child: Text(
                         volume,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: kSecondaryTextColor,
+                        style: TextStyle(
+                          color: context.chessColors.hint,
                           fontSize: 13,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -392,6 +397,12 @@ class SettingsNotationSection extends ConsumerWidget {
       );
     }
     final n = ref.read(boardSettingsProviderNew.notifier);
+    // The bound key, as the board's shortcut map has it (rebindable).
+    final rawPgnShortcut =
+        (ref.watch(keyboardShortcutsProvider).valueOrNull ??
+                BoardShortcutMap(defaultBoardShortcuts()))
+            .chordsFor(BoardActionKey.toggleRawPgn)
+            .firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -434,15 +445,18 @@ class SettingsNotationSection extends ConsumerWidget {
               ),
             ),
             SettingsRow(
-              label: 'Mainline only',
-              description:
-                  'Hide side lines, comments and annotations until you turn '
-                  'this off.',
+              label: 'Raw PGN mode',
+              description: kRawPgnModeDescription,
               onToggle: () => unawaited(n.toggleRawPgnMode(!board.rawPgnMode)),
               toggled: board.rawPgnMode,
-              trailing: SettingsSwitch(
-                value: board.rawPgnMode,
-                onChange: (v) => unawaited(n.toggleRawPgnMode(v)),
+              trailing: DesktopTooltip(
+                message: rawPgnModeSettingsTooltip(
+                  rawPgnShortcut == null ? null : rawPgnShortcut.label,
+                ),
+                child: SettingsSwitch(
+                  value: board.rawPgnMode,
+                  onChange: (v) => unawaited(n.toggleRawPgnMode(v)),
+                ),
               ),
             ),
           ],
@@ -518,17 +532,17 @@ class SettingsAnalysisSection extends ConsumerWidget {
               caption: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     kTobySwitchDescription,
-                    style: kSettingsDescriptionStyle,
+                    style: kSettingsDescriptionStyle(context),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     account?.isPermanent == true
                         ? 'Saved to your account.'
                         : 'Saved on this device.',
-                    style: const TextStyle(
-                      color: kSecondaryTextColor,
+                    style: TextStyle(
+                      color: context.chessColors.hint,
                       fontSize: 12,
                     ),
                   ),
@@ -654,9 +668,12 @@ class _EngineRow extends ConsumerWidget {
       SettingsEngineStatus.notStarted =>
         '${info.path ?? 'Found'}. It starts with the first analysis, or now.',
       SettingsEngineStatus.notFound =>
-        'No Stockfish was found on this computer. Install it (on macOS: '
-            'brew install stockfish) or put it on your PATH, then reopen '
-            'Settings.',
+        !kIsWeb && isMacAppStore
+            ? 'The built-in Stockfish could not be found. Install ChessEver '
+                'again from the App Store.'
+            : 'No Stockfish was found on this computer. Install it (on macOS: '
+                'brew install stockfish) or put it on your PATH, then reopen '
+                'Settings.',
     };
     return SettingsRow(
       label: 'Engine',

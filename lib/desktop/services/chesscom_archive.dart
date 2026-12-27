@@ -1,5 +1,7 @@
-/// The public paths and data used by the Chess.com prize archive.
+/// The public paths and prize data of the Events page's Chess.com choice.
 library;
+
+import 'package:intl/intl.dart';
 
 const chesscomArchiveRoot = '/events/chesscom';
 
@@ -8,8 +10,29 @@ const chesscomCompetitions = {
   'thursday': '3+0 Thursday',
   'freestyle-friday': 'Freestyle Friday',
   'bullet-brawl': 'Bullet Brawl',
+  'speed-chess-championship': 'Speed Chess Championship',
   'chesscom-open': 'Chess.com Open',
 };
+
+/// The series with an event page of their own, holding every edition.
+const chesscomEventSeries = {
+  'titled-tuesday',
+  'thursday',
+  'freestyle-friday',
+  'bullet-brawl',
+};
+
+/// The series with an address of their own under [chesscomArchiveRoot]
+/// (`CHESSCOM_SERIES` in web_worker/public_routes.js).
+const chesscomArchiveSeries = {...chesscomEventSeries, 'chesscom-open'};
+
+/// The series of a recorded edition, from its id.
+String? chesscomEditionSeries(String id) =>
+    id.startsWith('3-0-thursday-')
+        ? 'thursday'
+        : chesscomCompetitions.keys
+            .where((series) => id.startsWith('$series-'))
+            .firstOrNull;
 
 enum ChesscomArchiveView { overview, results, earnings, edition, player }
 
@@ -52,9 +75,6 @@ ChesscomArchiveLocation? parseChesscomArchivePath(String path) {
 String chesscomArchivePath(ChesscomArchiveView view, [String? series]) =>
     '$chesscomArchiveRoot${series == null ? '' : '/$series'}'
     '${view == ChesscomArchiveView.overview ? '' : '/${view.name}'}';
-
-String chesscomEditionPath(String id) => '$chesscomArchiveRoot/editions/$id';
-String chesscomPlayerPath(String id) => '$chesscomArchiveRoot/players/$id';
 
 /// Resolves the website's old series and view query selectors on archive lists.
 ChesscomArchiveLocation? chesscomArchiveLocation(Uri uri) {
@@ -182,3 +202,14 @@ Map<String, ChesscomEarnings> chesscomEarnings(
   }
   return byPlayer;
 }
+
+final _wholeDollars = NumberFormat.currency(
+  locale: 'en_US',
+  symbol: r'$',
+  decimalDigits: 0,
+);
+final _dollarsAndCents = NumberFormat.currency(locale: 'en_US', symbol: r'$');
+
+/// "$42,200", with cents only when there are any.
+String prizeMoney(int cents) =>
+    (cents % 100 == 0 ? _wholeDollars : _dollarsAndCents).format(cents / 100);

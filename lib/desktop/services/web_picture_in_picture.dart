@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/web/browser_picture_in_picture.dart';
@@ -60,6 +61,7 @@ class WebPictureInPicture {
   final BrowserPictureInPictureOpener _openWindow;
   final bool Function() _isSupported;
 
+  ProviderSubscription<ThemeMode>? _appearance;
   ProviderContainer? _mainContainer;
   ProviderContainer Function()? _createContainer;
   void Function()? _onHidden;
@@ -77,6 +79,10 @@ class WebPictureInPicture {
     void Function()? onHidden,
     void Function(String gameId)? onGameChanged,
   }) {
+    _appearance?.close();
+    _appearance = mainContainer.listen(themeModeProvider, (_, mode) {
+      session.value?.container.read(themeModeProvider.notifier).mirror(mode);
+    });
     _mainContainer = mainContainer;
     _createContainer = createContainer;
     _onHidden = onHidden;
@@ -145,6 +151,15 @@ class WebPictureInPicture {
     final String tabId;
     try {
       container = createContainer();
+      container
+          .read(themeModeProvider.notifier)
+          .mirror(_mainContainer!.read(themeModeProvider));
+      // The second document also paints while the Flutter view loads or resizes.
+      container.listen(
+        lightModeProvider,
+        (_, light) => window.setLightMode(light),
+        fireImmediately: true,
+      );
       container.read(boardPictureInPictureModeProvider.notifier).state = true;
       tabId = openBoardGameTabFromContainer(
         container,

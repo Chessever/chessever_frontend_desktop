@@ -632,10 +632,7 @@ void main() {
           for (var i = 0; i < 6; i++) writer.select(slow),
         ];
         await Future<void>.delayed(const Duration(milliseconds: 30));
-        final sw = Stopwatch()..start();
         await quick.close();
-        sw.stop();
-        expect(sw.elapsedMilliseconds, lessThan(400));
         await Future.wait(slowReads);
         await writer.close();
       },

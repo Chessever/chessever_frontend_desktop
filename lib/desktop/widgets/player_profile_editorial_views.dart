@@ -2,12 +2,17 @@ import 'dart:async';
 
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/memorial_player_about_view.dart'
+    show formatMemorialProfileDate;
+import 'package:chessever/desktop/widgets/player_about_layout.dart';
+import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -15,117 +20,188 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const _heading = TextStyle(
-  color: kWhiteColor,
+TextStyle _heading(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontWeight: FontWeight.w700,
   fontSize: 18,
 );
-const _label = TextStyle(
-  color: kWhiteColor,
+TextStyle _label(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontWeight: FontWeight.w600,
   fontSize: 14,
 );
-const _body = TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.5);
-const _paragraph = TextStyle(color: kWhiteColor, fontSize: 15, height: 1.6);
-
+TextStyle _body(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 14, height: 1.5);
 EdgeInsets _editorialPadding(BuildContext context) =>
     isCompactWebLayout(context)
         ? const EdgeInsets.fromLTRB(16, 12, 16, 128)
         : const EdgeInsets.all(20);
 
-class PlayerBiographyView extends StatelessWidget {
+/// A regular player's About page, in the Memorial page's design.
+///
+/// The results come from the same statistics the Overview tab shows, so this
+/// page asks the server for nothing of its own.
+class PlayerBiographyView extends ConsumerWidget {
   const PlayerBiographyView({
     super.key,
     required this.biography,
     required this.title,
     required this.birthday,
+    required this.peakClassical,
+    required this.playerKey,
   });
 
   final PlayerBiography biography;
   final String? title;
+
+  /// The birth year on the player's FIDE record.
   final String? birthday;
+  final PlayerPeakRating? peakClassical;
+  final PlayerProfileKey playerKey;
 
   @override
-  Widget build(BuildContext context) {
-    final facts = [
-      if (birthday != null && birthday!.trim().isNotEmpty) ('Born', birthday!),
-      if (title != null && title!.trim().isNotEmpty) ('Chess title', title!),
-    ];
-    return SingleChildScrollView(
-      primary: false,
-      padding: _editorialPadding(context),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Player biography', style: _heading),
-              if (facts.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 24,
-                  runSpacing: 10,
-                  children: [
-                    for (final (label, value) in facts)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(label, style: _body),
-                          Text(value, style: _label),
-                        ],
-                      ),
-                  ],
-                ),
-              ],
-              for (final paragraph in biography.summary) ...[
-                const SizedBox(height: 12),
-                Text(paragraph, style: _paragraph),
-              ],
-              if (biography.achievements.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const Text('Career highlights', style: _heading),
-                for (final achievement in biography.achievements)
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    padding: const EdgeInsetsDirectional.only(start: 12),
-                    decoration: const BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(color: kPrimaryColor, width: 2),
-                      ),
-                    ),
-                    child: Text(
-                      [
-                        if (achievement.year case final year?) year,
-                        achievement.label,
-                      ].join(' · '),
-                      style: _paragraph,
-                    ),
-                  ),
-              ],
-              if (biography.sources.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const Text('Sources', style: _heading),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final source in biography.sources)
-                      _EditorialAction(
-                        source.label,
-                        () => unawaited(_openSource(context, source.url)),
-                        external: true,
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(
+      twicPlayerStatsProvider(
+        TwicPlayerStatsRequest(
+          playerKey: playerKey,
+          scope: TwicStatsScope.allGames,
         ),
       ),
     );
+    final analytics = stats.valueOrNull;
+    final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
+    final facts = _facts();
+    return PlayerAboutLayout(
+      facts:
+          facts.isEmpty
+              ? null
+              : PlayerAboutPanel(
+                title: 'At a glance',
+                child: Column(
+                  children: [
+                    for (final (index, fact) in facts.indexed)
+                      PlayerAboutFact(
+                        first: index == 0,
+                        label: fact.label,
+                        value: fact.value,
+                        detail: fact.detail,
+                        last: index == facts.length - 1,
+                      ),
+                    const SizedBox(height: 12),
+                    PeakRankingsLink(month: peakClassical?.month),
+                  ],
+                ),
+              ),
+      story: PlayerAboutStory(
+        summary: biography.summary,
+        highlights: biography.achievements,
+        footer:
+            biography.sources.isEmpty
+                ? null
+                : BiographySources(biography.sources),
+      ),
+      record:
+          hasGames || (analytics == null && stats.isLoading)
+              ? PlayerAboutRecord(analytics: analytics)
+              : null,
+    );
   }
+
+  List<({String label, String value, String? detail})> _facts() {
+    final born = biography.birthDate ?? birthday?.trim();
+    final titleName = chessTitleName(title);
+    return [
+      if (born != null && born.isNotEmpty)
+        (
+          label: 'Born',
+          value: formatMemorialProfileDate(born),
+          detail: biography.birthPlace,
+        ),
+      if (titleName != null)
+        (
+          label: 'Chess title',
+          value: titleName,
+          detail: switch (biography.titleYear) {
+            final year? => 'Since $year',
+            null => null,
+          },
+        ),
+      if (peakClassical case final peak?)
+        (
+          label: 'Peak classical',
+          value: '${peak.rating}',
+          detail: switch (peak.month) {
+            final month? => formatMemorialProfileDate(month),
+            null => null,
+          },
+        ),
+    ];
+  }
+}
+
+const _titleNames = {
+  'GM': 'Grandmaster',
+  'IM': 'International Master',
+  'FM': 'FIDE Master',
+  'CM': 'Candidate Master',
+  'WGM': 'Woman Grandmaster',
+  'WIM': 'Woman International Master',
+  'WFM': 'Woman FIDE Master',
+  'WCM': 'Woman Candidate Master',
+};
+
+String? chessTitleName(String? title) =>
+    _titleNames[title?.trim().toUpperCase()];
+
+/// Opens the world rankings of the month a player peaked, under "At a glance".
+class PeakRankingsLink extends StatelessWidget {
+  const PeakRankingsLink({super.key, required this.month});
+
+  /// As `YYYY-MM`; without one the link opens the Time Machine itself.
+  final String? month;
+
+  @override
+  Widget build(BuildContext context) {
+    final history = playerPeakRankings(month);
+    return _EditorialAction(
+      history.anchor == null
+          ? 'Rankings Time Machine'
+          : 'World rankings at peak',
+      () => openRankingsLocation(
+        ProviderScope.containerOf(context, listen: false),
+        history,
+      ),
+    );
+  }
+}
+
+/// Where a biography's facts come from, at its foot.
+class BiographySources extends StatelessWidget {
+  const BiographySources(this.sources, {super.key});
+
+  final List<({String label, Uri url})> sources;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const PlayerAboutHeading('Sources'),
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final source in sources)
+            _EditorialAction(
+              source.label,
+              () => unawaited(_openSource(context, source.url)),
+              external: true,
+            ),
+        ],
+      ),
+    ],
+  );
 
   Future<void> _openSource(BuildContext context, Uri url) async {
     try {
@@ -191,10 +267,10 @@ class PlayerRelatedNewsView extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('News about $playerName', style: _heading),
+                  Text('News about $playerName', style: _heading(context)),
                   if (groups.isEmpty) ...[
                     const SizedBox(height: 12),
-                    const Text('No related news yet.', style: _body),
+                    Text('No related news yet.', style: _body(context)),
                   ],
                 ],
               );
@@ -243,8 +319,8 @@ class _PlayerNewsCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: kBlack2Color,
-      border: Border.all(color: kDividerColor),
+      color: context.chessColors.panel,
+      border: Border.all(color: context.chessColors.divider),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
@@ -330,8 +406,8 @@ class _ArticleLink extends StatelessWidget {
               children: [
                 Text(
                   credit,
-                  style: const TextStyle(
-                    color: kPrimaryColor,
+                  style: TextStyle(
+                    color: context.chessColors.accent,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -341,14 +417,16 @@ class _ArticleLink extends StatelessWidget {
                   article.title,
                   style:
                       story == null
-                          ? _label
-                          : _heading.copyWith(fontSize: 16, height: 1.3),
+                          ? _label(context)
+                          : _heading(
+                            context,
+                          ).copyWith(fontSize: 16, height: 1.3),
                 ),
                 if (story != null && story.description.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
                     story.description,
-                    style: _body,
+                    style: _body(context),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -392,7 +470,11 @@ class PlayerEditorialStatus extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(message, style: _body, textAlign: TextAlign.center),
+                  Text(
+                    message,
+                    style: _body(context),
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 8),
                   _EditorialAction('Retry', onRetry),
                 ],
@@ -423,11 +505,19 @@ class _EditorialAction extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Flexible(
-              child: Text(label, style: _label, textAlign: TextAlign.center),
+              child: Text(
+                label,
+                style: _label(context),
+                textAlign: TextAlign.center,
+              ),
             ),
             if (external) ...[
               const SizedBox(width: 8),
-              const Icon(FIcons.externalLink, size: 14, color: kWhiteColor70),
+              Icon(
+                FIcons.externalLink,
+                size: 14,
+                color: context.chessColors.secondary,
+              ),
             ],
           ],
         ),

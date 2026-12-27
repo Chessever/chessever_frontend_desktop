@@ -216,7 +216,7 @@ class _QuickToggleChromeState extends State<_QuickToggleChrome> {
               border: Border.all(
                 color:
                     _focusHighlight
-                        ? kPrimaryColor.withValues(alpha: 0.75)
+                        ? context.chessColors.accent.withValues(alpha: 0.75)
                         : const Color(0x00000000),
               ),
             ),

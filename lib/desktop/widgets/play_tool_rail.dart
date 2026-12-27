@@ -200,7 +200,7 @@ class PlayToolRail extends ConsumerWidget {
 
     if (compact) {
       return FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: SingleChildScrollView(
           primary: false,
           padding: const EdgeInsets.fromLTRB(12, 16, 12, 20),
@@ -224,19 +224,19 @@ class PlayToolRail extends ConsumerWidget {
     ];
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
         width: kPlayToolRailWidth,
         height: height,
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kDividerColor),
+          border: Border.all(color: context.chessColors.divider),
         ),
         child: LayoutBuilder(
           builder:
               (context, constraints) => ScrollEdgeArrows(
-                background: kBlack2Color,
+                background: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(11),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -314,22 +314,31 @@ class PlayRailButton extends StatelessWidget {
             final Color fill;
             final Color edge;
             if (danger) {
-              fg = hovered ? kRedColor : kRedColor.withValues(alpha: 0.75);
+              fg =
+                  hovered
+                      ? context.chessColors.error
+                      : context.chessColors.error.withValues(alpha: 0.75);
               fill =
                   hovered
-                      ? kRedColor.withValues(alpha: pressed ? 0.16 : 0.10)
+                      ? context.chessColors.error.withValues(
+                        alpha: pressed ? 0.16 : 0.10,
+                      )
                       : Colors.transparent;
               edge = Colors.transparent;
             } else if (active) {
-              fg = kPrimaryColor;
-              fill = kPrimaryColor.withValues(alpha: hovered ? 0.16 : 0.10);
-              edge = kPrimaryColor.withValues(alpha: 0.35);
+              fg = context.chessColors.accent;
+              fill = context.chessColors.accent.withValues(
+                alpha: hovered ? 0.16 : 0.10,
+              );
+              edge = context.chessColors.accent.withValues(alpha: 0.35);
             } else {
               fg =
                   hovered
-                      ? kWhiteColor
-                      : (label == null ? _offColor : kWhiteColor70);
-              fill = hovered ? kBlack3Color : Colors.transparent;
+                      ? context.chessColors.foreground
+                      : (label == null
+                          ? _offColor
+                          : context.chessColors.secondary);
+              fill = hovered ? context.chessColors.hover : Colors.transparent;
               edge = Colors.transparent;
             }
             return AnimatedContainer(
@@ -346,7 +355,10 @@ class PlayRailButton extends StatelessWidget {
                 color: fill,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: focused ? kPrimaryColor.withValues(alpha: 0.55) : edge,
+                  color:
+                      focused
+                          ? context.chessColors.accent.withValues(alpha: 0.55)
+                          : edge,
                 ),
               ),
               child: TweenAnimationBuilder<Color?>(
@@ -431,16 +443,16 @@ class _HelpStyleButtonState extends ConsumerState<_HelpStyleButton>
                     ? math.min(300, MediaQuery.sizeOf(context).width - 24)
                     : 300,
             padding: const EdgeInsets.all(16),
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (changedMidGame) ...[
-                  const Text(
+                  Text(
                     'Your new help style starts with your next game.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),

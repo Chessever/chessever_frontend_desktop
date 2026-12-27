@@ -1,3 +1,4 @@
+// test-bundle: alone (another file's widget test can leave the formatter waiting)
 import 'package:chessever/desktop/services/engine/pv_san_formatter.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';

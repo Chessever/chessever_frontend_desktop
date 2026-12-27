@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 
 import 'package:chessever/utils/png_asset.dart';
@@ -44,6 +45,7 @@ class TempoIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final asset = tempoIconAssetForCategory(category);
+    final tint = color ?? context.chessColors.tempoAssetTint(asset);
     return SizedBox(
       width: size,
       height: size,
@@ -53,8 +55,8 @@ class TempoIcon extends StatelessWidget {
         height: size,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.medium,
-        color: color,
-        colorBlendMode: color != null ? BlendMode.srcIn : null,
+        color: tint,
+        colorBlendMode: tint != null ? BlendMode.srcIn : null,
         errorBuilder:
             (_, _, _) => Icon(Icons.timer_outlined, size: size, color: color),
       ),

@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/services/broadcast_watch.dart';
-import 'package:chessever/desktop/services/chesscom_archive.dart';
 
 /// The chessever.com content pages the app carries (the website footer's
 /// About, FAQ, Privacy and Terms, plus its marketing pages), so the browser
@@ -34,11 +33,14 @@ enum SitePage {
   watchAbout('/watch/about', 'About ChessEver Watch'),
   creators('/watch/creators', 'Chess Creators'),
   learn('/learn', 'Learn'),
-  chesscomEvents('/events/chesscom', 'Chess.com Events'),
   premium('/premium', 'Premium'),
-  gift('/gift', 'Give Premium');
+  gift('/gift', 'Gift Premium');
 
   const SitePage(this.path, this.label);
+
+  /// Labels a page carried before, so a tab restored from an older session
+  /// (its title is the label it was opened with) still finds its page.
+  static const Map<String, SitePage> formerLabels = {'Give Premium': gift};
 
   static const marketingPages = [
     followchessAlternative,
@@ -105,7 +107,6 @@ enum SitePage {
       return creators;
     }
     if (parseBroadcastWatchPath(normalized) != null) return watch;
-    if (parseChesscomArchivePath(normalized) != null) return chesscomEvents;
     if (normalized == '/download/app') return download;
     for (final page in values) {
       if (page.path == normalized) return page;

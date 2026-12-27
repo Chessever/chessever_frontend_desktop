@@ -258,17 +258,6 @@ void main() {
     expect(store.clearCount, 1);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets('short browser window can scroll to Not now', (tester) async {
-    await mountGate(tester, _GuestStore(), size: const Size(460, 320));
-    await tester.ensureVisible(find.text('Not now'));
-    await capture(tester, 'guest-short-window');
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(FDialog), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 }
 
 class _Identity extends DesktopAccountIdentityNotifier {

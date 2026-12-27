@@ -27,7 +27,7 @@ SitePage? sitePageForTab(DesktopTab tab, Map<String, SitePage> byTabId) {
   for (final page in SitePage.values) {
     if (page.label == tab.title) return page;
   }
-  return null;
+  return SitePage.formerLabels[tab.title];
 }
 
 /// Opens [page] in its own tab, reusing the tab already showing it.

@@ -1,12 +1,15 @@
+import 'package:chessever/desktop/services/window_appearance.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+
 // Release-mode startup logging is intentional here — these are the only
 // signals users see when something goes wrong before the window appears.
 // ignore_for_file: avoid_print
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show TimelineTask;
 import 'dart:io';
 
 import 'package:chessever/desktop/services/converted_database_names.dart';
@@ -33,6 +36,7 @@ import 'package:chessever/desktop/desktop_app.dart';
 import 'package:chessever/firebase_options.dart';
 import 'package:chessever/desktop/services/billing/desktop_deep_link_listener.dart';
 import 'package:chessever/desktop/services/billing/collection_checkout_return.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
 import 'package:chessever/desktop/widgets/collections/collection_purchase_dialog.dart'
     show resumeCollectionCheckoutReturn;
 import 'package:chessever/desktop/services/desktop_board_window_payload.dart';
@@ -44,6 +48,9 @@ import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
+import 'package:chessever/desktop/services/raw_pgn_mode_window_link.dart';
+import 'package:chessever/desktop/services/toby_window_link.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
@@ -76,7 +83,6 @@ import 'package:chessever/screens/player_profile/player_profile_data_source.dart
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 import 'package:chessever/utils/audio_player_service.dart';
-import 'package:chessever/utils/chessground_image_cache.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/utils/foreground_task_scheduler.dart';
 import 'package:chessever/utils/host_platform.dart';
@@ -85,8 +91,8 @@ import 'package:chessever/utils/host_platform.dart';
 ///
 /// Differs from the mobile `main()` in that it never imports OneSignal,
 /// Clarity, AppsFlyer, native-splash, or any other
-/// mobile-only plugin. Each of those is being replaced per the matrix in
-/// `CLAUDE.md` §6 — the shell is brought up first so the rest can land
+/// mobile-only plugin; those either have a desktop replacement or are not
+/// used on desktop. The shell is brought up first so the rest can land
 /// behind a working window.
 ///
 /// Logs use `print()` (not `debugPrint`) so release builds also surface
@@ -103,11 +109,12 @@ Future<void> desktopMain({
   // runZonedGuarded later is exactly what triggered Flutter's "Zone mismatch"
   // assertion at startup. One zone also means a release-mode crash on any
   // path — board window, primary boot — gets logged before the OS kills us.
+  _bootClock.start();
   await runZonedGuarded(() => _desktopEntrypoint(initialArguments), (
     error,
     stack,
   ) {
-    print('[desktop] fatal error (details sent to Sentry)');
+    _bootLog('fatal error (details sent to Sentry)');
     ErrorReporter.report(error, stackTrace: stack, tag: 'desktop.fatal');
   });
 }
@@ -131,7 +138,7 @@ Future<void> _desktopEntrypoint(List<String> initialArguments) async {
   final forwardedToPrimary = await DesktopFileOpenService.instance
       .forwardToPrimaryIfRunning(initialArguments: initialArguments);
   if (forwardedToPrimary) {
-    print('[desktop] forwarded launch to running ChessEver instance');
+    _bootLog('forwarded launch to running ChessEver instance');
     exit(0);
   }
 
@@ -146,13 +153,10 @@ Future<DesktopBoardWindowPayload?> _boardWindowPayloadForCurrentEngine(
     final payload = _tryDecodeBoardWindowPayload(argument);
     if (payload != null) return payload;
   }
-  try {
-    final controller = await WindowController.fromCurrentEngine();
-    final payload = _tryDecodeBoardWindowPayload(controller.arguments);
-    if (payload != null) return payload;
-  } catch (_) {
-    // The primary window has no multi-window engine arguments.
-  }
+  final controller = await _currentWindowController();
+  // The primary window has no multi-window engine arguments.
+  final payload = _tryDecodeBoardWindowPayload(controller?.arguments);
+  if (payload != null) return payload;
   return null;
 }
 
@@ -215,6 +219,35 @@ List<String> _releaseEnvProbeKeys(String argument) {
   return keys.isEmpty ? DesktopEnv.requiredReleaseKeys : keys;
 }
 
+/// Boot clock, started at the top of [desktopMain] (Dart entry, after the
+/// engine has started). Every boot line carries it: `[desktop +123ms] ...`.
+final Stopwatch _bootClock = Stopwatch();
+
+void _bootLog(String message) {
+  print('[desktop +${_bootClock.elapsedMilliseconds}ms] $message');
+}
+
+/// Times one boot step: a log line with its duration, and a timeline span
+/// (visible in DevTools and `--trace-startup` profile runs).
+Future<T> _bootPhase<T>(String name, Future<T> Function() body) async {
+  final task = TimelineTask()..start('desktop.boot.$name');
+  final started = _bootClock.elapsedMilliseconds;
+  try {
+    return await body();
+  } finally {
+    task.finish();
+    _bootLog('[$name] ${_bootClock.elapsedMilliseconds - started}ms');
+  }
+}
+
+/// This engine's window, asked once. Null where the engine has none.
+Future<WindowController?>? _currentWindowControllerFuture;
+
+Future<WindowController?> _currentWindowController() =>
+    _currentWindowControllerFuture ??= WindowController.fromCurrentEngine()
+        .then<WindowController?>((controller) => controller)
+        .catchError((Object _) => null);
+
 Future<void>? _desktopBootFuture;
 DesktopShutdownCoordinator? _desktopShutdownCoordinator;
 
@@ -235,7 +268,7 @@ Future<void> _desktopMainWithSentry({
 
   final sentryDsn = DesktopEnv.maybeGet('SENTRY_FLUTTER');
   if (sentryDsn == null || sentryDsn.isEmpty) {
-    print('[desktop] Sentry disabled; SENTRY_FLUTTER not configured');
+    _bootLog('Sentry disabled; SENTRY_FLUTTER not configured');
     await _desktopBootOnce(initialArguments: initialArguments);
     return;
   }
@@ -267,12 +300,12 @@ Future<void> _desktopMainWithSentry({
     ).timeout(
       const Duration(seconds: 5),
       onTimeout: () async {
-        print('[desktop] Sentry init timed out; starting app anyway');
+        _bootLog('Sentry init timed out; starting app anyway');
         await _desktopBootOnce(initialArguments: initialArguments);
       },
     );
   } catch (e, stack) {
-    print('[desktop] Sentry init failed; starting app anyway');
+    _bootLog('Sentry init failed; starting app anyway');
     ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.sentry_init');
     await _desktopBootOnce(initialArguments: initialArguments);
   }
@@ -281,7 +314,7 @@ Future<void> _desktopMainWithSentry({
 Future<void> _desktopBoot({
   List<String> initialArguments = const <String>[],
 }) async {
-  print('[desktop] startup begin (${Platform.operatingSystem})');
+  _bootLog('startup begin (${Platform.operatingSystem})');
   if (!(hostIsMacOS || hostIsWindows || hostIsLinux)) {
     throw StateError(
       'desktopMain() called on a non-desktop platform: ${Platform.operatingSystem}',
@@ -289,75 +322,121 @@ Future<void> _desktopBoot({
   }
 
   WidgetsFlutterBinding.ensureInitialized();
-  print('[desktop] flutter binding ready');
-  await initializeConvertedDatabaseNames();
+  _bootLog('flutter binding ready');
 
   // Keep first paint and the established remote search path untouched. The
   // reviewed Memorial JSON is parsed once in a worker isolate after first
   // frame, then searched in memory.
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    _bootLog('first frame');
     unawaited(warmBundledMemorialPlayerCatalog());
   });
 
-  await _initializeFirebaseForCurrentPlatform(tag: 'desktop.firebase_init');
   // SQLite must be initialized before any AppDatabase access.
   initializeDesktopDatabaseFactory();
-  print('[desktop] sqflite ffi initialized');
-  await AnalyticsService.instance.initialize();
-
-  // Window manager wiring (size, min size, hide-until-ready).
-  await DesktopWindow.initialize();
-  print('[desktop] window manager initialized');
-
-  // Restore the window's last known position/size before showing it. The
-  // listener picks up subsequent moves/resizes for next launch.
-  try {
-    await WindowStatePersistence.instance.restore();
-    await WindowStatePersistence.instance.startTracking();
-    // Keeps the window inside the work area when the display, its scaling or
-    // the display set changes after launch.
-    await DesktopWindowWorkAreaGuard.instance.start();
-    print('[desktop] window-state persistence wired');
-  } catch (e, stack) {
-    print('[desktop] ⚠️ window-state persistence failed');
-    ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.window_state');
-  }
+  _bootLog('sqflite ffi initialized');
 
   // Local debug builds use .env; release builds receive --dart-define values.
+  // Read before Supabase starts below.
   if (kDebugMode) {
     final loadedEnv = await DesktopEnv.loadDebugDotenv();
-    print(
+    _bootLog(
       loadedEnv
-          ? '[desktop] .env loaded from local file (debug)'
-          : '[desktop] ⚠️ .env not found (continuing without)',
+          ? '.env loaded from local file (debug)'
+          : '⚠️ .env not found (continuing without)',
     );
   }
 
-  // Open the local SQLite DB once so the rest of the app can rely on it.
-  // Failures here are non-fatal — AppDatabase has internal recovery.
-  try {
-    await AppDatabase.instance.database;
-    print('[desktop] sqlite ready');
-    // The restored downloads show on the first frame (import jobs).
-    await ImportJobStore.preload();
-  } catch (e, stack) {
-    print('[desktop] ⚠️ AppDatabase warm-up failed');
-    ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.db_warmup');
-  }
-
+  // Independent steps run side by side (one zone: these are plain futures).
+  // Each catches its own failure so one step never cancels another. Only
+  // real dependencies are chained: Firebase before Analytics, and the
+  // database before the window's saved bounds.
+  final analyticsReady = _bootPhase(
+    'firebase+analytics',
+    () => _initializeAnalytics(tag: 'desktop.firebase_init'),
+  );
+  final convertedNamesReady = _bootPhase(
+    'converted names',
+    initializeConvertedDatabaseNames,
+  );
+  final databaseReady = _bootPhase('sqlite', () async {
+    // Open the local SQLite DB once so the rest of the app can rely on it.
+    // Failures here are non-fatal — AppDatabase has internal recovery.
+    try {
+      await AppDatabase.instance.database;
+      _bootLog('sqlite ready');
+      // The restored downloads show on the first frame (import jobs).
+      await ImportJobStore.preload();
+    } catch (e, stack) {
+      _bootLog('⚠️ AppDatabase warm-up failed');
+      ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.db_warmup');
+    }
+  });
+  final windowReady = _bootPhase('window', () async {
+    // Window manager wiring (size, min size, hide-until-ready).
+    try {
+      await DesktopWindow.initialize();
+      _bootLog('window manager initialized');
+    } catch (e, stack) {
+      _bootLog('⚠️ window manager init failed');
+      ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.window_init');
+    }
+    // The saved bounds live in SQLite.
+    await databaseReady;
+    // Restore the window's last known position/size. The listener picks up
+    // subsequent moves/resizes for next launch.
+    try {
+      await WindowStatePersistence.instance.restore(
+        displays: DesktopWindow.startupDisplays,
+      );
+      await WindowStatePersistence.instance.startTracking();
+      // Keeps the window inside the work area when the display, its scaling
+      // or the display set changes after launch.
+      await DesktopWindowWorkAreaGuard.instance.start();
+      _bootLog('window-state persistence wired');
+    } catch (e, stack) {
+      _bootLog('⚠️ window-state persistence failed');
+      ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.window_state');
+    }
+  });
   // Supabase brings auth and remote data online. If env is missing the shell
   // still renders so we can develop the UI without the backend.
-  final supabaseReady = await DesktopSupabaseInit.initialize();
-  if (supabaseReady) DesktopAppleCredentialLifecycle.instance.start();
-  print(
-    supabaseReady
-        ? '[desktop] supabase init done'
-        : '[desktop] ⚠️ supabase unavailable; starting offline shell',
-  );
+  final supabaseReady = _bootPhase('supabase', () async {
+    var ready = false;
+    try {
+      ready = await DesktopSupabaseInit.initialize();
+    } catch (e, stack) {
+      ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.supabase_init');
+    }
+    if (ready) DesktopAppleCredentialLifecycle.instance.start();
+    _bootLog(
+      ready
+          ? 'supabase init done'
+          : '⚠️ supabase unavailable; starting offline shell',
+    );
+    return ready;
+  });
+  final startupOpenPathsReady = _bootPhase('file-open service', () async {
+    try {
+      return await DesktopFileOpenService.instance.start(
+        initialArguments: initialArguments,
+      );
+    } catch (e, stack) {
+      ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.file_open');
+      return const <String>[];
+    }
+  });
 
-  final startupOpenPaths = await DesktopFileOpenService.instance.start(
-    initialArguments: initialArguments,
-  );
+  await Future.wait<void>([
+    analyticsReady,
+    convertedNamesReady,
+    databaseReady,
+    windowReady,
+    supabaseReady,
+    startupOpenPathsReady,
+  ]);
+  final startupOpenPaths = await startupOpenPathsReady;
+  _bootLog('boot groups done');
 
   // Do not warm Stockfish on desktop startup. Analysis must remain completely
   // idle until the user explicitly enables the engine from the board rail.
@@ -369,7 +448,7 @@ Future<void> _desktopBoot({
       try {
         await AudioPlayerService.instance.initializeAndLoadAllAssets();
       } catch (e, stack) {
-        print('[desktop] ⚠️ audio init failed');
+        _bootLog('⚠️ audio init failed');
         ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.audio_init');
       }
     },
@@ -383,14 +462,12 @@ Future<void> _desktopBoot({
     // An in-app update cannot remove a framework's symlinks, so a framework
     // that left the app (resqlite) stays behind as a skeleton outside the
     // code seal. Independent of the updater; macOS direct downloads only.
-    unawaited(
-      removeStaleMacNativeAssets(log: (message) => print('[desktop] $message')),
-    );
+    unawaited(removeStaleMacNativeAssets(log: _bootLog));
   } else {
-    print('[desktop] production updater disabled for development build');
+    _bootLog('production updater disabled for development build');
   }
 
-  print('[desktop] running app');
+  _bootLog('creating provider container');
   final container = ProviderContainer(
     // The desktop subscription notifier polls our /entitlement edge
     // function (backed by public.subscriptions, which mirrors both Stripe
@@ -410,131 +487,177 @@ Future<void> _desktopBoot({
       ...desktopPushIsolationOverrides,
     ],
   );
-  try {
-    await registerPictureInPictureMainWindowHandler(
-      onRestoreBoard: (encodedBoardPayload) async {
-        final payload = DesktopBoardWindowPayload.decode(encodedBoardPayload);
-        final args = payload.args;
-        if (payload.kind != TabKind.board || args == null) return;
-        // Restoring a PiP board hands a board back from another window:
-        // the board admits it (or shows its locked surface), no paywall.
-        openBoardGameTabFromContainer(
-          container,
-          args,
-          reuseExisting: true,
-          focus: true,
-          admission: DesktopBoardAdmission.deferred,
-        );
-      },
-      onPictureInPictureDismissed: () async {
-        container
-            .read(desktopBoardWindowServiceProvider)
-            .markPictureInPictureHidden();
-      },
-      onPictureInPictureGameChanged: (gameId) async {
-        container
-            .read(desktopBoardWindowServiceProvider)
-            .markPictureInPictureVisible(gameId);
-      },
-    );
-    print('[desktop] picture-in-picture return channel ready');
-  } catch (e, stack) {
-    print('[desktop] ⚠️ picture-in-picture return channel failed');
-    ErrorReporter.report(
-      e,
-      stackTrace: stack,
-      tag: 'desktop.pip_return_channel',
-    );
-  }
-  await _preloadChessgroundPieceImages(
-    container,
-    tag: 'desktop.chessground_preload',
+  // Membership belongs to the window, not to a widget: see
+  // startDesktopMembership.
+  startDesktopMembership(container);
+  // Piece images load beside the rest; the first boards on Home wait for
+  // network data anyway.
+  unawaited(
+    _bootPhase(
+      'piece preload',
+      () => _preloadChessgroundPieceImages(
+        container,
+        tag: 'desktop.chessground_preload',
+      ),
+    ),
   );
   _desktopShutdownCoordinator = DesktopShutdownCoordinator(container);
-  try {
-    await _desktopShutdownCoordinator!.start();
-    print('[desktop] shutdown coordinator wired');
-  } catch (e, stack) {
-    print('[desktop] ⚠️ shutdown coordinator failed');
-    ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.shutdown');
-  }
+  final currentWindow = await _currentWindowController();
+  await Future.wait<void>([
+    _bootPhase('pip return channel', () async {
+      try {
+        await registerPictureInPictureMainWindowHandler(
+          onRestoreBoard: (encodedBoardPayload) async {
+            final payload = DesktopBoardWindowPayload.decode(
+              encodedBoardPayload,
+            );
+            final args = payload.args;
+            if (payload.kind != TabKind.board || args == null) return;
+            // Restoring a PiP board hands a board back from another window:
+            // the board admits it (or shows its locked surface), no paywall.
+            openBoardGameTabFromContainer(
+              container,
+              args,
+              reuseExisting: true,
+              focus: true,
+              admission: DesktopBoardAdmission.deferred,
+            );
+          },
+          onPictureInPictureDismissed: () async {
+            container
+                .read(desktopBoardWindowServiceProvider)
+                .markPictureInPictureHidden();
+          },
+          onPictureInPictureGameChanged: (gameId) async {
+            container
+                .read(desktopBoardWindowServiceProvider)
+                .markPictureInPictureVisible(gameId);
+          },
+        );
+        _bootLog('picture-in-picture return channel ready');
+      } catch (e, stack) {
+        _bootLog('⚠️ picture-in-picture return channel failed');
+        ErrorReporter.report(
+          e,
+          stackTrace: stack,
+          tag: 'desktop.pip_return_channel',
+        );
+      }
+    }),
+    _bootPhase('shutdown coordinator', () async {
+      try {
+        await _desktopShutdownCoordinator!.start();
+        _bootLog('shutdown coordinator wired');
+      } catch (e, stack) {
+        _bootLog('⚠️ shutdown coordinator failed');
+        ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.shutdown');
+      }
+    }),
+    _bootPhase(
+      'appearance',
+      () => initializeWindowAppearance(
+        container,
+        primary: true,
+        current: currentWindow,
+      ),
+    ),
+    _bootPhase(
+      'toby window link',
+      () => initializeWindowToby(
+        container,
+        primary: true,
+        current: currentWindow,
+      ),
+    ),
+    _bootPhase(
+      'raw pgn window link',
+      () => listenForRawPgnModeFlips(
+        (reader, value) => takeRawPgnModeFlip(container, reader, value),
+        onSettle: () => settleRawPgnMode(container),
+      ),
+    ),
+  ]);
 
-  DesktopFileOpenService.instance.openPaths.listen((paths) {
-    unawaited(_openLocalChessPaths(container, paths, 'Opened local files'));
-  });
-  if (startupOpenPaths.isNotEmpty) {
-    unawaited(
-      _openLocalChessPaths(container, startupOpenPaths, 'Opened local files'),
-    );
-  }
+  DesktopFileOpenService.instance.listenForOpenPaths(
+    (paths) =>
+        unawaited(_openLocalChessPaths(container, paths, 'Opened local files')),
+    initialPaths: startupOpenPaths,
+  );
 
   // Listen for desktop app links. Billing keeps the existing entitlement
   // refresh path; broadcast website links route into a desktop tournament tab.
-  // ignore: discarded_futures
-  DesktopDeepLinkListener.instance.start(
-    onLink: (uri) {
-      if (uri.scheme == DesktopBuildIdentity.current.urlScheme &&
-          uri.host == 'billing') {
-        switch (uri.path) {
-          case '/success':
-          case '/portal-return':
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {'billing_path': uri.path, 'outcome': 'success'},
-            );
-            // ignore: discarded_futures
-            DesktopSubscriptionNotifier.current?.refreshFromBackend(
-              forceSessionRefresh: true,
-            );
-            break;
-          case '/collection-success':
-          case '/collection-cancel':
-            // A collection bought through Stripe Checkout. The open buy
-            // dialog takes the link; otherwise it is confirmed here. Either
-            // way only the server's confirm answer unlocks or celebrates.
-            final link = routeDesktopCollectionCheckoutLink(
-              uri,
-              resume:
-                  (link) => unawaited(
-                    resumeCollectionCheckoutReturn(container, link),
-                  ),
-            );
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {
-                'billing_path': uri.path,
-                'outcome':
-                    link == null
-                        ? 'invalid'
-                        : link.succeeded
-                        ? 'collection_success'
-                        : 'collection_cancel',
-              },
-            );
-            break;
-          case '/cancel':
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {'billing_path': uri.path, 'outcome': 'cancel'},
-            );
-            // user closed the Stripe tab — nothing to refresh
-            break;
-          default:
-            AnalyticsService.instance.trackEventDetached(
-              'Desktop Billing Deep Link Received',
-              properties: {'billing_path': uri.path, 'outcome': 'unknown'},
-            );
-            break;
-        }
-        return;
+  void openLink(Uri uri) {
+    if (uri.scheme == DesktopBuildIdentity.current.urlScheme &&
+        uri.host == 'billing') {
+      switch (uri.path) {
+        case '/success':
+        case '/portal-return':
+          if (uri.path == '/success') {
+            PremiumCheckoutReturns.instance.add(PremiumCheckoutReturn.paid);
+          }
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {'billing_path': uri.path, 'outcome': 'success'},
+          );
+          // ignore: discarded_futures
+          DesktopSubscriptionNotifier.current?.refreshFromBackend(
+            forceSessionRefresh: true,
+          );
+          break;
+        case '/collection-success':
+        case '/collection-cancel':
+          // A collection bought through Stripe Checkout. The open buy
+          // dialog takes the link; otherwise it is confirmed here. Either
+          // way only the server's confirm answer unlocks or celebrates.
+          final link = routeDesktopCollectionCheckoutLink(
+            uri,
+            resume:
+                (link) =>
+                    unawaited(resumeCollectionCheckoutReturn(container, link)),
+          );
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {
+              'billing_path': uri.path,
+              'outcome':
+                  link == null
+                      ? 'invalid'
+                      : link.succeeded
+                      ? 'collection_success'
+                      : 'collection_cancel',
+            },
+          );
+          break;
+        case '/cancel':
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {'billing_path': uri.path, 'outcome': 'cancel'},
+          );
+          PremiumCheckoutReturns.instance.add(PremiumCheckoutReturn.canceled);
+          break;
+        default:
+          AnalyticsService.instance.trackEventDetached(
+            'Desktop Billing Deep Link Received',
+            properties: {'billing_path': uri.path, 'outcome': 'unknown'},
+          );
+          break;
       }
-      unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
-    },
-  );
+      return;
+    }
+    unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
+  }
+
+  PremiumPurchases.instance.bringToFront = () async {
+    await windowManager.show();
+    await windowManager.focus();
+  };
+  // ignore: discarded_futures
+  DesktopDeepLinkListener.instance.start(onLink: openLink);
+  // Windows and Linux: a second launch hands its links over and exits.
   DesktopFileOpenService.instance.listenForForwardedLinks((uri) async {
     await windowManager.show();
     await windowManager.focus();
-    await container.read(desktopAttachmentDeliveryProvider).deliver(uri);
+    openLink(uri);
   });
   for (final uri in desktopDeepLinkUrisFromArguments(initialArguments)) {
     AnalyticsService.instance.trackEventDetached(
@@ -548,6 +671,7 @@ Future<void> _desktopBoot({
     unawaited(container.read(desktopAttachmentDeliveryProvider).deliver(uri));
   }
 
+  _bootLog('running app');
   runApp(
     SentryWidget(
       child: UncontrolledProviderScope(
@@ -581,37 +705,61 @@ Future<void> _desktopBoot({
 }
 
 Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
-  print('[desktop] board window startup begin');
+  _bootLog('board window startup begin');
   WidgetsFlutterBinding.ensureInitialized();
-  await _initializeFirebaseForCurrentPlatform(
-    tag: 'desktop.board_window.firebase_init',
-  );
+  // No Firebase here: Analytics runs in the primary window only, and the
+  // native SDK (macOS) is configured once per process there.
   initializeDesktopDatabaseFactory();
-  await DesktopWindow.initialize(pictureInPicture: payload.pictureInPicture);
-  try {
-    await windowManager.setTitle(payload.title);
-  } catch (_) {}
-
   if (kDebugMode) {
     await DesktopEnv.loadDebugDotenv();
   }
-  try {
-    await AppDatabase.instance.database;
-  } catch (e, stack) {
-    print('[desktop] ⚠️ board window sqlite warm-up failed');
-    ErrorReporter.report(
-      e,
-      stackTrace: stack,
-      tag: 'desktop.board_window.db_warmup',
-    );
-  }
-  final supabaseReady = await DesktopSupabaseInit.initialize();
-  print(
-    supabaseReady
-        ? '[desktop] board window supabase init done'
-        : '[desktop] ⚠️ board window supabase unavailable',
-  );
-  if (supabaseReady) DesktopAppleCredentialLifecycle.instance.start();
+  // Independent steps side by side, each catching its own failure.
+  await Future.wait<void>([
+    _bootPhase('board window: window', () async {
+      try {
+        await DesktopWindow.initialize(
+          pictureInPicture: payload.pictureInPicture,
+        );
+        await windowManager.setTitle(payload.title);
+      } catch (e, stack) {
+        ErrorReporter.report(
+          e,
+          stackTrace: stack,
+          tag: 'desktop.board_window.window_init',
+        );
+      }
+    }),
+    _bootPhase('board window: sqlite', () async {
+      try {
+        await AppDatabase.instance.database;
+      } catch (e, stack) {
+        _bootLog('⚠️ board window sqlite warm-up failed');
+        ErrorReporter.report(
+          e,
+          stackTrace: stack,
+          tag: 'desktop.board_window.db_warmup',
+        );
+      }
+    }),
+    _bootPhase('board window: supabase', () async {
+      var ready = false;
+      try {
+        ready = await DesktopSupabaseInit.initialize();
+      } catch (e, stack) {
+        ErrorReporter.report(
+          e,
+          stackTrace: stack,
+          tag: 'desktop.board_window.supabase_init',
+        );
+      }
+      _bootLog(
+        ready
+            ? 'board window supabase init done'
+            : '⚠️ board window supabase unavailable',
+      );
+      if (ready) DesktopAppleCredentialLifecycle.instance.start();
+    }),
+  ]);
 
   final container = ProviderContainer(
     overrides: [
@@ -627,11 +775,16 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
       ...desktopPushIsolationOverrides,
     ],
   );
+  startDesktopMembership(container);
   container.read(boardPictureInPictureModeProvider.notifier).state =
       payload.pictureInPicture;
-  await _preloadChessgroundPieceImages(
-    container,
-    tag: 'desktop.board_window.chessground_preload',
+  // Awaited here: the board is this window's first frame.
+  await _bootPhase(
+    'board window: piece preload',
+    () => _preloadChessgroundPieceImages(
+      container,
+      tag: 'desktop.board_window.chessground_preload',
+    ),
   );
   final boardArgs = payload.args;
   final tabId =
@@ -658,8 +811,10 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
   payload.restoreBoardSession(container, tabId);
   _restoreDetachedTabMetadata(container, tabId, payload);
   final transferId = payload.detachTransferId;
+  final currentWindow = await _currentWindowController();
   if (transferId != null && !payload.pictureInPicture) {
-    final controller = await WindowController.fromCurrentEngine();
+    final controller =
+        currentWindow ?? await WindowController.fromCurrentEngine();
     await registerDetachedBoardReadyHandler(
       controller: controller,
       transferId: transferId,
@@ -667,7 +822,8 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
   }
   if (payload.pictureInPicture) {
     try {
-      final controller = await WindowController.fromCurrentEngine();
+      final controller =
+          currentWindow ?? await WindowController.fromCurrentEngine();
       await registerPictureInPictureWindowHandler(
         controller: controller,
         onReplaceBoard: (encodedBoardPayload) async {
@@ -693,9 +849,9 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
           await windowManager.setTitle(replacement.title);
         },
       );
-      print('[desktop] picture-in-picture child channel ready');
+      _bootLog('picture-in-picture child channel ready');
     } catch (e, stack) {
-      print('[desktop] ⚠️ picture-in-picture child channel failed');
+      _bootLog('⚠️ picture-in-picture child channel failed');
       ErrorReporter.report(
         e,
         stackTrace: stack,
@@ -703,6 +859,13 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
       );
     }
   }
+  await initializeWindowAppearance(
+    container,
+    primary: false,
+    current: currentWindow,
+  );
+  await initializeWindowToby(container, primary: false, current: currentWindow);
+  _bootLog('board window running app');
   runApp(
     SentryWidget(
       child: UncontrolledProviderScope(
@@ -714,12 +877,23 @@ Future<void> _desktopBoardWindowBoot(DesktopBoardWindowPayload payload) async {
   DesktopUiStallMonitor.instance.start();
 }
 
-Future<void> _initializeFirebaseForCurrentPlatform({
-  required String tag,
-}) async {
+/// Firebase backs Analytics on macOS only (Windows sends through its own
+/// relay, Linux has no Firebase options), so other platforms skip it and its
+/// failure report. Analytics starts once Firebase is settled.
+Future<void> _initializeAnalytics({required String tag}) async {
+  if (hostIsMacOS) await _initializeFirebase(tag: tag);
+  try {
+    await AnalyticsService.instance.initialize();
+  } catch (e, stack) {
+    _bootLog('⚠️ analytics init failed');
+    ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.analytics_init');
+  }
+}
+
+Future<void> _initializeFirebase({required String tag}) async {
   if (Firebase.apps.isNotEmpty) {
     await _configureStoreAnalytics();
-    print('[desktop] firebase already initialized');
+    _bootLog('firebase already initialized');
     return;
   }
 
@@ -728,12 +902,12 @@ Future<void> _initializeFirebaseForCurrentPlatform({
       options: DefaultFirebaseOptions.currentPlatform,
     );
     await _configureStoreAnalytics();
-    print('[desktop] firebase init done');
+    _bootLog('firebase init done');
   } on UnsupportedError catch (e, stack) {
-    print('[desktop] firebase unavailable on this platform: $e');
+    _bootLog('firebase unavailable on this platform: $e');
     ErrorReporter.report(e, stackTrace: stack, tag: tag);
   } catch (e, stack) {
-    print('[desktop] firebase init failed; starting without Firebase');
+    _bootLog('firebase init failed; starting without Firebase');
     ErrorReporter.report(e, stackTrace: stack, tag: tag);
   }
 }
@@ -758,11 +932,12 @@ Future<void> _preloadChessgroundPieceImages(
   required String tag,
 }) async {
   try {
+    // Board settings preload the saved piece set while they load; nothing
+    // else is fetched here.
     final settings = await container.read(boardSettingsProviderNew.future);
-    await ChessgroundImageCache.preloadPieceSet(settings.pieceSet);
-    print('[desktop] chessground pieces cached (${settings.pieceSet.label})');
+    _bootLog('chessground pieces cached (${settings.pieceSet.label})');
   } catch (e, stack) {
-    print('[desktop] ⚠️ chessground piece cache preload failed');
+    _bootLog('⚠️ chessground piece cache preload failed');
     ErrorReporter.report(e, stackTrace: stack, tag: tag);
   }
 }
@@ -971,7 +1146,7 @@ Future<void> _openLocalChessPaths(
           'reason': 'not_activated',
         },
       );
-      print('[desktop] ⚠️ local file open was not activated');
+      _bootLog('⚠️ local file open was not activated');
       return;
     }
     final state = container.read(localChessLibraryProvider);
@@ -987,7 +1162,7 @@ Future<void> _openLocalChessPaths(
           'extensions': _pathExtensions(paths),
         },
       );
-      print('[desktop] opened ${paths.length} local chess path(s) in Library');
+      _bootLog('opened ${paths.length} local chess path(s) in Library');
       return;
     }
     final workspacePath = localDatabaseWorkspacePath(state.source, path);
@@ -999,9 +1174,7 @@ Future<void> _openLocalChessPaths(
         title: localDatabaseWorkspaceTitle(state.source, workspacePath),
       ),
     );
-    print(
-      '[desktop] opened ${paths.length} local chess path(s) in database tab',
-    );
+    _bootLog('opened ${paths.length} local chess path(s) in database tab');
     AnalyticsService.instance.trackEventDetached(
       'Local Chess Files Opened',
       properties: {
@@ -1020,7 +1193,7 @@ Future<void> _openLocalChessPaths(
         'reason': 'exception',
       },
     );
-    print('[desktop] ⚠️ local file open failed');
+    _bootLog('⚠️ local file open failed');
     ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.local_open');
   }
 }
@@ -1045,7 +1218,7 @@ final DesktopUpdaterStartup _updaterStartup = DesktopUpdaterStartup(
     try {
       await DesktopUpdaterService.instance.initialize();
     } catch (e, stack) {
-      print('[desktop] ⚠️ auto-updater init failed');
+      _bootLog('⚠️ auto-updater init failed');
       ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.updater_init');
     }
   },

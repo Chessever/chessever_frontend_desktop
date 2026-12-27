@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -62,7 +63,14 @@ class MacAppStoreBilling {
     return result;
   }
 
-  Future<List<Package>> packages() => _forAccount(() async {
+  /// Stands in for the store's plans in a test.
+  @visibleForTesting
+  static List<Package>? debugPackages;
+
+  Future<List<Package>> packages() async =>
+      debugPackages ?? await _loadPackages();
+
+  Future<List<Package>> _loadPackages() => _forAccount(() async {
     final offerings = await Purchases.getOfferings();
     final offering = offerings.all['rc_chessever_premium'];
     final monthly = offering?.monthly;

@@ -12,6 +12,7 @@ class DesktopKeyboardAction extends StatelessWidget {
     required this.onPress,
     required this.child,
     this.label,
+    this.selected = false,
     this.excludeChildFocus = true,
     this.focusRingRadius,
   });
@@ -19,6 +20,7 @@ class DesktopKeyboardAction extends StatelessWidget {
   final VoidCallback? onPress;
   final Widget child;
   final String? label;
+  final bool selected;
 
   /// Rows with independently actionable children keep those children reachable.
   final bool excludeChildFocus;
@@ -31,15 +33,15 @@ class DesktopKeyboardAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: FTappable.static(
       semanticsLabel: label,
-      excludeSemantics: excludeChildFocus,
+      selected: selected,
       onPress: onPress,
       focusedOutlineStyle: switch (focusRingRadius) {
         final radius? =>
           (_) => FFocusedOutlineStyle(
-            color: kPrimaryColor.withValues(alpha: 0.75),
+            color: context.chessColors.accent.withValues(alpha: 0.75),
             borderRadius: BorderRadius.circular(radius),
             spacing: 0,
           ),
@@ -49,7 +51,65 @@ class DesktopKeyboardAction extends StatelessWidget {
         SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
       },
-      child: excludeChildFocus ? ExcludeFocus(child: child) : child,
+      // Exclude only the inner visuals. Excluding FTappable's descendants
+      // would also remove its focus node and accessible tap action.
+      child:
+          excludeChildFocus
+              ? ExcludeSemantics(child: ExcludeFocus(child: child))
+              : child,
+    ),
+  );
+}
+
+/// Keyboard support for a single control with existing pointer gestures.
+/// Keep the gesture arena and the child's full spoken description intact.
+class DesktopGestureFocus extends StatelessWidget {
+  const DesktopGestureFocus({
+    super.key,
+    required this.onActivate,
+    required this.child,
+    this.selected,
+    this.expanded,
+  });
+
+  final VoidCallback onActivate;
+  final Widget child;
+  final bool? selected;
+  final bool? expanded;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      button: true,
+      expanded: expanded,
+      selected: selected,
+      child: Focus(
+        onKeyEvent: (node, event) {
+          if (!node.hasPrimaryFocus ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
+            return KeyEventResult.ignored;
+          }
+          if (event is KeyDownEvent) onActivate();
+          return KeyEventResult.handled;
+        },
+        child: Builder(
+          builder:
+              (context) => FTheme(
+                data: context.chessColors.forui,
+                child: FFocusedOutline(
+                  focused: Focus.of(context).hasPrimaryFocus,
+                  style:
+                      (_) => FFocusedOutlineStyle(
+                        color: context.chessColors.accent,
+                        borderRadius: BorderRadius.circular(5),
+                        spacing: 1,
+                      ),
+                  child: child,
+                ),
+              ),
+        ),
+      ),
     ),
   );
 }

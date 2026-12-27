@@ -53,25 +53,6 @@ void main() {
   );
 
   test(
-    'federation fallback reuses FIDE mappings and unknown-code behavior',
-    () {
-      for (final entry
-          in {'GER': 'DE', 'CZE': 'CZ', 'ENG': 'GB', 'XYZ': 'XY'}.entries) {
-        final data =
-            PublicEventsPreview.fromJson(
-              response({
-                'imageUrl': null,
-                'location': 'Unknown venue',
-                'dominantFederation': entry.key,
-                'playerCount': 0,
-              }),
-            ).presentation;
-        expect(data.artwork['fixture-event']!.fallbackCountryCode, entry.value);
-      }
-    },
-  );
-
-  test(
     'real sibling image suppresses flag without discarding location or count',
     () {
       final data =

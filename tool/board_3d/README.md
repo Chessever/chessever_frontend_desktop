@@ -13,4 +13,9 @@ without a Node build. The MediaPipe model and runtime stay separate and are
 loaded by the local worker after the reader enables Depth View.
 
 The bundle and assets retain the Three.js, Chess.js and MediaPipe notices.
-The Halloween and Diwali manifests identify the original Chessever models.
+The Halloween, Diwali and Christmas manifests identify the original Chessever models.
+
+Regenerate the twelve Christmas models and their manifest with
+`node scripts/christmas.mjs`. The script uses the pinned Three.js exporter.
+The Christmas renderer test loads the resulting files through the seasonal
+loader and exercises capture effects, reduced motion and material restoration.

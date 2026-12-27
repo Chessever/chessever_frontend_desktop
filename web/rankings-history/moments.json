@@ -1,0 +1,320 @@
+{
+"standard": {
+"o": [
+[
+"1972-07",
+"Robert J Fischer 2785"
+],
+[
+"1994-07",
+"Anatoly Karpov 2780"
+],
+[
+"1999-07",
+"Garry Kasparov 2851"
+],
+[
+"2006-07",
+"Veselin Topalov 2813"
+],
+[
+"2014-05",
+"Magnus Carlsen 2882"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"w": [
+[
+"1972-07",
+"Nona Gaprindashvili 2450"
+],
+[
+"1988-01",
+"Maia Chiburdanidze 2560"
+],
+[
+"2005-01",
+"Susan Polgar 2577"
+],
+[
+"2005-07",
+"Judit Polgar 2735"
+],
+[
+"2015-03",
+"Hou Yifan 2686"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"j": [
+[
+"1995-07",
+"Vladimir Kramnik 2730"
+],
+[
+"2002-04",
+"Ruslan Ponomariov 2743"
+],
+[
+"2007-04",
+"Teimour Radjabov 2747"
+],
+[
+"2017-08",
+"Wei Yi 2753"
+],
+[
+"2021-12",
+"Alireza Firouzja 2804"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"g": [
+[
+"1996-01",
+"Judit Polgar 2675"
+],
+[
+"2007-10",
+"Humpy Koneru 2606"
+],
+[
+"2014-10",
+"Hou Yifan 2673"
+],
+[
+"2018-10",
+"Aleksandra Goryachkina 2536"
+],
+[
+"2020-04",
+"Zhansaya Abdumalik 2478"
+],
+[
+"2026-12",
+"Today"
+]
+]
+},
+"rapid": {
+"o": [
+[
+"2014-01",
+"Alexander Grischuk 2835"
+],
+[
+"2014-07",
+"Fabiano Caruana 2858"
+],
+[
+"2017-07",
+"Magnus Carlsen 2919"
+],
+[
+"2022-05",
+"Hikaru Nakamura 2851"
+],
+[
+"2023-06",
+"Ding Liren 2830"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"w": [
+[
+"2013-01",
+"Humpy Koneru 2626"
+],
+[
+"2013-08",
+"Judit Polgar 2669"
+],
+[
+"2016-09",
+"Hou Yifan 2645"
+],
+[
+"2017-01",
+"Anna Muzychuk 2611"
+],
+[
+"2019-01",
+"Ju Wenjun 2618"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"j": [
+[
+"2015-04",
+"Richard Rapport 2736"
+],
+[
+"2018-11",
+"Vladislav Artemiev 2812"
+],
+[
+"2019-11",
+"Jeffery Xiong 2730"
+],
+[
+"2022-10",
+"Alireza Firouzja 2745"
+],
+[
+"2025-09",
+"Gukesh D 2693"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"g": [
+[
+"2013-08",
+"Hou Yifan 2623"
+],
+[
+"2017-11",
+"Aleksandra Goryachkina 2487"
+],
+[
+"2019-01",
+"Zhansaya Abdumalik 2490"
+],
+[
+"2024-11",
+"Bibisara Assaubayeva 2444"
+],
+[
+"2026-04",
+"Alice Lee 2415"
+],
+[
+"2026-12",
+"Today"
+]
+]
+},
+"blitz": {
+"o": [
+[
+"2013-01",
+"Sergey Karjakin 2906"
+],
+[
+"2016-07",
+"Ding Liren 2875"
+],
+[
+"2017-12",
+"Magnus Carlsen 2986"
+],
+[
+"2022-10",
+"Hikaru Nakamura 2909"
+],
+[
+"2023-01",
+"Alireza Firouzja 2904"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"w": [
+[
+"2012-07",
+"Valentina Gunina 2614"
+],
+[
+"2014-07",
+"Judit Polgar 2736"
+],
+[
+"2015-07",
+"Hou Yifan 2704"
+],
+[
+"2016-04",
+"Kateryna Lagno 2641"
+],
+[
+"2017-01",
+"Anna Muzychuk 2663"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"j": [
+[
+"2014-05",
+"Yu Yangyi 2771"
+],
+[
+"2014-07",
+"Anish Giri 2757"
+],
+[
+"2018-05",
+"Vladislav Artemiev 2849"
+],
+[
+"2022-11",
+"Alireza Firouzja 2904"
+],
+[
+"2025-06",
+"Praggnanandhaa R 2734"
+],
+[
+"2026-12",
+"Today"
+]
+],
+"g": [
+[
+"2014-01",
+"Hou Yifan 2662"
+],
+[
+"2017-10",
+"Lei Tingjie 2461"
+],
+[
+"2018-01",
+"Zhansaya Abdumalik 2457"
+],
+[
+"2023-06",
+"Bibisara Assaubayeva 2478"
+],
+[
+"2026-08",
+"Eline Roebers 2431"
+],
+[
+"2026-12",
+"Today"
+]
+]
+}
+}

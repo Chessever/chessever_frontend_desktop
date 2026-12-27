@@ -524,7 +524,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
   Widget build(BuildContext context) {
     final foldersAsync = ref.watch(_foldersProvider);
 
-    // CRITICAL: Wrap with Material to prevent yellow underline bug
+    // Wrap with Material to prevent yellow underline bug
     return Material(
       type: MaterialType.transparency,
       child: SafeArea(

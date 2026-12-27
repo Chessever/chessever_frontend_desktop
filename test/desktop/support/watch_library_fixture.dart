@@ -59,9 +59,10 @@ String watchLibraryJson(
   List<Map<String, Object?>> events, {
   bool partial = false,
   bool stale = false,
+  String fetchedAt = '2026-12-18T12:00:00.000Z',
 }) => jsonEncode({
   'schema': 1,
-  'fetchedAt': '2026-12-18T12:00:00.000Z',
+  'fetchedAt': fetchedAt,
   'partial': partial,
   'stale': stale,
   'languages': [

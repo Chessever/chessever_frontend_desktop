@@ -4,6 +4,8 @@ import 'dart:js_interop';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
+import 'framed_page.dart';
+
 bool get board3DFrameSupported => true;
 
 const board3DCameraPermissionPrompt =
@@ -38,6 +40,37 @@ VoidCallback listenForBoard3DFullScreenExit(VoidCallback onExit) {
   return () => web.document.removeEventListener('fullscreenchange', listener);
 }
 
+/// Whether this page, its 3D frame included, has the keyboard focus.
+///
+/// A press inside the frame moves the focus there. Flutter only sees its own
+/// window blur and reports the app as inactive.
+bool board3DPageHasFocus() => web.document.hasFocus();
+
+final List<ValueChanged<bool>> _focusListeners = [];
+
+/// Reports the page's focus whenever a 3D frame gains or loses it: once the
+/// focus is inside the frame, leaving for another window blurs only the frame.
+VoidCallback listenForBoard3DPageFocus(ValueChanged<bool> onChange) {
+  _focusListeners.add(onChange);
+  return () => _focusListeners.remove(onChange);
+}
+
+void _watchFrameFocus(web.HTMLIFrameElement frame) {
+  final report =
+      ((web.Event _) {
+        // The focus has arrived at its new place only after this event.
+        Timer.run(() {
+          final focused = board3DPageHasFocus();
+          for (final listener in _focusListeners.toList()) {
+            listener(focused);
+          }
+        });
+      }).toJS;
+  frame.contentWindow
+    ?..addEventListener('focus', report)
+    ..addEventListener('blur', report);
+}
+
 /// A transparent platform view between the controls and the iframe lets
 /// browser pointer events reach Flutter where the two layers overlap.
 Widget board3DControlShield(Widget child) => Stack(
@@ -65,8 +98,10 @@ class Board3DFrame extends StatefulWidget {
     required this.commands,
     required this.onMessage,
     required this.interactive,
+    this.page = FramedPage.board,
   });
 
+  final FramedPage page;
   final String stateMessage;
   final Stream<String> commands;
   final ValueChanged<String> onMessage;
@@ -79,9 +114,9 @@ class Board3DFrame extends StatefulWidget {
 class _Board3DFrameState extends State<Board3DFrame> {
   late final Uri _page = Uri.parse(web.document.baseURI).resolve(
     web.document
-            .querySelector('meta[name="chessever-board-3d-root"]')
+            .querySelector('meta[name="${widget.page.meta}"]')
             ?.getAttribute('content') ??
-        'assets/assets/board_3d/index.html',
+        'assets/assets/${widget.page.folder}/index.html',
   );
   late final JSFunction _listener;
   StreamSubscription<String>? _subscription;
@@ -143,9 +178,16 @@ class _Board3DFrameState extends State<Board3DFrame> {
       final frame = element as web.HTMLIFrameElement;
       _frame = frame;
       frame
-        ..title = 'Chessever 3D board'
-        ..allow = "camera 'self'; microphone 'none'"
-        ..src = _page.toString();
+        ..title = widget.page.title
+        ..allow =
+            widget.page == FramedPage.board
+                ? "camera 'self'; microphone 'none'"
+                : ''
+        ..src = _page.toString()
+        ..addEventListener(
+          'load',
+          ((web.Event _) => _watchFrameFocus(frame)).toJS,
+        );
       frame.style
         ..width = '100%'
         ..height = '100%'

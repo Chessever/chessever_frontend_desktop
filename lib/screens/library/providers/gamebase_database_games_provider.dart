@@ -31,6 +31,9 @@ class DatabaseGamesPaginationState {
   final bool hasMore;
   final String? error;
 
+  /// The Chess960 games among [games]. Only the pair search fills it.
+  final Set<String> chess960GameIds;
+
   const DatabaseGamesPaginationState({
     this.games = const [],
     this.currentPage = 1,
@@ -39,6 +42,7 @@ class DatabaseGamesPaginationState {
     this.isLoading = false,
     this.hasMore = true,
     this.error,
+    this.chess960GameIds = const {},
   });
 
   DatabaseGamesPaginationState copyWith({
@@ -49,6 +53,7 @@ class DatabaseGamesPaginationState {
     bool? isLoading,
     bool? hasMore,
     String? error,
+    Set<String>? chess960GameIds,
   }) {
     return DatabaseGamesPaginationState(
       games: games ?? this.games,
@@ -58,6 +63,7 @@ class DatabaseGamesPaginationState {
       isLoading: isLoading ?? this.isLoading,
       hasMore: hasMore ?? this.hasMore,
       error: error,
+      chess960GameIds: chess960GameIds ?? this.chess960GameIds,
     );
   }
 }

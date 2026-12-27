@@ -55,13 +55,13 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(WebAccountButton), findsOneWidget);
+      expect(find.byType(WatchMoreGamesWall), findsOneWidget);
       scope.read(visitor.notifier).state = false;
       await tester.pump();
       expect(find.text('Board'), findsOneWidget);
       scope.read(visitor.notifier).state = true;
       await tester.pump();
-      expect(find.byType(WebAccountButton), findsOneWidget);
+      expect(find.byType(WatchMoreGamesWall), findsOneWidget);
       open(null);
       await tester.pump();
       expect(find.text('Board'), findsOneWidget);
@@ -247,7 +247,7 @@ void main() {
       await show('final');
       expect(find.text('Board'), findsOneWidget);
       await show('next');
-      expect(find.byType(WebAccountButton), findsOneWidget);
+      expect(find.byType(WatchMoreGamesWall), findsOneWidget);
       await show(null);
       expect(find.text('Board'), findsOneWidget);
     },

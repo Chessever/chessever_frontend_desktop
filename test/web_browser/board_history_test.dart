@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -83,6 +84,63 @@ void main() {
       ),
     };
     await flush();
+  }
+
+  for (final size in [const Size(390, 844), const Size(1440, 900)]) {
+    test('country Games entry and board restore both ways at $size', () async {
+      const pages = [
+        '/chess-players/country/england/games',
+        '/chess-players/country/scotland?list=rapid&scope=all',
+        '/chess-players/country/scotland/news?page=2',
+        '/chess-players/country/scotland/games',
+      ];
+      history.replaceState(null, '', pages.first);
+      await WebUrlSync.start(container, viewport: () => size);
+      final rankings = container.read(desktopTabsProvider).activeId!;
+      void check(String page) {
+        expect(path(), page);
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.rankings,
+        );
+        expect(container.read(desktopTabsProvider).activeId, rankings);
+        expect(
+          container.read(rankingsLocationByTabProvider)[rankings],
+          parseRankingsLocation(Uri.parse(page)),
+        );
+      }
+
+      check(pages.first);
+      for (final page in pages.skip(1)) {
+        setRankingsLocation(
+          container,
+          rankings,
+          parseRankingsLocation(Uri.parse(page))!,
+        );
+        await flush();
+        check(page);
+      }
+      // A Countrymen card changes the active rankings tab into the board.
+      container
+          .read(desktopTabsProvider.notifier)
+          .navigateActive(TabKind.board);
+      await showGame('UKMTO5qg', tab: rankings);
+      for (final page in pages.reversed) {
+        await traverse(() => history.back());
+        check(page);
+      }
+      for (final page in pages.skip(1)) {
+        await traverse(() => history.forward());
+        check(page);
+      }
+      await traverse(() => history.forward());
+      expect(path(), '/games/UKMTO5qg');
+      expect(container.read(desktopTabsProvider).active?.kind, TabKind.board);
+      expect(
+        container.read(boardTabGameArgsByTabIdProvider)[rankings]?.gameId,
+        'UKMTO5qg',
+      );
+    });
   }
 
   test(

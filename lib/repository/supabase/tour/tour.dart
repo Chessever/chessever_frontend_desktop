@@ -1,3 +1,4 @@
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/repository/supabase/tour/info64_source.dart';
 import 'package:chessever/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -19,7 +20,7 @@ class TournamentPlayer {
   /// broadcast feed has computed an official ranking (including custom
   /// scoring + official tiebreaks like DE/SB/KS that we cannot reproduce
   /// client-side). When every player in a tour has this, downstream code
-  /// MUST trust the input order — see [PlayerTourScreenNotifier].
+  /// must trust the input order — see [PlayerTourScreenNotifier].
   final int? rank;
   final List<PublishedTiebreak> tiebreaks;
 
@@ -774,39 +775,8 @@ class Tour {
     return DateFormat('MMM d').format(dates.first);
   }
 
-  String get dateRangeFormatted {
-    if (dates.isEmpty) return '';
-    if (dates.length == 1) {
-      return DateFormat('MMM d, yyyy').format(dates.first);
-    }
-
-    final startDate = dates.first;
-    final endDate = dates.last;
-
-    // Same year
-    if (startDate.year == endDate.year) {
-      // Same month
-      if (startDate.month == endDate.month) {
-        final startDay = DateFormat('MMM d').format(startDate);
-        final endDay = DateFormat('d').format(endDate);
-        final year = DateFormat('yyyy').format(startDate);
-        return '$startDay - $endDay, $year';
-      }
-      // Different month, same year
-      else {
-        final start = DateFormat('MMM d').format(startDate);
-        final end = DateFormat('MMM d').format(endDate);
-        final year = DateFormat('yyyy').format(startDate);
-        return '$start - $end, $year';
-      }
-    }
-    // Different year
-    else {
-      final start = DateFormat('MMM d, yyyy').format(startDate);
-      final end = DateFormat('MMM d, yyyy').format(endDate);
-      return '$start - $end';
-    }
-  }
+  String get dateRangeFormatted =>
+      dates.isEmpty ? '' : eventDatesLabel(dates.first, dates.last);
 
   // Get tournament duration in days
   int get durationInDays {

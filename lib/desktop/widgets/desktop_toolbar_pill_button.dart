@@ -110,29 +110,36 @@ class _DesktopToolbarPillButtonState extends State<DesktopToolbarPillButton>
       final Color bg;
       final Border border;
       if (muted) {
-        fg = kLightGreyColor;
+        fg = context.chessColors.muted;
         bg = Colors.transparent;
-        border = Border.all(color: kDividerColor);
+        border = Border.all(color: context.chessColors.divider);
       } else if (isPrimary) {
-        fg = kPrimaryColor;
-        bg = kPrimaryColor.withValues(alpha: 0.10 + 0.06 * t);
-        border = Border.all(color: kPrimaryColor.withValues(alpha: 0.35));
+        fg = context.chessColors.accent;
+        bg = context.chessColors.accent.withValues(alpha: 0.10 + 0.06 * t);
+        border = Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.35),
+        );
       } else {
-        fg = Color.lerp(kWhiteColor70, kWhiteColor, t)!;
+        fg =
+            Color.lerp(
+              context.chessColors.secondary,
+              context.chessColors.foreground,
+              t,
+            )!;
         // Exactly transparent at rest (same as before the hover spring).
         bg =
             t <= 0
                 ? Colors.transparent
                 : Color.lerp(
-                  kBlack3Color.withValues(alpha: 0),
-                  kBlack3Color,
+                  context.chessColors.hover.withValues(alpha: 0),
+                  context.chessColors.hover,
                   t,
                 )!;
         border = Border.all(
           color:
               Color.lerp(
-                kDividerColor,
-                kWhiteColor.withValues(alpha: 0.10),
+                context.chessColors.divider,
+                context.chessColors.foreground.withValues(alpha: 0.10),
                 t,
               )!,
         );

@@ -26,15 +26,15 @@ Future<bool> showLibraryDeleteAnalysisConfirmation(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -49,17 +49,17 @@ Future<bool> showLibraryDeleteAnalysisConfirmation(
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.delete_forever_outlined,
-                        color: Color(0xFFEB5757),
+                        color: ctx.chessColors.destructive,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Delete $title?',
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: ctx.chessColors.foreground,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -69,11 +69,11 @@ Future<bool> showLibraryDeleteAnalysisConfirmation(
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'The game and any analysis you saved on it will be removed '
                     'from your library. This cannot be undone.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),

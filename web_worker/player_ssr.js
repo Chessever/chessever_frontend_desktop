@@ -1,4 +1,4 @@
-import { fallbackHead, missingPage } from './public_seo.js';
+import { fallbackHead, gonePage } from './public_seo.js';
 import { appShell, boundedJson, profileHeader, escape } from './app_shell.js';
 import { publicContent, readPublicPage } from './page_ssr.js';
 
@@ -101,7 +101,7 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
     }
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
-      return missingPage(response.status);
+      return gonePage(response.status);
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
@@ -121,14 +121,25 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
     const { person, page, publisher, breadcrumb, canonical } = data;
     const name = [person.honorificPrefix, person.name].filter((value) => typeof value === 'string' && value).join(' ');
     const description = typeof page.description === 'string' ? page.description : '';
+    if (!content.seo.head) {
+      content.seo.canonical = canonical.origin + canonical.pathname;
+      content.seo.head = fallbackHead({
+        source: canonical, title: name, canonical: content.seo.canonical, description, type: 'profile',
+      });
+    }
     const schema = { '@context': 'https://schema.org', '@graph': [publisher, person, page, breadcrumb].filter(Boolean) };
-    const seo = {
-      ...content.seo,
-      canonical: content.seo.canonical || canonical.origin + canonical.pathname,
-      schema: schema['@graph'],
-    };
-    seo.head ||= fallbackHead(name, description, seo.canonical);
-    if (metadataOnly) return { ...seo, markup: '' };
+    if (metadataOnly) {
+      // The verified graph already has the identity and FIDE ratings. Leave
+      // the photo, history and recent games to Flutter on interactive visits.
+      const result = { ...content.seo, schema: schema['@graph'], markup: '' };
+      try {
+        const header = profileHeader(person, canonical, 'overview', content.links, { showPhoto: false });
+        result.markup = appShell(canonical.pathname, name, header);
+      } catch {
+        // A malformed optional field must not discard a valid SEO head.
+      }
+      return result;
+    }
     const header = profileHeader(person, canonical, 'overview', content.links);
     const history = await chart;
     const stats = performance(content, description);
@@ -141,7 +152,7 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
     const rest = cards('Recent events', /^\/(?:broadcast|events)\//) +
       (openings ? `<section class="panel"><h2>Opening repertoire</h2><ul>${openings}</ul></section>` : '') +
       cards('Recent games', /^\/games\//) + cards('News', /^\/news\//);
-    return { ...seo,
+    return { ...content.seo, schema: schema['@graph'],
       markup: appShell(canonical.pathname, name, header + dashboard + rest) };
   } catch {
     // An unavailable website profile leaves Flutter's normal startup intact.

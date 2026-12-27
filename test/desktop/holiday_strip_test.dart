@@ -1,41 +1,23 @@
-import 'dart:io';
-
+import 'package:chessever/desktop/panes/friend_rewards.dart';
 import 'package:chessever/web/holiday_strip.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('the sale strip offers Premium for yourself beside the gift', () {
-    final html = File('web/index.html').readAsStringSync();
-    final start = html.indexOf('<template id="holiday-sale">');
-    final sale = html.substring(start, html.indexOf('</template>', start));
-    final actions =
-        RegExp(
-          r'<a class="(site-season__cta[^"]*)" href="([^"]+)">(.*?)</a>',
-        ).allMatches(sale).map((m) => (m[1], m[2], m[3])).toList();
-    expect(actions, [
-      ('site-season__cta', 'https://chessever.com/premium', 'Get Premium'),
-      (
-        'site-season__cta site-season__cta--gift',
-        'https://chessever.com/gift',
-        '<span>Give<span class="site-season__cta-what"> Premium</span></span>',
-      ),
-    ]);
-    // Each tile is a flex box: its label is one flex item, or a hidden part's
-    // leading space is dropped ("GivePremium").
-    for (final (_, _, String? text) in actions) {
-      final label = text!;
-      expect(
-        label.startsWith('<span')
-            ? label.endsWith('</span>')
-            : !label.contains('<'),
-        isTrue,
-        reason: label,
-      );
-    }
-    // A plain /premium link: a query would send the reader to the old site.
-    expect(sale, isNot(contains('/premium?')));
-    expect(sale, contains('<b>${HolidayPhase.saleCode}</b>'));
+  test('the contest names the prize the next friends really bring', () {
+    const totals = [9, 7, 6, 5, 5, 4, 2];
+    // A tie goes to whoever got there first: 5 would not do, and 6 is 4th.
+    expect(nextContestPrize(totals, score: 3, rank: 7), (friends: 3, place: 4));
+    expect(nextContestPrize(totals), (friends: 6, place: 4));
+    // Open places.
+    expect(nextContestPrize(const []), (friends: 1, place: 1));
+    expect(nextContestPrize(const [2, 1]), (friends: 1, place: 3));
+    // In the top five, the next place up. In 1st there is none.
+    expect(nextContestPrize(const [9, 7, 6, 5], score: 5, rank: 4), (
+      friends: 2,
+      place: 3,
+    ));
+    expect(nextContestPrize(const [3, 1], score: 8, rank: 1), isNull);
+    expect(contestPrizes, hasLength(5));
   });
 
   test('holiday and discount boundaries match the website', () {
@@ -58,90 +40,11 @@ void main() {
     );
   });
 
-  for (final width in [320.0, 1440.0]) {
-    testWidgets('strip changes without resetting the workspace at $width', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 600);
-      addTearDown(tester.view.reset);
-      var time = HolidayPhase.start.subtract(const Duration(seconds: 1));
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: HolidayStripLayout(
-            now: () => time,
-            buildStrip: (phase, _) => Text(phase.name),
-            child: const ColoredBox(color: Color(0xff000000)),
-          ),
-        ),
-      );
-      final shell = find.byType(ColoredBox);
-      final original = tester.element(shell);
-      expect(tester.getSize(shell), Size(width, 600));
-      for (final next in [
-        HolidayPhase.start,
-        HolidayPhase.saleEnd,
-        HolidayPhase.end,
-      ]) {
-        final elapsed = next.difference(time);
-        time = next;
-        await tester.pump(elapsed);
-        expect(tester.element(shell), same(original));
-        final ended = next == HolidayPhase.end;
-        expect(tester.getTopLeft(shell).dy, ended ? 0 : 36);
-        expect(tester.getSize(shell), Size(width, ended ? 600 : 564));
-        if (!ended) {
-          expect(
-            find.text(next == HolidayPhase.start ? 'sale' : 'gift'),
-            findsOneWidget,
-          );
-        }
-      }
-    });
-  }
-
-  testWidgets('dismissal frees the space and survives a shell reload', (
-    tester,
-  ) async {
-    var saved = false;
-    var now = HolidayPhase.start;
-    Widget app() => Directionality(
-      textDirection: TextDirection.ltr,
-      child: HolidayStripLayout(
-        now: () => now,
-        isDismissed: () => saved,
-        saveDismissal: () => saved = true,
-        buildStrip:
-            (phase, dismiss) =>
-                GestureDetector(onTap: dismiss, child: Text(phase.name)),
-        child: const ColoredBox(color: Color(0xff000000)),
-      ),
-    );
-
-    await tester.pumpWidget(app());
-    final workspace = find.byType(ColoredBox);
-    final original = tester.element(workspace);
-    expect(tester.getTopLeft(workspace).dy, 36);
-
-    await tester.tap(find.text('sale'));
-    await tester.pump();
-    expect(saved, isTrue);
-    expect(find.text('sale'), findsNothing);
-    expect(tester.getTopLeft(workspace).dy, 0);
-    expect(tester.element(workspace), same(original));
-
-    await tester.pumpWidget(const SizedBox());
-    now = HolidayPhase.saleEnd;
-    await tester.pumpWidget(app());
-    expect(find.text('gift'), findsNothing);
-    expect(tester.getTopLeft(workspace).dy, 0);
-  });
-
   test('only plain chessever.com Premium and gift links open in the app', () {
     for (final href in [
       'https://chessever.com/premium',
       'https://chessever.com/gift',
+      'https://chessever.com/referrals/year-end',
       'https://www.chessever.com/gift/',
     ]) {
       expect(isInAppHolidayStripLink(Uri.parse(href)), isTrue, reason: href);
@@ -156,84 +59,29 @@ void main() {
     }
   });
 
-  testWidgets('the strip gives the shell its safe-area top', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.padding = const FakeViewPadding(top: 47);
-    addTearDown(tester.view.reset);
-    EdgeInsets? shellPadding;
-    var dismissed = false;
-    Widget app() => MediaQuery.fromView(
-      view: tester.view,
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: HolidayStripLayout(
-          now: () => HolidayPhase.start,
-          isDismissed: () => dismissed,
-          saveDismissal: () => dismissed = true,
-          buildStrip:
-              (phase, dismiss) =>
-                  GestureDetector(onTap: dismiss, child: Text(phase.name)),
-          child: Builder(
-            builder: (context) {
-              shellPadding = MediaQuery.paddingOf(context);
-              return const ColoredBox(color: Color(0xff000000));
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.pumpWidget(app());
-    // The strip sits below the notch; the shell starts under the strip.
-    expect(tester.getTopLeft(find.text('sale')).dy, 47);
-    expect(tester.getTopLeft(find.byType(ColoredBox)).dy, 47 + 36);
-    expect(shellPadding!.top, 0);
-
-    await tester.tap(find.text('sale'));
-    await tester.pump();
-    expect(shellPadding!.top, 47);
+  test('only the legal pages are shown without the strip', () {
+    for (final location in [
+      '/privacy-policy',
+      '/terms-of-use/',
+      '/terms-of-use#billing',
+      '/privacy-policy?source=store',
+      '/app/terms-of-use',
+    ]) {
+      expect(isHolidayStripFree(location), isTrue, reason: location);
+    }
+    for (final location in ['/', '/about', '/premium', '/news/terms-of-use']) {
+      expect(isHolidayStripFree(location), isFalse, reason: location);
+    }
   });
 
-  testWidgets('a modal route above the strip is reported as covering it', (
-    tester,
-  ) async {
-    final depth = _CountingNotifier();
-    addTearDown(depth.dispose);
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: HolidayStripLayout(
-          now: () => HolidayPhase.start,
-          modalDepth: depth,
-          buildStrip: (phase, _) => Text(phase.name),
-          child: const SizedBox.expand(),
-        ),
-      ),
-    );
-    depth.value = 1;
-    await tester.pump();
-    depth.value = 0;
-    await tester.pump();
-    // Unmounting must not leave a listener on the navigator's count.
-    await tester.pumpWidget(const SizedBox());
-    expect(depth.listeners, 0);
+  test('the winter look turns to New Year by date and ends by itself', () {
+    // Local times: the look follows the visitor's own calendar.
+    expect(newYearLookOn(DateTime(2026, 12, 28, 23, 59)), isFalse);
+    expect(newYearLookOn(DateTime(2026, 12, 29)), isTrue);
+    expect(newYearLookOn(DateTime(2027, 1, 3)), isTrue);
+    expect(seasonLookOn(DateTime(2026, 12, 23)), isTrue);
+    final over = DateTime.parse('2027-01-07T23:59:00-06:00');
+    expect(seasonLookOn(over), isFalse);
+    expect(newYearLookOn(over), isFalse);
   });
-}
-
-class _CountingNotifier extends ValueNotifier<int> {
-  _CountingNotifier() : super(0);
-
-  int listeners = 0;
-
-  @override
-  void addListener(VoidCallback listener) {
-    listeners++;
-    super.addListener(listener);
-  }
-
-  @override
-  void removeListener(VoidCallback listener) {
-    listeners--;
-    super.removeListener(listener);
-  }
 }

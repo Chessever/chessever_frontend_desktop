@@ -11,9 +11,10 @@ import 'package:chessever/desktop/services/collection_publisher.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 
-const _noteStyle = TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.5);
-const _headingStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle _noteStyle(BuildContext context) =>
+    TextStyle(color: context.chessColors.secondary, fontSize: 12, height: 1.5);
+TextStyle _headingStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 15,
   fontWeight: FontWeight.w600,
 );
@@ -216,7 +217,7 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
       children: [
         Row(
           children: [
-            const Expanded(child: Text('Import PGN', style: _headingStyle)),
+            Expanded(child: Text('Import PGN', style: _headingStyle(context))),
             if (_upload != null && _busyLabel == null)
               DesktopToolbarPillButton(
                 label: 'Choose another file',
@@ -227,10 +228,10 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
           ],
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           'The file is read first and nothing changes. Only what the '
           'check shows is imported.',
-          style: _noteStyle,
+          style: _noteStyle(context),
         ),
         const SizedBox(height: 10),
         if (_upload == null)
@@ -242,10 +243,10 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
             onPress: _busy ? null : _choose,
           )
         else ...[
-          Text(_upload!.fileName, style: _noteStyle),
+          Text(_upload!.fileName, style: _noteStyle(context)),
           if (widget.gameCount > 0) ...[
             const SizedBox(height: 10),
-            const Text('Games already here', style: _headingStyle),
+            Text('Games already here', style: _headingStyle(context)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -258,7 +259,7 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
           ],
           if (_busyLabel != null) ...[
             const SizedBox(height: 10),
-            Text(_busyLabel!, style: _noteStyle),
+            Text(_busyLabel!, style: _noteStyle(context)),
           ],
           if (preview != null) ...[
             const SizedBox(height: 12),
@@ -266,12 +267,12 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
               '${preview.gamesIn} in the file: ${preview.added} added, '
               '${preview.updated} updated, ${preview.unchanged} unchanged'
               '${preview.failed > 0 ? ', ${preview.failed} held back' : ''}.',
-              style: _noteStyle,
+              style: _noteStyle(context),
             ),
             for (final issue in preview.issues.take(6))
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('• $issue', style: _noteStyle),
+                child: Text('• $issue', style: _noteStyle(context)),
               ),
             const SizedBox(height: 10),
             Row(
@@ -304,13 +305,17 @@ class _CollectionBookImportState extends ConsumerState<CollectionBookImport> {
         ],
         if (_notice != null) ...[
           const SizedBox(height: 10),
-          Text(_notice!, style: _noteStyle),
+          Text(_notice!, style: _noteStyle(context)),
         ],
         if (_errorWords.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(
             _errorWords,
-            style: const TextStyle(color: kRedColor, fontSize: 12, height: 1.5),
+            style: TextStyle(
+              color: context.chessColors.error,
+              fontSize: 12,
+              height: 1.5,
+            ),
           ),
         ],
       ],

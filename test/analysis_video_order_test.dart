@@ -32,21 +32,18 @@ void main() {
       );
     },
   );
-  test(
-    'old publication payloads omit video settings; optional maps survive edits',
-    () {
-      final old = LibraryBookMetadata.fromJson({'title': 'Existing book'});
-      expect(old.toJson().containsKey('gameVideos'), false);
-      expect(old.toJson().containsKey('gameVideoLanguages'), false);
-      final value = LibraryBookMetadata.fromJson({
-        'title': 'Existing book',
-        'gameVideos': {'game': 'https://youtu.be/abcdefghijk?t=90'},
-        'gameVideoLanguages': {'game': 'tr'},
-      }).copyWith(author: 'Writer');
-      expect(value.toJson()['gameVideos'], {
-        'game': 'https://youtu.be/abcdefghijk?t=90',
-      });
-      expect(value.toJson()['gameVideoLanguages'], {'game': 'tr'});
-    },
-  );
+  test('a save never sends the loaded video maps back', () {
+    final old = LibraryBookMetadata.fromJson({'title': 'Existing book'});
+    expect(old.toJson().containsKey('gameVideos'), false);
+    expect(old.toJson().containsKey('gameVideoLanguages'), false);
+    final value = LibraryBookMetadata.fromJson({
+      'title': 'Existing book',
+      'gameVideos': {'game': 'https://youtu.be/abcdefghijk?t=90'},
+      'gameVideoLanguages': {'game': 'tr'},
+    }).copyWith(author: 'Writer');
+    expect(value.gameVideos, {'game': 'https://youtu.be/abcdefghijk?t=90'});
+    expect(value.gameVideoLanguages, {'game': 'tr'});
+    expect(value.toJson().containsKey('gameVideos'), false);
+    expect(value.toJson().containsKey('gameVideoLanguages'), false);
+  });
 }

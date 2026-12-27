@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:motor/motor.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/web/web_url_sync_lifecycle.dart'
@@ -21,7 +21,9 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/global_search_query.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
+import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
+import 'package:chessever/desktop/widgets/player_search_failed_notice.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
@@ -33,6 +35,7 @@ import 'package:chessever/widgets/search/enhanced_group_broadcast_local_storage.
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever/widgets/search/search_result_model.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 /// reference-style global command palette. Opens with Cmd/Ctrl+K from
 /// anywhere in the desktop shell.
@@ -82,49 +85,26 @@ class CommandPalette extends HookConsumerWidget {
     }
 
     final historyEntry = openWebOverlayEntry(close);
-    return showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss command palette',
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      transitionDuration: const Duration(milliseconds: 140),
-      pageBuilder: (context, _, __) {
-        route ??= ModalRoute.of(context);
-        return CommandPalette(
-          initialQuery: initialQuery,
-          onSelectPane: onSelectPane,
-          onAction: onAction,
-          onDismiss: () => Navigator.of(context).pop(),
-        );
-      },
-      transitionBuilder: (context, animation, _, child) {
-        final curve = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-        );
-        return FadeTransition(
-          opacity: curve,
-          // Rise through MotionTranslate rather than SlideTransition: the
-          // slow ease-out tail passes through sub-pixel offsets, and an
-          // unfiltered translate steps the glyphs there (flutter#149652).
-          child: LayoutBuilder(
-            builder:
-                (context, constraints) => AnimatedBuilder(
-                  animation: curve,
-                  child: child,
-                  builder:
-                      (context, child) => MotionTranslate(
-                        offset: Offset(
-                          0,
-                          -0.04 * constraints.maxHeight * (1 - curve.value),
-                        ),
-                        child: child,
-                      ),
-                ),
+    return Navigator.of(context, rootNavigator: true)
+        .push<void>(
+          DesktopDialogRoute<void>(
+            alignment: Alignment.topCenter,
+            reduceMotion: MediaQuery.disableAnimationsOf(context),
+            barrierDismissible: true,
+            barrierLabel: 'Dismiss command palette',
+            barrierColor: Colors.black.withValues(alpha: 0.45),
+            pageBuilder: (context, _, __) {
+              route ??= ModalRoute.of(context);
+              return CommandPalette(
+                initialQuery: initialQuery,
+                onSelectPane: onSelectPane,
+                onAction: onAction,
+                onDismiss: () => Navigator.of(context).pop(),
+              );
+            },
           ),
-        );
-      },
-    ).whenComplete(() => closeWebOverlayEntry(historyEntry));
+        )
+        .whenComplete(() => closeWebOverlayEntry(historyEntry));
   }
 
   @override
@@ -142,6 +122,10 @@ class CommandPalette extends HookConsumerWidget {
     final focusNode = useFocusNode();
     final keyboardFocus = useFocusNode(skipTraversal: true);
     final debounceTimer = useRef<Timer?>(null);
+    // The reader moved the highlight, so new results leave it where it is.
+    final pickedByHand = useRef(false);
+    // Enter came before the results did: the best match opens when it lands.
+    final openWhenReady = useRef(false);
 
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -158,6 +142,8 @@ class CommandPalette extends HookConsumerWidget {
     void onQueryChanged(String value) {
       query.value = value;
       highlighted.value = null;
+      pickedByHand.value = false;
+      openWhenReady.value = false;
       debounceTimer.value?.cancel();
       if (value.trim().length < 2) {
         debounced.value = '';
@@ -194,28 +180,33 @@ class CommandPalette extends HookConsumerWidget {
     final isRemotePending =
         query.value.trim().length >= 2 &&
         debounced.value.trim() != query.value.trim();
+    // Players may be missing because the search failed, not because nobody
+    // matches.
+    final playersFailed =
+        hasRemoteQuery &&
+        !isRemotePending &&
+        !isRemoteLoading &&
+        (remoteSearch.hasError || remoteResult.playersFailed);
 
-    // The phone shows one column: a person's name puts the players it
-    // matches above a long list of events that only feature them.
-    final playersLead =
-        compact &&
-        commandPalettePlayersLead(
-          query: debounced.value,
-          playerNames: [
-            for (final p in remoteResult.playerResults.take(3))
-              p.player?.name ?? p.matchedText,
-          ],
-          eventNames: [
-            for (final t in remoteResult.tournamentResults.take(1))
-              t.tournament.title,
-          ],
-        );
+    // A person's name puts the players it matches above a long list of
+    // events that only feature them.
+    final playersLead = commandPalettePlayersLead(
+      query: debounced.value,
+      playerNames: [
+        for (final p in remoteResult.playerResults.take(3))
+          p.player?.name ?? p.matchedText,
+      ],
+      eventNames: [
+        for (final t in remoteResult.tournamentResults.take(1))
+          t.tournament.title,
+      ],
+    );
 
     // Build a flat ordered list of selectable rows so keyboard navigation can
     // walk across adaptive sections without caring about the current layout.
-    // Display order is events first, then players (players first for a name
-    // on the phone), then other command/jump rows. The initial highlight is
-    // chosen separately by score.
+    // Display order is events first, then players (players first for a name),
+    // then other command/jump rows. The initial highlight is chosen
+    // separately by score.
     final flat = <_PaletteRowData>[];
     final tournamentRows = [
       for (final t in remoteResult.tournamentResults.take(10))
@@ -251,7 +242,7 @@ class CommandPalette extends HookConsumerWidget {
         hasRemoteQuery &&
         !isRemotePending &&
         !isRemoteLoading &&
-        !remoteSearch.hasError &&
+        !playersFailed &&
         flat.isEmpty;
     useEffect(() {
       if (emptyResult) WebEvent.searchNoResults.track(WebPlacement.search);
@@ -315,22 +306,49 @@ class CommandPalette extends HookConsumerWidget {
       onSelectPane(DesktopPane.tournaments);
     }
 
-    void onKey(KeyEvent event) {
-      if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
+    void openHighlighted() {
+      final selected = highlighted.value;
+      if (selected == null || selected >= flat.length) {
+        openSearchResultsForQuery();
+      } else {
+        invokeRow(flat[selected]);
+      }
+    }
+
+    // Keys the palette acts on stop here: passed on, one Enter would also
+    // press whatever holds the focus once the palette has closed.
+    KeyEventResult onKey(FocusNode _, KeyEvent event) {
+      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        return KeyEventResult.ignored;
+      }
       final enter =
           event.logicalKey == LogicalKeyboardKey.enter ||
           event.logicalKey == LogicalKeyboardKey.numpadEnter;
       // In the compact palette, TextField handles the browser/IME search
       // action. One Enter must not dismiss the dialog and open two routes.
-      if (compact && enter) return;
-      if (flat.isEmpty) {
-        if (enter) {
-          openSearchResultsForQuery();
-        } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-          onDismiss();
+      if (compact && enter) return KeyEventResult.ignored;
+      if (enter) {
+        if (event is KeyRepeatEvent) return KeyEventResult.handled;
+        final value = query.value.trim();
+        final pending = value.length >= 2 && value != debounced.value;
+        if (!pickedByHand.value && (pending || isRemoteLoading)) {
+          openWhenReady.value = true;
+          if (pending) {
+            debounceTimer.value?.cancel();
+            debounced.value = value;
+            WebEvent.searchSubmit.track(WebPlacement.search);
+          }
+        } else {
+          openHighlighted();
         }
-        return;
+        return KeyEventResult.handled;
       }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        onDismiss();
+        return KeyEventResult.handled;
+      }
+      if (flat.isEmpty) return KeyEventResult.ignored;
+      final before = highlighted.value;
       if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
         highlighted.value = nextCommandPaletteHighlight(
           current: highlighted.value,
@@ -359,34 +377,46 @@ class CommandPalette extends HookConsumerWidget {
         highlighted.value = 0;
       } else if (event.logicalKey == LogicalKeyboardKey.end) {
         highlighted.value = flat.length - 1;
-      } else if (enter) {
-        final selected = highlighted.value;
-        if (selected == null) {
-          openSearchResultsForQuery();
-        } else {
-          invokeRow(flat[selected]);
-        }
-      } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-        onDismiss();
+      } else {
+        return KeyEventResult.ignored;
       }
+      if (highlighted.value != before) pickedByHand.value = true;
+      return KeyEventResult.handled;
     }
 
     // Keep the cursor valid, and when fresh search results arrive, start on
     // the strongest match overall instead of forcing the user to arrow first.
-    useEffect(() {
-      final selected = highlighted.value;
-      if (flat.isEmpty) {
-        if (selected != null) highlighted.value = null;
+    useEffect(
+      () {
+        final selected = highlighted.value;
+        if (flat.isEmpty) {
+          highlighted.value = null;
+        } else if (!pickedByHand.value ||
+            selected == null ||
+            selected >= flat.length) {
+          // The phone's list, and a list led by the player the query names,
+          // start at the first row.
+          highlighted.value =
+              compact || playersLead
+                  ? 0
+                  : _bestCommandPaletteInitialHighlight(flat);
+        }
+        if (openWhenReady.value && !isRemotePending && !isRemoteLoading) {
+          openWhenReady.value = false;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) openHighlighted();
+          });
+        }
         return null;
-      }
-      if (selected == null || selected >= flat.length) {
-        // The phone's list starts at its first row: highlighting a stronger
-        // match further down would scroll the rows above it out of view.
-        highlighted.value =
-            compact ? 0 : _bestCommandPaletteInitialHighlight(flat);
-      }
-      return null;
-    }, [flat.length, debounced.value]);
+      },
+      [
+        flat.length,
+        query.value,
+        debounced.value,
+        remoteResult,
+        isRemoteLoading,
+      ],
+    );
 
     useEffect(() {
       final selected = highlighted.value;
@@ -398,7 +428,10 @@ class CommandPalette extends HookConsumerWidget {
         if (context == null) return;
         Scrollable.ensureVisible(
           context,
-          duration: const Duration(milliseconds: 110),
+          duration:
+              MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : DesktopMotion.feedbackDuration,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
         );
       });
@@ -411,14 +444,14 @@ class CommandPalette extends HookConsumerWidget {
         constraints: const BoxConstraints(maxWidth: 920, maxHeight: 560),
         child: Material(
           color: Colors.transparent,
-          child: KeyboardListener(
+          child: Focus(
             focusNode: keyboardFocus,
             onKeyEvent: onKey,
             child: Container(
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.5),
@@ -447,26 +480,38 @@ class CommandPalette extends HookConsumerWidget {
                             }
                             : null,
                   ),
-                  const Divider(height: 1, color: kDividerColor),
-                  Flexible(
-                    child: _buildBody(
-                      remote: remoteResult,
-                      openings: openingResults,
-                      panes: filteredPanes,
-                      query: query.value,
-                      compact: compact,
-                      playersLead: playersLead,
-                      isLoading: isRemoteLoading || isRemotePending,
-                      hasRemoteQuery: hasRemoteQuery,
-                      highlighted: highlighted.value,
-                      flat: flat,
-                      rowKeys: rowKeys,
-                      onSelect: (i) => highlighted.value = i,
-                      onOpen: invokeRow,
+                  Divider(height: 1, color: context.chessColors.divider),
+                  if (playersFailed)
+                    PlayerSearchFailedNotice(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                      onRetry:
+                          () => ref.invalidate(
+                            supabaseCombinedSearchProvider(debounced.value),
+                          ),
                     ),
-                  ),
+                  if (!playersFailed || flat.isNotEmpty)
+                    Flexible(
+                      child: _buildBody(
+                        remote: remoteResult,
+                        openings: openingResults,
+                        panes: filteredPanes,
+                        query: query.value,
+                        compact: compact,
+                        playersLead: playersLead,
+                        isLoading: isRemoteLoading || isRemotePending,
+                        hasRemoteQuery: hasRemoteQuery,
+                        highlighted: highlighted.value,
+                        flat: flat,
+                        rowKeys: rowKeys,
+                        onSelect: (i) {
+                          pickedByHand.value = true;
+                          highlighted.value = i;
+                        },
+                        onOpen: invokeRow,
+                      ),
+                    ),
                   if (!compact) ...[
-                    const Divider(height: 1, color: kDividerColor),
+                    Divider(height: 1, color: context.chessColors.divider),
                     _PaletteFooter(
                       // The footer carries the remote search's progress, so
                       // it never covers a result row.
@@ -633,7 +678,10 @@ class CommandPalette extends HookConsumerWidget {
                   children: [
                     for (var i = 0; i < sections.length; i++) ...[
                       if (i > 0)
-                        const VerticalDivider(width: 1, color: kDividerColor),
+                        VerticalDivider(
+                          width: 1,
+                          color: context.chessColors.divider,
+                        ),
                       Expanded(
                         child: _PaletteResultsList(
                           header: sections[i].header,
@@ -774,16 +822,18 @@ class _SearchField extends StatelessWidget {
       child: Row(
         children: [
           if (isLoading)
-            const SizedBox(
+            SizedBox(
               width: 18,
               height: 18,
               child: DesktopSpinner(
+                fixedArc: true,
+                semanticsLabel: 'Searching',
                 strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+                valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
               ),
             )
           else
-            const Icon(Icons.search, size: 18, color: kLightGreyColor),
+            Icon(Icons.search, size: 18, color: context.chessColors.secondary),
           const SizedBox(width: 12),
           Expanded(
             child: TextField(
@@ -793,8 +843,11 @@ class _SearchField extends StatelessWidget {
               onSubmitted: onSubmitted,
               textInputAction: compact ? TextInputAction.search : null,
               autofocus: true,
-              cursorColor: kPrimaryColor,
-              style: const TextStyle(color: kWhiteColor, fontSize: 15),
+              cursorColor: context.chessColors.accent,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 15,
+              ),
               decoration: InputDecoration(
                 isCollapsed: true,
                 border: InputBorder.none,
@@ -802,8 +855,8 @@ class _SearchField extends StatelessWidget {
                     compact
                         ? 'Search ChessEver'
                         : 'Search players, tournaments, openings, or country…',
-                hintStyle: const TextStyle(
-                  color: kLightGreyColor,
+                hintStyle: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 14,
                 ),
               ),
@@ -849,8 +902,10 @@ class _CompactFieldButton extends StatelessWidget {
         onPress: onPress,
         semanticsLabel: label,
         borderRadius: BorderRadius.circular(8),
-        hoverColor: kBlack3Color,
-        child: Center(child: Icon(icon, size: 18, color: kWhiteColor70)),
+        hoverColor: context.chessColors.hover,
+        child: Center(
+          child: Icon(icon, size: 18, color: context.chessColors.secondary),
+        ),
       ),
     );
   }
@@ -873,12 +928,12 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Row(
         children: [
-          Icon(icon, size: 12, color: kLightGreyColor),
+          Icon(icon, size: 12, color: context.chessColors.secondary),
           const SizedBox(width: 8),
           Text(
             label.toUpperCase(),
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
@@ -887,8 +942,8 @@ class _SectionHeader extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             '· $count',
-            style: const TextStyle(
-              color: kLightGreyColor,
+            style: TextStyle(
+              color: context.chessColors.secondary,
               fontSize: 10,
               fontWeight: FontWeight.w500,
             ),
@@ -934,7 +989,7 @@ class _PlayerRow extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: _selectionFill(t),
+                  color: _selectionFill(context, t),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
@@ -964,8 +1019,8 @@ class _PlayerRow extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: Color.lerp(
-                                      kWhiteColor70,
-                                      kWhiteColor,
+                                      context.chessColors.secondary,
+                                      context.chessColors.foreground,
                                       t,
                                     ),
                                     fontSize: 13,
@@ -978,8 +1033,8 @@ class _PlayerRow extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             _playerSubtitle(p),
-                            style: const TextStyle(
-                              color: kLightGreyColor,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
                               fontSize: 11,
                             ),
                           ),
@@ -993,14 +1048,16 @@ class _PlayerRow extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: kBlack3Color,
+                          color: context.chessColors.hover,
                           borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: kDividerColor),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
                         ),
                         child: Text(
                           p.rating.toString(),
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 10,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -1064,7 +1121,7 @@ class _TournamentRow extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: _selectionFill(sel),
+                  color: _selectionFill(context, sel),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
@@ -1079,8 +1136,8 @@ class _TournamentRow extends StatelessWidget {
                             t.title,
                             style: TextStyle(
                               color: Color.lerp(
-                                kWhiteColor70,
-                                kWhiteColor,
+                                context.chessColors.secondary,
+                                context.chessColors.foreground,
                                 sel,
                               ),
                               fontSize: 13,
@@ -1092,9 +1149,9 @@ class _TournamentRow extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             _subtitle(t),
-                            style: const TextStyle(
-                              color: kLightGreyColor,
-                              fontSize: 11,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
+                              fontSize: 12,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1109,14 +1166,16 @@ class _TournamentRow extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: kBlack3Color,
+                          color: context.chessColors.hover,
                           borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: kDividerColor),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
                         ),
                         child: Text(
                           'avg ${t.maxAvgElo}',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 10,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -1132,9 +1191,15 @@ class _TournamentRow extends StatelessWidget {
 
   String _subtitle(GroupEventCardModel t) {
     final pieces = <String>[
-      if (t.dates.isNotEmpty) t.dates,
+      switch (t.tourEventCategory) {
+        TourEventCategory.live => 'Live',
+        TourEventCategory.ongoing => 'Ongoing',
+        TourEventCategory.upcoming => 'Upcoming',
+        TourEventCategory.completed => 'Completed',
+      },
+      if (groupEventDatesLabel(t) case final dates when dates.isNotEmpty) dates,
       if (t.location != null && t.location!.isNotEmpty) t.location!,
-      t.timeControl,
+      if (t.timeControl.isNotEmpty) t.timeControl,
     ];
     return pieces.join(' · ');
   }
@@ -1147,24 +1212,25 @@ class _StatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Live is the shared indicator; the subtitle already says the status.
+    if (category == TourEventCategory.live) {
+      return const LiveIndicator.dot(size: 8, semanticLabel: null);
+    }
+    // Upcoming is a ring so it never reads as the (primary) Live dot.
+    final upcoming = category == TourEventCategory.upcoming;
     final color = switch (category) {
-      TourEventCategory.live => kRedColor,
-      TourEventCategory.ongoing => kGreenColor,
-      TourEventCategory.upcoming => kPrimaryColor,
-      TourEventCategory.completed => kLightGreyColor,
+      TourEventCategory.live => liveIndicatorColor(context),
+      TourEventCategory.ongoing => context.chessColors.statusGreen,
+      TourEventCategory.upcoming => context.chessColors.accent,
+      TourEventCategory.completed => context.chessColors.metadata,
     };
     return Container(
       width: 8,
       height: 8,
       decoration: BoxDecoration(
-        color: color,
+        color: upcoming ? null : color,
         shape: BoxShape.circle,
-        boxShadow:
-            category == TourEventCategory.live
-                ? [
-                  BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 6),
-                ]
-                : null,
+        border: upcoming ? Border.all(color: color, width: 1.5) : null,
       ),
     );
   }
@@ -1181,16 +1247,21 @@ class _AvatarBadge extends StatelessWidget {
       height: 28,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          color: kPrimaryColor,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            color: context.chessColors.accent,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );
@@ -1202,15 +1273,16 @@ class _LoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
+    return SizedBox(
       height: 160,
       child: Center(
         child: SizedBox(
           width: 18,
           height: 18,
           child: DesktopSpinner(
+            fixedArc: true,
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
       ),
@@ -1224,19 +1296,20 @@ class _InlineLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      children: const [
+      children: [
         SizedBox(
           width: 14,
           height: 14,
           child: DesktopSpinner(
+            fixedArc: true,
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
           ),
         ),
         SizedBox(width: 8),
         Text(
           'Searching…',
-          style: TextStyle(color: kLightGreyColor, fontSize: 11),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 11),
         ),
       ],
     );
@@ -1255,21 +1328,27 @@ class _NoResults extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.search_off_rounded,
               size: 28,
-              color: kLightGreyColor,
+              color: context.chessColors.secondary,
             ),
             const SizedBox(height: 10),
             Text(
               'No matches for "$query"',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Try a player surname, an event keyword, or a country.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: kLightGreyColor, fontSize: 11),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 11,
+              ),
             ),
           ],
         ),
@@ -1283,12 +1362,12 @@ class _EmptyEntries extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.all(24),
       child: Center(
         child: Text(
           'No matches',
-          style: TextStyle(color: kWhiteColor70, fontSize: 12),
+          style: TextStyle(color: context.chessColors.secondary, fontSize: 12),
         ),
       ),
     );
@@ -1326,7 +1405,7 @@ class _OpeningRow extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: _selectionFill(t),
+                  color: _selectionFill(context, t),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
@@ -1335,7 +1414,11 @@ class _OpeningRow extends StatelessWidget {
                     Text(
                       opening.codeLabel,
                       style: TextStyle(
-                        color: Color.lerp(kWhiteColor70, kPrimaryColor, t),
+                        color: Color.lerp(
+                          context.chessColors.secondary,
+                          context.chessColors.accent,
+                          t,
+                        ),
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -1351,7 +1434,11 @@ class _OpeningRow extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                              color: Color.lerp(
+                                context.chessColors.secondary,
+                                context.chessColors.foreground,
+                                t,
+                              ),
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1360,8 +1447,8 @@ class _OpeningRow extends StatelessWidget {
                             opening.subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kLightGreyColor,
+                            style: TextStyle(
+                              color: context.chessColors.secondary,
                               fontSize: 11,
                             ),
                           ),
@@ -1410,7 +1497,7 @@ class _PaletteRow extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: _selectionFill(t),
+                  color: _selectionFill(context, t),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
@@ -1418,7 +1505,11 @@ class _PaletteRow extends StatelessWidget {
                     Icon(
                       entry.icon,
                       size: 18,
-                      color: Color.lerp(kWhiteColor70, kPrimaryColor, t),
+                      color: Color.lerp(
+                        context.chessColors.secondary,
+                        context.chessColors.accent,
+                        t,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1428,7 +1519,11 @@ class _PaletteRow extends StatelessWidget {
                           Text(
                             entry.title,
                             style: TextStyle(
-                              color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                              color: Color.lerp(
+                                context.chessColors.secondary,
+                                context.chessColors.foreground,
+                                t,
+                              ),
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1436,8 +1531,8 @@ class _PaletteRow extends StatelessWidget {
                           if (entry.subtitle != null)
                             Text(
                               entry.subtitle!,
-                              style: const TextStyle(
-                                color: kLightGreyColor,
+                              style: TextStyle(
+                                color: context.chessColors.secondary,
                                 fontSize: 11,
                               ),
                             ),
@@ -1451,14 +1546,16 @@ class _PaletteRow extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: kBlack3Color,
+                          color: context.chessColors.hover,
                           borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: kDividerColor),
+                          border: Border.all(
+                            color: context.chessColors.divider,
+                          ),
                         ),
                         child: Text(
                           entry.shortcut!,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 10,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -1473,12 +1570,8 @@ class _PaletteRow extends StatelessWidget {
   }
 }
 
-/// Highlight motion shared by every palette row: the 1% scale, the tinted
-/// fill and the label colours all follow ONE hover spring, so a row never
-/// snaps its colours while its scale is still easing. The scale is only
-/// rasterized (filterQuality) while it is off 1.0, so idle rows in a long
-/// result list carry no image-filter layer and the motion stays sub-pixel
-/// smooth (flutter#149652).
+/// Keep the selected colours immediate. Only the row scale interpolates,
+/// without changing the scroll extent or rebuilding the contents per frame.
 class _SelectionMotion extends StatelessWidget {
   const _SelectionMotion({required this.selected, required this.builder});
 
@@ -1487,25 +1580,21 @@ class _SelectionMotion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleMotionBuilder(
-      value: selected ? 1.0 : 0.0,
-      motion: DesktopMotion.hover,
-      builder: (context, value, _) {
-        final t = value.clamp(0.0, 1.0);
-        final scale = 1 + 0.01 * value;
-        return Transform.scale(
-          scale: scale,
-          filterQuality:
-              (scale - 1).abs() < 0.0001 ? null : FilterQuality.medium,
-          child: builder(context, t),
-        );
-      },
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: selected && !reduce ? 1.01 : 1),
+      duration: reduce ? Duration.zero : DesktopMotion.feedbackDuration,
+      curve: DesktopMotion.smoothOut,
+      builder:
+          (_, scale, child) =>
+              MotionScale(scale: reduce ? 1 : scale, child: child),
+      child: builder(context, selected ? 1 : 0),
     );
   }
 }
 
-Color _selectionFill(double t) =>
-    kPrimaryColor.withValues(alpha: 0.18 * t.clamp(0.0, 1.0));
+Color _selectionFill(BuildContext context, double t) =>
+    context.chessColors.accent.withValues(alpha: 0.18 * t.clamp(0.0, 1.0));
 
 class _PaletteFooter extends StatelessWidget {
   const _PaletteFooter({required this.isLoading});
@@ -1516,8 +1605,8 @@ class _PaletteFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: DefaultTextStyle(
-        style: const TextStyle(color: kLightGreyColor, fontSize: 11),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: context.chessColors.secondary, fontSize: 11),
         child: Row(
           children: [
             const _FooterHint(label: 'Navigate', keys: ['↑', '↓']),
@@ -1548,9 +1637,9 @@ class _FooterHint extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             decoration: BoxDecoration(
-              color: kBlack3Color,
+              color: context.chessColors.hover,
               borderRadius: BorderRadius.circular(3),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
             ),
             child: Text(k),
           ),
@@ -1702,7 +1791,7 @@ const double commandPaletteCompactButtonSize = 44;
 @visibleForTesting
 const double commandPaletteCompactDockClearance = 64;
 
-/// Whether the phone palette lists players before events: the query reads
+/// Whether the palette lists players before events: the query reads
 /// as one of the leading players' names, and the top event's own name does
 /// not match it (an event found through its players, such as a weekly
 /// Titled Tuesday for "Carlsen", stays below them).

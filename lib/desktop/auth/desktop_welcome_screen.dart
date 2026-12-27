@@ -108,11 +108,11 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
             ),
             SizedBox(height: compact ? 18 : 40),
             if (compact) ...[
-              const Text(
+              Text(
                 'Sign in to explore ChessEver',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 21,
                   fontWeight: FontWeight.w600,
                 ),
@@ -158,13 +158,18 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: kRedColor.withValues(alpha: 0.10),
+                  color: context.chessColors.error.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: kRedColor.withValues(alpha: 0.4)),
+                  border: Border.all(
+                    color: context.chessColors.error.withValues(alpha: 0.4),
+                  ),
                 ),
                 child: Text(
                   errorText,
-                  style: const TextStyle(color: kRedColor, fontSize: 12),
+                  style: TextStyle(
+                    color: context.chessColors.error,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],
@@ -174,15 +179,15 @@ class DesktopWelcomeScreen extends HookConsumerWidget {
     );
     if (!compact) {
       return Scaffold(
-        backgroundColor: kBackgroundColor,
+        backgroundColor: context.chessColors.background,
         body: Center(child: form),
       );
     }
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         boxShadow: const [
           BoxShadow(
             color: Color(0x66000000),

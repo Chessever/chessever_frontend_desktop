@@ -9,7 +9,10 @@ import 'package:chessever/repository/supabase/settings/settings.dart';
 import 'package:chessever/repository/supabase/settings/settings_repository.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever/screens/group_event/providers/live_board_activity.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/utils/event_liveness.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -129,9 +132,31 @@ class _FakeRoundRepository implements RoundRepository {
 }
 
 class _FakeGameRepository implements GameRepository {
-  _FakeGameRepository({this.latestMoveTimesByRoundId = const {}});
+  _FakeGameRepository({
+    this.latestMoveTimesByRoundId = const {},
+    this.activity = const LiveGameActivity(),
+    this.ledger,
+  });
+
+  /// The RPC's answer; null makes it fail, for the client-sweep fallback.
+  final List<String> Function(List<String> liveRoundIds)? ledger;
+  int sweeps = 0;
+
+  /// Holds sweeps back until completed.
+  Completer<void>? sweepGate;
 
   final Map<String, DateTime> latestMoveTimesByRoundId;
+  LiveGameActivity activity;
+
+  @override
+  Future<LiveGameActivity> getLiveGameActivityByEvent({
+    Duration within = const Duration(hours: 2),
+    LiveTourDirectory? tours,
+  }) async {
+    sweeps++;
+    await sweepGate?.future;
+    return activity;
+  }
 
   @override
   Future<Map<String, DateTime>> getLatestLastMoveTimesByRoundIds(
@@ -149,6 +174,7 @@ class _FakeGameRepository implements GameRepository {
     required List<String> liveRoundIds,
     int staleAfterSeconds = 7200,
   }) async {
+    if (ledger case final answer?) return answer(liveRoundIds);
     throw StateError('use the client-sweep fallback in this fake');
   }
 
@@ -245,7 +271,35 @@ Future<void> _pumpUntil(
   fail(reason?.call() ?? 'condition was not met');
 }
 
+ProviderContainer _sweepContainer(
+  SettingsRepository settings,
+  GameRepository games,
+  DateTime Function() now,
+) => ProviderContainer(
+  overrides: [
+    settingsRepositoryProvider.overrideWithValue(settings),
+    groupBroadcastRepositoryProvider.overrideWithValue(
+      _FakeGroupBroadcastRepository(),
+    ),
+    tourRepositoryProvider.overrideWithValue(_FakeTourRepository()),
+    roundRepositoryProvider.overrideWithValue(_FakeRoundRepository()),
+    gameRepositoryProvider.overrideWithValue(games),
+    liveBoardActivityProvider.overrideWithValue(LiveBoardActivity(now: now)),
+    liveLedgerResolveGapProvider.overrideWithValue(Duration.zero),
+  ],
+);
+
 void main() {
+  test('merges board evidence after the ledger, without duplicates', () {
+    expect(
+      mergeLiveEventIds(
+        ledger: const ['a', ' b ', ''],
+        fromBoards: const ['b', 'gb_fqCjSUpE'],
+      ),
+      ['a', 'b', 'gb_fqCjSUpE'],
+    );
+  });
+
   test('empty live-round settings still keep configured live event IDs', () {
     expect(
       fallbackConfiguredLiveGroupBroadcastIds(const [
@@ -285,6 +339,66 @@ void main() {
         );
       },
     );
+
+    // Speed Chess Championship XI (gb_fqCjSUpE) is streamed by our own
+    // broadcasting service. On 2026-12-21 17:51 UTC its Quarterfinals round
+    // (qhktidXj) was missing from settings.live_round_ids between two games of
+    // Nakamura-Nihal while other (Lichess) events stayed in the ledger. Its
+    // boards still prove it live: board evidence joins the ledger.
+    for (final (name, liveRoundIds) in [
+      ('with other live rounds in the ledger', ['lichess-round']),
+      ('with an empty ledger', <String>[]),
+    ]) {
+      test('adds an event whose boards are moving, $name', () async {
+        final now = DateTime.now();
+        final settingsRepository = _StreamingSettingsRepository();
+        final container = ProviderContainer(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(settingsRepository),
+            groupBroadcastRepositoryProvider.overrideWithValue(
+              _FakeGroupBroadcastRepository(),
+            ),
+            tourRepositoryProvider.overrideWithValue(_FakeTourRepository()),
+            roundRepositoryProvider.overrideWithValue(_FakeRoundRepository()),
+            gameRepositoryProvider.overrideWithValue(
+              _FakeGameRepository(
+                activity: LiveGameActivity(
+                  latestMoveByEvent: {
+                    'gb_fqCjSUpE': now.subtract(const Duration(minutes: 1)),
+                    'stalled_blitz': now.subtract(const Duration(minutes: 25)),
+                  },
+                  timeControlByEvent: const {
+                    'gb_fqCjSUpE': 'blitz',
+                    'stalled_blitz': 'blitz',
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+        final emitted = <List<String>>[];
+        final subscription = container.listen<AsyncValue<List<String>>>(
+          liveGroupBroadcastIdsProvider,
+          (_, next) => next.whenData(emitted.add),
+          fireImmediately: true,
+        );
+        addTearDown(subscription.close);
+        addTearDown(container.dispose);
+        addTearDown(settingsRepository.dispose);
+
+        settingsRepository.add(
+          _settings(
+            liveGroupBroadcastIds: const ['sunway_sitges_2026'],
+            liveRoundIds: liveRoundIds,
+          ),
+        );
+        await _pumpUntil(
+          () => emitted.any((ids) => ids.contains('gb_fqCjSUpE')),
+          reason: () => 'SCC was not emitted; emitted=$emitted',
+        );
+        expect(emitted.last, isNot(contains('stalled_blitz')));
+      });
+    }
 
     test(
       'keeps the last live ids when Supabase realtime reports a channel error',
@@ -370,6 +484,224 @@ void main() {
         expect(emittedIds.last, [broadcast.id]);
       },
     );
+
+    group('board sweeps', () {
+      late DateTime clock;
+      late _StreamingSettingsRepository settings;
+      late _FakeGameRepository games;
+      late ProviderContainer container;
+      late List<List<String>> emitted;
+
+      LiveGameActivity moving(List<String> events) => LiveGameActivity(
+        latestMoveByEvent: {
+          for (final id in events)
+            id: clock.subtract(const Duration(minutes: 1)),
+        },
+        timeControlByEvent: {for (final id in events) id: 'blitz'},
+      );
+
+      void rounds(List<String> ids) =>
+          settings.add(_settings(liveRoundIds: ids));
+
+      setUp(() {
+        clock = DateTime(2026, 12, 22, 12);
+        settings =
+            _StreamingSettingsRepository()
+              ..currentSettings = _settings(liveRoundIds: const ['a']);
+        // Round "a" makes event "a" live, and so on.
+        games = _FakeGameRepository(ledger: (rounds) => rounds);
+        emitted = [];
+        container = _sweepContainer(settings, games, () => clock);
+      });
+      tearDown(() async {
+        container.dispose();
+        await settings.dispose();
+      });
+
+      ProviderSubscription<AsyncValue<List<String>>> listen() =>
+          container.listen<AsyncValue<List<String>>>(
+            liveGroupBroadcastIdsProvider,
+            (_, next) => next.whenData(emitted.add),
+            fireImmediately: true,
+          );
+
+      test('live-round changes reuse the last sweep', () async {
+        games.activity = moving(['scc']);
+        listen();
+        await pumpEventQueue();
+        expect(emitted.last, ['a', 'scc']);
+        expect(games.sweeps, 1);
+
+        for (final ids in [
+          ['a', 'b'],
+          ['a', 'b', 'c'],
+          ['a', 'b', 'c', 'd'],
+        ]) {
+          clock = clock.add(const Duration(seconds: 5));
+          rounds(ids);
+          await pumpEventQueue();
+          expect(emitted.last, [...ids, 'scc']);
+        }
+        expect(games.sweeps, 1);
+      });
+
+      // The server rewrote the same ids in a new order every few seconds
+      // during Titled Tuesday; each rewrite cost every open tab an RPC.
+      test(
+        'the same live ids in another order are not checked again',
+        () async {
+          var checks = 0;
+          games = _FakeGameRepository(
+            ledger: (rounds) {
+              checks++;
+              return rounds;
+            },
+          );
+          container.dispose();
+          container = _sweepContainer(settings, games, () => clock);
+          listen();
+          await pumpEventQueue();
+          void rewrite(List<String> events, List<String> rounds) =>
+              settings.add(
+                _settings(liveGroupBroadcastIds: events, liveRoundIds: rounds),
+              );
+          rewrite(['x', 'y'], ['a', 'b']);
+          await pumpEventQueue();
+          final before = checks;
+          rewrite(['y', 'x'], ['b', 'a']);
+          rewrite(['x', 'y'], ['b', 'a']);
+          await pumpEventQueue();
+          expect(checks, before);
+          rewrite(['x', 'y'], ['b', 'a', 'c']);
+          await pumpEventQueue();
+          expect(checks, before + 1);
+        },
+      );
+
+      test('reused evidence still ages out of its window', () {
+        final boards = LiveBoardActivity(now: () => clock);
+        games.activity = LiveGameActivity(
+          latestMoveByEvent: {
+            'scc': clock.subtract(const Duration(minutes: 9, seconds: 40)),
+          },
+          timeControlByEvent: const {'scc': 'blitz'},
+        );
+        return boards.refresh(games).then((_) {
+          expect(boards.liveEventIds, ['scc']);
+          clock = clock.add(const Duration(seconds: 30));
+          expect(boards.isDue, isFalse);
+          expect(boards.liveEventIds, isEmpty);
+        });
+      });
+
+      test('reopening an event page does not sweep again', () async {
+        final first = listen();
+        await pumpEventQueue();
+        first.close();
+        await pumpEventQueue();
+        listen();
+        await pumpEventQueue();
+        expect(games.sweeps, 1);
+        clock = clock.add(kLiveBoardSweepGap);
+        rounds(['a', 'b']);
+        await pumpEventQueue();
+        expect(games.sweeps, 2);
+      });
+
+      test('ledger marks do not wait for a slow sweep', () async {
+        games
+          ..sweepGate = Completer<void>()
+          ..activity = moving(['scc']);
+        listen();
+        await pumpEventQueue();
+        expect(emitted.last, ['a']);
+        // A change while it runs still ends with the sweep's events.
+        rounds(['a', 'b']);
+        await pumpEventQueue();
+        games.sweepGate!.complete();
+        await pumpEventQueue();
+        expect(emitted.last, ['a', 'b', 'scc']);
+        expect(games.sweeps, 1);
+      });
+
+      test(
+        'an event the ledger drops is checked on its boards at once',
+        () async {
+          games.activity = moving(['a', 'b']);
+          settings.currentSettings = _settings(liveRoundIds: const ['a', 'b']);
+          listen();
+          await pumpEventQueue();
+          expect(emitted.last, ['a', 'b']);
+
+          // "a" finished; "b" is only between games and still has boards.
+          clock = clock.add(const Duration(seconds: 5));
+          games.activity = moving(['b']);
+          rounds(const []);
+          await pumpEventQueue();
+          expect(emitted.last, ['b']);
+          expect(games.sweeps, 2);
+        },
+      );
+
+      test('a failed sweep keeps recent evidence, then lets it go', () async {
+        games.activity = moving(['scc']);
+        listen();
+        await pumpEventQueue();
+        games.sweepGate =
+            Completer<void>()
+              ..future.ignore()
+              ..completeError(StateError('offline'));
+        clock = clock.add(const Duration(minutes: 1));
+        rounds(['a', 'b']);
+        await pumpEventQueue();
+        expect(games.sweeps, 2);
+        expect(emitted.last, ['a', 'b', 'scc']);
+        clock = clock.add(const Duration(minutes: 5));
+        rounds(['a', 'b', 'c']);
+        await pumpEventQueue();
+        expect(emitted.last, ['a', 'b', 'c']);
+      });
+    });
+
+    testWidgets('a hidden window stops refreshing and catches up on return', (
+      tester,
+    ) async {
+      final settings = _StreamingSettingsRepository();
+      final games = _FakeGameRepository(ledger: (rounds) => rounds);
+      var clock = DateTime(2026, 12, 22, 12);
+      final container = _sweepContainer(settings, games, () => clock);
+      Future<void> minutes(int count) async {
+        for (var i = 0; i < count; i++) {
+          clock = clock.add(const Duration(minutes: 1));
+          await tester.pump(const Duration(minutes: 1));
+        }
+      }
+
+      void lifecycle(List<AppLifecycleState> states) =>
+          states.forEach(tester.binding.handleAppLifecycleStateChanged);
+
+      final subscription = container.listen(
+        liveGroupBroadcastIdsProvider,
+        (_, __) {},
+      );
+      await tester.pump();
+      expect(games.sweeps, 1);
+      await minutes(2);
+      expect(games.sweeps, 3);
+
+      lifecycle([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      await minutes(10);
+      expect(games.sweeps, 3);
+
+      lifecycle([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await tester.pump();
+      expect(games.sweeps, 4);
+
+      subscription.close();
+      container.dispose();
+      unawaited(settings.dispose());
+      await tester.pump(const Duration(milliseconds: 1));
+    });
 
     test('classifies Supabase realtime subscribe errors as recoverable', () {
       expect(

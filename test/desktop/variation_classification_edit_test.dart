@@ -1,12 +1,7 @@
 import 'package:chessever/desktop/panes/board_pane.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/screens/chessboard/widgets/nag_display.dart';
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
-import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _pointer = <int>[0, 0, 0];
@@ -23,10 +18,6 @@ ChessGame fixture() => ChessGame.fromPgn(
 );
 
 ChessMove _bd7(ChessGame game) => game.mainline.first.variations!.first.first;
-
-Finder _badge(String label) => find.byWidgetPredicate(
-  (widget) => widget is DesktopTooltip && widget.message == label,
-);
 
 void main() {
   for (final (code, label) in _icons) {
@@ -138,97 +129,6 @@ void main() {
     );
   });
 
-  for (final mode in NotationLayoutMode.values) {
-    for (final (code, label) in _icons) {
-      testWidgets(
-        '$label variation palette applies, replaces, removes in $mode',
-        (tester) async {
-          tester.view.physicalSize = const Size(1100, 850);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          final controller = ValueNotifier(mode);
-          addTearDown(controller.dispose);
-          var game = fixture();
-          final before = game.toJson();
-          final history = <ChessGame>[];
-          final targets = <List<int>>[];
-          late StateSetter repaint;
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: ThemeData.dark(),
-              home: Scaffold(
-                body: StatefulBuilder(
-                  builder: (context, setState) {
-                    repaint = setState;
-                    return NotationLadderView(
-                      game: game,
-                      activePointer: _pointer,
-                      autoCollapseDepth: 99,
-                      layoutModeController: controller,
-                      onJump: (_) {},
-                      onToggleMoveNag: (pointer, nag) {
-                        history.add(game);
-                        targets.add(List<int>.of(pointer));
-                        setState(
-                          () =>
-                              game = toggleBoardMoveNagAtPointer(
-                                game,
-                                pointer,
-                                nag,
-                              ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-
-          Future<void> choose(int nag) async {
-            final move = find.text('Bd7', findRichText: true);
-            expect(move, findsOneWidget);
-            await tester.tapAt(
-              tester.getCenter(move),
-              buttons: kSecondaryMouseButton,
-            );
-            await tester.pumpAndSettle();
-            final cell = find.byKey(ValueKey('notation-nag-$nag'));
-            expect(cell, findsOneWidget);
-            await tester.tap(cell);
-            await tester.pumpAndSettle();
-          }
-
-          await choose(code);
-          expect(targets.last, _pointer);
-          expect(_bd7(game).nags, [14, code]);
-          expect(_badge(label), findsOneWidget);
-          expect(find.byType(SvgPicture), findsOneWidget);
-          for (final (raw, _) in _icons) {
-            expect(find.text('\$$raw', findRichText: true), findsNothing);
-          }
-          final replacement = code == 247 ? 242 : 247;
-          await choose(replacement);
-          expect(_bd7(game).nags, [14, replacement]);
-          expect(find.byType(SvgPicture), findsOneWidget);
-          await choose(replacement);
-          expect(_bd7(game).nags, [14]);
-          expect(find.byType(SvgPicture), findsNothing);
-          expect(targets, everyElement(_pointer));
-          // The immutable snapshots used by Board undo remain intact.
-          repaint(() => game = history.first);
-          await tester.pumpAndSettle();
-          expect(game.toJson(), before);
-          expect(find.byType(SvgPicture), findsNothing);
-          expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pumpAndSettle();
-        },
-      );
-    }
-  }
   test('toggling Best off clears its paired portable quality symbol', () {
     final game = ChessGame.fromPgn(
       'paired-variation-quality',

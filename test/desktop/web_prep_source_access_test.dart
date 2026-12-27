@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -54,6 +55,8 @@ ProviderContainer _container({
   bool web = true,
 }) => ProviderContainer(
   overrides: [
+    // The paywall reads the stores' ratings over the network.
+    storeRatingsProvider.overrideWith((_) async => (ios: null, android: null)),
     webPrepSourcePaywallEnabledProvider.overrideWithValue(web),
     subscriptionProvider.overrideWith(
       (_) => subscription ?? _Subscription(SubscriptionState()),

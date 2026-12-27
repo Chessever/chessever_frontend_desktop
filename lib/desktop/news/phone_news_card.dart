@@ -40,12 +40,12 @@ class PhoneNewsCard extends StatelessWidget {
               right: depth * 4,
               top: depth * 4,
               bottom: (2 - depth) * 4,
-              child: const DecoratedBox(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: kBackgroundColor,
+                  color: context.chessColors.background,
                   borderRadius: _cardRadius,
                   border: Border.fromBorderSide(
-                    BorderSide(color: kDividerColor),
+                    BorderSide(color: context.chessColors.divider),
                   ),
                 ),
               ),
@@ -54,10 +54,13 @@ class PhoneNewsCard extends StatelessWidget {
           padding: EdgeInsets.only(bottom: grouped ? 8 : 0),
           child: Container(
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: _cardRadius,
               border: Border.all(
-                color: selected ? kPrimaryColor : kDividerColor,
+                color:
+                    selected
+                        ? context.chessColors.accent
+                        : context.chessColors.divider,
               ),
             ),
             clipBehavior: Clip.antiAlias,
@@ -69,7 +72,10 @@ class PhoneNewsCard extends StatelessWidget {
                   onPress: () => onOpen(news.key),
                   builder:
                       (hovered) => ColoredBox(
-                        color: hovered ? kBlack3Color : kBlack2Color,
+                        color:
+                            hovered
+                                ? context.chessColors.hover
+                                : context.chessColors.panel,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -79,7 +85,7 @@ class PhoneNewsCard extends StatelessWidget {
                                 fit: StackFit.expand,
                                 children: [
                                   if (news.imageUrl == null)
-                                    const ColoredBox(color: kBlack3Color)
+                                    ColoredBox(color: context.chessColors.hover)
                                   else
                                     LayoutBuilder(
                                       builder:
@@ -101,12 +107,12 @@ class PhoneNewsCard extends StatelessWidget {
                                       right: 12,
                                       child: DecoratedBox(
                                         decoration: BoxDecoration(
-                                          color: kBackgroundColor,
+                                          color: context.chessColors.background,
                                           borderRadius: BorderRadius.circular(
                                             24,
                                           ),
                                           border: Border.all(
-                                            color: kDividerColor,
+                                            color: context.chessColors.divider,
                                           ),
                                         ),
                                         child: Padding(
@@ -116,8 +122,11 @@ class PhoneNewsCard extends StatelessWidget {
                                           ),
                                           child: Text(
                                             '${news.groupArticleCount} articles · Latest',
-                                            style: const TextStyle(
-                                              color: kWhiteColor,
+                                            style: TextStyle(
+                                              color:
+                                                  context
+                                                      .chessColors
+                                                      .foreground,
                                               fontSize: 12,
                                             ),
                                           ),
@@ -137,8 +146,8 @@ class PhoneNewsCard extends StatelessWidget {
                                     date.toUpperCase(),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: kPrimaryColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.accent,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 2,
@@ -148,8 +157,8 @@ class PhoneNewsCard extends StatelessWidget {
                                     news.title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: kWhiteColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.foreground,
                                       fontSize: 20,
                                       fontWeight: FontWeight.w600,
                                       height: 1.35,
@@ -160,8 +169,8 @@ class PhoneNewsCard extends StatelessWidget {
                                       news.summary,
                                       maxLines: 3,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: kWhiteColor70,
+                                      style: TextStyle(
+                                        color: context.chessColors.secondary,
                                         fontSize: 14,
                                         height: 1.7,
                                       ),
@@ -211,7 +220,7 @@ class _GroupDisclosureState extends State<_GroupDisclosure> {
   Widget build(BuildContext context) {
     final news = widget.news;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FAccordion(
         controller: _controller,
         children: [
@@ -231,13 +240,16 @@ class _GroupDisclosureState extends State<_GroupDisclosure> {
                           onPress: () => widget.onOpen(news.key),
                           builder:
                               (hovered) => ColoredBox(
-                                color: hovered ? kBlack3Color : kBlack2Color,
+                                color:
+                                    hovered
+                                        ? context.chessColors.hover
+                                        : context.chessColors.panel,
                                 child: Padding(
                                   padding: const EdgeInsets.all(12),
                                   child: Text(
                                     news.title,
-                                    style: const TextStyle(
-                                      color: kWhiteColor,
+                                    style: TextStyle(
+                                      color: context.chessColors.foreground,
                                       fontSize: 14,
                                     ),
                                   ),

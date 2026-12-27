@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:chessever/web/broadcast_video_show.dart';
 import 'package:web/web.dart' as web;
 import 'package:webview_all/webview_all.dart';
 import 'package:webview_all_web/webview_all_web.dart';
@@ -39,14 +44,18 @@ void setBrowserBroadcastVideoFrameInteractive(
   WebViewController? controller, {
   required bool interactive,
 }) {
+  _frameOf(controller)?.style.pointerEvents = interactive ? 'auto' : 'none';
+}
+
+web.HTMLIFrameElement? _frameOf(WebViewController? controller) {
   final platform = controller?.platform;
-  if (platform is! WebWebViewController) return;
+  if (platform is! WebWebViewController) return null;
   final params = platform.params;
-  if (params is! WebWebViewControllerCreationParams) return;
+  if (params is! WebWebViewControllerCreationParams) return null;
   // The controller exposes its iframe through the creation params (the
   // plugin has no style setter). Web-only, and the frame is ours.
   // ignore: invalid_use_of_visible_for_testing_member
-  params.iFrame.style.pointerEvents = interactive ? 'auto' : 'none';
+  return params.iFrame;
 }
 
 bool _playerFocusReleaseInstalled = false;
@@ -83,4 +92,366 @@ void _installPlayerFocusRelease() {
     // Capture, so focus is back before Flutter handles the same press.
     true.toJS,
   );
+}
+
+final _players = Expando<_ProviderPlayer>('broadcast-video-player');
+
+/// Frames the provider's player in the page itself, without the site's embed
+/// page in between. Twitch and YouTube take commands only from the page that
+/// frames them, so this is also what lets the next stream start in the player
+/// already on screen: about 0.2 s, where a new player takes about 2 s.
+///
+/// [sound] is how this stream was left; null follows the remembered setting.
+/// [onReport] gets each of the player's own reports, partial as they come.
+///
+/// The embed page (chessever_web_frontend, `/embed/video`) stays the native
+/// apps' player; its URLs and its sound memory are followed here.
+BrowserBroadcastVideoShow showBrowserBroadcastVideo(
+  WebViewController controller, {
+  required BroadcastVideoProvider provider,
+  required String sourceId,
+  required bool play,
+  required void Function() onShown,
+  required bool? sound,
+  required void Function(Map<Object?, Object?> report) onReport,
+}) {
+  final frame = _frameOf(controller);
+  if (frame == null) return BrowserBroadcastVideoShow.unsupported;
+  final player = _players[controller.platform] ??= _ProviderPlayer(frame);
+  player.onReport = onReport;
+  return player.show(
+    provider,
+    sourceId,
+    play: play,
+    sound: sound,
+    onShown: onShown,
+  );
+}
+
+/// [forAnotherStream] mutes it for one that started with sound: that is not
+/// the viewer turning sound off, so the shared setting stays.
+void sendBrowserBroadcastVideo(
+  WebViewController controller,
+  List<Map<String, Object?>> commands, {
+  bool forAnotherStream = false,
+}) => _players[controller.platform]?.send(
+  commands,
+  forAnotherStream: forAnotherStream,
+);
+
+/// Stops the player at once and forgets it. The frame is blanked here, not
+/// left to the page leaving the screen, so nothing is heard from it after.
+void releaseBrowserBroadcastVideo(WebViewController controller) {
+  _players[controller.platform]?.release();
+  _players[controller.platform] = null;
+}
+
+/// The site's keys (`video-playback.ts`): one sound setting for every player.
+const _soundKey = 'ce-video-sound.v1';
+const _volumeKey = 'ce-video-volume.v1';
+
+/// How often a player is asked to take the remembered sound.
+const _soundAttempts = 3;
+
+class _ProviderPlayer {
+  _ProviderPlayer(this._frame);
+
+  final web.HTMLIFrameElement _frame;
+  late final JSFunction _listener = _onMessage.toJS;
+  late final JSFunction _loadListener = _onLoad.toJS;
+  bool _listening = false;
+
+  BroadcastVideoProvider? _provider;
+  String _sourceId = '';
+  String? _src;
+  bool _play = false;
+  void Function()? _onShown;
+  Timer? _handshake;
+
+  /// The player has answered, so it takes commands.
+  bool _ready = false;
+  bool _resume = false;
+
+  bool _wantsSound = false;
+  int? _wantsVolume;
+  bool _sawSound = false;
+  int? _startupVolume;
+  int _volumeTries = 0;
+  int _unmuteTries = 0;
+  bool _recovered = false;
+
+  void Function(Map<Object?, Object?> report)? onReport;
+
+  /// Muted for another stream, and not unmuted since.
+  bool _quieted = false;
+
+  void send(
+    List<Map<String, Object?>> commands, {
+    required bool forAnotherStream,
+  }) {
+    final provider = _provider;
+    if (!_ready || provider == null) return;
+    if (forAnotherStream) _quieted = true;
+    for (final command in commands) {
+      _send(provider, command);
+    }
+  }
+
+  BrowserBroadcastVideoShow show(
+    BroadcastVideoProvider provider,
+    String sourceId, {
+    required bool play,
+    required bool? sound,
+    required void Function() onShown,
+  }) {
+    final inPlace =
+        _ready &&
+        provider == _provider &&
+        provider != BroadcastVideoProvider.kick &&
+        _frame.src == _src;
+    _provider = provider;
+    _sourceId = sourceId;
+    _play = play;
+    if (inPlace) {
+      if (provider == BroadcastVideoProvider.twitch) {
+        _resume = play;
+        _twitch(twitchSetChannel, sourceId);
+      } else {
+        _youtube(play ? 'loadVideoById' : 'cueVideoById', [sourceId]);
+      }
+      return BrowserBroadcastVideoShow.switched;
+    }
+    _reset();
+    _onShown = onShown;
+    _wantsSound = sound ?? _read(_soundKey) == 'on';
+    final volume = double.tryParse(_read(_volumeKey) ?? '');
+    _wantsVolume =
+        volume != null && volume > 0 && volume <= 100 ? volume.round() : null;
+    web.window.addEventListener('message', _listener);
+    _frame.addEventListener('load', _loadListener);
+    _listening = true;
+    _frame.src = _url(provider, sourceId, play: play).toString();
+    // As the browser writes it, to notice when something else is loaded.
+    _src = _frame.src;
+    if (provider == BroadcastVideoProvider.youtube) {
+      // YouTube reports only to a page that says it listens, and only once
+      // its player is up; its own API repeats this too.
+      _handshake = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+        if (timer.tick > 80) timer.cancel();
+        _post(
+          jsonEncode({
+            'event': 'listening',
+            'id': _frame.id,
+            'channel': 'widget',
+          }).toJS,
+        );
+      });
+    }
+    return BrowserBroadcastVideoShow.loading;
+  }
+
+  void release() {
+    final playing = _src != null;
+    _reset();
+    if (playing) _frame.src = 'about:blank';
+  }
+
+  void _reset() {
+    _handshake?.cancel();
+    _handshake = null;
+    if (_listening) {
+      web.window.removeEventListener('message', _listener);
+      _frame.removeEventListener('load', _loadListener);
+      _listening = false;
+    }
+    _src = null;
+    _onShown = null;
+    _ready = _resume = _sawSound = _recovered = _quieted = false;
+    _startupVolume = null;
+    _volumeTries = _unmuteTries = 0;
+  }
+
+  static Uri _url(
+    BroadcastVideoProvider provider,
+    String sourceId, {
+    required bool play,
+  }) => switch (provider) {
+    // Both start muted, which browsers allow; the remembered sound follows
+    // once they play.
+    BroadcastVideoProvider.twitch => Uri.https('player.twitch.tv', '/', {
+      'channel': sourceId,
+      'parent': Uri.base.host,
+      'autoplay': '$play',
+      'muted': 'true',
+    }),
+    BroadcastVideoProvider.youtube =>
+      Uri.https('www.youtube.com', '/embed/$sourceId', {
+        'autoplay': play ? '1' : '0',
+        'playsinline': '1',
+        'enablejsapi': '1',
+        'origin': Uri.base.origin,
+        'mute': '1',
+      }),
+    // Kick has no way to unmute from here, so it asks for sound.
+    BroadcastVideoProvider.kick => Uri.https('player.kick.com', '/$sourceId', {
+      'autoplay': '$play',
+      'muted': 'false',
+    }),
+  };
+
+  void _shown() {
+    _onShown?.call();
+    _onShown = null;
+  }
+
+  void _onLoad(web.Event _) => _shown();
+
+  void _onMessage(web.MessageEvent event) {
+    if (!event.source.strictEquals(_frame.contentWindow).toDart) return;
+    var data = event.data.dartify();
+    if (data is String) {
+      try {
+        data = jsonDecode(data);
+      } on FormatException {
+        return;
+      }
+    }
+    if (data is! Map) return;
+    final state = switch (_provider) {
+      BroadcastVideoProvider.twitch
+          when data['namespace'] == twitchPlayerProxy &&
+              data['eventName'] == 'UPDATE_STATE' =>
+        data['params'],
+      BroadcastVideoProvider.youtube
+          when data['event'] == 'initialDelivery' ||
+              data['event'] == 'infoDelivery' =>
+        data['info'],
+      _ => null,
+    };
+    if (state is! Map) return;
+    final first = !_ready;
+    _ready = true;
+    _handshake?.cancel();
+    _shown();
+    onReport?.call(state);
+    final muted = state['muted'];
+    if (_provider == BroadcastVideoProvider.twitch) {
+      final playback = state['playback'];
+      if (_resume && playback == 'Ready' && state['channelName'] == _sourceId) {
+        _resume = false;
+        _twitch(twitchPlay, null);
+      }
+      _syncTwitch(
+        muted is bool ? muted : null,
+        playing: switch (playback) {
+          'Playing' => true,
+          'Idle' || 'Ready' => false,
+          _ => null,
+        },
+      );
+    } else {
+      final volume = state['volume'];
+      _syncYoutube(
+        muted is bool ? muted : null,
+        volume is num && volume >= 0 && volume <= 100 ? volume.round() : null,
+        first: first,
+      );
+    }
+  }
+
+  /// The embed page's rules (`video-sound.ts`): the remembered sound is
+  /// restored once the stream plays, and only sound the viewer heard, then
+  /// changed, is remembered.
+  void _syncTwitch(bool? muted, {required bool? playing}) {
+    if (_wantsSound &&
+        muted == true &&
+        playing == true &&
+        !_sawSound &&
+        _unmuteTries < _soundAttempts) {
+      _unmuteTries++;
+      _twitch(twitchSetMuted, false);
+    } else if (_unmuteTries > 0 &&
+        muted == false &&
+        playing == false &&
+        !_sawSound &&
+        !_recovered &&
+        _play) {
+      // The browser stopped it for making sound without a click: better
+      // playing muted than stopped.
+      _recovered = true;
+      _twitch(twitchSetMuted, true);
+      _twitch(twitchPlay, null);
+    }
+    _rememberSound(muted, playing: playing);
+  }
+
+  void _syncYoutube(bool? muted, int? volume, {required bool first}) {
+    if (first) _startupVolume = volume;
+    if (_wantsVolume case final wanted?
+        when volume != null &&
+            volume != wanted &&
+            _volumeTries < _soundAttempts) {
+      _volumeTries++;
+      _youtube('setVolume', [wanted]);
+    }
+    if (_wantsSound &&
+        muted == true &&
+        !_sawSound &&
+        _unmuteTries < _soundAttempts) {
+      _unmuteTries++;
+      _youtube('unMute', const []);
+    }
+    if (!first && volume != null && volume > 0 && volume != _startupVolume) {
+      _write(_volumeKey, '$volume');
+    }
+    _rememberSound(muted, playing: null);
+  }
+
+  void _rememberSound(bool? muted, {required bool? playing}) {
+    if (muted == false && playing != false) {
+      _sawSound = true;
+      _quieted = false;
+      _write(_soundKey, 'on');
+    } else if (muted == true && _sawSound && !_quieted) {
+      _write(_soundKey, null);
+    }
+  }
+
+  void _twitch(int command, Object? params) =>
+      _send(BroadcastVideoProvider.twitch, twitchCommand(command, params));
+
+  void _youtube(String command, List<Object> args) =>
+      _send(BroadcastVideoProvider.youtube, youtubeCommand(command, args));
+
+  void _send(BroadcastVideoProvider provider, Map<String, Object?> command) =>
+      _post(
+        provider == BroadcastVideoProvider.youtube
+            ? jsonEncode(command).toJS
+            : command.jsify(),
+      );
+
+  // Nothing in these messages is private, and until the player is there the
+  // frame has no origin of its own to name.
+  void _post(JSAny? message) =>
+      _frame.contentWindow?.postMessage(message, '*'.toJS);
+
+  static String? _read(String key) {
+    try {
+      return web.window.localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void _write(String key, String? value) {
+    try {
+      if (value == null) {
+        web.window.localStorage.removeItem(key);
+      } else if (web.window.localStorage.getItem(key) != value) {
+        web.window.localStorage.setItem(key, value);
+      }
+    } catch (_) {
+      // Storage is optional.
+    }
+  }
 }

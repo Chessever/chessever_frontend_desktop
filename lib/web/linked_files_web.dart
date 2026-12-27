@@ -6,6 +6,7 @@ import 'dart:js_interop_unsafe';
 import 'package:path/path.dart' as p;
 import 'package:web/web.dart' as web;
 
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/web/picked_web_file.dart';
 import 'package:chessever/web/web_file_system.dart';
 
@@ -17,6 +18,8 @@ bool get linkedFilesSupported =>
 /// App-storage path to the user's file it mirrors.
 final Map<String, web.FileSystemFileHandle> _links = {};
 final Map<String, Timer> _pendingWrites = {};
+final Map<String, Future<void>> _writing = {};
+final Map<String, void Function()> _unwritten = {};
 bool _listening = false;
 
 /// Picks chess files and offers write-back for editable PGNs.
@@ -100,15 +103,29 @@ void _listen() {
     if (!_links.containsKey(path)) return;
     // A save arrives as many small writes; send the settled file once.
     _pendingWrites[path]?.cancel();
-    _pendingWrites[path] = Timer(
-      const Duration(milliseconds: 800),
-      () => unawaited(_writeBack(path)),
-    );
+    _unwritten[path] ??= UnfinishedWork.begin();
+    _pendingWrites[path] = Timer(const Duration(milliseconds: 800), () async {
+      _pendingWrites.remove(path);
+      // One write at a time, so the newest is also the last to finish.
+      final before = _writing[path] ?? Future<void>.value();
+      final write = before.then((_) => _writeBack(path));
+      _writing[path] = write;
+      try {
+        await write;
+      } finally {
+        if (identical(_writing[path], write)) {
+          _writing.remove(path);
+          // An edit made meanwhile has its own timer and stays counted.
+          if (!_pendingWrites.containsKey(path)) {
+            _unwritten.remove(path)?.call();
+          }
+        }
+      }
+    });
   };
 }
 
 Future<void> _writeBack(String path) async {
-  _pendingWrites.remove(path);
   final handle = _links[path];
   if (handle == null) return;
   final file = io.File(path);

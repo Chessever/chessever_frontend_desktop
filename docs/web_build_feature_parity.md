@@ -77,6 +77,14 @@ above show that feature's preview with links to public pages instead of a
 bare card. The sidebar and phone menu Sign in open the sheet in place. The
 funnel is `visitor_gate_view`, `visitor_gate_dismiss` and
 `visitor_signup_start`, then `login` / `sign_up` (`docs/web_analytics.md`).
+The browser has a short setup (`lib/desktop/setup/`): country, up to three
+favorite players, then the free account for a visitor or the phone app for a
+signed-in reader. It opens by itself once, on a calm page, for an account made
+in the last 15 minutes that follows nobody. Everyone else is only offered it by
+a card on Home's For You, until it is finished or closed twice (two weeks
+apart). A visitor's picks stay in the browser for 30 minutes and are saved at
+sign-in, also when the sign-in reloads the page; an account that already has a
+country keeps it. The native desktop app does not have this setup.
 Visitors get the same free Opening Explorer statistics and position games as
 the board (up to move 10, then the Premium notice) on `/analysis` and
 `/explorer`, which is one column at phone width. A paywall shown to a visitor
@@ -106,8 +114,10 @@ The four public installer links keep HTTPS and bypass the desktop updater.
 More in the sidebar and compact menu opens Watch, Chess Creators, How to use,
 and Feedback. Learn and Chess.com Events open app pages from Important links.
 The sidebar, menu, Important links and direct `/premium` links show the
-illustrated comparison inside the workspace. It uses the site's regional
-pricing and holiday cutoffs. Selecting a plan only updates the comparison.
+Premium page inside the workspace. It uses the site's regional pricing and
+holiday cutoffs: the winter square until the sale ends, then the everyday page
+by itself. Annual is selected first. Selecting a plan only changes the price
+shown.
 In the browser, Upgrade asks guests to sign in within the app, checks for an
 existing membership and sends the chosen plan to the website's authenticated
 checkout endpoint. Only a validated Stripe URL opens. A full-page sign-in
@@ -116,12 +126,19 @@ During the holiday sale (`HolidayPhase.sale`), monthly and annual checkout
 asks for `promo_code: holidays27` unless a partner code is attached; Lifetime
 never does. The checkout service applies it only when the code exists in its
 discount-code table; otherwise the buyer enters it on Stripe, as the page says.
-A feature's Premium prompt in the browser sends the reader to this page with
-the chosen plan selected (it no longer opens the old website's
-`/premium?interval=…`, where the reader was signed out). The browser and
-direct-download apps use one compact dialog with both regional prices. Its
+`saleAppliedAtCheckoutProvider` follows that table. While it is false, the
+page and the paywall show the code to enter and their buttons name no amount.
+Turn it on only after checkout has been seen opening at the sale price.
+A feature's Premium prompt in the browser opens Stripe checkout itself for a
+signed-in reader. A visitor goes to the Premium page with the chosen plan
+selected, because a full-page sign-in would lose the prompt. The browser and
+direct-download apps use one paywall: what Premium adds beside the regional
+price of the selected plan. The browser shows the holiday price; the
+direct-download apps never do, because their checkout takes no code. Its
 headline names the action or game source that triggered it. A quota prompt
 shows measured usage, and a general upgrade prompt gives a short overview.
+Both show the App Store and Google Play averages with their review counts from
+`/_rankings/app-ratings`; a store without a verified average is left out.
 Neither app requests a first-month promotion. An older client that submits a
 retired offer must show the current price and get a new confirmation before
 checkout.
@@ -216,6 +233,26 @@ slow release in the centre of the next square over still cancels, and
 `tapTwoSquares` boards (mobile) are unaffected. Same code on desktop and
 web; `ChessboardSettings.enableDragMagnet` opts a board out.
 
+Since 23.19.106 the magnet also helps the pick-up, which is where fast drags
+were really lost: the hand is still moving when the button goes down, so the
+press lands just outside the piece. A drag pressed on an empty square within
+0.4 squares of one clearly nearest movable piece picks that piece up, a fast
+flick that ends exactly on a legal square of the neighbour beside the press
+moves the neighbour, and a flick let go slightly short still plays. Clicks,
+slow drags of the wrong piece and a drop on the pressed square never move
+anything, and a slow release snaps from 0.7 squares instead of 0.85.
+`enablePickupMagnet` in `DesktopChessBoard` is the off switch.
+
+Since 23.19.108 the same reach extends past the board's edge, where the pieces
+of the first and last rank and the a- and h-file stand. The board competes for
+such a press in the gesture arena and claims it only once it is a drag, so the
+player rows beside it keep their clicks and the resize grip keeps its drag. It
+does not compete when something covers the board at that edge.
+
+Since 24.0.29 the board editor picks up a piece pressed from beside it too. A
+piece let go within 0.15 squares outside its board lands on the edge square;
+further out it is removed, as before.
+
 ### Wheel scrolling and browser scroll limits (22.64.21)
 
 The wheel animation in `DesktopScrollController` follows Chromium's own smooth
@@ -258,15 +295,16 @@ and the browser's compositor-thread scrolling never applies:
 | Match-play knockouts (22.50.1) | Same | Shared code, no platform mechanism: `lib/desktop/knockout/match_play.dart` groups a match-play round by match in the board rail and the Games tab (side A fixed first, White/Black marks, A–B score, match order) and follows the next game of the watched match. Rule: AGENTS.md "Match-play knockouts" |
 | Feedback reports and optional screenshots | Same | Shared feedback dialog and screenshot capture; the feedback relay allows the exact app origin and returns CORS headers on success and failure |
 | Event card artwork | Same | `event_artwork_provider.dart` batches artwork-only tour queries, retains successful covers for 10 minutes across scrolling and tab switches, and retries a failed lookup once. Player metadata no longer delays cover requests; raw tour IDs still resolve sibling artwork |
-| Likes, Collections and Reports on phones | Compact layout | These panes share the Events swipe behavior and the same board and pairing layouts as Today. Likes has period controls and player rankings. Collections includes author pages, chapters and player filters. Reports groups games by date and category. Collections and Reports use floating search. Wide panes, saved preferences and access checks stay shared. |
+| Likes, Collections and Reports on phones | Compact layout | These panes share the Events swipe behavior and the same board and pairing layouts as Today. Likes has period controls and player rankings. Collections includes author pages, chapters and player filters. Reports groups games by date and category and has the same database-wide search, multi-select filters and active-filter chips as wide; its filter form opens as a bottom sheet. Collections and Reports use floating search. Wide panes, saved preferences and access checks stay shared. |
+| Reports search and filters (#1535) | Same | Desktop and the browser call the shared `search_report_games` RPC with the contract in `chessever-frontend` `docs/reports_search_contract.md`: case/accent-folded database-wide search, report types, player, colour, absolute and player-relative result, time control, ECO, rating, federation, titles, event (all of its tours) and UTC dates, keyset paging in contract order and abortable superseded requests. `/app/reports/<type|all>?q&types&player&color&result&presult&tc&eco&elo&basis&date|from/to&fed&title&event` carries the query (key table in `docs/agents/deep-linking.md`); the browser rewrites arrival addresses to the canonical form and names a linked player or event for its pill. A new query keeps the previous list on screen, dimmed, until its first page lands; a query the server refuses offers Clear search and filters instead of Retry. A backend without the RPC falls back to the legacy read (All, one type, one UTC day) and says search is unavailable instead of searching loaded pages. |
 | Library on phones | Compact layout | Open folders one level at a time, filter by source and search the catalog. My Likes, saved cloud games and the ChessEver Database use phone game cards and preserve the existing search, filters, game actions and access checks. Local files and import previews still open in their existing viewers. |
-| Repertoire on phones | Compact layout | Games and Saved share the account’s openings, positions, filters and star. A saved line opens its own games with Back to Saved. Positions remain free and opening games use the existing Premium check. Add accepts board moves and the web app’s text input. |
+| Repertoire on phones | Compact layout | Games and Saved share the account’s openings, positions, filters and star. A saved line opens its own games with Back to Saved. Every Repertoire game, an opening’s or a saved position’s, uses the Premium check: subscribe, or watch an ad in the browser. Add accepts board moves and the web app’s text input. |
 | Prepare on phones | Compact layout | Prepare opens the shared player profile. FIDE players have About, Games and Events. Account-only and PGN profiles skip public lookups and show About and Games. Public profiles and Prepare share the compact Overall Performance and Performance by Color cards. FIDE profiles start with the public ChessEver record even when an older download exists. The download remains available at the end of About. A pinned source switch keeps the selected account between tabs. Local tournaments open filtered Games. Build Tree is a separate action with the web app’s colour and database choices. Sources manages accounts, downloads and PGN import. Existing web access checks apply before loading profile data. |
 | Likes (community ranking from the phone's Discovery) | Same | Library > My Likes > Most liked (free) and the Events > For You shelf open `TabKind.likes` (`desktop_likes_pane.dart`); the `most_liked_ranking_page` RPC plus Gamebase lookups, no platform code. Shared `/app/likes/<period>` links route through `DesktopDeepLinkRouter` in both builds |
 | Head to Head (the phone's Discovery Versus) | Same (hidden on both for now) | Hidden in 22.64.15: the Discovery tile and the `/app/head-to-head` routes are commented out. Discovery has no Events tile either (Home is the events list); Favorites stands two rows tall to fill the grid. When restored, the Discovery tile opens `TabKind.headToHead` (`desktop_head_to_head_pane.dart`, `lib/desktop/head_to_head/`): two players or two countries, their score from the Gamebase archive and every broadcast game between them, narrowed by search and the game filters. Choosing sides is free; the score and games are Premium (`DesktopFeature.headToHead`). Supabase and Gamebase reads only, no platform code |
 | Like a game from the board | Same | Heart button first in the board's action row (`board_like_button.dart`): writes the same Liked Games row as the phone and shows the `game_like_count` RPC count. Guests and anonymous accounts get the sign-in prompt first, in both builds |
 | Board, notation, explorer, keyboard shortcuts | Same | Browser-reserved chords (Cmd/Ctrl+W, T, Tab) also answer to Alt (`browser_safe_shortcuts.dart`) |
-| 3D, Immersive and Depth View | Same presentation and local camera tracking | Board, Play, Opening Explorer, and engine tournament boards share the bundled Three.js renderer with Classic, Halloween and Diwali. The main Board has a game-info strip with a view selector and per-tab move sound controls. Immersive uses the website's bottom toolbar layout with anchored Theme, Lighting, and Camera menus and the board's available replay controls. The browser uses a same-origin iframe with an on-demand, versioned renderer bundle in release builds. Desktop uses WKWebView or WebView2 and loopback assets. The camera stays off until the reader enables Depth View and frames are processed on-device. Image exports use the 2D share renderer. |
+| 3D, Immersive and Depth View | Same presentation and local camera tracking | Board, Play, Opening Explorer, and engine tournament boards share the bundled Three.js renderer with Classic, Halloween, Diwali and Christmas. The main Board has a game-info strip with a view selector and per-tab move sound controls. Immersive uses the website's bottom toolbar layout with anchored Theme, Lighting, and Camera menus and the board's available replay controls. The browser uses a same-origin iframe with an on-demand, versioned renderer bundle in release builds. Desktop uses WKWebView or WebView2 and loopback assets. The camera stays off until the reader enables Depth View and frames are processed on-device. Image exports use the 2D share renderer. |
 | Electronic boards via Chessconnect (22.64.0; same refusal messages on every board, dead positions playable, 23.1.3) | Browser only | The page exposes `window.chessconnectAdapter` (Chessconnect Adapter API v1) for chessconnect.de's extension and apps: Play against Stockfish, Leela and Maia as the user's colour, and the analysis/replay board as spec 4.8 (shown position, `playerColor: both`, moves become variations). Contract and security rules: `docs/chessconnect_adapter.md`. Native desktop has no page for Chessconnect to read; DGT/Chessnut support there would be a separate native integration |
 | Whole-game native report fallback | Same classifier and bounded confirmation | Shared `GameAnalysisReportController` uses completed effective-depth batches and candidate-only depth18/20 confirmations, with count/time/node/cancellation limits. Browser Worker and native binary can differ; session identity never claims verified Lichess provenance. Unresolved evidence is retained as a diagnostic and withholds unsupported praise. Authoritative server/source reports are not re-run through native confirmation. Unit-tested adapters, not a browser/device runtime acceptance claim |
 | Stockfish analysis and Play | Same | Stockfish 19 lite single-threaded Wasm in a Web Worker (`web/stockfish/`). Play pages and the single-game and tournament setup pages are free to browse and configure; Premium admission happens at game/tournament start. A Show threat button always sits beside the player's clock (the Board's red null-move threat arrows, on the player's turn, key X; Stockfish searches only while it is pressed). When a single game ends it stays on the same Play board with a post-game brief (rating change, accuracy, Toby rating, move-mark counts, XP and badge tiers) judged by the same live classifier; Full report opens the Board. Live help is chosen module by module on the Play and tournament setup pages or from the game's folded Live help section (engine lines, eval bar, Toby Predicts, Toby bar, move marks, opening explorer, eval on drawn arrows, and board arrows from Stockfish, Toby or neither), apart from the Board's analysis settings; all off, the game is played as in competition. A help style picks how the chosen help reaches the player: Always on, Hold to peek (shown only while Peek or H is held) or Hints (1, 3 or 5 a game, each showing the help until the next move); held back, the bars keep their room and a help shelf holds the rail's place. A peek or a hint can target one module or all help: H is all help and Shift plus a letter is one module (L lines, E eval bar, T Toby Predicts, B Toby bar, M marks, O explorer, V arrow evals, R arrows), all rebindable in Settings (Play help group) or from each Live help row's keycap; one hint buys one reveal until the next move, and keys for modules that are off do nothing. Same in the browser (shared key handling and `keyboardShortcutsProvider`). A win or a gaining draw keeps only part of its rating gain for the help it used (`playHelpGainFactor`, saved as `metadata.help` on the game record); losses are never softened. Badge tiers earned or claimed, a hovered earned badge and a level reached play short Lottie animations through FastLottie (`play_reward_motion.dart`, authored by `tool/play_rewards_lottie.dart`); in the browser they use its vector playback, so no raster worker script is needed. Move marks are the game report's classes, judged as each move is played (while a side thinks, its likely replies are searched ahead, so an expected move is marked at once): the live classifier (`play_live_move_classifier.dart`) drives its own Stockfish through `UciEngine`, which in the browser is one more Web Worker beside the bot's and the analysis engine's |
@@ -292,8 +330,9 @@ and the browser's compositor-thread scrolling never applies:
 | Startup page and How to use | Events at the bare domain; direct links keep their destination | Automatic How to use opens in a background tab on the web; native desktop onboarding keeps its existing focus behavior |
 | Events membership | Event lists, rounds and standings stay free. Recently finished boards stay free for three days, and older archived games require Premium in every edition. | Live and recently finished boards bypass event archive classification. Other event boards use canonical Past membership and broadcast dates. Games in current events remain free where their source allows, and restored boards recheck access. |
 | Guest sign-up | No anonymous accounts | Public browsing starts immediately. Only account actions and viewing limits prompt for login. |
-| Phone rewarded features | Signed-in web users can earn 10 minutes of eligible Premium access | A pass opens Prep and Repertoire games without increasing free limits (1 Prep opponent on web vs 3 on mobile, 3 own sources, 4 combined Repertoire entries, 3 followed players, 3 cloud databases and 10 saved games total). Premium Collections require a verified pass. Separate purchases are excluded. |
+| Phone rewarded features | Guests and signed-in web users can earn 10 minutes of eligible Premium access in the current tab | A pass opens Prep and Repertoire games without increasing free limits (1 Prep opponent on web vs 3 on mobile, 3 own sources, 4 combined Repertoire entries, 3 followed players, 3 cloud databases and 10 saved games total). Premium Collections require sign-in and a verified pass. Separate purchases are excluded. |
 | Premium plans | Monthly and annual regional prices | The dialog shows the full annual charge, its monthly equivalent and savings compared with twelve monthly payments. The browser continues to the Premium page with the selected plan. Direct downloads use Stripe checkout. The Mac App Store edition uses store-supplied prices. |
+| Collection analysis videos (Trello #1562) | Same | The author's video arrives as `videoUrl` with the entitled games response and travels on the board tab by collection game id (`collection_game_videos.dart`), through next/previous game and detached windows. It is hidden on sign-out, another account, or Premium loss (a purchase keeps it). No lookup is made for a collection game. A collection board has no public address, so a browser reload lands on `/analysis`; reopening the game from `/collections/<slug>` brings the video back |
 | Paid collections (22.61.0, Trello #1457) | Same, Stripe Checkout | A collection sold on its own (`offer.mode` `paid` or `paid_discount`) shows its price and one action, "Buy for $X", in the Premium paywall's frame (`collection_purchase_dialog.dart`). The `collection-purchase` edge function creates the Checkout Session and builds the return URLs. Desktop opens Checkout in the system browser after the `checkout.stripe.com` host check, sends `return_to` `desktop` (release) or `desktop-dev`, polls `confirm` every 3 s for up to 3 min while the dialog is open, offers "I've paid, check again", and takes `<urlScheme>://billing/collection-success|collection-cancel`. The browser leaves for Checkout in the same tab (`lib/web/collection_checkout_page*.dart`) and comes back to `/collections/<slug>?purchase=success&session_id=...`; `web_boot.dart` reads and strips those keys before `WebUrlSync` starts, and the signed-in shell confirms them. Only the server's `confirm` answer unlocks or celebrates ("It's yours."). Every collections read sends `offers=stripe`; the Mac App Store edition sends `offers=mac_app_store`, never sees a paid collection and never shows a price or a buy action |
 | Publishing collections (23.1.1, 23.1.2) | Same publisher surface | The browser shell runs the same `lib/desktop/` code: Library folder publishing (including the Author's channels field), and Collections' "My books" for accounts the console calls a publisher (`GET /api/superadmin/me`): create a draft book, edit details, cover and author photo, set the offer and PGN copy rules, edit the section tree, import a PGN file (browser file picker; `.gz` decoded in Dart, no `dart:io`), submit for review, unpublish, archive, restore, and read readers and sales (gamebase stats plus the `affiliate_collection_stats` RPC on the signed-in session). A reader account sees none of it. Live end-to-end verification still needs a publisher-granted E2E account: the configured E2E account holds no publisher role, so `/me` and create answer 403 and nothing is created |
 | Sidebar number shortcuts | Same as desktop | Cmd/Ctrl+1 through 9, then 0 follow the visible primary routes; labels and bindings share `desktop_main_routes.dart` |
@@ -445,6 +484,22 @@ includes the round and finished-game controls. Returning to Games in
 the same workspace restores the user's round choices and list position.
 Opening a board uses the existing event game list and access rules.
 
+## Events before they start (23.19.11)
+
+Desktop and both browser layouts share `lib/desktop/events/event_before_start.dart`.
+Until an event's first round (and one hour past it, for late pairings) About
+opens with a countdown and the event's star, Games shows the same with the days
+of play, and Schedule lists those days above any program the organizer
+published. Groups with different days get a switch (Open, Women). Times use the
+reader's time zone. Only an event the catalog calls upcoming, or a Games page
+without a game, reads the rounds; pages of live and past events ask for nothing
+new. `event_schedule.dart` follows the phone app's file of the same name.
+When two categories would read the same ("Women" in Rapid and in Blitz), the
+pickers use their whole names (`distinctCategoryLabels`).
+
+Open gap: a star made in a browser alerts through the phone app only. Browsers
+have no notifications of their own, and the page says so.
+
 ## Packages weighed (pub.dev, 2026-10-28)
 
 | Package | In use | Latest | Decision |
@@ -551,7 +606,7 @@ disabled. `WebUrlSync` owns workspace browser history.
 | Play, Inbox, account, help | `/play`, `/app/inbox`, `/account`, `/how-to-use` |
 
 App-only surfaces keep explicit addresses too: Library (`/databases`), Prepare
-(`/players`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game
+(`/players`, one player at `/players/<fideId>-<name>`), Favorites (`/favorites`), Countrymen (`/countrymen`), smart game
 collections (`/games/search?collection=<kind>`), standalone opening explorer
 (`/analysis?explorer=1`) and position editor (`/analysis?editor=1`). Local device
 file paths and private PGNs never enter URLs.

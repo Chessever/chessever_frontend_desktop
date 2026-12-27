@@ -76,7 +76,7 @@ class _PhoneCollections extends ConsumerWidget {
     final writer = author;
     final browsing = selected.value != 0;
     final books = selected.value == 1;
-    final filters = _filterButton(filterCount, onFilters);
+    final filters = _filterButton(context, filterCount, onFilters);
     final authorQuery = CollectionSearchQuery(
       text: authorSearch,
       eco: query.eco,
@@ -122,11 +122,14 @@ class _PhoneCollections extends ConsumerWidget {
           onPress: onReset,
         ),
       if (books) ...[
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(8, 14, 8, 6),
           child: Text(
             'Sort by',
-            style: TextStyle(color: kWhiteColor70, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+            ),
           ),
         ),
         for (final column in CollectionSortColumn.values)
@@ -208,14 +211,18 @@ class _PhoneCollections extends ConsumerWidget {
   }
 }
 
-Widget _filterButton(int count, VoidCallback onPress) => PhoneEventButton(
-  label: count > 0 ? 'Filters ($count)' : 'Filters',
-  icon: Icon(
-    Icons.tune_rounded,
-    color: count > 0 ? kPrimaryColor : kWhiteColor,
-  ),
-  onPress: onPress,
-);
+Widget _filterButton(BuildContext context, int count, VoidCallback onPress) =>
+    PhoneEventButton(
+      label: count > 0 ? 'Filters ($count)' : 'Filters',
+      icon: Icon(
+        Icons.tune_rounded,
+        color:
+            count > 0
+                ? context.chessColors.accent
+                : context.chessColors.foreground,
+      ),
+      onPress: onPress,
+    );
 
 class _PhoneCollectionsAbout extends StatelessWidget {
   const _PhoneCollectionsAbout();
@@ -223,11 +230,11 @@ class _PhoneCollectionsAbout extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-    children: const [
+    children: [
       Text(
         'About collections',
         style: TextStyle(
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
           fontSize: 18,
           fontWeight: FontWeight.w700,
         ),
@@ -235,13 +242,21 @@ class _PhoneCollectionsAbout extends StatelessWidget {
       SizedBox(height: 12),
       Text(
         'Explore curated chess games with their original PGN annotations and variations.',
-        style: TextStyle(color: kWhiteColor, fontSize: 14, height: 1.5),
+        style: TextStyle(
+          color: context.chessColors.foreground,
+          fontSize: 14,
+          height: 1.5,
+        ),
       ),
       SizedBox(height: 16),
       Text(
         'Open a collection to read about it, replay its games, or browse its players. '
         'Use search and filters to find games, or choose Authors to see the collections by each author.',
-        style: TextStyle(color: kWhiteColor70, fontSize: 14, height: 1.5),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 14,
+          height: 1.5,
+        ),
       ),
     ],
   );
@@ -310,8 +325,8 @@ class _PhoneCatalogList<T> extends HookWidget {
                 ? 'No $name yet'
                 : 'No matching $name',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
@@ -347,20 +362,20 @@ class _PhoneCatalogList<T> extends HookWidget {
   }
 }
 
-const _phoneCardTitle = TextStyle(
-  color: kWhiteColor,
+TextStyle _phoneCardTitle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontWeight: FontWeight.w600,
   fontSize: 16,
   height: 1.2,
 );
-const _phoneCardNote = TextStyle(
-  color: kWhiteColor70,
+TextStyle _phoneCardNote(BuildContext context) => TextStyle(
+  color: context.chessColors.secondary,
   fontSize: 12,
   height: 1.33,
   fontFeatures: [FontFeature.tabularFigures()],
 );
-const _phoneCardSurface = BoxDecoration(
-  color: kBlack2Color,
+BoxDecoration _phoneCardSurface(BuildContext context) => BoxDecoration(
+  color: context.chessColors.panel,
   borderRadius: BorderRadius.all(Radius.circular(8)),
 );
 
@@ -373,7 +388,7 @@ class _PhoneAuthorCard extends StatelessWidget {
   Widget build(BuildContext context) => DesktopTappable(
     onPress: onOpen,
     child: Container(
-      decoration: _phoneCardSurface,
+      decoration: _phoneCardSurface(context),
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
@@ -385,7 +400,7 @@ class _PhoneAuthorCard extends StatelessWidget {
               children: [
                 Text(
                   author.name,
-                  style: _phoneCardTitle,
+                  style: _phoneCardTitle(context),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -398,12 +413,16 @@ class _PhoneAuthorCard extends StatelessWidget {
                     if (author.gameCount > 0)
                       collectionGamesLabel(author.gameCount),
                   ].join(' · '),
-                  style: _phoneCardNote,
+                  style: _phoneCardNote(context),
                 ),
               ],
             ),
           ),
-          const Icon(FIcons.chevronRight, size: 18, color: kWhiteColor70),
+          Icon(
+            FIcons.chevronRight,
+            size: 18,
+            color: context.chessColors.secondary,
+          ),
         ],
       ),
     ),
@@ -485,7 +504,7 @@ class _PhoneCollectionCard extends ConsumerWidget {
       child: DesktopTappable(
         onPress: open,
         child: Container(
-          decoration: _phoneCardSurface,
+          decoration: _phoneCardSurface(context),
           padding: const EdgeInsets.all(6),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,7 +521,7 @@ class _PhoneCollectionCard extends ConsumerWidget {
                         collection.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: _phoneCardTitle,
+                        style: _phoneCardTitle(context),
                       ),
                       if (identity != null && identity.isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -510,7 +529,7 @@ class _PhoneCollectionCard extends ConsumerWidget {
                           identity,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: _phoneCardNote,
+                          style: _phoneCardNote(context),
                         ),
                       ],
                       const SizedBox(height: 8),
@@ -521,22 +540,23 @@ class _PhoneCollectionCard extends ConsumerWidget {
                         children: [
                           Text(
                             collectionGamesLabel(collection.gameCount),
-                            style: _phoneCardNote,
+                            style: _phoneCardNote(context),
                           ),
                           if (book)
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.visibility_outlined,
                                   size: 14,
-                                  color: kWhiteColor70,
+                                  color: context.chessColors.secondary,
                                 ),
                                 const SizedBox(width: 4),
-                                Text('$views', style: _phoneCardNote),
+                                Text('$views', style: _phoneCardNote(context)),
                               ],
                             ),
-                          if (offer != null) Text(offer, style: _phoneCardNote),
+                          if (offer != null)
+                            Text(offer, style: _phoneCardNote(context)),
                         ],
                       ),
                       if (caption != null && caption != identity) ...[
@@ -545,7 +565,7 @@ class _PhoneCollectionCard extends ConsumerWidget {
                           caption,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: _phoneCardNote,
+                          style: _phoneCardNote(context),
                         ),
                       ],
                     ],
@@ -564,14 +584,14 @@ class _PhoneCollectionCard extends ConsumerWidget {
                     children: [
                       DesktopIcon(
                         starred ? SvgAsset.starFilledIcon : SvgAsset.starIcon,
-                        color: starred ? null : kWhiteColor70,
+                        color: starred ? null : context.chessColors.secondary,
                         size: 20,
                       ),
                       if (book && stars > 0) ...[
                         const SizedBox(height: 5),
                         FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text('$stars', style: _phoneCardNote),
+                          child: Text('$stars', style: _phoneCardNote(context)),
                         ),
                       ],
                     ],
@@ -599,14 +619,16 @@ class _PhoneCollectionCover extends StatelessWidget {
     final fallback = Center(
       child:
           event
-              ? const Icon(
+              ? Icon(
                 Icons.emoji_events_rounded,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 size: 42,
               )
               : SizedBox.square(
                 dimension: width * .46,
-                child: const CustomPaint(painter: _BookPlatePainter()),
+                child: CustomPaint(
+                  painter: _BookPlatePainter(context.chessColors.foreground),
+                ),
               ),
     );
     return ClipRRect(
@@ -614,7 +636,7 @@ class _PhoneCollectionCover extends StatelessWidget {
       child: Container(
         width: width,
         height: width * .8,
-        color: const Color(0xff151517),
+        color: context.chessColors.hover,
         child:
             address.isEmpty
                 ? fallback
@@ -633,28 +655,31 @@ class _PhoneCollectionCover extends StatelessWidget {
 
 // The phone library's three stacked boards, on a 16-unit pixel grid.
 class _BookPlatePainter extends CustomPainter {
-  const _BookPlatePainter();
+  const _BookPlatePainter(this.ink);
+
+  /// The theme's text colour; the boards are tints of it.
+  final Color ink;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..isAntiAlias = false;
     final step = size.shortestSide / 16;
-    void square(int x, int y, int side, int color) => canvas.drawRect(
+    void square(int x, int y, int side, double tint) => canvas.drawRect(
       Rect.fromLTWH(x * step, y * step, side * step, side * step),
-      paint..color = Color(color),
+      paint..color = ink.withValues(alpha: tint),
     );
-    square(0, 0, 12, 0xff2b2b2f);
-    square(2, 2, 12, 0xff3a3a40);
-    square(4, 4, 12, 0xff55555c);
+    square(0, 0, 12, .08);
+    square(2, 2, 12, .08);
+    square(4, 4, 12, .16);
     for (int row = 0; row < 4; row++) {
       for (int col = 0; col < 4; col++) {
-        if ((row + col).isEven) square(4 + 3 * col, 4 + 3 * row, 3, 0xffb9b9c0);
+        if ((row + col).isEven) square(4 + 3 * col, 4 + 3 * row, 3, .5);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_BookPlatePainter oldDelegate) => false;
+  bool shouldRepaint(_BookPlatePainter oldDelegate) => oldDelegate.ink != ink;
 }
 
 class _PhoneCollectionScope extends StatelessWidget {
@@ -709,15 +734,15 @@ class _PhoneCollectionScope extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(icon, color: kPrimaryColor, size: 18),
+              Icon(icon, color: context.chessColors.accent, size: 18),
             ],
           ),
         ),
@@ -797,7 +822,7 @@ class _PhoneCollectionPlayer extends HookWidget {
             player.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: _phoneCardTitle,
+            style: _phoneCardTitle(context),
           ),
           if (fed.isNotEmpty || rating > 0) ...[
             const SizedBox(height: 4),
@@ -817,8 +842,8 @@ class _PhoneCollectionPlayer extends HookWidget {
                   if (rating > 0)
                     Text(
                       '$rating',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 14,
                       ),
                     ),
@@ -832,8 +857,12 @@ class _PhoneCollectionPlayer extends HookWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
         children: [
-          DesktopIcon(SvgAsset.chase_grid, color: kWhiteColor70, size: 18),
-          Text('${player.games}', style: _phoneCardTitle),
+          DesktopIcon(
+            SvgAsset.chase_grid,
+            color: context.chessColors.secondary,
+            size: 18,
+          ),
+          Text('${player.games}', style: _phoneCardTitle(context)),
         ],
       ),
     );

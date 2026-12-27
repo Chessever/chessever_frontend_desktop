@@ -3,9 +3,7 @@ import 'package:chessever/utils/app_typography.dart';
 import 'package:chessever/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
-/// Custom expandable dropdown matching the dark theme design
-/// Collapsed: dark background, chevron down
-/// Expanded: light header, dark options list
+/// An open filter inverts the header while the options stay on a panel.
 class ExpandableFilterDropdown<T> extends StatefulWidget {
   const ExpandableFilterDropdown({
     super.key,
@@ -79,6 +77,9 @@ class _ExpandableFilterDropdownState<T>
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final ink = _isExpanded ? colors.background : colors.foreground;
+    final selectedAsset = widget.itemAssetPath?.call(widget.value);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -89,7 +90,7 @@ class _ExpandableFilterDropdownState<T>
             duration: const Duration(milliseconds: 200),
             padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
             decoration: BoxDecoration(
-              color: _isExpanded ? kWhiteColor : kBlack2Color,
+              color: _isExpanded ? colors.foreground : colors.panel,
               borderRadius:
                   _isExpanded
                       ? BorderRadius.vertical(top: Radius.circular(12.br))
@@ -97,20 +98,23 @@ class _ExpandableFilterDropdownState<T>
               border: Border.all(
                 color:
                     _isExpanded
-                        ? kWhiteColor.withValues(alpha: 0.2)
-                        : kDividerColor,
+                        ? colors.foreground.withValues(alpha: 0.2)
+                        : colors.divider,
               ),
             ),
             child: Row(
               children: [
                 // Asset image icon (preferred)
                 if (widget.itemAssetPath != null) ...[
-                  if (widget.itemAssetPath!(widget.value) != null) ...[
+                  if (selectedAsset != null) ...[
                     Image.asset(
-                      widget.itemAssetPath!(widget.value)!,
+                      selectedAsset,
                       width: 16.sp,
                       height: 16.sp,
-                      color: _isExpanded ? kBlackColor : null,
+                      color:
+                          _isExpanded
+                              ? ink
+                              : colors.tempoAssetTint(selectedAsset),
                       cacheWidth:
                           (16.sp * MediaQuery.devicePixelRatioOf(context))
                               .round(),
@@ -122,20 +126,14 @@ class _ExpandableFilterDropdownState<T>
                   ],
                 ] else if (widget.itemIcon != null) ...[
                   // Fallback to IconData
-                  Icon(
-                    widget.itemIcon!(widget.value),
-                    size: 18.ic,
-                    color: _isExpanded ? kBlackColor : kWhiteColor,
-                  ),
+                  Icon(widget.itemIcon!(widget.value), size: 18.ic, color: ink),
                   SizedBox(width: 8.w),
                 ],
                 // Selected value text
                 Expanded(
                   child: Text(
                     widget.itemLabel(widget.value),
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: _isExpanded ? kBlackColor : kWhiteColor,
-                    ),
+                    style: AppTypography.textSmMedium.copyWith(color: ink),
                   ),
                 ),
                 // Chevron with rotation
@@ -145,9 +143,7 @@ class _ExpandableFilterDropdownState<T>
                     Icons.keyboard_arrow_down_rounded,
                     size: 20.ic,
                     color:
-                        _isExpanded
-                            ? kBlackColor.withValues(alpha: 0.7)
-                            : kSecondaryTextColor,
+                        _isExpanded ? ink.withValues(alpha: 0.7) : colors.hint,
                   ),
                 ),
               ],
@@ -161,14 +157,14 @@ class _ExpandableFilterDropdownState<T>
           axisAlignment: -1,
           child: Container(
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: colors.panel,
               borderRadius: BorderRadius.vertical(
                 bottom: Radius.circular(12.br),
               ),
               border: Border(
-                left: BorderSide(color: kDividerColor),
-                right: BorderSide(color: kDividerColor),
-                bottom: BorderSide(color: kDividerColor),
+                left: BorderSide(color: colors.divider),
+                right: BorderSide(color: colors.divider),
+                bottom: BorderSide(color: colors.divider),
               ),
             ),
             child: Column(
@@ -206,6 +202,7 @@ class _ExpandableFilterDropdownState<T>
             if (hasAssetIcon) ...[
               Image.asset(
                 assetPath,
+                color: context.chessColors.tempoAssetTint(assetPath),
                 width: 16.sp,
                 height: 16.sp,
                 cacheWidth:
@@ -216,13 +213,19 @@ class _ExpandableFilterDropdownState<T>
               SizedBox(width: 8.w),
             ] else if (hasIcon && iconData != null) ...[
               // Fallback to IconData
-              Icon(iconData, size: 18.ic, color: kWhiteColor),
+              Icon(
+                iconData,
+                size: 18.ic,
+                color: context.chessColors.foreground,
+              ),
               SizedBox(width: 8.w),
             ],
             Expanded(
               child: Text(
                 widget.itemLabel(item),
-                style: AppTypography.textSmMedium.copyWith(color: kWhiteColor),
+                style: AppTypography.textSmMedium.copyWith(
+                  color: context.chessColors.foreground,
+                ),
               ),
             ),
           ],

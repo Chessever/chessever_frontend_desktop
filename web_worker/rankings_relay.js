@@ -132,6 +132,28 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
+  // Account links are private. Keep them out of every public ranking cache.
+  const links = /^\/_rankings(\/api\/chess-players\/player\/[1-9][0-9]{0,15}\/links)$/.exec(url.pathname);
+  if (links) {
+    const headers = new Headers({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
+    if (request.method !== 'GET' || url.search) return new Response(null, { status: 400, headers });
+    const auth = request.headers.get('Authorization');
+    if (!auth?.startsWith('Bearer ')) return new Response(null, { status: 401, headers });
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (ip && searchLimiter && !(await searchLimiter.limit({ key: 'links:' + ip })).success) {
+      headers.set('Retry-After', '60');
+      console.warn('[PlayerLinks] Rate limit network');
+      return new Response(null, { status: 429, headers });
+    }
+    const response = await site.fetch(new Request('https://chessever.com' + links[1], {
+      redirect: 'manual', headers: { Authorization: auth, Accept: 'application/json' },
+    }));
+    if (response.status === 429) headers.set('Retry-After', '60');
+    if (response.status !== 200 || !response.headers.get('Content-Type')?.startsWith('application/json')) {
+      return new Response(null, { status: response.status >= 400 ? response.status : 502, headers });
+    }
+    return new Response(response.body, { headers });
+  }
   if (url.pathname === STREAMS_API_PATH) {
     if (url.search !== '') return new Response('Not found', { status: 404 });
     if (request.method === 'HEAD') return new Response(null, { headers: { 'Content-Type': DIRECTORY_JSON.type } });
@@ -254,6 +276,11 @@ export async function relayRankings(request, url, site, searchLimiter, ctx) {
 }
 
 const PLAYER_CATEGORY = /^\/api\/chess-players\/category\/(classical|rapid|blitz)-(?:rating-leaders|women-leaders|junior-prospects|girls-prospects)$/;
+const COUNTRY_LIST = /\/country\/[A-Z]{3}$/;
+export function validRankingSummary(summary) {
+  return typeof summary?.title === 'string' && !!summary.title.trim() && summary.title.length <= 120 &&
+    typeof summary.description === 'string' && !!summary.description.trim() && summary.description.length <= 400;
+}
 const FEATURED_CATEGORY = /^\/api\/chess-players\/category\/(?:(?:women-)?grandmaster-leaders|federation-leaders)$/;
 
 // Only the small set of first-page filters the app sends. Never retain
@@ -381,8 +408,11 @@ function completeRanking(path, data, hub) {
       data.players.every(row => typeof row.name === 'string' && row.name.trim() &&
         Number.isSafeInteger(row[rating]) && row[rating] > 0);
   }
+  const country = COUNTRY_LIST.test(path);
+  if (country && !validRankingSummary(data.rankingSummary)) return false;
   return data.players.every(row =>
-    typeof row?.name === 'string' && Number.isInteger(row.fideid ?? row.fideId));
+    typeof row?.name === 'string' && Number.isInteger(row.fideid ?? row.fideId) &&
+    (!country || row.profilePath === null || typeof row.profilePath === 'string'));
 }
 
 // Retain the bytes across a normal publication cycle. They can only be
@@ -430,7 +460,8 @@ async function cachedRanking(destination, site, ctx, cache, host, now = Date.now
   const marker = destination.pathname === PUBLICATION_PATH;
   // A player's age group can change on January 1 even with the same list.
   const year = /-(?:junior|girls)-prospects$/.test(destination.pathname) ? new Date(now()).getUTCFullYear() : '';
-  const version = 'v2' + year;
+  // Older country batches lacked summaries even at the same FIDE revision.
+  const version = COUNTRY_LIST.test(destination.pathname) ? 'v4' : 'v2' + year;
   const key = new Request(`https://${host}/_rankings/list-cache/${version}${destination.pathname}${destination.search}`);
   let cached, markerBody;
   try {

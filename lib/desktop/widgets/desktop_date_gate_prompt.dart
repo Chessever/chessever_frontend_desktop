@@ -34,7 +34,8 @@ Future<bool> resolveDesktopDateGate(
     BuildContext context,
     DesktopAccessDecision decision,
     DesktopAccessContext? accessContext,
-  )? presentPaywall,
+  )?
+  presentPaywall,
 }) async {
   final decision = evaluate();
   switch (decision.outcome) {
@@ -130,9 +131,9 @@ class DesktopDateGateDialog extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 420),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kDividerColor),
+            border: Border.all(color: context.chessColors.divider),
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
@@ -142,8 +143,8 @@ class DesktopDateGateDialog extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -151,8 +152,8 @@ class DesktopDateGateDialog extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   body,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 13,
                     height: 1.45,
                   ),

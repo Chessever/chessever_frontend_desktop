@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -190,9 +191,10 @@ int? _shortcutNumber(int index) {
   return (index + 1) % 10;
 }
 
+/// Null in a browser, which keeps ⌘/Ctrl+1–8 for its own tabs.
 String? desktopMainRouteShortcutLabel(DesktopPane pane, {bool? isMacOS}) {
   final number = desktopMainRouteShortcutNumber(pane);
-  if (number == null) return null;
+  if (number == null || kIsWeb) return null;
   return desktopPrimaryShortcutLabel('$number', isMacOS: isMacOS);
 }
 
@@ -200,7 +202,8 @@ String? desktopSidebarShortcutLabel(
   DesktopSidebarEntry entry, {
   bool? isMacOS,
 }) {
-  final number = _shortcutNumber(desktopSidebarRoutes.indexOf(entry));
+  final number =
+      kIsWeb ? null : _shortcutNumber(desktopSidebarRoutes.indexOf(entry));
   final key = number?.toString() ?? entry.primaryShortcutKey;
   return key == null
       ? null

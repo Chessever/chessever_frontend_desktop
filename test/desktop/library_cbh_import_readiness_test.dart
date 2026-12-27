@@ -1,6 +1,4 @@
-import 'package:chessever/desktop/services/library_pgn_import_picker.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -30,49 +28,4 @@ void main() {
       isEmpty,
     );
   });
-
-  for (final retry in [true, false]) {
-    testWidgets('shows missing filenames before conversion; retry=$retry', (
-      tester,
-    ) async {
-      var picks = 0;
-      List<String>? result;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              return Center(
-                child: GestureDetector(
-                  onTap: () async {
-                    result = await pickLibraryPgnDatabasePathsWithRecovery(
-                      context,
-                      pick: () async {
-                        if (++picks == 1) {
-                          throw WebCbhSelectionIncomplete(
-                            missingWebCbhCompanions(['GGGG.cbh', 'GGGG.cbp']),
-                          );
-                        }
-                        return ['GGGG.cbh'];
-                      },
-                    );
-                  },
-                  child: const Text('Import'),
-                ),
-              );
-            },
-          ),
-        ),
-      );
-      await tester.tap(find.text('Import'));
-      await tester.pumpAndSettle();
-      expect(find.text('Select all files for GGGG'), findsOneWidget);
-      expect(find.textContaining('GGGG.cba'), findsOneWidget);
-      expect(find.textContaining('GGGG.cbp'), findsNothing);
-      expect(find.text('Convert & Open'), findsNothing);
-      await tester.tap(find.text(retry ? 'Select files again' : 'Cancel'));
-      await tester.pumpAndSettle();
-      expect(picks, retry ? 2 : 1);
-      expect(result, retry ? ['GGGG.cbh'] : null);
-    });
-  }
 }

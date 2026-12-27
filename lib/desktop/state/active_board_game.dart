@@ -10,10 +10,12 @@ import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
 import 'package:chessever/desktop/auth/web_prep_source_access.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/repository/gamebase/collections/collection_copy_rules.dart';
@@ -87,10 +89,12 @@ class BoardTabGameArgs {
     this.blackRating = 0,
     this.whiteFideId,
     this.blackFideId,
+    this.archivePlayerIds,
     this.initialBoardFlipped = false,
     this.fenSeed,
     this.initialFen,
     this.revealReportOnOpen = false,
+    this.reportStoryPlies = const <String, int>{},
     this.gameEndingPlyIndex,
     this.sourceGame,
     String? timeControlText,
@@ -120,6 +124,7 @@ class BoardTabGameArgs {
     this.allowGameCopy,
     this.allowGameSave,
     this.gameCopyLevels = const <String, CollectionCopyLevel>{},
+    this.collectionVideos,
   }) : _timeControlText = timeControlText;
 
   /// Supabase game id, when this tab is bound to a tournament game. Null
@@ -145,6 +150,9 @@ class BoardTabGameArgs {
   final int? whiteFideId;
   final int? blackFideId;
 
+  /// Direct archive links can lack a source game and both PGN FIDE tags.
+  final ({String? white, String? black})? archivePlayerIds;
+
   /// Initial board orientation for callers that know the user's point of view.
   /// User/session state wins after the Board pane has mounted.
   final bool initialBoardFlipped;
@@ -163,6 +171,12 @@ class BoardTabGameArgs {
   /// the report gate.
   final bool revealReportOnOpen;
 
+  /// One-based story plies by game id for Reports types that open at their
+  /// featured moment (Missed Chance, Brilliant). Retained on the tab so
+  /// previous/next navigation keeps landing on each game's own moment even
+  /// when filtered or detached from the feed provider.
+  final Map<String, int> reportStoryPlies;
+
   /// The mainline index of the move that ended the game, when moves after
   /// it in [pgn] are the reader's analysis rather than the game (a finished
   /// Play game opened with the lines played past its end). A PGN cannot say
@@ -176,6 +190,16 @@ class BoardTabGameArgs {
   /// context mobile supplies from `ChessBoardScreenNew`. Detached PGNs and
   /// saved analyses intentionally leave this null.
   final GamesTourModel? sourceGame;
+
+  /// When this game's round started. An event page keeps the start with its
+  /// rounds, not with each game, so the game's own row can lack it.
+  DateTime? get roundStartsAt {
+    if (sourceGame?.roundStartsAt case final start?) return start;
+    for (final game in eventGames) {
+      if (game.id == gameId) return game.roundStartsAt;
+    }
+    return null;
+  }
 
   // Small immutable context survives detach without serializing the whole DTO.
   final String? _timeControlText;
@@ -299,6 +323,11 @@ class BoardTabGameArgs {
   /// steps to reads its own level. Empty everywhere else.
   final Map<String, CollectionCopyLevel> gameCopyLevels;
 
+  /// The author's videos of a published collection's games, by collection
+  /// game id like [gameCopyLevels]: every game the board steps to reads its
+  /// own, or none. Null everywhere else.
+  final CollectionGameVideos? collectionVideos;
+
   /// The copy level of the game [id]: its entry in [gameCopyLevels], else
   /// `full` (an older server, or a game that is not a collection's).
   CollectionCopyLevel copyLevelForGame(String? id) =>
@@ -382,9 +411,15 @@ class BoardTabGameArgs {
         continuations.any(
           (c) => c?.kind == BoardTabGamesContinuationKind.countrymen,
         )) {
-      return source(
-        DesktopFeature.countrymen,
-        DesktopDiscoveryOrigin.countrymen,
+      return DesktopAccessContext(
+        feature: DesktopFeature.countrymen,
+        action: DesktopAction.openContent,
+        origin: DesktopDiscoveryOrigin.countrymen,
+        rankingGame:
+            routeGamesContinuation?.kind ==
+                    BoardTabGamesContinuationKind.countrymen
+                ? rankingGameTarget(routeGamesContinuation?.argument, gameId)
+                : null,
       );
     }
     if (viewSource == ChessboardView.playerProfile ||
@@ -454,6 +489,7 @@ class BoardTabGameArgs {
     bool clearFenSeed = false,
     String? initialFen,
     bool? revealReportOnOpen,
+    Map<String, int>? reportStoryPlies,
     int? gameEndingPlyIndex,
     GamesTourModel? sourceGame,
     String? timeControlText,
@@ -485,6 +521,7 @@ class BoardTabGameArgs {
     bool? allowGameCopy,
     bool? allowGameSave,
     Map<String, CollectionCopyLevel>? gameCopyLevels,
+    CollectionGameVideos? collectionVideos,
   }) {
     return BoardTabGameArgs(
       gameId: gameId ?? this.gameId,
@@ -500,10 +537,13 @@ class BoardTabGameArgs {
       blackRating: blackRating ?? this.blackRating,
       whiteFideId: whiteFideId ?? this.whiteFideId,
       blackFideId: blackFideId ?? this.blackFideId,
+      archivePlayerIds:
+          gameId == null || gameId == this.gameId ? archivePlayerIds : null,
       initialBoardFlipped: initialBoardFlipped ?? this.initialBoardFlipped,
       fenSeed: clearFenSeed ? null : fenSeed ?? this.fenSeed,
       initialFen: initialFen ?? this.initialFen,
       revealReportOnOpen: revealReportOnOpen ?? this.revealReportOnOpen,
+      reportStoryPlies: reportStoryPlies ?? this.reportStoryPlies,
       // Belongs to this PGN only: a replaced game must not inherit it.
       gameEndingPlyIndex:
           gameEndingPlyIndex ??
@@ -558,6 +598,7 @@ class BoardTabGameArgs {
       allowGameSave: allowGameSave ?? this.allowGameSave,
       // Keyed by game, so a copy that changes the game reads the new one's.
       gameCopyLevels: gameCopyLevels ?? this.gameCopyLevels,
+      collectionVideos: collectionVideos ?? this.collectionVideos,
     );
   }
 }
@@ -639,6 +680,7 @@ enum BoardTabGamesContinuationKind {
   playerProfile,
   twicDatabase,
   localPgn,
+  reports,
 }
 
 @immutable
@@ -653,9 +695,11 @@ class BoardTabGamesContinuation {
     : kind = BoardTabGamesContinuationKind.favorites,
       argument = null;
 
-  const BoardTabGamesContinuation.countrymen()
+  /// A ranking page keeps the board on its exact FIDE federation. The
+  /// ordinary Countrymen pane follows the viewer's effective selection.
+  const BoardTabGamesContinuation.countrymen([String? federation])
     : kind = BoardTabGamesContinuationKind.countrymen,
-      argument = null;
+      argument = federation;
 
   const BoardTabGamesContinuation.playerProfile(Object playerKey)
     : kind = BoardTabGamesContinuationKind.playerProfile,
@@ -669,6 +713,10 @@ class BoardTabGamesContinuation {
     : kind = BoardTabGamesContinuationKind.localPgn,
       argument = source;
 
+  const BoardTabGamesContinuation.reports(ReportsQuery query)
+    : kind = BoardTabGamesContinuationKind.reports,
+      argument = query;
+
   final BoardTabGamesContinuationKind kind;
 
   /// Provider-family argument for keyed sources. Kept intentionally loose so
@@ -679,10 +727,12 @@ class BoardTabGamesContinuation {
   String get signature => switch (kind) {
     BoardTabGamesContinuationKind.smartGames => 'smartGames:$argument',
     BoardTabGamesContinuationKind.favorites => 'favorites',
-    BoardTabGamesContinuationKind.countrymen => 'countrymen',
+    BoardTabGamesContinuationKind.countrymen =>
+      argument == null ? 'countrymen' : 'countrymen:$argument',
     BoardTabGamesContinuationKind.playerProfile => 'playerProfile:$argument',
     BoardTabGamesContinuationKind.twicDatabase => 'twicDatabase',
     BoardTabGamesContinuationKind.localPgn => 'localPgn:$argument',
+    BoardTabGamesContinuationKind.reports => 'reports:$argument',
   };
 }
 
@@ -751,6 +801,24 @@ final boardTabGameArgsByTabIdProvider =
       (_) => const <String, BoardTabGameArgs>{},
     );
 
+/// A direct link previews only the current visit. Changing tabs, navigating
+/// in place or replacing the game resets this state, even on Back. PGN and
+/// position updates keep the same key. Never serialize or latch this grant.
+final directGamePreviewProvider = StateProvider<({String tabId, String key})?>((
+  ref,
+) {
+  final active = ref.watch(
+    desktopTabsProvider.select((tabs) => (tabs.activeId, tabs.active?.kind)),
+  );
+  ref.watch(
+    boardTabGameArgsByTabIdProvider.select((games) {
+      final args = games[active.$1];
+      return args == null ? null : boardAdmissionKey(args);
+    }),
+  );
+  return null;
+});
+
 /// Sticky board admission: tab id -> [boardAdmissionKey] of the game that was
 /// admitted in it. Once a game is admitted its board stays mounted for that
 /// game's lifetime, so an entitlement poll, a routine refresh or an expiry
@@ -794,6 +862,9 @@ enum DesktopBoardAdmission {
   /// Boot, restore or a hand-off from another window. The tab always opens;
   /// the board admits it, or shows a locked surface, without a paywall.
   deferred,
+
+  /// External game link on browser arrival or OS delivery.
+  directLink,
 }
 
 /// Mutable save identity attached after a scratch/detached Board tab saves
@@ -1110,7 +1181,14 @@ String openBoardGameTabFromContainer(
     focus: focus,
     replaceActive: replaceActive,
   );
-  if (decision.isAllowed && tabId.isNotEmpty) {
+  if (admission == DesktopBoardAdmission.directLink &&
+      focus &&
+      tabId.isNotEmpty) {
+    container.read(directGamePreviewProvider.notifier).state = (
+      tabId: tabId,
+      key: boardAdmissionKey(args),
+    );
+  } else if (decision.isAllowed && tabId.isNotEmpty) {
     _latchBoardAdmission(container, tabId, args);
   }
   return tabId;

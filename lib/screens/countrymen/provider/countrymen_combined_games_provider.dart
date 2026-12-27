@@ -1,5 +1,6 @@
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
@@ -104,22 +105,69 @@ class CountrymenCombinedGamesState {
 
 // --- Provider ---
 
+/// The country index can outlive a pairing correction. Only show or reopen
+/// a game for a ranking when one of the two card players still matches.
+bool countrymenGameIncludesFederation(Games game, String federation) {
+  final players = game.players;
+  if (players == null || players.length < 2) return false;
+  return _matchesFederation(federation, players.first.fed, players[1].fed);
+}
+
+bool _matchesFederation(String federation, String white, String black) {
+  final code = federation.trim().toUpperCase();
+  return code.length == 3 &&
+      (white.trim().toUpperCase() == code ||
+          black.trim().toUpperCase() == code);
+}
+
 final countrymenCombinedGamesProvider = StateNotifierProvider.autoDispose<
   CountrymenCombinedGamesNotifier,
   CountrymenCombinedGamesState
 >((ref) => CountrymenCombinedGamesNotifier(ref));
 
+/// Ranking tabs and their boards share a feed per FIDE federation. Never
+/// install a picker override here. A picker code can represent several
+/// federations (GB, for example), and Countrymen can be open in another tab.
+final rankingCountryGamesProvider = StateNotifierProvider.autoDispose.family<
+  CountrymenCombinedGamesNotifier,
+  CountrymenCombinedGamesState,
+  String
+>(
+  (ref, federation) => CountrymenCombinedGamesNotifier(
+    ref,
+    federation: federation.trim().toUpperCase(),
+  ),
+);
+
+AutoDisposeStateNotifierProvider<
+  CountrymenCombinedGamesNotifier,
+  CountrymenCombinedGamesState
+>
+countrymenGamesFor(String? federation) =>
+    federation == null
+        ? countrymenCombinedGamesProvider
+        : rankingCountryGamesProvider(federation);
+
 class CountrymenCombinedGamesNotifier
     extends StateNotifier<CountrymenCombinedGamesState> {
   final Ref _ref;
+  final String? _federation;
   static const int _datesPerBatch = 3; // Load 3 days at a time
 
   // Cache available dates
   List<DateTime> _availableDates = [];
   bool _hasMoreDates = true;
+  // Changing the query or filters can supersede an in-flight day load.
+  int _request = 0;
+  int _searchOffset = 0;
 
-  CountrymenCombinedGamesNotifier(this._ref)
-    : super(CountrymenCombinedGamesState(isLoading: true)) {
+  CountrymenCombinedGamesNotifier(this._ref, {String? federation})
+    : _federation = federation,
+      super(CountrymenCombinedGamesState(isLoading: true)) {
+    if (federation != null) {
+      _loadInitialGames();
+      return;
+    }
     // Listen for country changes (temporary or persisted). Registered
     // before the first load so the country resolving on a cold start (the
     // saved country is read from disk) is never missed.
@@ -153,26 +201,30 @@ class CountrymenCombinedGamesNotifier
 
   Future<void> _loadInitialGames() async {
     try {
-      final countryState = _ref.read(effectiveCountryProvider);
-      final country = countryState.valueOrNull;
+      final countryState =
+          _federation == null ? _ref.read(effectiveCountryProvider) : null;
+      final country = countryState?.valueOrNull;
+      final countryCode = _federation ?? country?.countryCode;
 
-      if (country == null) {
+      if (countryCode == null) {
         // Still resolving: stay loading; the listener starts the load once
         // the country arrives. Only a country that failed to resolve asks
         // the reader to pick one.
-        if (countryState.isLoading) return;
+        if (countryState?.isLoading ?? false) return;
         state = state.copyWith(isLoading: false, needsCountry: true);
         return;
       }
 
-      final countryCode = country.countryCode;
-      final countryName = country.name;
-
-      debugPrint('[CountrymenGames] Initial load: $countryName ($countryCode)');
+      // Do not reinterpret a missing or ambiguous ranking code as an ISO
+      // picker selection or fall back to a viewer's saved federation.
+      if (_federation != null && !RegExp(r'^[A-Z]{3}$').hasMatch(countryCode)) {
+        state = state.copyWith(isLoading: false, hasMore: false);
+        return;
+      }
 
       state = state.copyWith(
         countryCode: countryCode,
-        countryName: countryName,
+        countryName: country?.name,
         needsCountry: false,
       );
 
@@ -193,30 +245,37 @@ class CountrymenCombinedGamesNotifier
     await _fetchNextDates(isInitial: false);
   }
 
-  Future<void> refreshGames() async {
-    // Reset everything
-    _availableDates = [];
-    _hasMoreDates = true;
-    _currentSearchQuery = '';
-
-    state = CountrymenCombinedGamesState(
-      isLoading: true,
-      countryCode: state.countryCode,
-      countryName: state.countryName,
-    );
-
-    // Re-read country in case it changed
-    final countryState = _ref.read(effectiveCountryProvider);
-    final country = countryState.valueOrNull;
-
-    if (country != null) {
-      state = state.copyWith(
-        countryCode: country.countryCode,
-        countryName: country.name,
-      );
+  /// Refreshes can replace a pairing while an old live card is still mounted.
+  /// Only remove the original row, never the result of a newer refresh.
+  bool acceptLiveGame(GamesTourModel original, GamesTourModel latest) {
+    final code = _federation;
+    if (code == null ||
+        identical(original, latest) ||
+        _matchesFederation(
+          code,
+          latest.whitePlayer.federation,
+          latest.blackPlayer.federation,
+        )) {
+      return true;
     }
+    // Live cards read their current row during build.
+    Future.microtask(() {
+      if (!mounted || !state.games.any((game) => identical(game, original))) {
+        return;
+      }
+      state = state.copyWith(
+        games: state.games.where((game) => !identical(game, original)).toList(),
+        seenGameIds: {...state.seenGameIds}
+          ..remove(_generateDedupeKey(original)),
+      );
+    });
+    return false;
+  }
 
-    await _fetchNextDates(isInitial: true);
+  Future<void> refreshGames() async {
+    _currentSearchQuery = '';
+    state = CountrymenCombinedGamesState(isLoading: true);
+    await _loadInitialGames();
   }
 
   // Current search query for fresh queries
@@ -285,6 +344,7 @@ class CountrymenCombinedGamesNotifier
 
   Future<void> _fetchSearchResults({required bool isInitial}) async {
     if (!mounted) return;
+    final request = ++_request;
 
     final countryCode = state.countryCode;
     final query = _currentSearchQuery;
@@ -296,7 +356,7 @@ class CountrymenCombinedGamesNotifier
 
     try {
       final gameRepo = _ref.read(gameRepositoryProvider);
-      final fideCode = CountryUtils.toFideCode(countryCode);
+      final fideCode = _federation ?? CountryUtils.toFideCode(countryCode);
 
       debugPrint(
         '[CountrymenSearch] Searching for "$query" in country $fideCode',
@@ -306,13 +366,19 @@ class CountrymenCombinedGamesNotifier
         countryCode: fideCode,
         query: query,
         limit: _searchBatchSize,
-        offset: isInitial ? 0 : state.games.length,
+        offset: isInitial ? 0 : _searchOffset,
       );
+      if (!mounted || request != _request) return;
+      _searchOffset = (isInitial ? 0 : _searchOffset) + games.length;
 
       final newGames = <GamesTourModel>[];
       final seenKeys = Set<String>.from(isInitial ? {} : state.seenGameIds);
 
       for (final game in games) {
+        if (_federation != null &&
+            !countrymenGameIncludesFederation(game, fideCode)) {
+          continue;
+        }
         final gameModel = GamesTourModel.fromGame(game);
         final key = _generateDedupeKey(gameModel);
         if (!seenKeys.contains(key)) {
@@ -334,7 +400,7 @@ class CountrymenCombinedGamesNotifier
       );
     } catch (e) {
       debugPrint('[CountrymenSearch] Error: $e');
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
@@ -349,6 +415,7 @@ class CountrymenCombinedGamesNotifier
   /// Main method: Fetch next batch of dates and their games
   Future<void> _fetchNextDates({required bool isInitial}) async {
     if (!mounted) return;
+    final request = ++_request;
 
     state = state.copyWith(isLoading: true, error: null);
 
@@ -365,7 +432,7 @@ class CountrymenCombinedGamesNotifier
       }
 
       final gameRepo = _ref.read(gameRepositoryProvider);
-      final fideCode = CountryUtils.toFideCode(countryCode);
+      final fideCode = _federation ?? CountryUtils.toFideCode(countryCode);
 
       final dateOffset = isInitial ? 0 : state.dateOffset;
       final needed = dateOffset + _datesPerBatch;
@@ -377,6 +444,7 @@ class CountrymenCombinedGamesNotifier
           limit: remaining,
           before: _availableDates.isEmpty ? null : _availableDates.last,
         );
+        if (!mounted || request != _request) return;
         if (moreDates.isEmpty) {
           _hasMoreDates = false;
           break;
@@ -400,6 +468,7 @@ class CountrymenCombinedGamesNotifier
       }
 
       await _loadGamesForDates(
+        request: request,
         dates: datesToLoad,
         fideCode: fideCode,
         isInitial: isInitial,
@@ -407,13 +476,14 @@ class CountrymenCombinedGamesNotifier
       );
     } catch (e) {
       debugPrint('[CountrymenGames] Fetch error: $e');
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
   /// Load ALL games for the specified dates
   Future<void> _loadGamesForDates({
+    required int request,
     required List<DateTime> dates,
     required String fideCode,
     required bool isInitial,
@@ -424,7 +494,9 @@ class CountrymenCombinedGamesNotifier
     final seenKeys = Set<String>.from(isInitial ? {} : state.seenGameIds);
     final loadedDates = List<DateTime>.from(isInitial ? [] : state.loadedDates);
 
-    final eco = state.filter.eco.isAll ? null : state.filter.eco.code;
+    // The day query supports a single code. A family is matched locally by
+    // GameFilterHelper, like the other multi-value filters.
+    final eco = state.filter.eco.isFamily ? null : state.filter.eco.code;
     final dayPages = await Future.wait([
       for (final date in dates)
         gameRepo.getGamesByCountryAndDate(
@@ -433,6 +505,7 @@ class CountrymenCombinedGamesNotifier
           eco: eco,
         ),
     ]);
+    if (!mounted || request != _request) return;
 
     for (var i = 0; i < dates.length; i++) {
       final date = dates[i];
@@ -442,6 +515,10 @@ class CountrymenCombinedGamesNotifier
       );
 
       for (final game in dayGames) {
+        if (_federation != null &&
+            !countrymenGameIncludesFederation(game, fideCode)) {
+          continue;
+        }
         final gameModel = GamesTourModel.fromGame(game);
         final key = _generateDedupeKey(gameModel);
         if (!seenKeys.contains(key)) {
@@ -570,8 +647,8 @@ class CountrymenCombinedGamesNotifier
     final ecoChanged = filter.eco != state.filter.eco;
     state = state.copyWith(filter: filter);
 
-    // ECO filter is applied server-side, so we need to refetch
-    if (ecoChanged) {
+    // Search applies ECO locally. Only date pages filter it server-side.
+    if (ecoChanged && !state.isSearching) {
       _availableDates = [];
       _hasMoreDates = true;
       state = state.copyWith(
@@ -589,7 +666,8 @@ class CountrymenCombinedGamesNotifier
   /// Clear all filters
   void clearFilter() {
     debugPrint('[CountrymenGames] Clearing filter');
-    state = state.copyWith(filter: GameFilter.defaultFilter(), liveOnly: false);
+    setLiveOnly(false);
+    applyFilter(GameFilter.defaultFilter());
   }
 
   /// Toggle the Live-only pill. When true, finished games are hidden.

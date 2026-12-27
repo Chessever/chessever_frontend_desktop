@@ -90,14 +90,17 @@ class ImportStepTrack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fill = switch (tone) {
-      ImportTrackTone.running => kPrimaryColor,
-      ImportTrackTone.waiting => kWhiteColor70,
-      ImportTrackTone.failed => kRedColor.withValues(alpha: 0.8),
-      ImportTrackTone.done => kWhiteColor70,
+      ImportTrackTone.running => context.chessColors.accent,
+      ImportTrackTone.waiting => context.chessColors.secondary,
+      ImportTrackTone.failed => context.chessColors.error.withValues(
+        alpha: 0.8,
+      ),
+      ImportTrackTone.done => context.chessColors.secondary,
     };
-    final past = tone == ImportTrackTone.running
-        ? kPrimaryColor.withValues(alpha: 0.55)
-        : kWhiteColor.withValues(alpha: 0.38);
+    final past =
+        tone == ImportTrackTone.running
+            ? context.chessColors.accent.withValues(alpha: 0.55)
+            : context.chessColors.foreground.withValues(alpha: 0.38);
     return Semantics(
       label: complete ? 'Complete' : 'Step ${current + 1} of $steps',
       child: Row(
@@ -148,7 +151,10 @@ class _Segment extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(height);
     final base = DecoratedBox(
-      decoration: BoxDecoration(color: kDividerColor, borderRadius: radius),
+      decoration: BoxDecoration(
+        color: context.chessColors.divider,
+        borderRadius: radius,
+      ),
       child: SizedBox(height: height),
     );
     Widget? overlay;
@@ -168,11 +174,7 @@ class _Segment extends StatelessWidget {
                   radius: radius,
                   height: height,
                 )
-                : _TravellingFill(
-                  color: fill,
-                  radius: radius,
-                  moving: moving,
-                );
+                : _TravellingFill(color: fill, radius: radius, moving: moving);
     }
     return SizedBox(
       height: height,
@@ -217,6 +219,8 @@ class _DeterminateFill extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: SizedBox(
                 width: w,
+                // An empty box takes the least height it may: say it.
+                height: height,
                 child: DecoratedBox(
                   decoration: BoxDecoration(color: color, borderRadius: radius),
                 ),
@@ -294,6 +298,7 @@ class _TravellingFillState extends State<_TravellingFill>
         final segment = width * 0.3;
         final bar = SizedBox(
           width: segment,
+          height: constraints.maxHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: color,
@@ -314,7 +319,9 @@ class _TravellingFillState extends State<_TravellingFill>
               final x = -segment + (width + segment) * _controller.value;
               return Stack(
                 clipBehavior: Clip.none,
-                children: [Positioned(left: x, top: 0, bottom: 0, child: child!)],
+                children: [
+                  Positioned(left: x, top: 0, bottom: 0, child: child!),
+                ],
               );
             },
             child: bar,
@@ -340,7 +347,10 @@ class ImportSourceMark extends StatelessWidget {
           'assets/svgs/lichess_logo.svg',
           width: size,
           height: size,
-          colorFilter: const ColorFilter.mode(kWhiteColor, BlendMode.srcIn),
+          colorFilter: ColorFilter.mode(
+            context.chessColors.foreground,
+            BlendMode.srcIn,
+          ),
         ),
         ImportSource.chesscom => Image.asset(
           'assets/pngs/chesscom_pawn.png',
@@ -362,7 +372,7 @@ class ImportSourceMark extends StatelessWidget {
         ImportSource.pgnFile => Icon(
           Icons.description_outlined,
           size: size,
-          color: kWhiteColor70,
+          color: context.chessColors.secondary,
         ),
       },
     );
@@ -435,8 +445,8 @@ class ImportTaskRow extends StatelessWidget {
                     importTaskTitle(task),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                     ),
@@ -450,10 +460,17 @@ class ImportTaskRow extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: failed ? kRedColor : kWhiteColor70,
-            fontSize: 12,
+            // On its own page the line is the row's news, not a caption.
+            color:
+                failed
+                    ? context.chessColors.error
+                    : showTitle
+                    ? context.chessColors.secondary
+                    : context.chessColors.foreground,
+            fontSize: showTitle ? 12 : 14,
             height: 1.3,
-            fontWeight: task.phase.isRunning ? FontWeight.w600 : FontWeight.w500,
+            fontWeight:
+                task.phase.isRunning ? FontWeight.w600 : FontWeight.w500,
             fontFeatures: _kTabular,
           ),
         ),
@@ -462,15 +479,16 @@ class ImportTaskRow extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               second,
-              style: const TextStyle(
-                color: kSubtleIconColor,
-                fontSize: 11,
+              style: TextStyle(
+                color: context.chessColors.hint,
+                fontSize: showTitle ? 11 : 12,
                 height: 1.3,
               ),
             ),
           ),
-        const SizedBox(height: 7),
+        SizedBox(height: showTitle ? 7 : 10),
         ImportStepTrack(
+          height: showTitle ? 3 : 4,
           steps: steps.length,
           current: step.step,
           complete: step.complete,
@@ -481,7 +499,8 @@ class ImportTaskRow extends StatelessWidget {
           ),
           tone: building ? ImportTrackTone.running : importTrackTone(task),
         ),
-        if (stepLabel != null || (action != ImportTaskAction.none && onAction != null))
+        if (stepLabel != null ||
+            (action != ImportTaskAction.none && onAction != null))
           Padding(
             padding: const EdgeInsets.only(top: 5),
             child: Row(
@@ -492,9 +511,9 @@ class ImportTaskRow extends StatelessWidget {
                       stepLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kSubtleIconColor,
-                        fontSize: 11,
+                      style: TextStyle(
+                        color: context.chessColors.hint,
+                        fontSize: showTitle ? 11 : 12,
                         fontFeatures: _kTabular,
                       ),
                     ),
@@ -540,8 +559,12 @@ class _ImportQuietButtonState extends State<ImportQuietButton> {
   Widget build(BuildContext context) {
     final fg =
         widget.danger
-            ? (_hovered ? kRedColor : kRedColor.withValues(alpha: 0.85))
-            : (_hovered ? kWhiteColor : kPrimaryColor);
+            ? (_hovered
+                ? context.chessColors.error
+                : context.chessColors.error.withValues(alpha: 0.85))
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.accent);
     return CursorAware(
       mode: CursorMode.hover,
       child: FocusableActionDetector(
@@ -565,12 +588,13 @@ class _ImportQuietButtonState extends State<ImportQuietButton> {
               duration: const Duration(milliseconds: 120),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: _hovered ? kBlack3Color : Colors.transparent,
+                color:
+                    _hovered ? context.chessColors.hover : Colors.transparent,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
                   color:
                       _focused
-                          ? kPrimaryColor.withValues(alpha: 0.6)
+                          ? context.chessColors.accent.withValues(alpha: 0.6)
                           : Colors.transparent,
                 ),
               ),

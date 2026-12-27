@@ -4,7 +4,8 @@ const kGiftPage = SitePageDocument(
   page: SitePage.gift,
   title: 'Give a year of chess.',
   description:
-      'ChessEver Premium for someone you love, delivered by email at the moment you pick.',
+      'ChessEver Premium for someone you love, with a card from you, on the '
+      'morning you choose.',
   blocks: [kGiftFacts],
 );
 
@@ -16,8 +17,8 @@ const kGiftFacts = SiteFacts([
   ),
   SiteFact(
     'How they open it',
-    'One button in the email. No account? It makes one. The year starts '
-        'the day they open it, and it never renews.',
+    'From the email, with Google or Apple. No account yet? It is made as they '
+        'sign in. The year starts the day they open it, and it never renews.',
   ),
   SiteFact(
     'Giving it in person',

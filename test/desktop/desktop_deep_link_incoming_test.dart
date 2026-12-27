@@ -209,6 +209,11 @@ void main() {
       );
       expect(reused.profileId, '1234567-reused');
       expect(reused.profileSection?.name, 'games');
+
+      final historic = _parse('https://chessever.com/player/eva-karakas/704660');
+      final active = _parse('https://chessever.com/player/marcell-hajdu/704660');
+      expect(historic.profileId, '704660-reused');
+      expect(active.profileId, '704660');
     });
 
     test('plain memorial slug route ids keep the last-segment fallback', () {

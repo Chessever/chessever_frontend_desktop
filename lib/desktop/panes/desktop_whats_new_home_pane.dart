@@ -20,7 +20,7 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < _narrowGuideWidth;
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       alignment: Alignment.center,
       child: DesktopScrollHost(
         child: SingleChildScrollView(
@@ -42,8 +42,8 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
                       : isMacAppStore
                       ? 'Welcome to ChessEver'
                       : 'Welcome to ChessEver Desktop Beta',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 30,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
@@ -52,10 +52,10 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
                 const SizedBox(height: 12),
                 _FeedbackIntro(feedbackScreenshotKey: feedbackScreenshotKey),
                 const SizedBox(height: 28),
-                const Text(
+                Text(
                   'Quick start and shortcuts',
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
                   ),
@@ -78,8 +78,8 @@ class _FeedbackIntro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const baseStyle = TextStyle(
-      color: kWhiteColor70,
+    final baseStyle = TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 14,
       height: 1.55,
     );
@@ -107,15 +107,15 @@ class _FeedbackIntro extends StatelessWidget {
                       context,
                       screenshotKey: feedbackScreenshotKey,
                     ),
-                child: const Text(
+                child: Text(
                   'feedback',
                   style: TextStyle(
-                    color: kPrimaryColor,
+                    color: context.chessColors.accent,
                     fontSize: 14,
                     height: 1.55,
                     fontWeight: FontWeight.w800,
                     decoration: TextDecoration.underline,
-                    decorationColor: kPrimaryColor,
+                    decorationColor: context.chessColors.accent,
                   ),
                 ),
               ),
@@ -175,7 +175,7 @@ class _PowerTipsList extends StatelessWidget {
     _PowerTipData(
       shortcut: 'Drag tab',
       text:
-          'Drag a game tab out to use it in a separate window — especially useful with two screens.',
+          'Drag a game tab out to use it in a separate window, especially useful with two screens.',
     ),
     _PowerTipData(
       shortcut: 'Ctrl/Cmd + click',
@@ -214,7 +214,13 @@ class _PowerTipsList extends StatelessWidget {
     // A browser tab cannot be dragged out into its own window.
     final tips = [
       for (final tip in _tips)
-        if (!kIsWeb || tip.shortcut != 'Drag tab') tip,
+        if ((!kIsWeb || tip.shortcut != 'Drag tab') &&
+            // The store edition explains only itself, not the browser.
+            (kIsWeb ||
+                !isMacAppStore ||
+                !(tip.shortcut.startsWith('Phone ') ||
+                    tip.shortcut == 'Open tabs')))
+          tip,
     ];
     return Column(
       children: [
@@ -237,14 +243,18 @@ class _PowerTip extends StatelessWidget {
     final narrow = MediaQuery.sizeOf(context).width < _narrowGuideWidth;
     final description = Text(
       tip.text,
-      style: const TextStyle(color: kWhiteColor70, fontSize: 13, height: 1.45),
+      style: TextStyle(
+        color: context.chessColors.secondary,
+        fontSize: 13,
+        height: 1.45,
+      ),
     );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Flex(
         direction: narrow ? Axis.vertical : Axis.horizontal,
@@ -272,17 +282,17 @@ class _ShortcutPill extends StatelessWidget {
       width: 144,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Text(
         shortcut,
         textAlign: TextAlign.center,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color: context.chessColors.muted,
           fontSize: 11,
           fontFeatures: [FontFeature.tabularFigures()],
         ),

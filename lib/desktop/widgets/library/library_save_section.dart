@@ -29,9 +29,11 @@ class _LibrarySaveSectionState extends State<LibrarySaveSection> {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: kBlack3Color.withValues(alpha: 0.35),
+      color: context.chessColors.hover.withValues(alpha: 0.35),
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: kDividerColor.withValues(alpha: 0.6)),
+      border: Border.all(
+        color: context.chessColors.divider.withValues(alpha: 0.6),
+      ),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,18 +88,18 @@ class LibrarySaveSectionHeader extends StatelessWidget {
     child: DesktopTappable(
       onPress: onToggle,
       borderRadius: BorderRadius.circular(10),
-      hoverColor: kWhiteColor.withValues(alpha: 0.04),
+      hoverColor: context.chessColors.foreground.withValues(alpha: 0.04),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         child: Row(
           children: [
-            Icon(icon, size: 16, color: kLightGreyColor),
+            Icon(icon, size: 16, color: context.chessColors.muted),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(
-                  color: kLightGreyColor,
+                style: TextStyle(
+                  color: context.chessColors.muted,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
@@ -107,8 +109,8 @@ class LibrarySaveSectionHeader extends StatelessWidget {
             if (trailing != null) ...[
               Text(
                 trailing!,
-                style: const TextStyle(
-                  color: kPrimaryColor,
+                style: TextStyle(
+                  color: context.chessColors.accent,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),
@@ -119,7 +121,7 @@ class LibrarySaveSectionHeader extends StatelessWidget {
               expanded
                   ? Icons.keyboard_arrow_up_rounded
                   : Icons.keyboard_arrow_down_rounded,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
               size: 18,
             ),
           ],

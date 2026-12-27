@@ -63,7 +63,7 @@ class _BoardActionsPopoverState extends State<BoardActionsPopover>
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder:
@@ -93,9 +93,9 @@ class _BoardActionsPopoverState extends State<BoardActionsPopover>
           message: 'More actions',
           child: FButton.icon(
             onPress: _controller.toggle,
-            child: const Icon(
+            child: Icon(
               Icons.more_horiz_rounded,
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               size: 18,
             ),
           ),
@@ -131,9 +131,9 @@ class _MenuBody extends ConsumerWidget {
       width: 240,
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -204,11 +204,18 @@ class _MenuItemState extends State<_MenuItem> {
     final disabled = !widget.enabled;
     final fg =
         disabled
-            ? kLightGreyColor.withValues(alpha: 0.55)
-            : (_hovered ? kWhiteColor : kWhiteColor70);
-    final bg = (disabled || !_hovered) ? Colors.transparent : kBlack3Color;
+            ? context.chessColors.muted.withValues(alpha: 0.55)
+            : (_hovered
+                ? context.chessColors.foreground
+                : context.chessColors.secondary);
+    final bg =
+        (disabled || !_hovered)
+            ? Colors.transparent
+            : context.chessColors.hover;
     final iconColor =
-        disabled ? kLightGreyColor.withValues(alpha: 0.45) : kWhiteColor70;
+        disabled
+            ? context.chessColors.muted.withValues(alpha: 0.45)
+            : context.chessColors.secondary;
 
     final child = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -234,8 +241,8 @@ class _MenuItemState extends State<_MenuItem> {
               style: TextStyle(
                 color:
                     disabled
-                        ? kLightGreyColor.withValues(alpha: 0.45)
-                        : kLightGreyColor,
+                        ? context.chessColors.muted.withValues(alpha: 0.45)
+                        : context.chessColors.muted,
                 fontSize: 11,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -269,7 +276,7 @@ class _Divider extends StatelessWidget {
     return Container(
       height: 1,
       margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-      color: kDividerColor,
+      color: context.chessColors.divider,
     );
   }
 }
@@ -298,15 +305,15 @@ Future<bool> showResetEditsConfirmation(
     context,
     builder:
         (ctx) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 400,
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -321,16 +328,16 @@ Future<bool> showResetEditsConfirmation(
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.restart_alt_rounded,
-                        color: Color(0xFFEB5757),
+                        color: ctx.chessColors.destructive,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
-                      const Text(
+                      Text(
                         'Clear analysis?',
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: ctx.chessColors.foreground,
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
@@ -338,10 +345,10 @@ Future<bool> showResetEditsConfirmation(
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'This will wipe the following from this game:',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),
@@ -356,18 +363,18 @@ Future<bool> showResetEditsConfirmation(
                       ),
                       child: Text(
                         '•  $b',
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: ctx.chessColors.secondary,
                           fontSize: 12,
                           height: 1.5,
                         ),
                       ),
                     ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'The raw game mainline stays untouched.',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: ctx.chessColors.secondary,
                       fontSize: 12,
                       height: 1.5,
                     ),

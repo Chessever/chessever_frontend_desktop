@@ -11,12 +11,12 @@ import 'package:chessever/screens/group_event/providers/group_event_screen_provi
     show liveBroadcastIdsProvider;
 import 'package:chessever/screens/group_event/widget/filter_popup/event_filter_matching.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/screens/group_event/smart_event/smart_event_tiers.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_state.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/event_time_control.dart';
 import 'package:chessever/utils/eco_openings.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:chessever/widgets/game_filter/rating_tier_filter.dart';
 import 'package:chessever/widgets/search/opening_search_suggestion.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show RangeValues;
@@ -228,7 +228,6 @@ class SmartEventRequest {
 
   static const _timeControlCriteria = {'standard', 'rapid', 'blitz'};
   static const _stateCriteria = {'live', 'completed'};
-  static const _tierFloors = {'GM': 2500, 'IM': 2400, 'FM': 2300, 'CM': 2200};
 
   /// The dialog-representable projection of the criteria this smart event
   /// was generated from. Seeds the in-event Games tab filter so the root
@@ -307,9 +306,7 @@ class SmartEventRequest {
     GameEcoFilter newEco, {
     SmartEventOpeningContext? newOpeningContext,
   }) {
-    final eloFull =
-        hasEloRange ? RatingTierFilter.labelForMinRating(minElo) : null;
-    final eloPart = eloFull?.split(' ').first;
+    final eloPart = smartEventLevelName(minElo: minElo, maxElo: maxElo);
 
     final rawFormat = _labelForFormatsAndStates(newFormatsAndStates);
     final formatPart =
@@ -321,7 +318,9 @@ class SmartEventRequest {
         [eloPart, formatPart, ecoPart].whereType<String>().join(' ').trim();
 
     final captionSegments = <String>[
-      if (hasEloRange) '$minElo+',
+      if (smartEventLevelFilterLabel(minElo: minElo, maxElo: maxElo)
+          case final level?)
+        level,
       if (formatPart != null) formatPart,
       if (ecoPart != null) ecoPart,
     ];
@@ -368,7 +367,7 @@ class SmartEventRequest {
   /// follow the new tier immediately; the included events, format criteria
   /// and labels otherwise stay.
   SmartEventRequest withTierSelection(String tier) {
-    final floor = _tierFloors[tier];
+    final floor = smartTierNamed(tier)?.floor;
     final newMinElo = floor ?? kFilterMinElo.round();
     final eloPart = floor == null ? null : tier;
 
@@ -630,73 +629,83 @@ class SmartEventCardData {
     required SmartEventSource source,
   }) {
     if (events.isEmpty) return null;
-    if (filter.formatsAndStates.isEmpty &&
-        !filter.hasEloFilter &&
-        filter.eco.isAll) {
-      return null;
-    }
-
-    final minElo = filter.minElo ?? kFilterMinElo.round();
-    final maxElo = filter.maxElo ?? kFilterMaxElo.round();
-
-    // ELO segment: e.g. "GM" / "IM" / "FM" / "CM". Null when no ELO filter.
-    final eloFull =
-        filter.hasEloFilter ? RatingTierFilter.labelForMinRating(minElo) : null;
-    final eloPart = eloFull?.split(' ').first;
-
-    // Format / state segment: single-value labels stay as-is; multi-value
-    // combinations fall back to "Filtered". When the user has both an ELO
-    // tier AND a multi-value format set, prefer the cleaner tier-only label
-    // (the format ambiguity reads worse than its absence).
-    final rawFormat = _labelForNonEloFilters(filter);
-    final formatPart =
-        rawFormat == null || (eloPart != null && rawFormat == 'Filtered')
-            ? null
-            : rawFormat;
-    final ecoPart = _smartEventEcoLabel(filter.eco);
-
-    final combined =
-        [eloPart, formatPart, ecoPart].whereType<String>().join(' ').trim();
-    final tierLabel = combined.isEmpty ? 'All' : combined;
-
-    final captionSegments = <String>[
-      if (filter.hasEloFilter) '$minElo+',
-      if (formatPart != null) formatPart,
-      if (ecoPart != null) ecoPart,
-    ];
-    final caption =
-        captionSegments.isEmpty
-            ? 'From your filters'
-            : 'From your ${captionSegments.join(' ')} filter';
+    final request = smartEventRequestFromFilterState(
+      filter,
+      source: source,
+      events: events,
+    );
+    if (request == null) return null;
 
     final elos = events.map((e) => e.maxAvgElo).where((e) => e > 0).toList();
     final avgElo =
         elos.isEmpty ? 0 : (elos.reduce((a, b) => a + b) / elos.length).round();
 
     return SmartEventCardData(
-      request: SmartEventRequest(
-        source: source,
-        tierLabel: tierLabel,
-        titleSuffix: filter.eco.isAll ? 'Games' : '',
-        minElo: minElo,
-        maxElo: maxElo,
-        caption: caption,
-        countSingular: 'event',
-        countPlural: 'events',
-        events: events,
-        formatsAndStates: filter.formatsAndStates,
-        eco: filter.eco,
-      ),
+      request: request,
       eventCount: events.length,
       avgElo: avgElo,
     );
   }
+}
 
-  /// Returns a friendly label for the non-ELO portion of the filter, or null
-  /// when no format/state filter is applied.
-  /// Multi-value combinations collapse to "Filtered".
-  static String? _labelForNonEloFilters(FilterPopupState filter) =>
-      _labelForFormatsAndStates(filter.formatsAndStates);
+/// The smart event a set of filter criteria makes, named as the phone names
+/// one, before (or with) the events that match it. Null with nothing picked.
+SmartEventRequest? smartEventRequestFromFilterState(
+  FilterPopupState filter, {
+  SmartEventSource source = SmartEventSource.forYou,
+  List<GroupEventCardModel> events = const [],
+}) {
+  if (filter.formatsAndStates.isEmpty &&
+      !filter.hasEloFilter &&
+      filter.eco.isAll) {
+    return null;
+  }
+
+  final minElo = filter.minElo ?? kFilterMinElo.round();
+  final maxElo = filter.maxElo ?? kFilterMaxElo.round();
+
+  // ELO segment: the tier the floor reaches ("Super GM", "GM" ... "CM"),
+  // from the one tier table. Null when no ELO filter.
+  final eloPart = smartEventLevelName(minElo: minElo, maxElo: maxElo);
+
+  // Format / state segment: single-value labels stay as-is; multi-value
+  // combinations fall back to "Filtered". When the user has both an ELO
+  // tier AND a multi-value format set, prefer the cleaner tier-only label
+  // (the format ambiguity reads worse than its absence).
+  final rawFormat = _labelForFormatsAndStates(filter.formatsAndStates);
+  final formatPart =
+      rawFormat == null || (eloPart != null && rawFormat == 'Filtered')
+          ? null
+          : rawFormat;
+  final ecoPart = _smartEventEcoLabel(filter.eco);
+
+  final combined =
+      [eloPart, formatPart, ecoPart].whereType<String>().join(' ').trim();
+
+  final captionSegments = <String>[
+    if (smartEventLevelFilterLabel(minElo: minElo, maxElo: maxElo)
+        case final level?)
+      level,
+    if (formatPart != null) formatPart,
+    if (ecoPart != null) ecoPart,
+  ];
+
+  return SmartEventRequest(
+    source: source,
+    tierLabel: combined.isEmpty ? 'All' : combined,
+    titleSuffix: filter.eco.isAll ? 'Games' : '',
+    minElo: minElo,
+    maxElo: maxElo,
+    caption:
+        captionSegments.isEmpty
+            ? 'From your filters'
+            : 'From your ${captionSegments.join(' ')} filter',
+    countSingular: 'event',
+    countPlural: 'events',
+    events: events,
+    formatsAndStates: filter.formatsAndStates,
+    eco: filter.eco,
+  );
 }
 
 final dismissedSmartEventCardKeysProvider = StateProvider<Set<String>>(
@@ -710,6 +719,29 @@ SmartEventCardData? visibleSmartEventCardData(
   if (data == null) return null;
   if (dismissedKeys.contains(data.request.cardDismissKey)) return null;
   return data;
+}
+
+/// The level part of a smart event's name, from the one tier table the
+/// phone names from: the tier its floor reaches ("Super GM" for 2700, "GM"
+/// for 2650). Null with no rating range.
+///
+/// A range with a ceiling and no floor a tier reaches (the event filter's
+/// "Under 2400") is named by its ceiling. The phone's builder cannot make
+/// one; a row saved here reads there by its stored name.
+String? smartEventLevelName({required int minElo, required int maxElo}) {
+  if (minElo <= kFilterMinElo && maxElo >= kFilterMaxElo) return null;
+  final tier = smartTierAtOrBelow(minElo);
+  if (tier != null) return tier.name;
+  if (maxElo < kFilterMaxElo) return 'Under ${maxElo + 1}';
+  return null;
+}
+
+/// The level as a caption says it: "2500+", or "under 2400" for a ceiling
+/// alone. Null with no rating range.
+String? smartEventLevelFilterLabel({required int minElo, required int maxElo}) {
+  if (minElo <= kFilterMinElo && maxElo >= kFilterMaxElo) return null;
+  if (minElo <= kFilterMinElo) return 'under ${maxElo + 1}';
+  return '$minElo+';
 }
 
 /// Shared by card generation and tier re-keying so both produce identical
@@ -1983,7 +2015,7 @@ DateTime? _dateFromMetadata(Object? value) {
 /// open-ended floor: a 3250-average board is a GM board. An unrated board
 /// never satisfies an active floor.
 bool smartGameMatchesTier(GamesTourModel game, String tier) {
-  final floor = SmartEventRequest._tierFloors[tier];
+  final floor = smartTierNamed(tier)?.floor;
   if (floor == null) return true;
   final avgElo = smartGameAverageElo(game);
   if (avgElo <= 0) return false;

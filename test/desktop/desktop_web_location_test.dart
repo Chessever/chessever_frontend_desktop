@@ -1,4 +1,4 @@
-import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
+import 'package:chessever/desktop/services/friend_attribution.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,17 +10,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
-import 'package:chessever/desktop/reports/report_game_type.dart';
+import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/reports/reports_providers.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneHomePage, phoneHomePageProvider;
+import 'package:chessever/providers/group_event_category.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/models/player_workspace_models.dart';
+import 'package:chessever/desktop/services/local_chess_database_repository.dart';
+import 'package:chessever/desktop/services/player_workspace_repository.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
+import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 
 BoardTabGameArgs game(String id) => BoardTabGameArgs(
@@ -31,14 +43,100 @@ BoardTabGameArgs game(String id) => BoardTabGameArgs(
   blackName: 'Black',
 );
 
-class _Players extends Fake implements ChessPlayerRepository {
-  @override
-  Future<ChessPlayer?> getPlayerByFideId(int fideId) async =>
-      ChessPlayer(fideid: fideId, name: 'Carlsen, Magnus');
-}
-
 void main() {
+  test(
+    'shared rankings links preserve the frame fragment and Back changes pages',
+    () {
+      const lists = '/rankings/time-machine#players-1972-07';
+      const game = '/rankings/game#higher-open-48213-6';
+      expect(rankingsUri(playerPeakRankings('1972-07')).toString(), lists);
+      for (final month in [null, '1971-06', '2000-00', '2024-13', '9999-01']) {
+        expect(playerPeakRankings(month).anchor, isNull);
+      }
+      for (final path in [
+        lists,
+        game,
+        '/rankings/time-machine#women-1991-07',
+        '/rankings/time-machine#countries-1985-07',
+        '/rankings/time-machine#players-2015-01-rapid',
+        '/rankings/game#year-women-48213',
+        '/rankings/game',
+      ]) {
+        final uri = Uri.parse(path);
+        final location = parseRankingsLocation(uri)!;
+        expect(rankingsUri(location).toString(), path);
+        expect(rankingsFrameUri(location).fragment, uri.fragment);
+        expect(
+          rankingsFrameUri(location).path,
+          '/rankings-history/${uri.pathSegments.last}.html',
+        );
+      }
+      bool replace(String path) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.rankings,
+        nextKind: TabKind.rankings,
+        previousPath: lists,
+        nextPath: path,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      expect(replace('/rankings/time-machine#women-1991-07'), isTrue);
+      expect(replace(game), isFalse);
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'country Games links open the requested federation in Rankings',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final country in [
+        'uzbekistan',
+        'india',
+        'azerbaijan',
+        'mongolia',
+        'philippines',
+        'england',
+        'scotland',
+        'wales',
+        'andorra',
+      ]) {
+        final path = '/chess-players/country/$country/games';
+        final link = Uri.https('chessever.com', path);
+        expect(await openDesktopAttachment(link, container), isTrue);
+        final tab = container.read(desktopTabsProvider).active!;
+        expect(tab.kind, TabKind.rankings);
+        expect(
+          container.read(rankingsLocationByTabProvider)[tab.id],
+          rankingsLocation(RankingsPage.countryGames, slug: country),
+        );
+        expect(container.read(desktopWebLocationProvider), path);
+      }
+      expect(
+        parseRankingsLocation(
+          Uri.parse('/chess-players/country/india/games/x'),
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test('referral identity comes only from a trusted invitation path', () {
+    String? code(String url) => FriendAttribution.referralCode(Uri.parse(url));
+    expect(code('https://chessever.com/r/Knight_23/?code=spoof'), 'knight_23');
+    expect(code('https://chessever.com/r/2abcd234'), '2abcd234');
+    const legacy = '0123456789abcdef0123456789abcdef';
+    expect(code('https://chessever.com/r/$legacy'), legacy);
+    for (final url in [
+      'https://chessever.com/@knight_23',
+      'https://chessever.com/r/knight_23/extra',
+      'https://other.example/r/knight_23',
+      'https://user@chessever.com/r/knight_23',
+      'http://chessever.com/r/knight_23',
+    ]) {
+      expect(code(url), isNull);
+    }
+  });
 
   test('only Home uses the root URL', () {
     for (final kind in TabKind.values) {
@@ -53,6 +151,9 @@ void main() {
     for (final entry
         in {
           '/app/settings': TabKind.settings,
+          '/referrals/year-end': TabKind.referralContest,
+          '/app/referrals': TabKind.referrals,
+          '/app/points': TabKind.points,
           '/app/settings/board': TabKind.boardSettings,
           '/app/settings/engine': TabKind.settings,
           '/broadcast/settings': TabKind.settings,
@@ -172,6 +273,9 @@ void main() {
       '/rankings',
 
       '/app/profile',
+      '/referrals/year-end',
+      '/app/referrals',
+      '/app/points',
       '/play',
       '/app/settings',
       '/app/settings/board',
@@ -274,24 +378,29 @@ void main() {
     },
   );
 
-  test('Reports history restores or clears both type and day', () async {
+  test('Reports history restores or clears type, day and filters', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     const shared = '/app/reports/brilliant?date=2026-10-20';
     await openDesktopWebLocation(Uri.parse(shared), container);
     final filtered = captureDesktopWebPage(container);
-    container.read(reportsGameTypeProvider.notifier).state = null;
-    container.read(reportsDateProvider.notifier).state = null;
+    container.read(reportsQueryProvider.notifier).state = ReportsQuery(
+      q: 'carlsen',
+    );
     final all = captureDesktopWebPage(container);
 
     filtered();
-    expect(container.read(reportsGameTypeProvider), ReportGameType.brilliant);
-    expect(container.read(reportsDateProvider), DateTime.utc(2026, 10, 20));
+    final restored = container.read(reportsQueryProvider);
+    expect(restored.types, ['brilliant']);
+    expect(restored.dateFrom, DateTime.utc(2026, 10, 20));
+    expect(restored.dateTo, DateTime.utc(2026, 10, 20));
     expect(container.read(desktopWebLocationProvider), shared);
     all();
-    expect(container.read(reportsGameTypeProvider), isNull);
-    expect(container.read(reportsDateProvider), isNull);
-    expect(container.read(desktopWebLocationProvider), '/app/reports');
+    expect(container.read(reportsQueryProvider), ReportsQuery(q: 'carlsen'));
+    expect(
+      container.read(desktopWebLocationProvider),
+      '/app/reports/all?q=carlsen',
+    );
   });
 
   test('Likes view/day are navigable state', () async {
@@ -320,6 +429,85 @@ void main() {
     );
   });
 
+  test('Home addresses select their phone Home page', () {
+    for (final entry
+        in {
+          '/discovery': PhoneHomePage.discovery,
+          '/home/discovery': PhoneHomePage.discovery,
+          '/app/home/discovery': PhoneHomePage.discovery,
+          '/': PhoneHomePage.today,
+          '/home': PhoneHomePage.today,
+          '/app/home/today': PhoneHomePage.today,
+          '/?tab=current': PhoneHomePage.today,
+          '/events': null,
+          '/discovery/extra': null,
+        }.entries) {
+      expect(
+        desktopWebHomePage(Uri.parse(entry.key)),
+        entry.value,
+        reason: entry.key,
+      );
+    }
+  });
+
+  test('Discovery owns /discovery and Back restores the Home page', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(phoneHomePageProvider.notifier).state =
+        PhoneHomePage.discovery;
+    expect(
+      await openDesktopWebLocation(Uri.parse('/discovery'), container),
+      isTrue,
+    );
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.tournaments,
+    );
+    expect(container.read(desktopWebLocationProvider), '/discovery');
+    final restore = captureDesktopWebPage(container);
+
+    container.read(phoneHomePageProvider.notifier).state = PhoneHomePage.today;
+    expect(container.read(desktopWebLocationProvider), '/');
+    container.read(phoneHomePageProvider.notifier).state = PhoneHomePage.space;
+    expect(container.read(desktopWebLocationProvider), '/');
+
+    // A Home category filter keeps its own address on any page.
+    container.read(phoneHomePageProvider.notifier).state =
+        PhoneHomePage.discovery;
+    container.read(selectedGroupCategoryProvider.notifier).state =
+        GroupEventCategory.current;
+    expect(container.read(desktopWebLocationProvider), '/?tab=current');
+
+    container.read(phoneHomePageProvider.notifier).state = PhoneHomePage.today;
+    container.read(selectedGroupCategoryProvider.notifier).state =
+        GroupEventCategory.forYou;
+    restore();
+    expect(container.read(phoneHomePageProvider), PhoneHomePage.discovery);
+    expect(container.read(desktopWebLocationProvider), '/discovery');
+  });
+
+  test('retired Miniatures addresses are replaced, others are kept', () {
+    for (final path in [
+      '/app/miniatures',
+      '/app/miniatures/games?date=2026-10-10',
+      '/miniatures',
+      '/miniatures/about',
+      '/miniatures/games',
+      '/miniatures/players',
+    ]) {
+      expect(isRetiredWebLocation(Uri.parse(path)), isTrue, reason: path);
+    }
+    for (final path in [
+      '/',
+      '/discovery',
+      '/games/search?collection=miniatures',
+      '/app/likes',
+      '/events/miniatures',
+    ]) {
+      expect(isRetiredWebLocation(Uri.parse(path)), isFalse, reason: path);
+    }
+  });
+
   test(
     'Miniatures web addresses land on Home, never a Miniatures tab',
     () async {
@@ -329,6 +517,7 @@ void main() {
         '/app/miniatures',
         '/app/miniatures/games?date=2026-10-10',
         '/app/miniatures/players',
+        '/miniatures/about',
         '/games/search?collection=miniatures',
       ]) {
         expect(
@@ -816,6 +1005,56 @@ void main() {
   });
 
   group('shouldReplaceWebHistoryEntry', () {
+    test('the start of play replaces Players in the same event visit', () {
+      expect(
+        shouldReplaceWebHistoryEntry(
+          previousKind: TabKind.eventDetail,
+          nextKind: TabKind.eventDetail,
+          previousPath: '/events/cup/players?tour=open&round=R1',
+          nextPath: '/events/cup/standings?tour=open&round=R1',
+          previousBoard: null,
+          nextBoard: null,
+        ),
+        isTrue,
+      );
+    });
+
+    test('another edition of an event gets its own Back step', () {
+      bool replaces(String from, String to) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.eventDetail,
+        nextKind: TabKind.eventDetail,
+        previousPath: from,
+        nextPath: to,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      const event = '/events/open';
+      expect(
+        replaces('$event/games?edition=2025', '$event/games?edition=2024'),
+        isFalse,
+      );
+      expect(replaces('$event/games?edition=2025', '$event/games'), isFalse);
+      // The same page, naming its edition or changing its section.
+      expect(
+        replaces('$event/games', '$event/games?edition=2025&tour=a'),
+        isTrue,
+      );
+      expect(
+        replaces('$event/games?edition=2025', '$event/about?edition=2025'),
+        isTrue,
+      );
+    });
+
+    test('an edition picked over the unnamed current one is noticed', () {
+      EventLocation at(String path) => parseEventLocation(Uri.parse(path))!;
+      final current = at('/events/open/games');
+      final older = at('/events/open/games?edition=2024');
+      expect(opensAnotherEdition(current, older, shown: '2025'), isTrue);
+      expect(opensAnotherEdition(current, older, shown: '2024'), isFalse);
+      expect(opensAnotherEdition(current, older, shown: null), isFalse);
+      expect(opensAnotherEdition(current, current, shown: '2025'), isFalse);
+    });
+
     test(
       'replaces in-page tabs, filters, rounds, dates, and same-board updates',
       () {
@@ -1146,4 +1385,216 @@ void main() {
       },
     );
   });
+  group('Prepare addresses', () {
+    const vasif = PlayerWorkspacePlayer(
+      id: 'local-secret-id',
+      displayName: 'Round 5, weak in the Caro',
+      createdAtMs: 2,
+      fideId: '13402935',
+      combinedPgnPath: '/Users/me/combined.pgn',
+      combinedGameCount: 3,
+      accounts: {
+        PlayerWorkspaceSource.chessever: PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.chessever,
+          username: 'Vasif Durarbayli',
+          displayName: 'GM Vasif Durarbayli',
+          pgnPath: '/Users/me/chessever.pgn',
+          gameCount: 1,
+        ),
+        PlayerWorkspaceSource.lichess: PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.lichess,
+          username: 'secret-handle',
+          pgnPath: '/Users/me/one.pgn',
+          gameCount: 1,
+        ),
+        PlayerWorkspaceSource.manual: PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.manual,
+          username: 'stolen-prep.pgn',
+          pgnPath: '/Users/me/stolen-prep.pgn',
+          gameCount: 1,
+        ),
+      },
+      additionalAccounts: [
+        PlayerWorkspaceAccount(
+          source: PlayerWorkspaceSource.lichess,
+          username: 'second-handle',
+          pgnPath: '/Users/me/two.pgn',
+          gameCount: 1,
+        ),
+      ],
+    );
+    const private = PlayerWorkspacePlayer(
+      id: 'private-id',
+      displayName: 'Club rival',
+      createdAtMs: 1,
+    );
+
+    ProviderContainer open({String? selected}) {
+      final container = ProviderContainer(
+        overrides: [
+          playerWorkspaceProvider.overrideWith(
+            (ref) => PlayerWorkspaceNotifier(
+              workspaceRepository: _Roster(
+                PlayerWorkspaceSnapshot(
+                  players: const [vasif, private],
+                  selectedPlayerId: selected,
+                ),
+              ),
+              gamebaseRepository: ref.watch(gamebaseRepositoryProvider),
+              localRepository: ref.watch(localChessDatabaseRepositoryProvider),
+            ),
+          ),
+          chessPlayerRepositoryProvider.overrideWithValue(_Players()),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    String address(ProviderContainer container) =>
+        container.read(desktopWebLocationProvider);
+
+    test('every state reopens from its own address', () async {
+      const base = '/players/13402935-vasif-durarbayli';
+      for (final path in [
+        base,
+        '$base?tab=accounts',
+        '$base?tab=games',
+        '$base?tab=games&source=lichess-2',
+        '$base?tab=build-tree',
+        '$base?source=lichess&range=1y&tc=blitz',
+        '$base?range=30d',
+      ]) {
+        final container = open();
+        expect(
+          await openDesktopWebLocation(Uri.parse(path), container),
+          isTrue,
+        );
+        expect(
+          container.read(desktopTabsProvider).active?.kind,
+          TabKind.players,
+        );
+        expect(address(container), path);
+      }
+    });
+
+    test('names, handles, files and ids stay out of it', () async {
+      for (final player in [vasif, private]) {
+        for (final tab in PrepareTab.values) {
+          for (final source in prepareSourceKeys(player).keys) {
+            final uri = prepareUri(
+              player,
+              PrepareView(
+                playerId: player.id,
+                tab: tab,
+                source: source,
+                timeControl: 'my own label',
+              ),
+            );
+            expect(
+              uri.toString().toLowerCase(),
+              isNot(
+                matches('secret|second|stolen|caro|club|rival|private|label'),
+              ),
+            );
+          }
+        }
+      }
+      final container = open();
+      final tabId = openPlayerWorkspaceTabFromContainer(container, private);
+      await container.read(playerWorkspaceProvider.notifier).rosterReady;
+      expect(container.read(desktopTabsProvider).activeId, tabId);
+      expect(address(container), '/players/saved');
+      expect(container.read(desktopPageTitleProvider), 'Prepare');
+    });
+
+    test('a private address opens only the reader\'s own player', () async {
+      final owner = open(selected: private.id);
+      await openDesktopWebLocation(
+        Uri.parse('/players/saved?tab=games'),
+        owner,
+      );
+      expect(address(owner), '/players/saved?tab=games');
+      final other = open(selected: vasif.id);
+      await openDesktopWebLocation(Uri.parse('/players/saved'), other);
+      expect(address(other), '/players');
+    });
+
+    test('a player not saved here opens the public profile', () async {
+      final container = open();
+      await openDesktopWebLocation(
+        Uri.parse('/players/1503014-magnus-carlsen?tab=games&source=pgn'),
+        container,
+      );
+      expect(
+        container.read(desktopTabsProvider).active?.kind,
+        TabKind.playerProfile,
+      );
+      expect(address(container), '/player/magnus-carlsen/1503014/games');
+      expect(
+        container.read(playerWorkspaceProvider).players,
+        hasLength(2),
+        reason: 'a link never adds to the reader\'s own list',
+      );
+    });
+
+    test('Back restores the player and tab; filters replace', () async {
+      final container = open();
+      await openDesktopWebLocation(
+        Uri.parse('/players/13402935-vasif-durarbayli?range=1y'),
+        container,
+      );
+      final overview = captureDesktopWebPage(container);
+      updatePrepareView(
+        container.read(prepareViewByTabIdProvider.notifier),
+        container.read(desktopTabsProvider).activeId!,
+        vasif.id,
+        (view) => view.withTab(PrepareTab.games),
+      );
+      expect(address(container), endsWith('?tab=games'));
+      overview();
+      expect(address(container), endsWith('?range=1y'));
+
+      bool replaces(String from, String to) => shouldReplaceWebHistoryEntry(
+        previousKind: TabKind.players,
+        nextKind: TabKind.players,
+        previousPath: from,
+        nextPath: to,
+        previousBoard: null,
+        nextBoard: null,
+      );
+      expect(replaces('/players/1-a', '/players/1-a?range=1y'), isTrue);
+      expect(replaces('/players/1-a', '/players/1-a?tab=games'), isFalse);
+      expect(replaces('/players', '/players/1-a'), isFalse);
+      expect(replaces('/players/1-a', '/players/2-b'), isFalse);
+    });
+
+    test('the phone\'s bare FIDE link stays the public profile', () {
+      expect(parsePrepareLocation(Uri.parse('/players/1503014')), isNull);
+      expect(
+        desktopAttachmentLocation(
+          Uri.parse('https://chessever.com/players/1503014'),
+        )?.location.path,
+        '/player/1503014',
+      );
+    });
+  });
+}
+
+class _Players extends Fake implements ChessPlayerRepository {
+  @override
+  Future<ChessPlayer?> getPlayerByFideId(int fideId) async =>
+      ChessPlayer(fideid: fideId, name: 'Carlsen, Magnus');
+}
+
+class _Roster extends PlayerWorkspaceRepository {
+  _Roster(this.snapshot);
+  PlayerWorkspaceSnapshot snapshot;
+
+  @override
+  Future<PlayerWorkspaceSnapshot> loadSnapshot() async => snapshot;
+
+  @override
+  Future<void> saveSnapshot(PlayerWorkspaceSnapshot value) async =>
+      snapshot = value;
 }

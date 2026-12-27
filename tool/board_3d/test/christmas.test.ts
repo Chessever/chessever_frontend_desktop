@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import * as T from 'three';
+import { createChristmasTheme } from '../src/christmas-theme';
+import { isStudioTheme } from '../src/studio-settings';
+import { squareWorld } from '../src/three-geometry';
+
+test('Christmas loads the shipped cast and keeps both capture effects tied to the right army', async (t) => {
+  assert.ok(isStudioTheme('christmas'));
+  const root = new URL('../../../assets/board_3d/', import.meta.url);
+  const requests = new Set<string>();
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.match(url, /^\.\/board-assets\/christmas\/(white|black)-[a-z]+\.glb$/);
+    requests.add(url);
+    return new Response(await readFile(new URL(url, root)));
+  });
+  const theme = await createChristmasTheme(new AbortController().signal);
+  assert.equal(requests.size, 12);
+  const board = new T.Group();
+  const square = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  square.name = 'a1';
+  const original = square.material;
+  board.add(square);
+  theme.attach(board);
+  assert.equal(square.material.color.getHex(), 0x23654e);
+  const trail = theme.group.getObjectByName('christmas-trail') as T.InstancedMesh;
+  const burst = theme.group.getObjectByName('christmas-burst') as T.InstancedMesh;
+  const snow = theme.group.children.find(
+    (item) => item instanceof T.Points && item.material instanceof T.PointsMaterial,
+  )!;
+  const tint = new T.Color();
+  const matrix = new T.Matrix4();
+  const move = theme.captureFor('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', '4k3/8/3P4/8/8/8/8/4K3 b - - 0 1', 'e5d6');
+  assert.deepEqual(move, { from: 'e5', to: 'd6', victim: 'd5' });
+  const snowman = theme.create('black', 'pawn', 0);
+  snowman.userData.identity = 'black-pawn';
+  snowman.position.copy(squareWorld('d5')!);
+  theme.capture(snowman, 0, move, 200);
+  theme.update(100, 0.1, false);
+  assert.ok(trail.visible && burst.visible && snow.visible);
+  trail.getColorAt(0, tint);
+  assert.equal(tint.getHex(), 0xffc653);
+  burst.getColorAt(0, tint);
+  assert.equal(tint.getHex(), 0xe9fdff);
+  trail.getMatrixAt(0, matrix);
+  assert.equal(matrix.elements[14], -1);
+  burst.getMatrixAt(0, matrix);
+  assert.equal(matrix.elements[12], -0.5);
+  assert.ok(matrix.elements[14] > -0.5);
+  theme.clearEffects();
+  assert.ok(!trail.visible && !burst.visible);
+  const gingerbread = theme.create('white', 'pawn', 0);
+  gingerbread.userData.identity = 'white-pawn';
+  gingerbread.position.copy(squareWorld('e4')!);
+  theme.capture(gingerbread, 200, { from: 'd5', to: 'e4', victim: 'e4' }, 200);
+  theme.update(300, 0.1, false);
+  trail.getColorAt(0, tint);
+  assert.equal(tint.getHex(), 0x92e6ff);
+  burst.getColorAt(1, tint);
+  assert.equal(tint.getHex(), 0xb75b22);
+  theme.update(350, 0.05, true);
+  assert.ok(!trail.visible && !burst.visible && !snow.visible);
+  theme.dispose();
+  assert.equal(square.material, original);
+});

@@ -1,3 +1,4 @@
+// test-bundle: alone (evaluations it starts outlive its containers)
 import 'dart:async';
 
 import 'package:chessever/providers/engine_settings_provider.dart';

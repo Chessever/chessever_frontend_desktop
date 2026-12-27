@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, SemanticsRole;
 
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/widgets.dart';
@@ -118,10 +118,12 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
       ),
       _ => null,
     };
+    final history = page is RankingsLocation && page.page.isHistory;
     // Only the For You surface mounts Home's floating dock. A tournament
     // search or category view shares the tab but has no invitation slot.
     final canOffer =
         browsing &&
+        !history &&
         appOfferPage(kind) &&
         ref.watch(webVisitorProvider) &&
         (kind != TabKind.tournaments ||
@@ -132,24 +134,41 @@ class PhoneWorkspaceColumn extends ConsumerWidget {
                     (query) => (query?.trim().length ?? 0) < 2,
                   ),
                 )));
+    // Keep the workspace mounted when a tab changes. The phone board owns
+    // its own reading order, independent of the surrounding browsing UI.
+    final landmark = !compact || kind != TabKind.board;
     return PhoneScrollScope(
-      enabled: enabled,
+      enabled: enabled && !history,
       page: (id, kind, page),
       child: PhoneAppOfferHost(
         page: canOffer ? kind : null,
-        child: Column(children: children),
+        child: Semantics(
+          container: landmark,
+          explicitChildNodes: landmark,
+          role: landmark ? SemanticsRole.main : null,
+          child: Column(children: children),
+        ),
       ),
     );
   }
 }
 
-class PhoneWorkspaceSearch extends StatelessWidget {
+class PhoneWorkspaceSearch extends ConsumerWidget {
   const PhoneWorkspaceSearch({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final search = PhoneWebActions.maybeOf(context)?.onSearch;
+    final active = ref.watch(
+      desktopTabsProvider.select((tabs) => tabs.activeId),
+    );
+    final history = ref.watch(
+      rankingsLocationByTabProvider.select(
+        (pages) => pages[active]?.page.isHistory == true,
+      ),
+    );
     if (search == null ||
+        history ||
         _searchBesideDock(MediaQuery.sizeOf(context)) ||
         PhoneWebActions.keyboardVisibleOf(context)) {
       return const SizedBox.shrink();
@@ -228,6 +247,17 @@ class PhoneWorkspaceDock extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final kind = tabs.active?.kind;
+    final page =
+        kind == TabKind.rankings
+            ? ref.watch(
+              rankingsLocationByTabProvider.select(
+                (pages) => pages[tabs.activeId]?.page,
+              ),
+            )
+            : null;
+    if (page?.isHistory == true && ref.watch(activeRankingsFocusProvider)) {
+      return const SizedBox.shrink();
+    }
     final section = phoneWorkspaceDockSection(
       kind,
       homeVisible: tabs.isHomeVisible,
@@ -250,7 +280,8 @@ class PhoneWorkspaceDock extends ConsumerWidget {
       onProfile: onProfile,
       onBotvinnik: onBotvinnik,
     );
-    if (!phonePaneHasFloatingSearch(kind) ||
+    if (page?.isHistory == true ||
+        !phonePaneHasFloatingSearch(kind) ||
         !_searchBesideDock(MediaQuery.sizeOf(context))) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -334,6 +365,9 @@ class PhoneDock extends StatelessWidget {
   final VoidCallback onProfile;
   final bool showProfile;
 
+  static EdgeInsets _insets(Size size) =>
+      EdgeInsets.fromLTRB(16, 4, 16, size.height < 500 ? 4 : 12);
+
   @override
   Widget build(BuildContext context) {
     final home = section == PhoneDockSection.home;
@@ -355,7 +389,7 @@ class PhoneDock extends StatelessWidget {
             press();
           },
           borderRadius: BorderRadius.circular(26),
-          hoverColor: kBlack3Color,
+          hoverColor: context.chessColors.hover,
           child: Center(child: ExcludeSemantics(child: mark)),
         ),
       ),
@@ -365,13 +399,15 @@ class PhoneDock extends StatelessWidget {
       width: 28,
       height: 28,
       colorFilter: ColorFilter.mode(
-        selected ? kWhiteColor : kWhiteColor70,
+        selected
+            ? context.chessColors.foreground
+            : context.chessColors.secondary,
         BlendMode.srcIn,
       ),
     );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, short ? 4 : 12),
+      padding: _insets(MediaQuery.sizeOf(context)),
       child: Container(
         height: short ? 44 : 56,
         constraints: const BoxConstraints(maxWidth: 440),
@@ -391,9 +427,17 @@ class PhoneDock extends StatelessWidget {
             filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0xDC28282C),
+                color:
+                    context.chessColors.isLight
+                        ? context.chessColors.panel.withValues(alpha: .96)
+                        : const Color(0xDC28282C),
                 borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: const Color(0x30FFFFFF)),
+                border: Border.all(
+                  color:
+                      context.chessColors.isLight
+                          ? context.chessColors.divider
+                          : const Color(0x30FFFFFF),
+                ),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -405,7 +449,10 @@ class PhoneDock extends StatelessWidget {
                       Icon(
                         FIcons.house,
                         size: 32,
-                        color: home ? kWhiteColor : kWhiteColor70,
+                        color:
+                            home
+                                ? context.chessColors.foreground
+                                : context.chessColors.secondary,
                       ),
                       onHome,
                       selected: home,
@@ -430,10 +477,10 @@ class PhoneDock extends StatelessWidget {
                     else
                       item(
                         'Menu',
-                        const Icon(
+                        Icon(
                           compactMenuIcon,
                           size: 30,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                         ),
                         onProfile,
                       ),
@@ -448,18 +495,27 @@ class PhoneDock extends StatelessWidget {
   }
 }
 
-enum _Page {
+/// Phone Home's three pages, in their swipe order.
+enum PhoneHomePage {
   space('My Space'),
   today('Today'),
   discovery('Discovery');
 
-  const _Page(this.title);
+  const PhoneHomePage(this.title);
   final String title;
 }
 
+/// The page phone Home shows. The browser address follows it (Discovery is
+/// `/discovery`, see `desktopWebLocationProvider`), and an arrival at a
+/// Home page's address selects it, so a shared Discovery link opens
+/// Discovery rather than the Today feed.
+final phoneHomePageProvider = StateProvider<PhoneHomePage>(
+  (ref) => PhoneHomePage.today,
+);
+
 /// Horizontal navigation stays inside the page viewport. A child carousel
 /// wins its own drag arena, and vertical drags belong to the current list.
-class PhoneWebHome extends StatefulWidget {
+class PhoneWebHome extends ConsumerStatefulWidget {
   const PhoneWebHome({
     super.key,
     required this.today,
@@ -491,19 +547,17 @@ class PhoneWebHome extends StatefulWidget {
   final bool openOnDiscovery;
 
   @override
-  State<PhoneWebHome> createState() => _PhoneWebHomeState();
+  ConsumerState<PhoneWebHome> createState() => _PhoneWebHomeState();
 }
 
-class _PhoneWebHomeState extends State<PhoneWebHome> {
-  late final _Page _initial =
-      widget.openOnDiscovery ? _Page.discovery : _Page.today;
-  late final _pages = PageController(
-    initialPage: _initial.index,
-    keepPage: false,
-  );
+class _PhoneWebHomeState extends ConsumerState<PhoneWebHome> {
+  late PhoneHomePage _page =
+      widget.openOnDiscovery
+          ? PhoneHomePage.discovery
+          : ref.read(phoneHomePageProvider);
+  late final _pages = PageController(initialPage: _page.index, keepPage: false);
   final _space = ScrollController();
   final _discovery = ScrollController();
-  late _Page _page = _initial;
   bool _hidden = false;
   bool _hasOffer = false;
 
@@ -525,15 +579,19 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
     super.dispose();
   }
 
-  void _select(_Page page) {
+  void _select(PhoneHomePage page) {
     WebEvent.navigationClick.track(WebPlacement.dock);
     if (_page != page) {
       _pages.jumpToPage(page.index);
-    } else if (page == _Page.today) {
+    } else if (page == PhoneHomePage.today) {
       widget.onTodayTop();
     } else {
-      final controller = page == _Page.space ? _space : _discovery;
+      final controller = page == PhoneHomePage.space ? _space : _discovery;
       if (controller.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          controller.jumpTo(0);
+          return;
+        }
         controller.animateTo(
           0,
           duration: const Duration(milliseconds: 260),
@@ -557,13 +615,16 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
     return false;
   }
 
-  Widget _shortcuts(_Page page, ScrollController controller, Widget content) =>
-      SingleChildScrollView(
-        key: PageStorageKey(page),
-        controller: controller,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 154),
-        child: content,
-      );
+  Widget _shortcuts(
+    PhoneHomePage page,
+    ScrollController controller,
+    Widget content,
+  ) => SingleChildScrollView(
+    key: PageStorageKey(page),
+    controller: controller,
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 154),
+    child: content,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -571,11 +632,15 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
         MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 210);
+    // History (Back to a Home page) and arrivals select a page from outside.
+    ref.listen(phoneHomePageProvider, (_, next) {
+      if (next != _page && _pages.hasClients) _pages.jumpToPage(next.index);
+    });
     final tabs = PhoneSectionTitles(
       controller: _pages,
-      labels: [for (final page in _Page.values) page.title],
+      labels: [for (final page in PhoneHomePage.values) page.title],
       selected: _page.index,
-      onTap: (index) => _select(_Page.values[index]),
+      onTap: (index) => _select(PhoneHomePage.values[index]),
       position:
           () =>
               _pages.hasClients && _pages.position.hasContentDimensions
@@ -591,8 +656,7 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
             children: [
               // Home floats its dock over the page. Leave the last row
               // reachable even while the invitation is above the dock.
-              AnimatedPadding(
-                duration: duration,
+              Padding(
                 padding: EdgeInsets.only(
                   bottom:
                       _hasOffer && !_hidden
@@ -616,19 +680,21 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
                       onPageChanged: (index) {
                         WebEvent.sectionSelect.track(WebPlacement.dock);
                         FocusScope.of(context).unfocus();
+                        final page = PhoneHomePage.values[index];
                         setState(() {
-                          _page = _Page.values[index];
+                          _page = page;
                           _hidden = false;
                         });
+                        ref.read(phoneHomePageProvider.notifier).state = page;
                       },
                       children: [
-                        _shortcuts(_Page.space, _space, widget.space),
+                        _shortcuts(PhoneHomePage.space, _space, widget.space),
                         _RetainedToday(
-                          active: _page == _Page.today,
+                          active: _page == PhoneHomePage.today,
                           child: widget.today,
                         ),
                         _shortcuts(
-                          _Page.discovery,
+                          PhoneHomePage.discovery,
                           _discovery,
                           widget.discovery,
                         ),
@@ -652,9 +718,13 @@ class _PhoneWebHomeState extends State<PhoneWebHome> {
                         child: _HomeActions(
                           onSearch: widget.onSearch,
                           onLiveFirst:
-                              _page == _Page.today ? widget.onLiveFirst : null,
+                              _page == PhoneHomePage.today
+                                  ? widget.onLiveFirst
+                                  : null,
                           liveFirst: widget.liveFirst,
-                          dock: widget.dockBuilder(() => _select(_Page.today)),
+                          dock: widget.dockBuilder(
+                            () => _select(PhoneHomePage.today),
+                          ),
                         ),
                       ),
                     ),
@@ -727,6 +797,8 @@ class _HomeActions extends StatelessWidget {
         );
         if (besideDock) {
           final side = 2 * disc + 12 + margin;
+          // Align the buttons with the capsule inside its vertical padding.
+          final insets = PhoneDock._insets(size);
           return SizedBox(
             height: dockSlot,
             child: Stack(
@@ -739,7 +811,7 @@ class _HomeActions extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: EdgeInsets.only(bottom: insets.bottom - insets.top),
                   child: buttons,
                 ),
               ],
@@ -790,15 +862,22 @@ class PhoneGlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final ink =
+        context.chessColors.isLight ? context.chessColors.foreground : _ink;
     final glyph = disc * 0.42;
     final plate = Color.lerp(
-      kBackgroundColor,
-      kBlack2Color,
+      context.chessColors.background,
+      context.chessColors.panel,
       .5,
-    )!.withValues(alpha: .58);
+    )!.withValues(alpha: context.chessColors.isLight ? .94 : .58);
     return DesktopTooltip(
       message: label,
       child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: label,
+        button: liveFirst == null,
+        onTap: onPress,
         toggled: liveFirst,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -835,7 +914,9 @@ class PhoneGlassButton extends StatelessWidget {
                         filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                         child: ColoredBox(
                           color: Color.alphaBlend(
-                            kPrimaryColor.withValues(alpha: .16 * t),
+                            context.chessColors.accent.withValues(
+                              alpha: .16 * t,
+                            ),
                             plate,
                           ),
                           child: Center(
@@ -845,14 +926,18 @@ class PhoneGlassButton extends StatelessWidget {
                                       'assets/svgs/search.svg',
                                       width: glyph,
                                       height: glyph,
-                                      colorFilter: const ColorFilter.mode(
-                                        _ink,
+                                      colorFilter: ColorFilter.mode(
+                                        ink,
                                         BlendMode.srcIn,
                                       ),
                                     )
                                     : CustomPaint(
                                       size: Size.square(glyph),
-                                      painter: _LiveGlyph(t),
+                                      painter: _LiveGlyph(
+                                        t,
+                                        ink,
+                                        context.chessColors.accent,
+                                      ),
                                     ),
                           ),
                         ),
@@ -898,7 +983,8 @@ class _GlassRim extends CustomPainter {
 /// The phone's 24-unit live mark. The dot stays blue while the waves
 /// spread once on a toggle and take on the active color.
 class _LiveGlyph extends CustomPainter {
-  const _LiveGlyph(this.t);
+  const _LiveGlyph(this.t, this.ink, this.accent);
+  final Color ink, accent;
   final double t;
 
   @override
@@ -906,10 +992,10 @@ class _LiveGlyph extends CustomPainter {
     final unit = size.shortestSide / 24;
     final center = size.center(Offset.zero);
     final spread = math.sin(math.pi * t);
-    canvas.drawCircle(center, 2.9 * unit, Paint()..color = kPrimaryColor);
+    canvas.drawCircle(center, 2.9 * unit, Paint()..color = accent);
     final pen =
         Paint()
-          ..color = Color.lerp(PhoneGlassButton._ink, kPrimaryColor, t)!
+          ..color = Color.lerp(ink, accent, t)!
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4 * unit
           ..strokeCap = StrokeCap.round;
@@ -923,7 +1009,10 @@ class _LiveGlyph extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LiveGlyph oldDelegate) => oldDelegate.t != t;
+  bool shouldRepaint(_LiveGlyph oldDelegate) =>
+      oldDelegate.t != t ||
+      oldDelegate.ink != ink ||
+      oldDelegate.accent != accent;
 }
 
 class _RetainedToday extends StatefulWidget {
@@ -959,76 +1048,139 @@ class PhoneSectionTitles extends StatelessWidget {
     required this.selected,
     required this.position,
     required this.onTap,
-  }) : assert(labels.length == 3);
+  }) : assert(labels.length >= 3);
   final Listenable controller;
   final List<String> labels;
   final int selected;
   final double Function() position;
   final ValueChanged<int> onTap;
 
+  static const _fontSize = 19.0;
+
+  /// Four titles do not fit at the size of three.
+  static const _denseFontSize = 14.5;
+
+  TextStyle _style(BuildContext context, {required bool bold}) => TextStyle(
+    fontSize: labels.length > 3 ? _denseFontSize : _fontSize,
+    fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+  );
+
+  /// Each title's share of the row. Three share it equally; more get their
+  /// own width (at its boldest, so selecting moves nothing) and an equal part
+  /// of what is left, so the gaps between them are the same.
+  List<double> _widths(BuildContext context, double width) {
+    if (labels.length <= 3) {
+      return [for (final _ in labels) width / labels.length];
+    }
+    final natural = [
+      for (final label in labels)
+        () {
+          final text = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: DefaultTextStyle.of(
+                context,
+              ).style.merge(_style(context, bold: true)),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final measured = text.width + 6;
+          text.dispose();
+          return measured;
+        }(),
+    ];
+    final total = natural.reduce((a, b) => a + b);
+    if (total >= width) return [for (final w in natural) w * width / total];
+    final gap = (width - total) / labels.length;
+    return [for (final w in natural) w + gap];
+  }
+
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => Container(
+    color:
+        context.chessColors.isLight
+            ? context.chessColors.navigationSurface
+            : null,
     height: 48,
-    child: Stack(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    child: LayoutBuilder(
+      builder: (context, bounds) {
+        final widths = _widths(context, bounds.maxWidth);
+        final centers = <double>[];
+        final bar = labels.length > 3 ? 44.0 : 64.0;
+        var start = 0.0;
+        for (final width in widths) {
+          centers.add(start + width / 2);
+          start += width;
+        }
+        return Stack(
           children: [
-            for (final (index, label) in labels.indexed)
-              Expanded(
-                child: Semantics(
-                  selected: index == selected,
-                  child: DesktopTappable(
-                    onPress: () => onTap(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight:
-                                  index == selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                              color: kWhiteColor,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, label) in labels.indexed)
+                  SizedBox(
+                    width: widths[index],
+                    child: Semantics(
+                      selected: index == selected,
+                      child: DesktopTappable(
+                        onPress: () => onTap(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                style: _style(
+                                  context,
+                                  bold: index == selected,
+                                ).copyWith(
+                                  color:
+                                      index == selected ||
+                                              !context.chessColors.isLight
+                                          ? context.chessColors.navigationTitle
+                                          : context.chessColors.navigationLabel,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-          ],
-        ),
-        IgnorePointer(
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              final offset = position();
-              return Align(
-                alignment: AlignmentDirectional(offset.clamp(0.0, 2.0) - 1, 1),
-                child: const FractionallySizedBox(
-                  widthFactor: 1 / 3,
-                  child: Center(
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: kPrimaryColor,
-                        borderRadius: BorderRadius.all(Radius.circular(3)),
+              ],
+            ),
+            IgnorePointer(
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) {
+                  final offset = position().clamp(0.0, labels.length - 1.0);
+                  final from = offset.floor(), to = offset.ceil();
+                  final center =
+                      centers[from] +
+                      (centers[to] - centers[from]) * (offset - from);
+                  return Align(
+                    alignment: AlignmentDirectional.bottomStart,
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: math.max(0, center - bar / 2),
                       ),
-                      child: SizedBox(width: 64, height: 3),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.chessColors.accent,
+                          borderRadius: BorderRadius.all(Radius.circular(3)),
+                        ),
+                        child: SizedBox(width: bar, height: 3),
+                      ),
                     ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

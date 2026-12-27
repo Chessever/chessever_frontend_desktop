@@ -52,7 +52,7 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
         const EventFavoritePlayers.empty();
     final favoritePlayerCount = readOnly ? 0 : favoritePlayers.count;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message:
             favoritePlayerCount > 0
@@ -61,7 +61,11 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
                 ? 'Unstar event'
                 : 'Star event',
         child: FButton.icon(
-          style: _eventFavoriteIconStyle(selected: selected, compact: compact),
+          style: _eventFavoriteIconStyle(
+            context,
+            selected: selected,
+            compact: compact,
+          ),
           selected: selected,
           onPress: () {
             if (readOnly) return;
@@ -73,9 +77,64 @@ class DesktopEventFavoriteIconButton extends ConsumerWidget {
               ),
             );
           },
-          child: _FavoriteIconWithPlayerCount(
+          child: Semantics(
+            label: [
+              '${selected ? 'Unstar' : 'Star'} ${event.title}',
+              if (favoritePlayerCount > 0)
+                '$favoritePlayerCount favorite player${favoritePlayerCount == 1 ? '' : 's'}',
+            ].join(', '),
+            excludeSemantics: true,
+            child: _FavoriteIconWithPlayerCount(
+              selected: selected,
+              favoritePlayerCount: favoritePlayerCount,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The event star's own button, for anything else starred the same way (a
+/// smart event): the same plate, gold while [selected].
+class DesktopStarIconButton extends StatelessWidget {
+  const DesktopStarIconButton({
+    super.key,
+    required this.selected,
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.onPress,
+    this.compact = true,
+  });
+
+  final bool selected;
+  final String tooltip;
+  final String semanticLabel;
+
+  /// Null while a write is on the wire: the button waits.
+  final VoidCallback? onPress;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return FTheme(
+      data: context.chessColors.forui,
+      child: DesktopTooltip(
+        message: tooltip,
+        child: FButton.icon(
+          style: _eventFavoriteIconStyle(
+            context,
             selected: selected,
-            favoritePlayerCount: favoritePlayerCount,
+            compact: compact,
+          ),
+          selected: selected,
+          onPress: onPress,
+          child: Semantics(
+            label: semanticLabel,
+            excludeSemantics: true,
+            child: Icon(
+              selected ? Icons.star_rounded : Icons.star_border_rounded,
+            ),
           ),
         ),
       ),
@@ -88,7 +147,10 @@ Future<bool?> toggleDesktopEventFavorite({
   required WidgetRef ref,
   required GroupEventCardModel event,
 }) async {
-  final allowed = await requestWebAccount(context, 'save favorite events');
+  final allowed = await requestVisitorGate(
+    context,
+    VisitorGateAction.favoriteEvent,
+  );
   if (!allowed || !context.mounted) return null;
 
   final favoritesCount =
@@ -132,25 +194,39 @@ Future<bool?> toggleDesktopEventFavorite({
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _eventFavoriteIconStyle({
+FBaseButtonStyle Function(FButtonStyle style) _eventFavoriteIconStyle(
+  BuildContext context, {
   required bool selected,
   required bool compact,
 }) {
   return FButtonStyle.ghost(
     (style) => style.copyWith(
-      decoration: _eventFavoriteDecoration(selected: selected),
+      decoration: _eventFavoriteDecoration(context, selected: selected),
       iconContentStyle:
           (content) => content.copyWith(
-            padding: EdgeInsets.all(compact ? 5 : 7),
-            iconStyle: _eventFavoriteIconTheme(selected: selected),
+            padding: EdgeInsets.all(compact ? 5 : 13.5),
+            iconStyle: _eventFavoriteIconTheme(context, selected: selected),
           ),
     ),
   );
 }
 
-FWidgetStateMap<BoxDecoration> _eventFavoriteDecoration({
+FWidgetStateMap<BoxDecoration> _eventFavoriteDecoration(
+  BuildContext context, {
   required bool selected,
 }) {
+  final colors = context.chessColors;
+  if (colors.isLight) {
+    BoxDecoration plate(Color fill) => BoxDecoration(
+      color: fill,
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: selected ? colors.highlight : colors.divider),
+    );
+    return FWidgetStateMap({
+      WidgetState.hovered | WidgetState.pressed: plate(colors.hover),
+      WidgetState.any: plate(colors.panel),
+    });
+  }
   final idleFill =
       selected
           ? const Color(0xFFFFC857).withValues(alpha: 0.13)
@@ -158,20 +234,20 @@ FWidgetStateMap<BoxDecoration> _eventFavoriteDecoration({
   final idleBorder =
       selected
           ? const Color(0xFFFFC857).withValues(alpha: 0.34)
-          : kWhiteColor.withValues(alpha: 0.12);
+          : context.chessColors.foreground.withValues(alpha: 0.12);
 
   return FWidgetStateMap({
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color:
           selected
               ? const Color(0xFFFFC857).withValues(alpha: 0.2)
-              : kWhiteColor.withValues(alpha: 0.12),
+              : context.chessColors.foreground.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(7),
       border: Border.all(
         color:
             selected
                 ? const Color(0xFFFFC857).withValues(alpha: 0.58)
-                : kWhiteColor.withValues(alpha: 0.22),
+                : context.chessColors.foreground.withValues(alpha: 0.22),
       ),
     ),
     WidgetState.any: BoxDecoration(
@@ -240,8 +316,8 @@ class _FavoritePlayerHeartBadge extends StatelessWidget {
           Text(
             displayCount,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 8,
               fontWeight: FontWeight.w900,
               height: 1,
@@ -254,16 +330,22 @@ class _FavoritePlayerHeartBadge extends StatelessWidget {
   }
 }
 
-FWidgetStateMap<IconThemeData> _eventFavoriteIconTheme({
+FWidgetStateMap<IconThemeData> _eventFavoriteIconTheme(
+  BuildContext context, {
   required bool selected,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
-      color: kLightGreyColor.withValues(alpha: 0.45),
+      color: context.chessColors.muted.withValues(alpha: 0.45),
       size: 17,
     ),
     WidgetState.any: IconThemeData(
-      color: selected ? const Color(0xFFFFC857) : kWhiteColor70,
+      color:
+          selected
+              ? (context.chessColors.isLight
+                  ? context.chessColors.highlight
+                  : const Color(0xFFFFC857))
+              : context.chessColors.secondary,
       size: 17,
     ),
   });

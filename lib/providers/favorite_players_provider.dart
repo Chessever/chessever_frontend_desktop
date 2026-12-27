@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
 import 'package:chessever/repository/freemium/freemium_quota_repository.dart';
@@ -180,6 +181,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     String? memorialSourceIdentity,
     String? memorialRouteId,
   }) async {
+    final done = UnfinishedWork.begin();
     try {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) {
@@ -274,6 +276,8 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       debugPrint('[FavoritePlayers] Error adding player: $e');
       debugPrint('[FavoritePlayers] Stack: $st');
       rethrow;
+    } finally {
+      done();
     }
   }
 
@@ -283,6 +287,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     String? fideId,
     String? memorialSourceIdentity,
   }) async {
+    final done = UnfinishedWork.begin();
     try {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) {
@@ -331,6 +336,8 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       debugPrint('[FavoritePlayers] Error removing player: $e');
       debugPrint('[FavoritePlayers] Stack: $st');
       rethrow;
+    } finally {
+      done();
     }
   }
 

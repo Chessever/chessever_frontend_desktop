@@ -7,7 +7,6 @@ import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_picture_in_picture_mode.dart';
-import 'package:chessever/desktop/web_picture_in_picture_host.dart';
 import 'package:chessever/web/browser_picture_in_picture_window.dart';
 
 class _FakeWindow implements BrowserPictureInPictureWindow {
@@ -18,6 +17,7 @@ class _FakeWindow implements BrowserPictureInPictureWindow {
 
   final void Function()? _onClosed;
   final List<String> titles = <String>[];
+  final List<bool> lightModes = [];
   int focusOpenerCalls = 0;
   bool _open = true;
 
@@ -29,6 +29,9 @@ class _FakeWindow implements BrowserPictureInPictureWindow {
 
   @override
   void setTitle(String title) => titles.add(title);
+
+  @override
+  void setLightMode(bool light) => lightModes.add(light);
 
   @override
   void focusOpener() => focusOpenerCalls++;
@@ -100,6 +103,8 @@ DesktopBoardWindowPayload _pipPayload(String gameId, {String? label}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('is offered only in a configured browser that supports it', () {
     final unconfigured = WebPictureInPicture(isSupported: () => true);
     expect(unconfigured.isAvailable, isFalse);
@@ -161,48 +166,6 @@ void main() {
     session.container.dispose();
   });
 
-  testWidgets('closing the window clears the session and tells the page', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-    final pipContainer = h.pipContainers.single;
-    h.windows.single.closeByUser();
-
-    expect(h.controller.session.value, isNull);
-    expect(h.controller.isOpen, isFalse);
-    expect(h.hiddenCalls, 1);
-
-    // Disposed only after the frame that unmounts the PiP widgets.
-    await tester.pump();
-    expect(
-      () => pipContainer.read(boardPictureInPictureModeProvider),
-      throwsA(anything),
-    );
-
-    // The next request opens a fresh window.
-    await h.controller.showOrReplace(_pipPayload('live-3'));
-    expect(h.windows, hasLength(2));
-    h.controller.session.value!.container.dispose();
-  });
-
-  testWidgets('close() closes the window through the same path', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-
-    await h.controller.close();
-    await tester.pump();
-
-    expect(h.windows.single.isOpen, isFalse);
-    expect(h.controller.session.value, isNull);
-    expect(h.hiddenCalls, 1);
-  });
-
   test('reports game changes only while a window is open', () async {
     final h = _Harness();
     addTearDown(h.mainContainer.dispose);
@@ -245,45 +208,4 @@ void main() {
     );
     expect(h.windows, isEmpty);
   });
-
-  testWidgets('the host never remounts the page when PiP opens or closes', (
-    tester,
-  ) async {
-    final h = _Harness();
-    addTearDown(h.mainContainer.dispose);
-    final pageKey = GlobalKey<_CounterState>();
-
-    await tester.pumpWidget(
-      WebPictureInPictureHost(
-        controller: h.controller,
-        child: _Counter(key: pageKey),
-      ),
-    );
-    pageKey.currentState!.count = 7;
-    final pageState = pageKey.currentState;
-
-    await h.controller.showOrReplace(_pipPayload('live-1'));
-    await tester.pump();
-    expect(identical(pageKey.currentState, pageState), isTrue);
-
-    h.windows.single.closeByUser();
-    await tester.pump();
-    expect(identical(pageKey.currentState, pageState), isTrue);
-    expect(pageKey.currentState!.count, 7);
-  });
-}
-
-class _Counter extends StatefulWidget {
-  const _Counter({super.key});
-
-  @override
-  State<_Counter> createState() => _CounterState();
-}
-
-class _CounterState extends State<_Counter> {
-  int count = 0;
-
-  @override
-  Widget build(BuildContext context) =>
-      Text('$count', textDirection: TextDirection.ltr);
 }

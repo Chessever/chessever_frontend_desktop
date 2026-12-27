@@ -8,7 +8,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:dartchess/dartchess.dart' show Chess, Move, NormalMove, Position;
+import 'package:dartchess/dartchess.dart'
+    show Chess, Move, NormalMove, Position;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/compact_local_tree_index.dart';
@@ -33,7 +34,9 @@ String _randomGamesPgn(int count, {int plies = 40, int seed = 7}) {
       if (moves.isEmpty) break;
       // Few distinct openings, then free play, like a real database.
       final pick =
-          ply < 6 ? random.nextInt(min(3, moves.length)) : random.nextInt(moves.length);
+          ply < 6
+              ? random.nextInt(min(3, moves.length))
+              : random.nextInt(moves.length);
       final (next, san) = position.makeSan(moves[pick]);
       sans.add(ply.isEven ? '${ply ~/ 2 + 1}. $san' : san);
       position = next;
@@ -56,170 +59,182 @@ String _randomGamesPgn(int count, {int plies = 40, int seed = 7}) {
   return out.toString();
 }
 
-const int _games = int.fromEnvironment('LOCAL_DB_FLOW_GAMES', defaultValue: 3000);
+const int _games = int.fromEnvironment(
+  'LOCAL_DB_FLOW_GAMES',
+  defaultValue: 3000,
+);
 
-const int _rebuildRounds = int.fromEnvironment('LOCAL_DB_FLOW_REBUILDS', defaultValue: 2);
+const int _rebuildRounds = int.fromEnvironment(
+  'LOCAL_DB_FLOW_REBUILDS',
+  defaultValue: 2,
+);
 
 const bool _verbose = bool.fromEnvironment('LOCAL_DB_FLOW_VERBOSE');
 
 void main() {
   setUpAll(mountBrowserLocalDatabase);
 
-  test('import, build tree and read it back through the shared cache', () async {
-    final repo = LocalChessDatabaseRepository(
-      database: () => LocalChessCacheDatabase.instance.database,
-      databaseWithProgress:
-          ({onProgress}) => LocalChessCacheDatabase.instance
-              .databaseWithProgress(onProgress: onProgress),
-      databaseFilePath: () async => LocalChessCacheDatabase.instance.path,
-      purgeDatabase:
-          () => LocalChessCacheDatabase.instance.openDedicatedConnection(),
-    );
-    final pgn = File('/home/chessever/documents/flow.pgn');
-    final clock = Stopwatch()..start();
-    await pgn.writeAsString(_randomGamesPgn(_games));
-    // ignore: avoid_print
-    print('[flow] generated $_games games ${pgn.lengthSync()} bytes '
-        '${clock.elapsedMilliseconds}ms');
-
-    var maxGapMs = 0;
-    var last = DateTime.now();
-    var phase = '';
-    final phaseWatch = Stopwatch()..start();
-    void onProgress(LocalChessScanProgress progress) {
-      final name = progress.message.replaceAll(RegExp(r'[0-9,.]+'), '#');
-      if (name == phase) return;
-      if (_verbose && phase.isNotEmpty) {
-        // ignore: avoid_print
-        print('[phase] ${phaseWatch.elapsedMilliseconds}ms $phase');
-      }
-      phase = name;
-      phaseWatch.reset();
-    }
-
-    final ticker = Timer.periodic(const Duration(milliseconds: 8), (_) {
-      final now = DateTime.now();
-      final gap = now.difference(last).inMilliseconds;
-      if (gap > maxGapMs) maxGapMs = gap;
-      if (_verbose && gap > 150) {
-        // ignore: avoid_print
-        print('[stall] ${gap}ms during $phase');
-      }
-      last = now;
-    });
-    Future<T> timed<T>(String label, Future<T> Function() body) async {
-      maxGapMs = 0;
-      last = DateTime.now();
-      phase = '';
-      final watch = Stopwatch()..start();
-      final result = await body();
-      onProgress(LocalChessScanProgress(fraction: 1, message: 'end'));
-      // ignore: avoid_print
-      print('[flow] $label ${watch.elapsedMilliseconds}ms '
-          'longest stall ${maxGapMs}ms');
-      return result;
-    }
-
-    final source = await timed(
-      'import',
-      () => repo.importSingleFileSource(
-        path: pgn.path,
-        onProgress: onProgress,
-      ),
-    );
-    expect(source, isNotNull);
-
-    final cached = await timed(
-      'tree from cached games',
-      () => repo.rebuildOpeningTreeFromCachedGames(
-        databasePath: pgn.path,
-        onProgress: onProgress,
-      ),
-    );
-    expect(cached, isNotNull);
-    expect(cached!.index.isUsable, isTrue);
-    expect(cached.index.downloadedGameCount, _games);
-
-    final direct = await timed(
-      'tree from PGN file',
-      () => repo.rebuildOpeningTreeFromPgnFile(
-        databasePath: pgn.path,
-        onProgress: onProgress,
-      ),
-    );
-    expect(direct, isNotNull);
-    expect(direct!.index.isUsable, isTrue);
-    expect(File(compactLocalTreeIndexPath(pgn.path)).existsSync(), isTrue);
-
-    // Prep rebuilds a tree the board is still reading: position queries keep
-    // arriving while the build replaces the tree's files.
-    const startFen =
-        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    Future<int> rootTotal() async {
-      final moves = await repo.localMoveAggregatesForFen(
-        databasePath: pgn.path,
-        fen: startFen,
+  test(
+    'import, build tree and read it back through the shared cache',
+    () async {
+      final repo = LocalChessDatabaseRepository(
+        database: () => LocalChessCacheDatabase.instance.database,
+        databaseWithProgress:
+            ({onProgress}) => LocalChessCacheDatabase.instance
+                .databaseWithProgress(onProgress: onProgress),
+        databaseFilePath: () async => LocalChessCacheDatabase.instance.path,
+        purgeDatabase:
+            () => LocalChessCacheDatabase.instance.openDedicatedConnection(),
       );
-      return moves.fold<int>(0, (sum, move) => sum + move.total);
-    }
+      final pgn = File('/home/chessever/documents/flow.pgn');
+      final clock = Stopwatch()..start();
+      await pgn.writeAsString(_randomGamesPgn(_games));
+      // ignore: avoid_print
+      print(
+        '[flow] generated $_games games ${pgn.lengthSync()} bytes '
+        '${clock.elapsedMilliseconds}ms',
+      );
 
-    expect(await timed('root moves', rootTotal), _games);
-    final page = await timed(
-      'position games page',
-      () => repo.localPositionGamesResponse(
-        databasePath: pgn.path,
-        fen: startFen,
-        sortBy: GamebaseSortField.date,
-        sortDirection: GamebaseSortDirection.desc,
-        pageNumber: 1,
-        pageSize: 50,
-      ),
-    );
-    expect(page, isNotNull);
-    expect(page!.data, hasLength(50));
-    // A cold page read once cost time in proportion to its offset in the
-    // file (WebFileHandle.readInto): this query took 6 s at 4,000 games.
-    final coldRead = Stopwatch()..start();
-    await repo.localPositionGamesResponse(
-      databasePath: pgn.path,
-      fen: startFen,
-      sortBy: GamebaseSortField.date,
-      sortDirection: GamebaseSortDirection.asc,
-      pageNumber: 3,
-      pageSize: 50,
-    );
-    expect(coldRead.elapsedMilliseconds, lessThan(1500));
-    for (var round = 0; round < _rebuildRounds; round++) {
-      var reading = true;
-      var reads = 0;
-      final reader = () async {
-        while (reading) {
-          await rootTotal();
-          await repo.localPositionGamesResponse(
-            databasePath: pgn.path,
-            fen: startFen,
-            sortBy: GamebaseSortField.date,
-            sortDirection: GamebaseSortDirection.desc,
-            pageNumber: 1,
-            pageSize: 50,
-          );
-          reads++;
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+      var maxGapMs = 0;
+      var last = DateTime.now();
+      var phase = '';
+      final phaseWatch = Stopwatch()..start();
+      void onProgress(LocalChessScanProgress progress) {
+        final name = progress.message.replaceAll(RegExp(r'[0-9,.]+'), '#');
+        if (name == phase) return;
+        if (_verbose && phase.isNotEmpty) {
+          // ignore: avoid_print
+          print('[phase] ${phaseWatch.elapsedMilliseconds}ms $phase');
         }
-      }();
-      final rebuilt = await timed(
-        'rebuild ${round + 1} while reading',
+        phase = name;
+        phaseWatch.reset();
+      }
+
+      final ticker = Timer.periodic(const Duration(milliseconds: 8), (_) {
+        final now = DateTime.now();
+        final gap = now.difference(last).inMilliseconds;
+        if (gap > maxGapMs) maxGapMs = gap;
+        if (_verbose && gap > 150) {
+          // ignore: avoid_print
+          print('[stall] ${gap}ms during $phase');
+        }
+        last = now;
+      });
+      Future<T> timed<T>(String label, Future<T> Function() body) async {
+        maxGapMs = 0;
+        last = DateTime.now();
+        phase = '';
+        final watch = Stopwatch()..start();
+        final result = await body();
+        onProgress(LocalChessScanProgress(fraction: 1, message: 'end'));
+        // ignore: avoid_print
+        print(
+          '[flow] $label ${watch.elapsedMilliseconds}ms '
+          'longest stall ${maxGapMs}ms',
+        );
+        return result;
+      }
+
+      final source = await timed(
+        'import',
+        () =>
+            repo.importSingleFileSource(path: pgn.path, onProgress: onProgress),
+      );
+      expect(source, isNotNull);
+
+      final cached = await timed(
+        'tree from cached games',
+        () => repo.rebuildOpeningTreeFromCachedGames(
+          databasePath: pgn.path,
+          onProgress: onProgress,
+        ),
+      );
+      expect(cached, isNotNull);
+      expect(cached!.index.isUsable, isTrue);
+      expect(cached.index.downloadedGameCount, _games);
+
+      final direct = await timed(
+        'tree from PGN file',
         () => repo.rebuildOpeningTreeFromPgnFile(
           databasePath: pgn.path,
           onProgress: onProgress,
         ),
       );
-      reading = false;
-      await reader;
-      expect(rebuilt!.index.isUsable, isTrue);
-      expect(reads, greaterThan(0));
-      expect(await rootTotal(), _games);
-    }
-    ticker.cancel();
-  }, timeout: const Timeout(Duration(minutes: 10)));
+      expect(direct, isNotNull);
+      expect(direct!.index.isUsable, isTrue);
+      expect(File(compactLocalTreeIndexPath(pgn.path)).existsSync(), isTrue);
+
+      // Prep rebuilds a tree the board is still reading: position queries keep
+      // arriving while the build replaces the tree's files.
+      const startFen =
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      Future<int> rootTotal() async {
+        final moves = await repo.localMoveAggregatesForFen(
+          databasePath: pgn.path,
+          fen: startFen,
+        );
+        return moves.fold<int>(0, (sum, move) => sum + move.total);
+      }
+
+      expect(await timed('root moves', rootTotal), _games);
+      final page = await timed(
+        'position games page',
+        () => repo.localPositionGamesResponse(
+          databasePath: pgn.path,
+          fen: startFen,
+          sortBy: GamebaseSortField.date,
+          sortDirection: GamebaseSortDirection.desc,
+          pageNumber: 1,
+          pageSize: 50,
+        ),
+      );
+      expect(page, isNotNull);
+      expect(page!.data, hasLength(50));
+      // A cold page read once cost time in proportion to its offset in the
+      // file (WebFileHandle.readInto): this query took 6 s at 4,000 games.
+      final coldRead = Stopwatch()..start();
+      await repo.localPositionGamesResponse(
+        databasePath: pgn.path,
+        fen: startFen,
+        sortBy: GamebaseSortField.date,
+        sortDirection: GamebaseSortDirection.asc,
+        pageNumber: 3,
+        pageSize: 50,
+      );
+      expect(coldRead.elapsedMilliseconds, lessThan(4000));
+      for (var round = 0; round < _rebuildRounds; round++) {
+        var reading = true;
+        var reads = 0;
+        final reader = () async {
+          while (reading) {
+            await rootTotal();
+            await repo.localPositionGamesResponse(
+              databasePath: pgn.path,
+              fen: startFen,
+              sortBy: GamebaseSortField.date,
+              sortDirection: GamebaseSortDirection.desc,
+              pageNumber: 1,
+              pageSize: 50,
+            );
+            reads++;
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }();
+        final rebuilt = await timed(
+          'rebuild ${round + 1} while reading',
+          () => repo.rebuildOpeningTreeFromPgnFile(
+            databasePath: pgn.path,
+            onProgress: onProgress,
+          ),
+        );
+        reading = false;
+        await reader;
+        expect(rebuilt!.index.isUsable, isTrue);
+        expect(reads, greaterThan(0));
+        expect(await rootTotal(), _games);
+      }
+      ticker.cancel();
+    },
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 }

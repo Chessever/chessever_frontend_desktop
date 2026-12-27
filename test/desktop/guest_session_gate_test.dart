@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/state/appearance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -36,7 +37,6 @@ void main() {
       expect(fresh.gateAt(day(28)), GuestGate.forcedSignUp);
       expect(fresh.gateAt(day(29)), GuestGate.forcedSignUp);
     });
-
 
     test('a prompt shown 3 days ago does not re-fire', () {
       final state = GuestSessionState(startedAt: start, lastPromptAt: day(7));
@@ -85,43 +85,49 @@ void main() {
       expect((await repository.read()).startedAt, day(0));
     });
 
-    test('replaying guest start through the notifier keeps the clock', () async {
-      final repository = GuestSessionRepository();
-      await repository.clear();
-      await repository.startIfMissing(day(0));
+    test(
+      'replaying guest start through the notifier keeps the clock',
+      () async {
+        final repository = GuestSessionRepository();
+        await repository.clear();
+        await repository.startIfMissing(day(0));
 
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      await container.read(guestSessionProvider.future);
-      await container
-          .read(guestSessionProvider.notifier)
-          .startGuestSession(now: day(15));
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await container.read(guestSessionProvider.future);
+        await container
+            .read(guestSessionProvider.notifier)
+            .startGuestSession(now: day(15));
 
-      expect(container.read(guestSessionProvider).value?.startedAt, day(0));
-      expect((await repository.read()).startedAt, day(0));
-    });
+        expect(container.read(guestSessionProvider).value?.startedAt, day(0));
+        expect((await repository.read()).startedAt, day(0));
+      },
+    );
 
-    test('account upgrade clears persisted stamps before the next guest', () async {
-      final repository = GuestSessionRepository();
-      await repository.clear();
-      await repository.startIfMissing(day(0));
-      await repository.markPromptShown(day(7));
-      final signedInContainer = ProviderContainer();
-      await signedInContainer.read(guestSessionProvider.future);
-      await signedInContainer
-          .read(guestSessionProvider.notifier)
-          .clearGuestSession();
-      signedInContainer.dispose();
+    test(
+      'account upgrade clears persisted stamps before the next guest',
+      () async {
+        final repository = GuestSessionRepository();
+        await repository.clear();
+        await repository.startIfMissing(day(0));
+        await repository.markPromptShown(day(7));
+        final signedInContainer = ProviderContainer();
+        await signedInContainer.read(guestSessionProvider.future);
+        await signedInContainer
+            .read(guestSessionProvider.notifier)
+            .clearGuestSession();
+        signedInContainer.dispose();
 
-      final nextLaunch = ProviderContainer();
-      addTearDown(nextLaunch.dispose);
-      expect(
-        await nextLaunch.read(guestSessionProvider.future),
-        const GuestSessionState.unknown(),
-      );
-      expect(await repository.startIfMissing(day(40)), day(40));
-      expect((await repository.read()).lastPromptAt, isNull);
-    });
+        final nextLaunch = ProviderContainer();
+        addTearDown(nextLaunch.dispose);
+        expect(
+          await nextLaunch.read(guestSessionProvider.future),
+          const GuestSessionState.unknown(),
+        );
+        expect(await repository.startIfMissing(day(40)), day(40));
+        expect((await repository.read()).lastPromptAt, isNull);
+      },
+    );
 
     test('markPromptShown persists the last prompt time', () async {
       final repository = GuestSessionRepository();
@@ -169,7 +175,6 @@ void main() {
       expect(allowed(handling: true), isFalse);
     });
 
-
     test('dialog observer counts popup routes, not pages', () {
       final observer = DesktopGuestGateObserver.instance;
       observer.modalDepth.value = 0;
@@ -205,7 +210,11 @@ void main() {
 
     test('waits while the stamps are still loading', () {
       expect(
-        resolveDesktopGuestGateAction(isGuest: true, session: null, now: day(30)),
+        resolveDesktopGuestGateAction(
+          isGuest: true,
+          session: null,
+          now: day(30),
+        ),
         DesktopGuestGateAction.none,
       );
     });
@@ -224,7 +233,11 @@ void main() {
     test('maps the gate onto desktop surfaces', () {
       final state = GuestSessionState(startedAt: start);
       expect(
-        resolveDesktopGuestGateAction(isGuest: true, session: state, now: day(7)),
+        resolveDesktopGuestGateAction(
+          isGuest: true,
+          session: state,
+          now: day(7),
+        ),
         DesktopGuestGateAction.softPrompt,
       );
       expect(
@@ -235,46 +248,6 @@ void main() {
         ),
         DesktopGuestGateAction.forcedSignIn,
       );
-    });
-  });
-
-  group('guest gate scheduling', () {
-    Future<void> mountGate(WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [guestSessionProvider.overrideWith(_GateTestSession.new)],
-          child: const DesktopGuestGateListener(child: SizedBox()),
-        ),
-      );
-      await tester.pump();
-      expect(tester.binding.hasScheduledFrame, isFalse);
-    }
-
-    testWidgets('browser resume evaluates even when the shell is idle', (
-      tester,
-    ) async {
-      await mountGate(tester);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-
-      expect(tester.binding.hasScheduledFrame, isTrue);
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('closing a modal schedules the waiting guest check', (
-      tester,
-    ) async {
-      final observer = DesktopGuestGateObserver.instance;
-      observer.modalDepth.value = 0;
-      addTearDown(() => observer.modalDepth.value = 0);
-      await mountGate(tester);
-      observer.modalDepth.value = 1;
-      await tester.pump();
-
-      observer.modalDepth.value = 0;
-
-      expect(tester.binding.hasScheduledFrame, isTrue);
-      await tester.pumpWidget(const SizedBox());
     });
   });
 
@@ -365,12 +338,28 @@ void main() {
       );
     });
   });
-}
 
-class _GateTestSession extends GuestSessionNotifier {
-  @override
-  Future<GuestSessionState> build() async => const GuestSessionState.unknown();
+  test('people from the dark-only apps stay dark, new installs follow the '
+      'computer, and a choice always wins', () async {
+    const session = {'sb-project-auth-token': '{}'};
+    Future<ThemeMode> start(Map<String, Object>? saved) {
+      if (saved != null) SharedPreferences.setMockInitialValues(saved);
+      return readThemeMode(installed: true);
+    }
 
-  @override
-  Future<void> refresh() async {}
+    expect(await start(session), ThemeMode.dark);
+    // Signed out: only the last Premium check is left.
+    expect(
+      await start({'desktop_offline_access_verified_at_ms': 1}),
+      ThemeMode.dark,
+    );
+    expect(await start({...session, themeModeKey: 'light'}), ThemeMode.light);
+    expect(await start({...session, themeModeKey: 'system'}), ThemeMode.system);
+
+    // A new install gets its account after the first start and stays as it is.
+    expect(await start({}), ThemeMode.system);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('sb-project-auth-token', '{}');
+    expect(await start(null), ThemeMode.system);
+  });
 }

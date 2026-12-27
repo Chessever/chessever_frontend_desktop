@@ -20,6 +20,7 @@ import 'package:chessever/screens/premium_games/providers/premium_games_provider
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/desktop_premium_test_overrides.dart';
@@ -189,6 +190,256 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  /// Five played rounds of [boards] games each, beside board 1 of round 4.
+  Future<_FakeGameRepository> pumpOpen(
+    WidgetTester tester, {
+    required int boards,
+  }) async {
+    final rounds = {
+      for (var round = 1; round <= 5; round++)
+        round: [
+          for (var board = 1; board <= boards; board++)
+            _game(
+              id: 'r$round-$board',
+              roundId: 'round-$round',
+              boardNumber: board,
+              roundName: 'Round $round',
+              roundStartsAt: DateTime.utc(2026, 12, 20 + round),
+              status: '1-0',
+            ),
+        ],
+    };
+    // The server lists rounds by their ids, in no order a reader would see.
+    final tour = [
+      for (final round in [2, 3, 5, 4, 1]) ...rounds[round]!,
+    ];
+    final repository = _FakeGameRepository(
+      firstTourPage: tour.take(kEventRailGamesPageSize).toList(),
+      selectedRoundPage: rounds[4]!.take(kEventRailGamesPageSize).toList(),
+      selectedGame: rounds[4]!.first,
+      totalCount: tour.length,
+      allRoundGames: tour,
+      tourPagesByOffset: {
+        for (
+          var offset = kEventRailGamesPageSize;
+          offset < tour.length + kEventRailGamesPageSize;
+          offset += kEventRailGamesPageSize
+        )
+          offset: tour.skip(offset).take(kEventRailGamesPageSize).toList(),
+      },
+      roundCatalog: [
+        for (final round in rounds.keys)
+          EventRailRoundMetadata(
+            id: 'round-$round',
+            name: 'Round $round',
+            startsAt: DateTime.utc(2026, 12, 20 + round),
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+      ],
+    );
+    final selected = TournamentGameSummary.fromGame(rounds[4]!.first);
+    final args = BoardTabGameArgs(
+      gameId: selected.id,
+      pgn: '1. e4 e5 1-0',
+      label: 'Big open',
+      whiteName: selected.whitePlayer,
+      blackName: selected.blackPlayer,
+      tournamentTitle: 'Big open',
+      eventGames: [selected],
+      eventGamesKey: const BoardTabEventGamesKey(
+        tourId: 'tour-1',
+        selectedGameId: 'r4-1',
+        selectedRoundId: 'round-4',
+        selectedBoardNumber: 1,
+      ),
+      gameListSelectedId: selected.id,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(repository),
+          gamesTourProvider.overrideWith((ref, id) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => {'fixture-board': args},
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: EventGamesTable(tabId: 'fixture-board'),
+            ),
+          ),
+        ),
+      ),
+    );
+    return repository;
+  }
+
+  Future<void> settleRail(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a round of a big open shows its games when it is opened', (
+    tester,
+  ) async {
+    // World Rapid 2026, 114 boards in every round. The list draws a part of
+    // the loaded games, and the closed rounds above used it all up.
+    await pumpOpen(tester, boards: 114);
+    Future<void> settle() => settleRail(tester);
+    await settle();
+    expect(find.text('White r4-1'), findsOneWidget);
+    await tester.tap(find.text('Round 4'));
+    await settle();
+    expect(find.text('White r4-1'), findsNothing);
+    for (final round in [1, 2, 3]) {
+      await tester.tap(find.text('Round $round'));
+      await settle();
+      expect(
+        find.text('White r$round-1'),
+        findsOneWidget,
+        reason: 'round $round',
+      );
+      expect(find.text('No games published yet.'), findsNothing);
+      expect(find.text('Loading games…'), findsNothing);
+      await tester.tap(find.text('Round $round'));
+      await settle();
+    }
+    // The rest follows by scrolling down with the wheel. At the end of the
+    // list the wheel moves nothing, unlike a drag, which bounces.
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(tester.getCenter(find.byType(EventGamesTable)));
+    Future<void> scroll(double by) async {
+      await tester.sendEventToBinding(wheel.scroll(Offset(0, by)));
+      await settle();
+    }
+
+    for (final round in [1, 3]) {
+      await tester.tap(find.text('Round $round'));
+      await settle();
+      for (var i = 0; i < 40; i++) {
+        await scroll(500);
+        if (find.text('White r$round-114').evaluate().isNotEmpty) break;
+      }
+      expect(
+        find.text('White r$round-114'),
+        findsOneWidget,
+        reason: 'round $round',
+      );
+      for (var i = 0; i < 40; i++) {
+        if (find.text('Round $round').hitTestable().evaluate().isNotEmpty) {
+          break;
+        }
+        await scroll(-900);
+      }
+      await tester.tap(find.text('Round $round'));
+      await settle();
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the round open from the start is not cut off either', (
+    tester,
+  ) async {
+    // 60 games of the closed round 5 left room for four of round 4, in a list
+    // too short to scroll.
+    await pumpOpen(tester, boards: 60);
+    await settleRail(tester);
+    expect(find.text('White r4-1'), findsOneWidget);
+    expect(find.text('White r4-6'), findsOneWidget);
+    // The event's first page ended inside round 3, after four games.
+    await tester.tap(find.text('Round 4'));
+    await settleRail(tester);
+    await tester.tap(find.text('Round 3'));
+    await settleRail(tester);
+    expect(find.text('White r3-1'), findsOneWidget);
+    expect(find.text('White r3-6'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('leaving an event ends what it was loading', (tester) async {
+    final repository = await pumpOpen(tester, boards: 114);
+    await settleRail(tester);
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(tester.getCenter(find.byType(EventGamesTable)));
+    Future<void> scrollDown() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.sendEventToBinding(wheel.scroll(const Offset(0, 900)));
+        await settleRail(tester);
+      }
+    }
+
+    final gate = repository.nextPagesGate = Completer();
+    await scrollDown();
+    final args = ProviderScope.containerOf(
+      tester.element(find.byType(EventGamesTable)),
+    ).read(boardTabGameArgsByTabIdProvider.notifier);
+    args.state = {
+      'fixture-board': args.state['fixture-board']!.copyWith(
+        eventGamesKey: const BoardTabEventGamesKey(
+          tourId: 'tour-2',
+          selectedGameId: 'r4-1',
+          selectedRoundId: 'round-4',
+          selectedBoardNumber: 1,
+        ),
+      ),
+    };
+    await settleRail(tester);
+    int asked() =>
+        repository.tourPageCalls.where((call) => call.id == 'tour-1').length;
+    final before = asked();
+    repository.nextPagesGate = null;
+    gate.complete();
+    await settleRail(tester);
+    expect(asked(), before);
+    // The new event is not held up by the old one.
+    await scrollDown();
+    expect(find.text('White r4-114'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failing server is not asked again with every scroll', (
+    tester,
+  ) async {
+    final repository = await pumpOpen(tester, boards: 114);
+    await settleRail(tester);
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(tester.getCenter(find.byType(EventGamesTable)));
+    Future<void> scroll(double by) async {
+      await tester.sendEventToBinding(wheel.scroll(Offset(0, by)));
+      await settleRail(tester);
+    }
+
+    int asked() =>
+        repository.roundIdsPageCalls.length +
+        repository.tourPageCalls.where((call) => call.offset > 0).length;
+    repository.offline = true;
+    for (var i = 0; i < 12; i++) {
+      await scroll(500);
+    }
+    final before = asked();
+    for (var i = 0; i < 10; i++) {
+      await scroll(i.isEven ? -20 : 20);
+    }
+    expect(asked() - before, lessThanOrEqualTo(1));
+    // Back online it goes on by itself.
+    repository.offline = false;
+    await tester.pump(const Duration(seconds: 11));
+    for (var i = 0; i < 30; i++) {
+      if (find.text('White r4-114').evaluate().isNotEmpty) break;
+      await scroll(500);
+    }
+    expect(find.text('White r4-114'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a selected Source rail does not start the Event session', (
     tester,
   ) async {
@@ -253,6 +504,68 @@ void main() {
     expect(repository.roundPageCalls, isEmpty);
     expect(repository.selectedGameCalls, isEmpty);
     expect(repository.countCalls, isEmpty);
+  });
+
+  testWidgets('a Source list is shown in the order next takes', (tester) async {
+    // As Reports lists them, strongest first; the boards are of three events.
+    final games = [
+      for (final (id, board) in [('Andreikin', 14), ('Osbo', 25), ('Leiva', 8)])
+        TournamentGameSummary.fromGame(
+          _smartGmGame(
+            id: id,
+            boardNumber: board,
+            averageRating: 2500,
+            whiteName: id,
+            blackName: 'Rival of $id',
+            day: DateTime(2026, 12, 24),
+          ),
+        ),
+    ];
+    WidgetRef? capturedRef;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentBroadcastGames,
+          gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => <String, BoardTabGameArgs>{
+              'fixture-board': BoardTabGameArgs(
+                gameId: 'Andreikin',
+                pgn: '',
+                label: '',
+                whiteName: 'Andreikin',
+                blackName: '',
+                routeTitle: 'Reports · Brilliant',
+                routeGames: games,
+                gameListSelectedId: 'Andreikin',
+              ),
+            },
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SizedBox(
+                width: EventGamesTable.width,
+                height: 700,
+                child: EventGamesTable(tabId: 'fixture-board'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    double top(String player) => tester.getTopLeft(find.text(player)).dy;
+    expect(top('Andreikin'), lessThan(top('Osbo')));
+    expect(top('Osbo'), lessThan(top('Leiva')));
+    expect(peekActiveEventGame(capturedRef!, delta: 1)?.game?.id, 'Osbo');
   });
 
   testWidgets('GM Source Ctrl navigation follows the visible Smart order', (
@@ -819,6 +1132,159 @@ void main() {
       expect(retreated?.gameListSelectedId, 'seed-game-1');
     },
   );
+
+  testWidgets('only a reader who saw the game end is taken to the next round', (
+    tester,
+  ) async {
+    final moved = DateTime.utc(2026, 12, 24, 8);
+    TournamentGameSummary row(
+      String id,
+      String round, {
+      GameStatus status = GameStatus.ongoing,
+      DateTime? lastMove,
+      DateTime? roundStartsAt,
+    }) => TournamentGameSummary(
+      id: id,
+      name: id,
+      whitePlayer: 'White $id',
+      blackPlayer: 'Black $id',
+      hasPgn: false,
+      tourId: 'tour-1',
+      roundId: round,
+      roundName: round,
+      boardNumber: 28,
+      status: status,
+      lastMoveTime: lastMove,
+      hasStarted: lastMove != null,
+      roundStartsAt: roundStartsAt,
+    );
+    TournamentGameSummary open(GameStatus status, int minute) => row(
+      'open',
+      'Round 1',
+      status: status,
+      lastMove: moved.add(Duration(minutes: minute)),
+      roundStartsAt: moved.subtract(const Duration(hours: 2)),
+    );
+    final now = DateTime.now();
+    final pairing = row(
+      'next',
+      'Round 2',
+      roundStartsAt: now.add(const Duration(hours: 1)),
+    );
+    // The rail does not refresh this row, so the schedule has to tell.
+    final due = row(
+      'next',
+      'Round 2',
+      roundStartsAt: now.subtract(const Duration(minutes: 1)),
+    );
+    final started = row(
+      'next',
+      'Round 2',
+      lastMove: moved.add(const Duration(minutes: 9)),
+    );
+    final over = open(GameStatus.whiteWins, 1);
+
+    Future<String?> endsOn(List<List<TournamentGameSummary>> looks) async {
+      BoardTabGameArgs args(List<TournamentGameSummary> games) =>
+          BoardTabGameArgs(
+            gameId: 'open',
+            pgn: '',
+            label: 'open',
+            whiteName: 'White',
+            blackName: 'Black',
+            tournamentTitle: 'Event',
+            eventGames: games,
+            sourceGame: gamesTourModelFromTournamentSummary(games.first),
+            eventGamesKey: const BoardTabEventGamesKey(
+              tourId: 'tour-1',
+              selectedGameId: 'open',
+              selectedRoundId: 'Round 1',
+              selectedBoardNumber: 28,
+            ),
+            gameListSelectedId: 'open',
+          );
+      final container = ProviderContainer(
+        overrides: [
+          currentBroadcastGames,
+          gameRepositoryProvider.overrideWithValue(
+            _FakeGameRepository(
+              firstTourPage: const <Games>[],
+              selectedRoundPage: const <Games>[],
+              totalCount: 2,
+              roundCatalog: [
+                for (final round in ['Round 1', 'Round 2'])
+                  EventRailRoundMetadata(
+                    id: round,
+                    name: round,
+                    startsAt: null,
+                    createdAt: null,
+                  ),
+              ],
+            ),
+          ),
+          gameUpdatesBatchStreamProvider.overrideWith(
+            (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+          ),
+          gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
+          desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+          boardTabGameArgsByTabIdProvider.overrideWith(
+            (ref) => {'fixture-board': args(looks.first)},
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                child: EventGamesTable(tabId: 'fixture-board'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final tabs = container.read(boardTabGameArgsByTabIdProvider.notifier);
+      for (final games in looks) {
+        tabs.state = {'fixture-board': args(games)};
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      final gameId = tabs.state['fixture-board']?.gameId;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 1));
+      container.dispose();
+      return gameId;
+    }
+
+    // A cold link: the game first, the rest of the event later.
+    expect(
+      await endsOn([
+        [over],
+        [over, pairing],
+        [over, due],
+        [over, started],
+      ]),
+      'open',
+    );
+    // A live watcher stays through the pairing and leaves when it starts.
+    final watched = [
+      [open(GameStatus.ongoing, 0)],
+      [open(GameStatus.ongoing, 1), pairing],
+      [over, pairing],
+    ];
+    expect(await endsOn(watched), 'open');
+    for (final start in [due, started]) {
+      expect(
+        await endsOn([
+          ...watched,
+          [over, start],
+        ]),
+        'next',
+      );
+    }
+  });
 
   testWidgets('the round catalog survives loading more pages', (tester) async {
     // Regression: loadMore rebuilt the state without carrying roundCatalog, so
@@ -3129,7 +3595,6 @@ void main() {
       },
     );
 
-
     test(
       'same-tab selection changes retain the tour cursor and pages',
       () async {
@@ -3343,6 +3808,8 @@ class _FakeGameRepository implements GameRepository {
   Object? countError;
   Object? roundCatalogError;
 
+  bool offline = false;
+  Completer<void>? nextPagesGate;
   final List<_PageCall> tourPageCalls = <_PageCall>[];
   final List<_PageCall> roundPageCalls = <_PageCall>[];
   final List<String> selectedGameCalls = <String>[];
@@ -3372,12 +3839,15 @@ class _FakeGameRepository implements GameRepository {
     if (offset == 0) {
       return initialTourFuture ?? Future<List<Games>>.value(firstTourPage);
     }
+    if (offline) return Future.error(Exception('offline'));
     final continuation = continuationFuture;
     if (offset == kEventRailGamesPageSize && continuation != null) {
       return continuation;
     }
     final page = tourPagesByOffset[offset];
-    if (page != null) return Future<List<Games>>.value(page);
+    if (page != null) {
+      return nextPagesGate?.future.then((_) => page) ?? Future.value(page);
+    }
     throw StateError('Unexpected tour page offset: $offset');
   }
 
@@ -3451,6 +3921,8 @@ class _FakeGameRepository implements GameRepository {
         offset: offset,
       ),
     );
+    if (offline) throw Exception('offline');
+    await nextPagesGate?.future;
     final matching = allRoundGames
         .where((game) => ids.contains(game.roundId))
         .toList(growable: false);

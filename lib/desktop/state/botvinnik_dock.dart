@@ -125,11 +125,6 @@ bool botvinnikSameScreenContext(ChatScreenContext? a, ChatScreenContext? b) {
   return mapEquals(a.toJson(), b.toJson());
 }
 
-/// Context sent when Botvinnik is launched from the Events home.
-const ChatScreenContext botvinnikHomeScreenContext = ChatScreenContext(
-  screen: 'home',
-);
-
 /// Context for a tournament detail launch. [eventId] is the group broadcast
 /// id; the tour fields describe the tour currently selected inside it.
 ChatScreenContext botvinnikTournamentScreenContext({

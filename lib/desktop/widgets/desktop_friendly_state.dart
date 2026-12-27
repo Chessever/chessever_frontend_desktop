@@ -20,7 +20,7 @@ class DesktopFriendlyAction {
 
 /// A whole-pane state for when there is nothing to show yet or a read did
 /// not work: an icon tile, a title, a line or two of plain help, and up to
-/// three actions (the first accented). It never shows an exception; callers
+/// three neutral actions. It never shows an exception; callers
 /// report those through `ErrorReporter` and pass friendly copy here.
 ///
 /// It keeps phone-friendly side margins, caps its width for reading, wraps
@@ -34,7 +34,7 @@ class DesktopFriendlyState extends StatelessWidget {
     this.primaryAction,
     this.secondaryAction,
     this.tertiaryAction,
-    this.accent = kPrimaryColor,
+    this.accent,
   });
 
   final IconData icon;
@@ -46,12 +46,13 @@ class DesktopFriendlyState extends StatelessWidget {
 
   /// Tints the icon tile. The brand accent by default; a quieter grey suits
   /// a state the reader cannot change.
-  final Color accent;
+  final Color? accent;
 
   static const double maxWidth = 440;
 
   @override
   Widget build(BuildContext context) {
+    final accent = this.accent ?? context.chessColors.accent;
     final actions = [
       if (primaryAction case final action?) (action, true),
       if (secondaryAction case final action?) (action, false),
@@ -81,8 +82,8 @@ class DesktopFriendlyState extends StatelessWidget {
                 Text(
                   title,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     height: 1.3,
@@ -92,8 +93,8 @@ class DesktopFriendlyState extends StatelessWidget {
                 Text(
                   message,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: kWhiteColor70,
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
                     fontSize: 13,
                     height: 1.45,
                   ),
@@ -105,7 +106,7 @@ class DesktopFriendlyState extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final (action, accented) in actions)
+                      for (final (action, _) in actions)
                         // A label wider than a phone shrinks rather than
                         // overflows.
                         FittedBox(
@@ -114,7 +115,9 @@ class DesktopFriendlyState extends StatelessWidget {
                             label: action.label,
                             icon: action.icon,
                             onPress: action.onPress,
-                            accented: accented,
+                            // The header button's accent is the alert red;
+                            // a calm state keeps every action neutral.
+                            accented: false,
                           ),
                         ),
                     ],

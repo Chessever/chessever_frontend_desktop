@@ -50,12 +50,12 @@ class _EmptyState extends StatelessWidget {
             ? PhoneWebActions.maybeOf(context)?.onBack
             : null;
     final message = Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(32),
-      child: const Text(
+      child: Text(
         'No player profile open.',
-        style: TextStyle(color: kWhiteColor70, fontSize: 13),
+        style: TextStyle(color: context.chessColors.secondary, fontSize: 13),
       ),
     );
     if (back == null) return message;

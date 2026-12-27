@@ -13,6 +13,11 @@ PremiumAttribution readPremiumAttribution() => PremiumAttribution.fromStorage(
   now: DateTime.now(),
 );
 
+/// Codes checkout refused, as `code|interval`. They stay refused until the
+/// page reloads; the website's stored record is left as it is, because a code
+/// can cover one plan and not the other.
+final _refusedPromos = <String>{};
+
 class PremiumAttribution {
   const PremiumAttribution() : _promo = null, _partner = null, _write = null;
 
@@ -22,7 +27,26 @@ class PremiumAttribution {
   final Map<String, String>? _partner;
   final void Function(String, String)? _write;
 
-  bool get hasPromo => _promo != null || _partner?['af_sub2'] != null;
+  bool get hasPromo => _discount != null;
+
+  String? get _discount => _promo ?? _partner?['af_sub2'];
+
+  /// Checkout refused this code for [interval]: expired, used up, switched
+  /// off, or not valid on that plan.
+  void refusePromo(String interval) {
+    if (_discount case final code?) _refusedPromos.add('$code|$interval');
+  }
+
+  /// What applies to a purchase of [interval]: without a code checkout has
+  /// refused for it. The partner stays credited.
+  PremiumAttribution forPlan(String interval) {
+    if (!_refusedPromos.contains('$_discount|$interval')) return this;
+    return PremiumAttribution._(
+      null,
+      _partner == null ? null : ({..._partner}..remove('af_sub2')),
+      _write,
+    );
+  }
 
   Map<String, Object?> get checkoutFields => {
     if (_promo != null) 'promo_code': _promo,

@@ -16,8 +16,13 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
+import 'package:chessever/desktop/services/desktop_updater.dart';
 import 'package:chessever/desktop/state/web_arrival.dart';
+import 'package:chessever/desktop/state/appearance.dart';
+import 'package:chessever/web/board_drag_piece.dart';
+import 'package:chessever/web/boot_timings.dart';
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/web/web_appearance.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
 import 'package:chessever/desktop/desktop_app.dart';
@@ -59,7 +64,7 @@ import 'package:web/web.dart' as web;
 /// Runs the parts of `desktopMain` that make sense in a tab: SQLite (backed by
 /// IndexedDB through sqflite's web factory), Supabase, the same provider
 /// overrides, and [DesktopApp]. Window management, multi-window boards, the
-/// updater, file-open forwarding, local engines and the local chess library
+/// installer, file-open forwarding, local engines and the local chess library
 /// are desktop-only and never start here.
 Future<void> runChessEverWeb() async {
   await runZonedGuarded(_boot, (error, stack) {
@@ -166,6 +171,7 @@ void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installBoardDragPiece();
   // Replace flutter_cache_manager's default web manager (10-slot global queue
   // with no timeout, no cache hits, and unbounded MemoryFileSystem copies) so
   // slow or stalled hosts cannot wedge image loading across the app.
@@ -203,7 +209,9 @@ Future<void> _boot() async {
   // rows, cards and panes open their own menus. The browser's menu would
   // cover them, and while it is enabled text fields defer to it instead of
   // showing Flutter's own copy/paste toolbar.
-  await BrowserContextMenu.disableContextMenu();
+  // Not awaited: nothing below depends on it, and the stopwatch below
+  // should time the boot, not this call.
+  unawaited(BrowserContextMenu.disableContextMenu());
   print('[web] startup begin');
   // Skwasm rasterizes on a Web Worker only in a cross-origin isolated page
   // (web/_headers sends Document-Isolation-Policy). `false` here means every
@@ -211,16 +219,26 @@ Future<void> _boot() async {
   print('[web] cross-origin isolated: ${web.window.crossOriginIsolated}');
   final stopwatch = Stopwatch()..start();
   String elapsed() => '${stopwatch.elapsedMilliseconds} ms';
+  // Boot step durations for index.html's bucketed web_app_ready timings
+  // (numbers only; see docs/web_analytics.md).
+  final bootTimings = BootTimings(() => stopwatch.elapsedMilliseconds);
 
   PathProviderPlatform.instance = WebPathProvider();
+  // The theme lives in SharedPreferences (localStorage), not in the stores
+  // below: read it alongside them instead of after.
+  final themeRead = readThemeMode();
 
   // Supabase (localStorage/cookies), the IndexedDB file store, and SQLite
   // (IndexedDB via SharedWorker or sqlite3.wasm) use independent stores;
   // warm all three in parallel so none waits behind the others.
-  final supabaseInit = DesktopSupabaseInit.initialize();
+  final supabaseInit = bootTimings.recordWhenReady(
+    'supabase',
+    DesktopSupabaseInit.initialize(),
+  );
   final fsInit = () async {
     await WebFileSystem.mount();
     await initializeConvertedDatabaseNames();
+    bootTimings.record('fs');
     print('[web] file system mounted (${elapsed()})');
   }();
   final dbInit = () async {
@@ -234,6 +252,7 @@ Future<void> _boot() async {
     try {
       if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
       await AppDatabase.instance.database;
+      bootTimings.record('sqlite');
       print('[web] sqlite ready (${elapsed()})');
     } catch (e) {
       print('[web] sqlite worker unavailable ($e); using main thread');
@@ -245,6 +264,7 @@ Future<void> _boot() async {
       );
       try {
         await AppDatabase.instance.database;
+        bootTimings.record('sqlite');
         print('[web] sqlite ready (main thread, ${elapsed()})');
       } catch (e, stack) {
         print('[web] sqlite warm-up failed: $e');
@@ -275,25 +295,44 @@ Future<void> _boot() async {
       ),
     ],
   );
+  // Membership belongs to the tab, not to a widget: see
+  // startDesktopMembership.
+  startDesktopMembership(container);
   // No page shows until WebUrlSync routes the address (web_url_sync.dart),
   // so a deep link never builds Home and starts its feed first. The auth
   // gate clears it after a while if routing never starts once admitted.
   container.read(webArrivalPendingProvider.notifier).state = true;
+  // The arrival page is on screen (routed, or the auth gate's fallback):
+  // tell index.html, which takes the preview away then, and start what the
+  // first page does not need.
+  container.listen<bool>(webArrivalPendingProvider, (previous, pending) {
+    if (previous == true && !pending) _arrive();
+  });
+
+  container.read(themeModeProvider.notifier).mirror(await themeRead);
+  container.listen(
+    lightModeProvider,
+    (_, light) => applyWebAppearance(web.document, light),
+    fireImmediately: true,
+  );
 
   // Picture in picture: the browser's PiP window draws a board with its own
   // providers, as the desktop PiP window does with its own engine.
   WebPictureInPicture.instance.configure(
     mainContainer: container,
-    createContainer:
-        () => ProviderContainer(
-          overrides: [
-            ...webOverrides(),
-            // Board windows never prompt about the account.
-            desktopWindowRoleProvider.overrideWithValue(
-              DesktopWindowRole.detached,
-            ),
-          ],
-        ),
+    createContainer: () {
+      final pip = ProviderContainer(
+        overrides: [
+          ...webOverrides(),
+          // Board windows never prompt about the account.
+          desktopWindowRoleProvider.overrideWithValue(
+            DesktopWindowRole.detached,
+          ),
+        ],
+      );
+      startDesktopMembership(pip);
+      return pip;
+    },
     onHidden:
         () =>
             container
@@ -321,6 +360,7 @@ Future<void> _boot() async {
   // Warm board settings and piece images without blocking the first frame.
   unawaited(preloadBoard());
   final supabaseReady = await supabaseInit;
+  _publishBootTimings(bootTimings.values);
   print(
     supabaseReady
         ? '[web] supabase init done (${elapsed()})'
@@ -338,12 +378,59 @@ Future<void> _boot() async {
   );
   WebFrameStats.startIfEnabled();
   installChessconnectAdapter();
-  // Error reporting and board sounds wait until the shell has drawn: Sentry's
-  // script and the sounds are downloads the first screen does not need.
+  // Error reporting and board sounds wait until the arrival page is shown:
+  // Sentry's script and the sounds are downloads that page does not need,
+  // and they would compete with its first reads. A boot that never routes
+  // (a sign-in that holds the gate) announces its arrival a while after its
+  // first frame, so the preview always goes.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    _startSentryOnce();
     watchWebFileStorage();
-    unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
+    Timer(_arrivalFallback, _arrive);
     // URL routing starts after session restoration for all visitors.
   });
+}
+
+/// Hands the boot step durations to index.html's analytics, which buckets
+/// them on `web_app_ready`. Only whole milliseconds, under fixed keys.
+void _publishBootTimings(Map<String, int> timings) {
+  try {
+    globalContext['__chesseverBootTimings'] = timings.jsify();
+  } catch (_) {
+    // Timings are optional.
+  }
+}
+
+/// How long after the first frame the arrival is announced when routing
+/// never announces it. Longer than the auth gate's own 6 s fallback.
+const _arrivalFallback = Duration(seconds: 8);
+
+bool _arrived = false;
+
+/// Announces the arrival once: a `chessever-arrival-ready` performance mark
+/// and window event (index.html), then the deferred startup work.
+///
+/// Sent after the frame that draws the arrival page, so the preview never
+/// leaves before the page that replaces it has been drawn.
+void _arrive() {
+  if (_arrived) return;
+  _arrived = true;
+  final binding = WidgetsBinding.instance;
+  binding.addPostFrameCallback((_) {
+    try {
+      web.window.performance.mark('chessever-arrival-ready');
+    } catch (_) {
+      // A browser without User Timing still gets the event.
+    }
+    web.window.dispatchEvent(web.Event('chessever-arrival-ready'));
+    _afterArrival();
+  });
+  binding.ensureVisualUpdate();
+}
+
+void _afterArrival() {
+  _startSentryOnce();
+  unawaited(AudioPlayerService.instance.initializeAndLoadAllAssets());
+  // Here it only watches for a newer deploy: the Update button, and the
+  // reload of a long-open tab (web_auto_update.dart).
+  unawaited(DesktopUpdaterService.instance.initialize());
 }

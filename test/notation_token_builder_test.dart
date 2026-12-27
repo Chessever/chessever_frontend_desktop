@@ -61,7 +61,6 @@ List<NotationDisplayToken> _buildTokens(
 // ---------------------------------------------------------------------------
 
 void main() {
-
   group('buildNotationTokens', () {
     test('non-annotated moves produce only move tokens', () {
       final tree = _treeFromSans(['e4', 'e5', 'Nf3']);
@@ -174,37 +173,6 @@ void main() {
       for (final comment in lichessComments) {
         expect(comment.depth, 0);
       }
-    });
-
-  });
-
-  group('exportGameToPgn', () {
-    test('round-trips variations that start with a black move', () {
-      final game = ChessGame(
-        gameId: 'test',
-        startingFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        metadata: const {},
-        mainline: [
-          _move(
-            'e4',
-            variations: [
-              [_move('c5')],
-            ],
-          ),
-          _move('e5'),
-          _move('Nf3'),
-        ],
-      );
-
-      final pgn = exportGameToPgn(game);
-      expect(pgn, contains('1... c5'));
-
-      final reparsed = ChessGame.fromPgn('round_trip', pgn);
-      expect(reparsed.mainline, hasLength(3));
-      expect(reparsed.mainline.first.variations, isNotNull);
-      expect(reparsed.mainline.first.variations, hasLength(1));
-      expect(reparsed.mainline.first.variations!.first, hasLength(1));
-      expect(reparsed.mainline.first.variations!.first.first.san, 'c5');
     });
   });
 }

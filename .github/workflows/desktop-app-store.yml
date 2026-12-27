@@ -17,6 +17,13 @@ on:
         description: Explicitly replace an earlier review or an approved version held for manual release
         type: boolean
         default: false
+      runner:
+        description: GitHub Mac to build on. Both make the same universal package; use the Intel one when no Apple Silicon Mac is free
+        type: choice
+        options:
+          - macos-26
+          - macos-26-intel
+        default: macos-26
 
 permissions:
   contents: read
@@ -52,8 +59,9 @@ jobs:
   mac_app_store:
     name: Universal Mac App Store package
     needs: preflight
-    runs-on: macos-26
-    timeout-minutes: 75
+    runs-on: ${{ inputs.runner }}
+    # The Intel Macs are slower; not measured yet, so the limits are generous.
+    timeout-minutes: ${{ inputs.runner == 'macos-26' && 75 || 150 }}
     environment: release
     env:
       STORE_OUTPUT: ${{ github.workspace }}/build/mac-app-store
@@ -180,7 +188,7 @@ jobs:
           test -s "$STORE_PROFILE"
 
       - name: Build and sign the universal store edition
-        timeout-minutes: 45
+        timeout-minutes: ${{ inputs.runner == 'macos-26' && 45 || 110 }}
         # Signing is through the ephemeral keychain. No server credentials
         # are present in the build step's environment.
         run: bash scripts/build_mac_app_store.sh

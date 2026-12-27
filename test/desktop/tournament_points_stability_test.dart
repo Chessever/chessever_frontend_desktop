@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'package:chessever/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
@@ -98,6 +103,83 @@ class _CountingRosterRepository implements TourRepository {
 }
 
 void main() {
+  for (final gamesFirst in [true, false]) {
+    test(
+      'empty roster keeps game standings (games first: $gamesFirst)',
+      () async {
+        _OverlappingSnapshotNotifier.builds.clear();
+        final repository = _ControlledRosterRepository();
+        final container = ProviderContainer(
+          overrides: [
+            selectedBroadcastModelProvider.overrideWith((ref) => null),
+            tourRepositoryProvider.overrideWithValue(repository),
+            playerTourStandingsSnapshotProvider.overrideWith(
+              _OverlappingSnapshotNotifier.new,
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final tour = Tour.fromJson({
+          'id': 'stable-tour',
+          'name': 'Event',
+          'slug': 'event',
+          'created_at': '2026-12-19T00:00:00Z',
+          'url': '',
+          'tier': 1,
+          'dates': [],
+          'players': [],
+          'info': {'standingsSource': 'chess-results'},
+        });
+        container
+            .read(tourDetailScreenProvider.notifier)
+            .setDataState(
+              TourDetailViewModel(
+                aboutTourModel: AboutTourModel.fromTour(tour),
+                liveTourIds: const [],
+                tours: [
+                  TourModel(tour: tour, roundStatus: RoundStatus.completed),
+                ],
+              ),
+            );
+        final provider = tournamentRosterStandingsProvider('stable-tour');
+        final subscription = container.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        void finishGames() {
+          _OverlappingSnapshotNotifier.builds.single.complete(
+            const PlayerTourStandingsSnapshot(
+              fromGamesOnly: true,
+              tourIds: {'stable-tour'},
+              standings: [
+                PlayerStandingModel(
+                  countryCode: 'USA',
+                  name: 'Round One',
+                  score: 2500,
+                  scoreChange: 0,
+                  matchScore: '1 / 1',
+                ),
+              ],
+            ),
+          );
+        }
+
+        void finishRoster() => repository.calls.single.complete([]);
+        (gamesFirst ? finishGames : finishRoster)();
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          container.read(provider).valueOrNull?.length,
+          gamesFirst ? null : 0,
+        );
+        (gamesFirst ? finishRoster : finishGames)();
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          container.read(provider).valueOrNull?.single.matchScore,
+          '1 / 1',
+        );
+      },
+    );
+  }
+
   test(
     'successful empty roster resolves as data instead of loading forever',
     () async {

@@ -760,6 +760,19 @@ class RepertoireSyncLedger {
     return _with(entries: {...entries, next.id: next});
   }
 
+  /// Puts [before] back in the place of the row [id] (null: no row), as an
+  /// add that never reached the server is taken back. Nothing to push for it.
+  RepertoireSyncLedger putBack(
+    RepertoireEntryId id,
+    RepertoireSyncEntry? before,
+  ) => _with(
+    entries: {
+      for (final entry in entries.entries)
+        if (entry.key != id) entry.key: entry.value,
+      if (before != null) id: before,
+    },
+  );
+
   /// Sets the star choice, with its own clock. No change, no write.
   RepertoireSyncLedger setStar(
     RepertoireStarChoice choice, {
@@ -799,6 +812,34 @@ class RepertoireSyncLedger {
   /// The rows to upsert.
   List<RepertoireSyncEntry> get dirtyEntries =>
       List.unmodifiable(entries.values.where((entry) => entry.dirty));
+
+  /// [dirtyEntries] without what the server has [refused] as it is now. The
+  /// tombstone of an opening whose replacement was refused waits with it (one
+  /// change, one clock: [replaceOpening]), so no device loses the old line
+  /// before it can have the new one.
+  List<RepertoireSyncEntry> pushable(
+    Map<RepertoireEntryId, RepertoireSyncEntry> refused,
+  ) {
+    final dirty = dirtyEntries;
+    final stuck = [
+      for (final row in dirty)
+        if (refused[row.id]?.sameContent(row) ?? false) row,
+    ];
+    if (stuck.isEmpty) return dirty;
+    return List.unmodifiable(
+      dirty.where(
+        (row) =>
+            !stuck.contains(row) &&
+            (row.isLive ||
+                !stuck.any(
+                  (other) =>
+                      other.isLive &&
+                      other.kind == row.kind &&
+                      _sameTime(other.updatedAt, row.updatedAt),
+                )),
+      ),
+    );
+  }
 
   /// The settings row to upsert, or null when neither group changed.
   RepertoireSyncSettings? get dirtySettings =>

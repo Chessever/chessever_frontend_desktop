@@ -29,21 +29,24 @@ class DesktopHeaderActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final button = FButton(
-      style: _labelButtonStyle(accented: accented),
+      style: _labelButtonStyle(context, accented: accented),
       onPress: loading ? null : onPress,
       mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
       prefix:
           loading
-              ? const SizedBox.square(
+              ? SizedBox.square(
                 dimension: 14,
-                child: DesktopSpinner(strokeWidth: 2, color: kPrimaryColor),
+                child: DesktopSpinner(
+                  strokeWidth: 2,
+                  color: context.chessColors.accent,
+                ),
               )
               : Icon(icon),
       child: Text(label),
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: tooltip ?? label,
         // The one button height (DesktopButtonMetrics).
@@ -76,14 +79,14 @@ class DesktopHeaderIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: tooltip,
         // Square, as tall as a labelled button beside it.
         child: SizedBox.square(
           dimension: DesktopButtonMetrics.height,
           child: FButton.icon(
-            style: _iconButtonStyle(selected: selected),
+            style: _iconButtonStyle(context, selected: selected),
             onPress: onPress,
             child: Icon(selected ? (selectedIcon ?? icon) : icon),
           ),
@@ -107,7 +110,7 @@ class DesktopFavoriteButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = selected ? 'Favorited' : 'Favorite';
     final button = FButton(
-      style: _favoriteButtonStyle(selected: selected),
+      style: _favoriteButtonStyle(context, selected: selected),
       onPress: onPress,
       mainAxisSize: MainAxisSize.min,
       prefix: Icon(selected ? Icons.favorite : Icons.favorite_border),
@@ -115,7 +118,7 @@ class DesktopFavoriteButton extends StatelessWidget {
     );
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: selected ? 'Remove favorite player' : 'Favorite this player',
         child: SizedBox(height: DesktopButtonMetrics.height, child: button),
@@ -124,12 +127,13 @@ class DesktopFavoriteButton extends StatelessWidget {
   }
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _labelButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _labelButtonStyle(
+  BuildContext context, {
   required bool accented,
 }) {
   return FButtonStyle.outline(
     (style) => style.copyWith(
-      decoration: _buttonDecoration(accented: accented),
+      decoration: _buttonDecoration(context, accented: accented),
       contentStyle:
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(
@@ -137,34 +141,40 @@ FBaseButtonStyle Function(FButtonStyle style) _labelButtonStyle({
               vertical: 9,
             ),
             spacing: DesktopButtonMetrics.gap,
-            textStyle: _buttonTextStyle(accented: accented),
-            iconStyle: _buttonIconStyle(accented: accented),
+            textStyle: _buttonTextStyle(context, accented: accented),
+            iconStyle: _buttonIconStyle(context, accented: accented),
           ),
     ),
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _iconButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _iconButtonStyle(
+  BuildContext context, {
   required bool selected,
 }) {
   return FButtonStyle.outline(
     (style) => style.copyWith(
-      decoration: _buttonDecoration(accented: selected, subtleWhenIdle: true),
+      decoration: _buttonDecoration(
+        context,
+        accented: selected,
+        subtleWhenIdle: true,
+      ),
       iconContentStyle:
           (content) => content.copyWith(
             padding: const EdgeInsets.all(8),
-            iconStyle: _buttonIconStyle(accented: selected),
+            iconStyle: _buttonIconStyle(context, accented: selected),
           ),
     ),
   );
 }
 
-FBaseButtonStyle Function(FButtonStyle style) _favoriteButtonStyle({
+FBaseButtonStyle Function(FButtonStyle style) _favoriteButtonStyle(
+  BuildContext context, {
   required bool selected,
 }) {
   return FButtonStyle.outline(
     (style) => style.copyWith(
-      decoration: _favoriteButtonDecoration(selected: selected),
+      decoration: _favoriteButtonDecoration(context, selected: selected),
       contentStyle:
           (content) => content.copyWith(
             padding: const EdgeInsets.symmetric(
@@ -172,34 +182,42 @@ FBaseButtonStyle Function(FButtonStyle style) _favoriteButtonStyle({
               vertical: 9,
             ),
             spacing: DesktopButtonMetrics.gap,
-            textStyle: _favoriteButtonTextStyle(selected: selected),
-            iconStyle: _favoriteButtonIconStyle(selected: selected),
+            textStyle: _favoriteButtonTextStyle(context, selected: selected),
+            iconStyle: _favoriteButtonIconStyle(context, selected: selected),
           ),
     ),
   );
 }
 
-FWidgetStateMap<BoxDecoration> _buttonDecoration({
+FWidgetStateMap<BoxDecoration> _buttonDecoration(
+  BuildContext context, {
   required bool accented,
   bool subtleWhenIdle = false,
 }) {
   final idleBorder =
-      accented ? kRedColor.withValues(alpha: 0.34) : kDividerColor;
+      accented
+          ? context.chessColors.error.withValues(alpha: 0.34)
+          : context.chessColors.divider;
   final idleFill =
       accented
-          ? kRedColor.withValues(alpha: 0.12)
-          : (subtleWhenIdle ? Colors.transparent : kBlack2Color);
-  final hoverFill = accented ? kRedColor.withValues(alpha: 0.18) : kBlack3Color;
+          ? context.chessColors.error.withValues(alpha: 0.12)
+          : (subtleWhenIdle ? Colors.transparent : context.chessColors.panel);
+  final hoverFill =
+      accented
+          ? context.chessColors.error.withValues(alpha: 0.18)
+          : context.chessColors.hover;
   final hoverBorder =
       accented
-          ? kRedColor.withValues(alpha: 0.52)
-          : kWhiteColor.withValues(alpha: 0.16);
+          ? context.chessColors.error.withValues(alpha: 0.52)
+          : context.chessColors.foreground.withValues(alpha: 0.16);
 
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
-      color: kBlack2Color.withValues(alpha: 0.45),
+      color: context.chessColors.panel.withValues(alpha: 0.45),
       borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
-      border: Border.all(color: kDividerColor.withValues(alpha: 0.55)),
+      border: Border.all(
+        color: context.chessColors.divider.withValues(alpha: 0.55),
+      ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
       color: hoverFill,
@@ -214,21 +232,30 @@ FWidgetStateMap<BoxDecoration> _buttonDecoration({
   });
 }
 
-FWidgetStateMap<BoxDecoration> _favoriteButtonDecoration({
+FWidgetStateMap<BoxDecoration> _favoriteButtonDecoration(
+  BuildContext context, {
   required bool selected,
 }) {
-  final idleFill = kRedColor.withValues(alpha: selected ? 0.15 : 0.08);
-  final idleBorder = kRedColor.withValues(alpha: selected ? 0.54 : 0.32);
+  final idleFill = context.chessColors.error.withValues(
+    alpha: selected ? 0.15 : 0.08,
+  );
+  final idleBorder = context.chessColors.error.withValues(
+    alpha: selected ? 0.54 : 0.32,
+  );
   return FWidgetStateMap({
     WidgetState.disabled: BoxDecoration(
-      color: kBlack2Color.withValues(alpha: 0.45),
+      color: context.chessColors.panel.withValues(alpha: 0.45),
       borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
-      border: Border.all(color: kDividerColor.withValues(alpha: 0.55)),
+      border: Border.all(
+        color: context.chessColors.divider.withValues(alpha: 0.55),
+      ),
     ),
     WidgetState.hovered | WidgetState.pressed: BoxDecoration(
-      color: kRedColor.withValues(alpha: 0.2),
+      color: context.chessColors.error.withValues(alpha: 0.2),
       borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
-      border: Border.all(color: kRedColor.withValues(alpha: 0.62)),
+      border: Border.all(
+        color: context.chessColors.error.withValues(alpha: 0.62),
+      ),
     ),
     WidgetState.any: BoxDecoration(
       color: idleFill,
@@ -238,38 +265,51 @@ FWidgetStateMap<BoxDecoration> _favoriteButtonDecoration({
   });
 }
 
-FWidgetStateMap<TextStyle> _buttonTextStyle({required bool accented}) {
-  final idle = accented ? kLightYellowColor : kWhiteColor70;
+FWidgetStateMap<TextStyle> _buttonTextStyle(
+  BuildContext context, {
+  required bool accented,
+}) {
+  final idle =
+      accented ? context.chessColors.highlight : context.chessColors.secondary;
   return FWidgetStateMap({
     WidgetState.disabled: DesktopButtonMetrics.label(
-      kWhiteColor.withValues(alpha: 0.32),
+      context.chessColors.foreground.withValues(alpha: 0.32),
     ),
     WidgetState.hovered | WidgetState.pressed: DesktopButtonMetrics.label(
-      kWhiteColor,
+      context.chessColors.foreground,
     ),
     WidgetState.any: DesktopButtonMetrics.label(idle),
   });
 }
 
-FWidgetStateMap<TextStyle> _favoriteButtonTextStyle({required bool selected}) {
-  final idle = selected ? kWhiteColor : kWhiteColor70;
+FWidgetStateMap<TextStyle> _favoriteButtonTextStyle(
+  BuildContext context, {
+  required bool selected,
+}) {
+  final idle =
+      selected ? context.chessColors.foreground : context.chessColors.secondary;
   return FWidgetStateMap({
     WidgetState.disabled: DesktopButtonMetrics.label(
-      kWhiteColor.withValues(alpha: 0.32),
+      context.chessColors.foreground.withValues(alpha: 0.32),
     ),
     WidgetState.hovered | WidgetState.pressed: DesktopButtonMetrics.label(
-      kWhiteColor,
+      context.chessColors.foreground,
     ),
     WidgetState.any: DesktopButtonMetrics.label(idle),
   });
 }
 
-FWidgetStateMap<IconThemeData> _buttonIconStyle({required bool accented}) {
-  final idle = accented ? kRedColor : kWhiteColor70;
-  final hover = accented ? kRedColor : kWhiteColor;
+FWidgetStateMap<IconThemeData> _buttonIconStyle(
+  BuildContext context, {
+  required bool accented,
+}) {
+  final idle =
+      accented ? context.chessColors.error : context.chessColors.secondary;
+  final hover =
+      accented ? context.chessColors.error : context.chessColors.foreground;
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
-      color: kWhiteColor.withValues(alpha: 0.32),
+      color: context.chessColors.foreground.withValues(alpha: 0.32),
       size: DesktopButtonMetrics.iconSize,
     ),
     WidgetState.hovered | WidgetState.pressed: IconThemeData(
@@ -283,20 +323,21 @@ FWidgetStateMap<IconThemeData> _buttonIconStyle({required bool accented}) {
   });
 }
 
-FWidgetStateMap<IconThemeData> _favoriteButtonIconStyle({
+FWidgetStateMap<IconThemeData> _favoriteButtonIconStyle(
+  BuildContext context, {
   required bool selected,
 }) {
   return FWidgetStateMap({
     WidgetState.disabled: IconThemeData(
-      color: kWhiteColor.withValues(alpha: 0.32),
+      color: context.chessColors.foreground.withValues(alpha: 0.32),
       size: DesktopButtonMetrics.iconSize,
     ),
-    WidgetState.hovered | WidgetState.pressed: const IconThemeData(
-      color: kRedColor,
+    WidgetState.hovered | WidgetState.pressed: IconThemeData(
+      color: context.chessColors.error,
       size: DesktopButtonMetrics.iconSize,
     ),
-    WidgetState.any: const IconThemeData(
-      color: kRedColor,
+    WidgetState.any: IconThemeData(
+      color: context.chessColors.error,
       size: DesktopButtonMetrics.iconSize,
     ),
   });

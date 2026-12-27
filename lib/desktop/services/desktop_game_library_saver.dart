@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever/utils/pgn_time_control.dart';
@@ -14,6 +15,7 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/utils/broadcast_game_date.dart';
 import 'package:chessever/utils/chess_title_utils.dart';
 
 bool canSaveDesktopGameToLibrary(GamesTourModel game) {
@@ -72,7 +74,7 @@ Future<void> saveDesktopGameToLibrary({
   required WidgetRef ref,
   required GamesTourModel game,
   required String sourceLabel,
-}) async {
+}) => UnfinishedWork.track(() async {
   if (!canSaveDesktopGameToLibrary(game)) {
     showDesktopToast(
       context,
@@ -101,7 +103,7 @@ Future<void> saveDesktopGameToLibrary({
     if (!context.mounted) return;
     showDesktopToast(context, 'Failed to prepare game: $e', error: true);
   }
-}
+});
 
 Future<ChessGame> resolveDesktopChessGameForLibrary(
   WidgetRef ref,
@@ -163,6 +165,13 @@ Map<String, dynamic> mergeDesktopGameMetadataForLibrary(
     timeControlText: game.timeControlText,
     category: game.timeControl,
   );
+  if (game.source == GameSource.supabase) {
+    correctBroadcastPgnDate(
+      metadata,
+      roundStartsAt: game.roundStartsAt,
+      lastMoveTime: game.lastMoveTime,
+    );
+  }
   _putMeaningful(metadata, 'White', game.whitePlayer.name);
   _putMeaningful(metadata, 'Black', game.blackPlayer.name);
   // The game's own title tags are the title of the day: keep them.

@@ -87,6 +87,7 @@ test('first Flutter frame disposes of the preview player', () => {
   const removed = [];
   let ready;
   runInNewContext(script, {
+    setTimeout() {},
     window: { addEventListener(name, fn) { if (name === 'flutter-first-frame') ready = fn; } },
     document: {
       documentElement: { classList: { add() {} } },

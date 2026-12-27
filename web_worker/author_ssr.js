@@ -1,7 +1,6 @@
 import { appShell, boundedJson, escape } from './app_shell.js';
 import { fallbackHead, missingPage } from './public_seo.js';
 
-const SITE = 'https://chessever.com';
 const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 
 // Match the anonymous CollectionsReader requests. Never use a viewer's
@@ -46,10 +45,8 @@ export async function loadAuthorDocument(env, page) {
     const about = clean(author.about);
     const description = (about || `Browse published chess collections by ${name} on ChessEver.`).slice(0, 240);
     const title = name + ' | Chess Collections';
-    const head = fallbackHead(title, description, canonical) +
-      '<meta name="robots" content="index, follow"><meta property="og:type" content="profile">' +
-      `<meta property="og:title" content="${escape(title)}"><meta property="og:url" content="${canonical}">` +
-      `<meta property="og:description" content="${escape(description)}">`;
+    const head = fallbackHead({ source: new URL(canonical), title, canonical, description, type: 'profile' }) +
+      '<meta name="robots" content="index, follow">';
     const schema = [{
       '@type': 'ProfilePage', url: canonical, name: title, description,
       mainEntity: { '@type': 'Person', name, url: canonical },

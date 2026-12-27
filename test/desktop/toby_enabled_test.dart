@@ -42,6 +42,8 @@ class _Identity extends DesktopAccountIdentityNotifier {
 
   @override
   DesktopAccountIdentity build() => initial;
+
+  void become(DesktopAccountIdentity next) => state = next;
 }
 
 /// A fixed Toby switch the test can flip, for the surfaces that read it.
@@ -208,6 +210,32 @@ void main() {
       expect(store.writes, isEmpty);
     });
 
+    test('one account\'s "off" is not written to the next one', () async {
+      final store = _Store();
+      final container = _account(store);
+      container.read(tobyEnabledProvider);
+      await pumpEventQueue();
+      store.reads.last.complete(null);
+      final toby = container.read(tobyEnabledProvider.notifier);
+      await toby.idle();
+      toby.set(false);
+      await toby.idle();
+      expect(store.writes, [(_user, false)]);
+
+      final identity =
+          container.read(desktopAccountIdentityProvider.notifier) as _Identity;
+      identity.become(const DesktopAccountIdentity(generation: 2));
+      await pumpEventQueue();
+      identity.become(
+        const DesktopAccountIdentity(userId: 'next-reader', generation: 3),
+      );
+      await pumpEventQueue();
+      store.reads.last.complete(null);
+      await toby.idle();
+      expect(store.writes, [(_user, false)]);
+      expect(container.read(tobyEnabledProvider), isTrue);
+    });
+
     test('a pull for an account that was left is dropped', () async {
       var local = true;
       final writes = <bool>[];
@@ -331,5 +359,42 @@ void main() {
         ),
       );
     });
+  });
+
+  test('the power switch is remembered, and the engine waits for it', () async {
+    SharedPreferences.setMockInitialValues({});
+    ProviderContainer start() {
+      final container = ProviderContainer(
+        overrides: [tobyEnabledProvider.overrideWith(() => _Toby(true))],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    BoardAnalysisPreferences of(ProviderContainer container) =>
+        container.read(boardAnalysisPreferencesProvider);
+
+    // A new reader has the engine on.
+    final first = start();
+    expect(of(first).restored, isFalse);
+    await pumpEventQueue();
+    expect(of(first).restored, isTrue);
+    expect(of(first).paused, isFalse);
+
+    first.read(boardAnalysisPreferencesProvider.notifier).setPaused(true);
+    await pumpEventQueue();
+
+    // The next start does not know yet, so nothing may run; then it is off.
+    final second = start();
+    expect(of(second).restored, isFalse);
+    await pumpEventQueue();
+    expect(of(second).paused, isTrue);
+
+    second.read(boardAnalysisPreferencesProvider.notifier).setPaused(false);
+    await pumpEventQueue();
+    final third = start();
+    of(third);
+    await pumpEventQueue();
+    expect(of(third).paused, isFalse);
   });
 }

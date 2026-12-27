@@ -12,6 +12,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/desktop/widgets/commentary_symbol_shortcuts.dart';
@@ -20,6 +21,7 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
 import 'package:chessever/desktop/utils/notation_variation_placement.dart';
@@ -82,6 +84,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   const _NotationPositionMarkers({
     required this.phone,
     required this.positionArrowKeys,
+    required this.repertoireKeys,
     required this.timings,
     required this.transpositions,
     required this.onJump,
@@ -89,6 +92,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
   });
 
   final Set<String> positionArrowKeys;
+  final Set<String> repertoireKeys;
   final bool phone;
   final NotationMoveTimingIndex timings;
   final _TranspositionIndex transpositions;
@@ -108,6 +112,7 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
     return phone != oldWidget.phone ||
         timings != oldWidget.timings ||
         !setEquals(positionArrowKeys, oldWidget.positionArrowKeys) ||
+        !setEquals(repertoireKeys, oldWidget.repertoireKeys) ||
         transpositions != oldWidget.transpositions ||
         onJump != oldWidget.onJump;
   }
@@ -127,6 +132,8 @@ class _NotationPositionMarkers extends InheritedModel<_NotationPositionAspect> {
           before?.isRecorded != after?.isRecorded ||
           oldWidget.positionArrowKeys.contains(aspect.position) !=
               positionArrowKeys.contains(aspect.position) ||
+          oldWidget.repertoireKeys.contains(aspect.position) !=
+              repertoireKeys.contains(aspect.position) ||
           !notationPointerListsEqual(
             oldWidget.transpositions[aspect.position] ?? const [],
             transpositions[aspect.position] ?? const [],
@@ -340,6 +347,8 @@ class NotationLadderView extends StatefulWidget {
     this.scrollController,
     this.useFigurine = false,
     this.rawPgnMode = false,
+    this.onToggleRawPgnMode,
+    this.rawPgnModeShortcutLabel,
     this.pieceAssets,
     this.layoutModeController,
     this.onSwitchLayout,
@@ -350,9 +359,12 @@ class NotationLadderView extends StatefulWidget {
     this.headerTrailing,
     this.fallbackEvent,
     this.fallbackRound,
+    this.onOpenEvent,
     this.liveGameId,
     this.liveSourceGame,
     this.positionArrowKeys = const <String>{},
+    this.repertoireKeys = const <String>{},
+    this.movesOnly = false,
     this.footer,
   });
 
@@ -377,6 +389,9 @@ class NotationLadderView extends StatefulWidget {
   final String? fallbackEvent;
   final String? fallbackRound;
 
+  /// Opens the game's event from its name in the header.
+  final VoidCallback? onOpenEvent;
+
   /// A visible broadcast keeps its real pending move during replay. The
   /// selected game provides the initial clock as the live subscription starts.
   final String? liveGameId;
@@ -384,6 +399,14 @@ class NotationLadderView extends StatefulWidget {
 
   /// Normalized position keys that have user-drawn arrows/circles.
   final Set<String> positionArrowKeys;
+
+  /// Keys (`repertoirePositionKey`) of positions saved in the Repertoire:
+  /// every move that reaches one carries a small mark.
+  final Set<String> repertoireKeys;
+
+  /// For a host that edits lines but keeps no comments or symbols and binds
+  /// none of the Board's editing keys: the move menu leaves those out.
+  final bool movesOnly;
 
   /// Shown inside the moves' scroll, right after the last move, so it
   /// scrolls with them. The board supplies Report, plus Like on phones.
@@ -483,6 +506,15 @@ class NotationLadderView extends StatefulWidget {
   /// classification badges) is hidden, as on the phone. A display filter
   /// only; it never widens what may be copied out of the game.
   final bool rawPgnMode;
+
+  /// Flips the reader's raw PGN setting. When set, and while raw PGN mode is
+  /// on, the move menu's annotations item turns it off (the per-view hide
+  /// toggle could not show what the setting hides). The notation header has
+  /// no raw PGN control: the board menu and Settings carry it.
+  final VoidCallback? onToggleRawPgnMode;
+
+  /// The bound key for [onToggleRawPgnMode], shown beside that menu item.
+  final String? rawPgnModeShortcutLabel;
   final PieceAssets? pieceAssets;
 
   @override
@@ -607,6 +639,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       collapseAll: _collapseAllVariations,
       expandAll: _expandAllVariations,
     );
+    // Opened again with the notation it was left with.
+    if (widget.movesOnly && widget.activePointer.isNotEmpty) {
+      _scrollActiveIntoView();
+    }
   }
 
   @override
@@ -735,7 +771,16 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     }
   }
 
+  /// The move menu's annotations item turns raw PGN mode off rather than
+  /// flipping a per-view toggle the setting would keep overriding.
+  bool get _annotationsItemTurnsOffRawPgn =>
+      widget.rawPgnMode && widget.onToggleRawPgnMode != null;
+
   void _toggleAllAnnotationsFromMenu() {
+    if (_annotationsItemTurnsOffRawPgn) {
+      widget.onToggleRawPgnMode!();
+      return;
+    }
     setState(() {
       _annotationsHidden = !_annotationsHidden;
     });
@@ -774,7 +819,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       if (_isComfortablyVisible(ctx)) return;
       Scrollable.ensureVisible(
         ctx,
-        duration: const Duration(milliseconds: 180),
+        duration:
+            !widget.phoneLayout && MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         alignment: 0.5,
       );
@@ -808,6 +856,10 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       }
       final minExtent = _scroll.position.minScrollExtent;
       if ((_scroll.offset - minExtent).abs() < 0.5) return;
+      if (!widget.phoneLayout && MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(minExtent);
+        return;
+      }
       _scroll.animateTo(
         minExtent,
         duration: const Duration(milliseconds: 180),
@@ -1022,6 +1074,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
     return _NotationPositionMarkers(
       phone: widget.phoneLayout,
       positionArrowKeys: widget.positionArrowKeys,
+      repertoireKeys: widget.repertoireKeys,
       timings: _cachedTimings!,
       transpositions: transpositions,
       // Stable, so a host's fresh closure does not notify every move chip.
@@ -1038,7 +1091,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
               _expandAllVariations,
         },
         child: Container(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           child: _NotationPanel(
             header:
                 widget.showHeader
@@ -1049,6 +1102,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                         fallbackEvent: widget.fallbackEvent,
                         fallbackRound: widget.fallbackRound,
                       ),
+                      onOpenEvent: widget.onOpenEvent,
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,
@@ -1339,12 +1393,12 @@ class _NotationAnnotationToolbar extends StatelessWidget {
         variationHead != null && onDeleteVariation != null;
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Container(
         height: 48,
-        decoration: const BoxDecoration(
-          color: kBlack2Color,
-          border: Border(top: BorderSide(color: kDividerColor)),
+        decoration: BoxDecoration(
+          color: context.chessColors.panel,
+          border: Border(top: BorderSide(color: context.chessColors.divider)),
         ),
         child: DesktopScrollHost(
           child: SingleChildScrollView(
@@ -1359,7 +1413,7 @@ class _NotationAnnotationToolbar extends StatelessWidget {
                           ? 'Promote variation'
                           : 'Select a variation move to promote',
                   active: false,
-                  foreground: kGreenColor2,
+                  foreground: context.chessColors.success,
                   onPress:
                       canPromoteVariation
                           ? () => onPromoteVariation!(variationHead)
@@ -1373,7 +1427,7 @@ class _NotationAnnotationToolbar extends StatelessWidget {
                           ? 'Delete variation'
                           : 'Select a variation move to delete',
                   active: false,
-                  foreground: kRedColor,
+                  foreground: context.chessColors.error,
                   onPress:
                       canDeleteVariation
                           ? () => onDeleteVariation!(variationHead)
@@ -1439,6 +1493,7 @@ class _ToolbarIconButton extends StatelessWidget {
       message: tooltip,
       child: FButton.icon(
         style: desktopDialogIconButtonStyle(
+          context,
           tone:
               active
                   ? DesktopDialogButtonTone.primary
@@ -1472,6 +1527,7 @@ class _ToolbarGlyphButton extends StatelessWidget {
       message: tooltip,
       child: FButton(
         style: desktopDialogButtonStyle(
+          context,
           tone:
               active
                   ? DesktopDialogButtonTone.primary
@@ -1485,8 +1541,8 @@ class _ToolbarGlyphButton extends StatelessWidget {
           style: TextStyle(
             color:
                 onPress == null
-                    ? kWhiteColor.withValues(alpha: 0.28)
-                    : kWhiteColor70,
+                    ? context.chessColors.foreground.withValues(alpha: 0.28)
+                    : context.chessColors.secondary,
             fontSize: 15,
             fontWeight: FontWeight.w900,
             height: 1,
@@ -1722,20 +1778,22 @@ class _LadderNagPaletteCellState extends State<_LadderNagPaletteCell>
     final active = widget.active;
     final foreground =
         !enabled
-            ? kWhiteColor.withValues(alpha: 0.25)
+            ? context.chessColors.foreground.withValues(alpha: 0.25)
             : active
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : _hovered
-            ? kWhiteColor
-            : (display?.color ?? kWhiteColor);
+            ? context.chessColors.foreground
+            : (display?.color ?? context.chessColors.foreground);
     final background =
         active
-            ? kWhiteColor.withValues(alpha: 0.14)
+            ? context.chessColors.foreground.withValues(alpha: 0.14)
             : _hovered && enabled
-            ? kWhiteColor.withValues(alpha: 0.075)
+            ? context.chessColors.foreground.withValues(alpha: 0.075)
             : Colors.transparent;
     final border =
-        active ? kWhiteColor.withValues(alpha: 0.22) : Colors.transparent;
+        active
+            ? context.chessColors.foreground.withValues(alpha: 0.22)
+            : Colors.transparent;
     final cell = AnimatedContainer(
       key: ValueKey('notation-nag-${widget.item.nag}'),
       duration: const Duration(milliseconds: 110),
@@ -2314,7 +2372,7 @@ class _MoveComments extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = depth == 0 ? kCommentaryGreen : kCommentaryGreenDim;
+    final fg = _commentInk(context, depth);
     return Padding(
       padding: EdgeInsets.fromLTRB(depth == 0 ? 56 : 28, 2, 18, 6),
       child: Column(
@@ -2378,7 +2436,9 @@ class _LadderGameSourceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final result = metadata.resultChip;
     final accent =
-        depth == 0 ? _resultChipTint(result) : _depthBaseColor(depth);
+        depth == 0
+            ? _resultChipTint(context, result)
+            : _depthBaseColor(context, depth);
     final venue = <String>[
       if (metadata.event != null) metadata.event!,
       if (metadata.site != null && metadata.site != metadata.event)
@@ -2392,9 +2452,11 @@ class _LadderGameSourceCard extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 520),
       child: Container(
         decoration: BoxDecoration(
-          color: kPopUpColor.withValues(alpha: 0.78),
+          color: context.chessColors.popup.withValues(alpha: 0.78),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kDividerColor.withValues(alpha: 0.55)),
+          border: Border.all(
+            color: context.chessColors.divider.withValues(alpha: 0.55),
+          ),
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -2458,7 +2520,9 @@ class _LadderGameSourceCard extends StatelessWidget {
                         const SizedBox(height: 8),
                         Container(
                           height: 1,
-                          color: kDividerColor.withValues(alpha: 0.4),
+                          color: context.chessColors.divider.withValues(
+                            alpha: 0.4,
+                          ),
                         ),
                         const SizedBox(height: 7),
                         Row(
@@ -2520,7 +2584,7 @@ class _PlayerLine extends StatelessWidget {
             color: swatch,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
-              color: kDividerColor.withValues(alpha: 0.55),
+              color: context.chessColors.divider.withValues(alpha: 0.55),
               width: 0.8,
             ),
           ),
@@ -2530,13 +2594,13 @@ class _PlayerLine extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.16),
+              color: _notationLink(context).withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(3),
             ),
             child: Text(
               title!,
               style: TextStyle(
-                color: kPrimaryColor.withValues(alpha: 0.95),
+                color: _notationLink(context).withValues(alpha: 0.95),
                 fontSize: 9.5,
                 fontWeight: FontWeight.w800,
                 height: 1.0,
@@ -2551,8 +2615,8 @@ class _PlayerLine extends StatelessWidget {
             name!,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
               height: 1.15,
@@ -2565,7 +2629,7 @@ class _PlayerLine extends StatelessWidget {
           Text(
             federation!,
             style: TextStyle(
-              color: kLightGreyColor,
+              color: context.chessColors.muted,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               height: 1.0,
@@ -2578,7 +2642,7 @@ class _PlayerLine extends StatelessWidget {
           Text(
             '$elo',
             style: TextStyle(
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
               height: 1.0,
@@ -2614,7 +2678,7 @@ class _VenueRow extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: kWhiteColor70,
+              color: context.chessColors.secondary,
               fontSize: 11.3,
               fontWeight: FontWeight.w600,
               height: 1.1,
@@ -2645,7 +2709,7 @@ class _PliesPill extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          color: kWhiteColor.withValues(alpha: 0.78),
+          color: context.chessColors.foreground.withValues(alpha: 0.78),
           fontSize: 10,
           fontWeight: FontWeight.w700,
           height: 1.0,
@@ -2756,7 +2820,7 @@ class _InlineNotationBlock extends StatelessWidget {
     final annotationsHidden = owner?._effectiveAnnotationsHidden ?? false;
     final rawPgnMode = owner?.widget.rawPgnMode ?? false;
 
-    final commentColor = depth == 0 ? kCommentaryGreen : kCommentaryGreenDim;
+    final commentColor = _commentInk(context, depth);
     final commentStyle = TextStyle(
       color: commentColor,
       fontSize: depth == 0 ? 12.5 : 11.5,
@@ -3075,7 +3139,9 @@ class _InlineNotationBlock extends StatelessWidget {
 
     final result = trailingResult;
     if (result != null && spans.isNotEmpty) {
-      spans.add(TextSpan(text: ' $result', style: _resultTextStyle(result)));
+      spans.add(
+        TextSpan(text: ' $result', style: _resultTextStyle(context, result)),
+      );
     } else if (depth == 0 && isMainlineRoot && spans.isNotEmpty) {
       final pending = owner?._thinkingSlot(ply, inline: true);
       if (pending != null) {
@@ -3194,7 +3260,9 @@ class _InlineVariationBlock extends StatelessWidget {
     // Cyan when collapsed (the actionable expand affordance Lichess users
     // scan for); dim when expanded.
     final toggleColor =
-        collapsed ? kPrimaryColor : kWhiteColor70.withValues(alpha: 0.55);
+        collapsed
+            ? _notationLink(context)
+            : context.chessColors.secondary.withValues(alpha: 0.55);
     final toggle = ClickCursor(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -3255,8 +3323,8 @@ class _InlineVariationBlock extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               '+$remaining',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -3273,7 +3341,7 @@ class _InlineVariationBlock extends StatelessWidget {
     // shouting.
     return Container(
       decoration: BoxDecoration(
-        color: _depthBgColor(depth),
+        color: _depthBgColor(context, depth),
         borderRadius: BorderRadius.circular(3),
       ),
       padding: const EdgeInsets.fromLTRB(2, 0, 4, 0),
@@ -3320,7 +3388,7 @@ class _InlineVariationBlock extends StatelessWidget {
   }
 
   Widget _buildReferenceStyle(BuildContext context) {
-    final base = _depthBaseColor(depth);
+    final base = _depthBaseColor(context, depth);
 
     // Reference delimiter convention: depth-1 wraps in [ ], depth ≥ 2 wraps
     // in ( ). Toggle character `+`/`−` is glued to the opening bracket so
@@ -3402,7 +3470,7 @@ class _InlineVariationBlock extends StatelessWidget {
             Text(
               '+$remaining',
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.muted,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -3472,7 +3540,7 @@ class _InlineVariationBlock extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(14.0 * (depth - 1).clamp(0, 8), 1, 0, 1),
       child: Container(
         decoration: BoxDecoration(
-          color: _depthBgColor(depth),
+          color: _depthBgColor(context, depth),
           borderRadius: BorderRadius.circular(3),
         ),
         padding: const EdgeInsets.fromLTRB(4, 1, 6, 1),
@@ -3540,8 +3608,10 @@ class _InlineMove extends StatelessWidget {
   Widget build(BuildContext context) {
     final prefixColor =
         selected
-            ? kPrimaryColor
-            : (depth == 0 ? kLightGreyColor : kWhiteColor70);
+            ? _notationLink(context)
+            : (depth == 0
+                ? context.chessColors.muted
+                : context.chessColors.secondary);
 
     return FittedBox(
       fit: BoxFit.scaleDown,
@@ -3665,8 +3735,8 @@ class _SourceMetadataPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent =
         depth == 0
-            ? kPrimaryColor
-            : _depthBaseColor(depth).withValues(alpha: 0.95);
+            ? _notationLink(context)
+            : _depthBaseColor(context, depth).withValues(alpha: 0.95);
     final display = _sourceMetadataDisplay(sourceLabel);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: 460),
@@ -3692,7 +3762,7 @@ class _SourceMetadataPill extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: kWhiteColor.withValues(alpha: 0.82),
+                  color: context.chessColors.foreground.withValues(alpha: 0.82),
                   fontSize: 11.4,
                   height: 1.05,
                   fontWeight: FontWeight.w600,
@@ -3750,14 +3820,31 @@ class _LadderSpacing extends InheritedWidget {
       oldWidget.narrow != narrow;
 }
 
-const _notationAccent = Color(0xFF2BBBD4);
-const _notationMuted = Color(0xFF969CA7);
+Color _commentInk(BuildContext context, int depth) {
+  if (context.chessColors.isLight) return context.chessColors.positive;
+  return depth == 0 ? kCommentaryGreen : kCommentaryGreenDim;
+}
+
+Color _notationLink(BuildContext context) =>
+    context.chessColors.isLight
+        ? context.chessColors.active
+        : context.chessColors.accent;
+
+Color _notationAccent(BuildContext context) =>
+    context.chessColors.isLight
+        ? context.chessColors.active
+        : const Color(0xFF2BBBD4);
+Color _notationMuted(BuildContext context) =>
+    context.chessColors.isLight
+        ? context.chessColors.muted
+        : const Color(0xFF969CA7);
 
 class _Header extends StatelessWidget {
   const _Header({
     required this.availableHeight,
     required this.metadata,
     required this.layout,
+    this.onOpenEvent,
     this.onSwitchLayout,
     this.trailing,
   });
@@ -3766,6 +3853,7 @@ class _Header extends StatelessWidget {
   final Widget? trailing;
   final NotationHeaderMetadata metadata;
   final NotationLayoutMode layout;
+  final VoidCallback? onOpenEvent;
   final VoidCallback? onSwitchLayout;
 
   @override
@@ -3792,8 +3880,10 @@ class _Header extends StatelessWidget {
                       ? 6
                       : 16,
             ),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: kDividerColor)),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.divider),
+              ),
             ),
             child: Row(
               spacing: 5,
@@ -3803,6 +3893,7 @@ class _Header extends StatelessWidget {
                     metadata: metadata,
                     dense: dense,
                     singleLine: singleLine,
+                    onOpenEvent: metadata.event == null ? null : onOpenEvent,
                   ),
                 ),
                 if (trailing != null) trailing!,
@@ -3831,11 +3922,13 @@ class _PgnMetadataHeader extends StatelessWidget {
     required this.metadata,
     required this.dense,
     required this.singleLine,
+    this.onOpenEvent,
   });
 
   final NotationHeaderMetadata metadata;
   final bool dense;
   final bool singleLine;
+  final VoidCallback? onOpenEvent;
 
   @override
   Widget build(BuildContext context) {
@@ -3857,41 +3950,50 @@ class _PgnMetadataHeader extends StatelessWidget {
       if (showDate)
         Text(
           metadata.date!,
-          style: const TextStyle(
-            color: kWhiteColor70,
+          style: TextStyle(
+            color: context.chessColors.secondary,
             fontSize: 12,
             fontWeight: FontWeight.w500,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
       if ((showEco || showOpening) && (showRound || showDate))
-        const SizedBox(
+        SizedBox(
           width: 1,
           height: 14,
-          child: ColoredBox(color: kDividerColor),
+          child: ColoredBox(color: context.chessColors.divider),
         ),
       if (showEco) _MetadataChip(label: metadata.eco!),
     ];
+    final name = DesktopTooltip(
+      message: onOpenEvent == null ? title : 'Open $title',
+      child: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: context.chessColors.foreground,
+          fontSize: dense ? 14 : 16,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -.15,
+          height: 1.25,
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       spacing: dense ? 5 : 9,
       children: [
-        DesktopTooltip(
-          message: title,
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: dense ? 14 : 16,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -.15,
-              height: 1.25,
+        if (onOpenEvent == null)
+          name
+        else
+          Semantics(
+            link: true,
+            child: ClickCursor(
+              child: GestureDetector(onTap: onOpenEvent, child: name),
             ),
           ),
-        ),
         if (!singleLine && (tags.isNotEmpty || showOpening))
           LayoutBuilder(
             builder: (context, bounds) {
@@ -3922,8 +4024,8 @@ class _PgnMetadataHeader extends StatelessWidget {
                           opening,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
@@ -3951,7 +4053,9 @@ class _MetadataChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
         color:
-            emphasized ? _notationAccent.withValues(alpha: 0.13) : kBlack3Color,
+            emphasized
+                ? _notationAccent(context).withValues(alpha: 0.13)
+                : context.chessColors.hover,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
@@ -3959,7 +4063,12 @@ class _MetadataChip extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: emphasized ? const Color(0xFF64DEF1) : kWhiteColor70,
+          color:
+              emphasized
+                  ? context.chessColors.isLight
+                      ? context.chessColors.active
+                      : const Color(0xFF64DEF1)
+                  : context.chessColors.secondary,
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
           height: 1,
@@ -3989,7 +4098,8 @@ class _LadderHeadings extends StatelessWidget {
               decoration: BoxDecoration(
                 color:
                     white ? const Color(0xFFEDEEF0) : const Color(0xFF0A0B0E),
-                border: white ? null : Border.all(color: _notationMuted),
+                border:
+                    white ? null : Border.all(color: _notationMuted(context)),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -4007,12 +4117,12 @@ class _LadderHeadings extends StatelessWidget {
     return Container(
       height: dense ? 28 : 36,
       padding: EdgeInsets.symmetric(horizontal: spacing.margin),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: DefaultTextStyle.merge(
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
         ),
@@ -4020,10 +4130,10 @@ class _LadderHeadings extends StatelessWidget {
           children: [
             SizedBox(
               width: spacing.numberWidth,
-              child: const Text(
+              child: Text(
                 '#',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: _notationMuted),
+                style: TextStyle(color: _notationMuted(context)),
               ),
             ),
             heading(true),
@@ -4133,8 +4243,8 @@ class _PairRow extends StatelessWidget {
               child: Text(
                 '$moveNumber.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: _notationMuted,
+                style: TextStyle(
+                  color: _notationMuted(context),
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -4149,7 +4259,7 @@ class _PairRow extends StatelessWidget {
                         child: Text(
                           '…',
                           style: TextStyle(
-                            color: kLightGreyColor,
+                            color: context.chessColors.muted,
                             fontSize: 12,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
@@ -4433,6 +4543,7 @@ class _LadderChipState extends State<_LadderChip>
     final canAnnotate = canQualityAnnotate || canClearQuality;
     final canClearAllCommentary =
         notationState?.widget.onClearAllCommentary != null;
+    final movesOnly = notationState?.widget.movesOnly ?? false;
 
     final selected = await showDesktopContextMenu<Object>(
       context: context,
@@ -4478,7 +4589,7 @@ class _LadderChipState extends State<_LadderChip>
                 value: _LadderAction.deleteVariation,
                 icon: Icons.account_tree_outlined,
                 label: 'Delete Variation',
-                shortcut: 'Ctrl+Y',
+                shortcut: movesOnly ? null : 'Ctrl+Y',
                 enabled: canDeleteVariation,
                 destructive: true,
               ),
@@ -4486,34 +4597,36 @@ class _LadderChipState extends State<_LadderChip>
                 value: _LadderAction.deleteRemainingMoves,
                 icon: Icons.content_cut_rounded,
                 label: 'Delete Remaining Moves',
-                shortcut: ']',
+                shortcut: movesOnly ? null : ']',
                 enabled: canTrim,
                 destructive: true,
               ),
-              DesktopContextMenuItem<Object>(
-                value: _LadderAction.deletePreviousMoves,
-                icon: Icons.keyboard_tab_rounded,
-                label: 'Delete Previous Moves',
-                shortcut: notationState?.widget.cutPreviousMovesShortcutLabel,
-                enabled: canCutPrevious,
-                destructive: true,
-              ),
-              const DesktopContextMenuDivider<Object>(),
-              DesktopContextMenuItem<Object>(
-                value: _LadderAction.deleteAllCommentary,
-                icon: Icons.comments_disabled_outlined,
-                label: 'Delete All Commentary',
-                shortcut: 'Shift+Ctrl+Y',
-                enabled: canClearAllCommentary || canComment || canAnnotate,
-                destructive: true,
-              ),
-              DesktopContextMenuItem<Object>(
-                value: _LadderAction.deleteTextCommentary,
-                icon: Icons.subject_rounded,
-                label: 'Delete Text Commentary',
-                enabled: canComment || clearTextComments != null,
-                destructive: true,
-              ),
+              if (!movesOnly) ...[
+                DesktopContextMenuItem<Object>(
+                  value: _LadderAction.deletePreviousMoves,
+                  icon: Icons.keyboard_tab_rounded,
+                  label: 'Delete Previous Moves',
+                  shortcut: notationState?.widget.cutPreviousMovesShortcutLabel,
+                  enabled: canCutPrevious,
+                  destructive: true,
+                ),
+                const DesktopContextMenuDivider<Object>(),
+                DesktopContextMenuItem<Object>(
+                  value: _LadderAction.deleteAllCommentary,
+                  icon: Icons.comments_disabled_outlined,
+                  label: 'Delete All Commentary',
+                  shortcut: 'Shift+Ctrl+Y',
+                  enabled: canClearAllCommentary || canComment || canAnnotate,
+                  destructive: true,
+                ),
+                DesktopContextMenuItem<Object>(
+                  value: _LadderAction.deleteTextCommentary,
+                  icon: Icons.subject_rounded,
+                  label: 'Delete Text Commentary',
+                  enabled: canComment || clearTextComments != null,
+                  destructive: true,
+                ),
+              ],
             ],
           ),
         ],
@@ -4528,17 +4641,25 @@ class _LadderChipState extends State<_LadderChip>
         if (canAnnotate || commentActions.isNotEmpty) ...[
           const DesktopContextMenuDivider<Object>(),
           ...commentActions,
-          DesktopContextMenuItem<Object>(
-            value: _LadderAction.toggleAllAnnotations,
-            icon:
-                (notationState?._effectiveAnnotationsHidden ?? false)
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-            label:
-                (notationState?._effectiveAnnotationsHidden ?? false)
-                    ? 'Show All Annotations'
-                    : 'Hide All Annotations',
-          ),
+          if (notationState?._annotationsItemTurnsOffRawPgn ?? false)
+            DesktopContextMenuItem<Object>(
+              value: _LadderAction.toggleAllAnnotations,
+              icon: Icons.data_object_rounded,
+              label: 'Turn Off Raw PGN',
+              shortcut: notationState?.widget.rawPgnModeShortcutLabel,
+            )
+          else
+            DesktopContextMenuItem<Object>(
+              value: _LadderAction.toggleAllAnnotations,
+              icon:
+                  (notationState?._effectiveAnnotationsHidden ?? false)
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+              label:
+                  (notationState?._effectiveAnnotationsHidden ?? false)
+                      ? 'Show All Annotations'
+                      : 'Hide All Annotations',
+            ),
           if (canQualityAnnotate)
             _ladderNagPaletteEntry(
               activeNags: widget.nags.toSet(),
@@ -4677,12 +4798,14 @@ class _LadderChipState extends State<_LadderChip>
     final elapsedLabel = ladder ? timing?.columnLabel : timing?.label;
     final fg =
         widget.selected
-            ? kBackgroundColor
-            : (isVariation ? kWhiteColor70 : kWhiteColor);
+            ? context.chessColors.background
+            : (isVariation
+                ? context.chessColors.secondary
+                : context.chessColors.foreground);
     final bg =
         widget.selected
-            ? (ladder ? _notationAccent : kPrimaryColor)
-            : (_hovered ? kBlack3Color : Colors.transparent);
+            ? (ladder ? _notationAccent(context) : _notationLink(context))
+            : (_hovered ? context.chessColors.hover : Colors.transparent);
     final annotationsHidden =
         context
             .findAncestorStateOfType<_NotationLadderViewState>()
@@ -4715,9 +4838,9 @@ class _LadderChipState extends State<_LadderChip>
         manualQualityBadge != null;
     final sanColor =
         widget.selected
-            ? kBackgroundColor
+            ? context.chessColors.background
             : widget.variationHead
-            ? kPrimaryColor
+            ? _notationLink(context)
             : (firstQualityNag?.color ?? fg);
 
     // Typography hierarchy: mainline = upright bold and visually dominant,
@@ -4765,8 +4888,9 @@ class _LadderChipState extends State<_LadderChip>
           widget.san,
           style: TextStyle(
             color: sanColor,
-            fontFamily:
-                phone ? DefaultTextStyle.of(context).style.fontFamily : null,
+            // RichText inherits nothing; without this the moves fall back to
+            // the engine font (Roboto on the web) beside the app's own.
+            fontFamily: DefaultTextStyle.of(context).style.fontFamily,
             fontSize: sanFontSize,
             fontWeight: sanWeight,
             fontStyle: isDeepVariation ? FontStyle.italic : FontStyle.normal,
@@ -4778,7 +4902,7 @@ class _LadderChipState extends State<_LadderChip>
                 widget.variationHead && !widget.selected
                     ? TextDecoration.underline
                     : TextDecoration.none,
-            decorationColor: kPrimaryColor.withValues(alpha: 0.85),
+            decorationColor: _notationLink(context).withValues(alpha: 0.85),
             decorationThickness: 1.4,
           ),
           useFigurine: widget.useFigurine,
@@ -4790,6 +4914,7 @@ class _LadderChipState extends State<_LadderChip>
 
     final hasPositionArrows =
         markers?.positionArrowKeys.contains(positionKey) ?? false;
+    final inRepertoire = markers?.repertoireKeys.contains(positionKey) ?? false;
     final transpositionPointers = markers?.transpositions[positionKey];
     final transpositionTarget = _nextTranspositionPointer(
       transpositionPointers,
@@ -4844,7 +4969,7 @@ class _LadderChipState extends State<_LadderChip>
           child: Text(
             d.symbol,
             style: TextStyle(
-              color: widget.selected ? kBackgroundColor : d.color,
+              color: widget.selected ? context.chessColors.background : d.color,
               fontSize: d.isQuality ? 13 : 12,
               fontWeight: d.isQuality ? FontWeight.w800 : FontWeight.w600,
               height: 1.0,
@@ -4890,7 +5015,13 @@ class _LadderChipState extends State<_LadderChip>
                       fit: BoxFit.scaleDown,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
-                        children: children,
+                        children: [
+                          ...children,
+                          if (inRepertoire) ...[
+                            const SizedBox(width: 5),
+                            _RepertoireMark(selected: widget.selected),
+                          ],
+                        ],
                       ),
                     ),
                   ),
@@ -4907,7 +5038,7 @@ class _LadderChipState extends State<_LadderChip>
               ],
             );
 
-    final chip = ClickCursor(
+    Widget chip = ClickCursor(
       child: MouseRegion(
         onEnter: (_) {
           if (!scrollHoverSuppressed && !_hovered) {
@@ -4955,12 +5086,50 @@ class _LadderChipState extends State<_LadderChip>
       ),
     );
 
+    // In running text the mark sits in the chip's own corner, so adding or
+    // removing one never moves the moves after it.
+    if (inRepertoire && widget.compact) {
+      // Larger on a phone, reaching into the space over the move, except in
+      // the highlight, whose edge would cut it.
+      final larger = phone && !widget.selected;
+      chip = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          chip,
+          Positioned(
+            top: larger ? -2 : 0,
+            right: larger ? -1 : 0,
+            child: IgnorePointer(
+              child: _RepertoireMark(
+                selected: widget.selected,
+                size: larger ? 11 : 9,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // One Tab stop follows the selected move. Arrow keys can then continue
+    // from there without tabbing through every half-move in a long game.
+    if (!phone && widget.selected) {
+      chip = DesktopGestureFocus(
+        onActivate: widget.onTap,
+        selected: true,
+        child: chip,
+      );
+    }
+
     // Main notation hover must stay passive: do not preview or jump the
     // board until the user explicitly clicks a move. Engine PVs own their
     // fixed preview board separately in the analysis panel.
     final comment = annotationsHidden ? null : widget.annotationComment;
     if (comment != null && comment.trim().isNotEmpty) {
       return DesktopTooltip(message: comment, child: chip);
+    }
+    // On a phone the long press opens the move menu.
+    if (inRepertoire && !phone) {
+      return DesktopTooltip(message: 'In Repertoire', child: chip);
     }
     return chip;
   }
@@ -5009,11 +5178,15 @@ class _NotationClassificationIcon extends StatelessWidget {
         fit: BoxFit.scaleDown,
         child:
             fallbackGlyph == null
-                ? Icon(Icons.menu_book, size: 16, color: kWhiteColor)
+                ? Icon(
+                  Icons.menu_book,
+                  size: 16,
+                  color: context.chessColors.foreground,
+                )
                 : Text(
                   fallbackGlyph,
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                     height: 1,
@@ -5069,7 +5242,8 @@ class _BoardMarksBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = selected ? kBackgroundColor : kPrimaryColor;
+    final borderColor =
+        selected ? context.chessColors.background : _notationLink(context);
     return DesktopTooltip(
       message: 'Board marks saved for this position',
       child: Container(
@@ -5080,8 +5254,8 @@ class _BoardMarksBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color:
               selected
-                  ? kBackgroundColor.withValues(alpha: 0.10)
-                  : kPrimaryColor.withValues(alpha: 0.08),
+                  ? context.chessColors.background.withValues(alpha: 0.10)
+                  : _notationLink(context).withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(3),
           border: Border.all(color: borderColor.withValues(alpha: 0.70)),
         ),
@@ -5099,7 +5273,9 @@ class _BoardMarksBadge extends StatelessWidget {
                       decoration: BoxDecoration(
                         color:
                             selected
-                                ? kBackgroundColor.withValues(alpha: 0.78)
+                                ? context.chessColors.background.withValues(
+                                  alpha: 0.78,
+                                )
                                 : _colors[row * 2 + col],
                         borderRadius: BorderRadius.circular(1),
                       ),
@@ -5116,6 +5292,22 @@ class _BoardMarksBadge extends StatelessWidget {
   }
 }
 
+/// The position after this move is saved in the Repertoire.
+class _RepertoireMark extends StatelessWidget {
+  const _RepertoireMark({required this.selected, this.size = 11});
+
+  final bool selected;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    DesktopNavIcons.repertoireMark,
+    size: size,
+    color: selected ? context.chessColors.background : _notationLink(context),
+    semanticLabel: 'In Repertoire',
+  );
+}
+
 class _TranspositionBadge extends StatelessWidget {
   const _TranspositionBadge({
     required this.selected,
@@ -5129,7 +5321,12 @@ class _TranspositionBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? kBackgroundColor : const Color(0xFFB38CFF);
+    final color =
+        selected
+            ? context.chessColors.background
+            : context.chessColors.isLight
+            ? const Color(0xFF643AA3)
+            : const Color(0xFFB38CFF);
     return DesktopTooltip(
       message:
           count > 2
@@ -5243,17 +5440,17 @@ class _MoveCommentEditorState extends State<_MoveCommentEditor> {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'Comment',
               style: TextStyle(
-                color: kLightGreyColor,
+                color: context.chessColors.muted,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.4,
@@ -5265,24 +5462,27 @@ class _MoveCommentEditorState extends State<_MoveCommentEditor> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: kBlack3Color,
+                  color: context.chessColors.hover,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: kDividerColor),
+                  border: Border.all(color: context.chessColors.divider),
                 ),
                 child: TextField(
                   controller: _controller,
                   focusNode: _focusNode,
                   minLines: 4,
                   maxLines: 8,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 13,
                     height: 1.35,
                   ),
-                  cursorColor: kPrimaryColor,
-                  decoration: const InputDecoration(
+                  cursorColor: _notationLink(context),
+                  decoration: InputDecoration(
                     hintText: 'Add a note for this move',
-                    hintStyle: TextStyle(color: kLightGreyColor, fontSize: 13),
+                    hintStyle: TextStyle(
+                      color: context.chessColors.muted,
+                      fontSize: 13,
+                    ),
                     border: InputBorder.none,
                     counterText: '',
                     contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -5335,11 +5535,14 @@ class _ClockBadge extends StatelessWidget {
     final lowOnTime = totalSeconds != null && totalSeconds! < 30;
     final Color fg;
     if (selected) {
-      fg = kBackgroundColor.withValues(alpha: 0.85);
+      fg =
+          (context.chessColors.isLight
+              ? kWhiteColor
+              : context.chessColors.background.withValues(alpha: 0.85));
     } else if (lowOnTime) {
-      fg = kRedColor;
+      fg = context.chessColors.error;
     } else {
-      fg = _notationMuted;
+      fg = _notationMuted(context);
     }
     return Text(
       text,
@@ -5378,8 +5581,10 @@ class _ElapsedTimeBadge extends StatelessWidget {
         style: TextStyle(
           color:
               selected
-                  ? kBackgroundColor.withValues(alpha: 0.85)
-                  : _notationMuted,
+                  ? (context.chessColors.isLight
+                      ? kWhiteColor
+                      : context.chessColors.background.withValues(alpha: 0.85))
+                  : _notationMuted(context),
           fontSize: column ? 12 : 10,
           fontWeight: FontWeight.w500,
           height: 1.0,
@@ -5451,14 +5656,16 @@ class _ThinkingSlot extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final elapsed = TickerMode.valuesOf(context).enabled ? _elapsed(ref) : null;
-    final duration = elapsed == null
-        ? null
-        : elapsed < 60
-        ? '${elapsed}s'
-        : '${elapsed ~/ 60}m ${(elapsed % 60).toString().padLeft(2, '0')}s';
-    final viewport = !followLive || CompactBoardWorkspace.usesPageScrollOf(context)
-        ? null
-        : Scrollable.maybeOf(context)?.position;
+    final duration =
+        elapsed == null
+            ? null
+            : elapsed < 60
+            ? '${elapsed}s'
+            : '${elapsed ~/ 60}m ${(elapsed % 60).toString().padLeft(2, '0')}s';
+    final viewport =
+        !followLive || CompactBoardWorkspace.usesPageScrollOf(context)
+            ? null
+            : Scrollable.maybeOf(context)?.position;
     useEffect(() {
       if (duration == null || viewport == null) return null;
       // A new white row or a wrapped inline move can be just below the
@@ -5491,6 +5698,7 @@ class _ThinkingSlot extends HookConsumerWidget {
         });
         WidgetsBinding.instance.ensureVisualUpdate();
       }
+
       WidgetsBinding.instance.addPostFrameCallback((_) => revealWhenSettled());
       return () {
         cancelled = true;
@@ -5504,7 +5712,7 @@ class _ThinkingSlot extends HookConsumerWidget {
       'Thinking…',
       maxLines: 1,
       style: TextStyle(
-        color: kWhiteColor70,
+        color: context.chessColors.secondary,
         fontSize: inline ? 11 : 12,
         fontStyle: FontStyle.italic,
         fontWeight: FontWeight.w500,
@@ -5513,7 +5721,7 @@ class _ThinkingSlot extends HookConsumerWidget {
     final time = Text(
       duration,
       style: TextStyle(
-        color: _notationAccent,
+        color: _notationAccent(context),
         fontSize: inline ? 11 : 12,
         fontWeight: FontWeight.w600,
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -5524,7 +5732,7 @@ class _ThinkingSlot extends HookConsumerWidget {
       height: inline ? 24 : 26,
       padding: EdgeInsets.symmetric(horizontal: inline ? 6 : spacing.inset),
       decoration: BoxDecoration(
-        color: _notationAccent.withValues(alpha: 0.10),
+        color: _notationAccent(context).withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
@@ -5554,8 +5762,8 @@ class _ThinkingSlot extends HookConsumerWidget {
     final number = Text(
       '${(ply ~/ 2) + 1}.',
       textAlign: TextAlign.center,
-      style: const TextStyle(
-        color: _notationMuted,
+      style: TextStyle(
+        color: _notationMuted(context),
         fontSize: 12,
         fontWeight: FontWeight.w500,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -5589,8 +5797,8 @@ class _ThinkingSlot extends HookConsumerWidget {
 }
 
 /// Result text shared by the inline and ladder notation layouts.
-TextStyle _resultTextStyle(String result) => TextStyle(
-  color: _resultChipTint(result),
+TextStyle _resultTextStyle(BuildContext context, String result) => TextStyle(
+  color: _resultChipTint(context, result),
   fontSize: 13,
   fontWeight: FontWeight.w700,
   fontStyle: FontStyle.normal,
@@ -5612,7 +5820,7 @@ class _LadderResultText extends StatelessWidget {
         horizontal: _LadderSpacing.of(context).inset,
         vertical: 2,
       ),
-      child: Text(result, style: _resultTextStyle(result)),
+      child: Text(result, style: _resultTextStyle(context, result)),
     );
   }
 }
@@ -5672,7 +5880,7 @@ class _EmptyLadderHint extends StatelessWidget {
           'No move played yet.',
           textAlign: TextAlign.center,
           style: TextStyle(
-            color: kLightGreyColor.withValues(alpha: 0.78),
+            color: context.chessColors.muted.withValues(alpha: 0.78),
             fontSize: 12.5,
             fontWeight: FontWeight.w500,
           ),
@@ -5744,10 +5952,21 @@ bool _shouldCollapseByDefaultInline({
 
 /// Base hue per variation depth at full opacity. Callers pick alpha for
 /// rail (0.9), label (1.0), or background tint (0.07).
-Color _depthBaseColor(int depth) {
+Color _depthBaseColor(BuildContext context, int depth) {
+  if (context.chessColors.isLight) {
+    return switch (depth) {
+      1 => context.chessColors.active,
+      2 => const Color(0xFF902080),
+      3 => context.chessColors.highlight,
+      4 => context.chessColors.positive,
+      5 => const Color(0xFFA22962),
+      6 => const Color(0xFF643AA3),
+      _ => context.chessColors.secondary,
+    };
+  }
   switch (depth) {
     case 1:
-      return kPrimaryColor; // cyan
+      return _notationLink(context); // cyan
     case 2:
       return const Color(0xFFEA45D8); // magenta
     case 3:
@@ -5766,8 +5985,8 @@ Color _depthBaseColor(int depth) {
 /// Subtle depth-tinted background used to visually bind every row inside a
 /// variation block. Alpha is intentionally tiny — the eye reads "this
 /// paragraph cluster belongs together" without the box dominating the page.
-Color _depthBgColor(int depth) =>
-    _depthBaseColor(depth).withValues(alpha: 0.045);
+Color _depthBgColor(BuildContext context, int depth) =>
+    _depthBaseColor(context, depth).withValues(alpha: 0.045);
 
 /// Branch label A/B/C... per variation index. Lowercase after 26, numeric
 /// after 52 — keeps a single short token even in absurd trees.
@@ -6277,15 +6496,15 @@ _GameSourceMetadata? _tryParseGameSourceMetadata(String sourceLabel) {
 /// Result tint: a decisive game takes the brand primary whichever side won
 /// (the score itself says who), a draw takes the passive grey the move
 /// numbers use, so it reads as settled rather than as a result to notice.
-Color _resultChipTint(String? chip) {
+Color _resultChipTint(BuildContext context, String? chip) {
   switch (chip) {
     case '1–0':
     case '0–1':
-      return kPrimaryColor;
+      return _notationLink(context);
     case '½–½':
-      return kLightGreyColor;
+      return context.chessColors.muted;
     default:
-      return kWhiteColor70;
+      return context.chessColors.secondary;
   }
 }
 

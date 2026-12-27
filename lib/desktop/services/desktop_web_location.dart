@@ -10,13 +10,17 @@ import 'package:chessever/desktop/news/news_providers.dart'
         desktopNewsBrowserPathProvider,
         desktopNewsSelectedArticleIdProvider;
 import 'package:chessever/desktop/reports/reports_providers.dart'
-    show reportsDateProvider, reportsGameTypeProvider;
+    show reportsQueryProvider;
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/shell/phone_web_home.dart'
+    show PhoneHomePage, phoneHomePageProvider;
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 
 import 'package:chessever/desktop/panes/library_pane.dart';
@@ -34,6 +38,8 @@ import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_calendar_directory_provider.dart';
 import 'package:chessever/desktop/state/desktop_calendar_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/player_workspace.dart';
+import 'package:chessever/desktop/state/prepare_location.dart';
 import 'package:chessever/desktop/state/database_game_search.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
 import 'package:chessever/screens/calendar/calendar_screen.dart';
@@ -60,6 +66,9 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.boardEditor => '/analysis?editor=1',
   TabKind.watch => '/watch',
   TabKind.playerScoreCard || TabKind.playerProfile => '/chess-players',
+  TabKind.referralContest => '/referrals/year-end',
+  TabKind.referrals => '/app/referrals',
+  TabKind.points => '/app/points',
   TabKind.userProfile => '/app/profile',
   TabKind.boardSettings => '/app/settings/board',
   TabKind.play => '/play',
@@ -109,6 +118,7 @@ TabKind? desktopWebListKind(Uri uri) {
     '/calendar' ||
     '/events' ||
     '/event' => TabKind.events,
+    _ when parseChesscomArchivePath(path) != null => TabKind.events,
     '/games/search' => TabKind.smartGames,
     '/library' || '/databases' || '/folders' || '/books' => TabKind.library,
     '/favorites' => TabKind.favorites,
@@ -116,17 +126,58 @@ TabKind? desktopWebListKind(Uri uri) {
     '/countrymen' => TabKind.countrymen,
     '/how-to-use' => TabKind.howToUse,
     '/watch' => TabKind.watch,
+    '/referrals/year-end' => TabKind.referralContest,
+    '/app/referrals' => TabKind.referrals,
+    '/app/points' => TabKind.points,
     '/account' || '/app/profile' => TabKind.userProfile,
     '/play' => TabKind.play,
     '/collections' => TabKind.collections,
     '/inbox' || '/app/inbox' => TabKind.inbox,
     '/news' || '/app/news' || '/auxnews' || '/app/auxnews' => TabKind.news,
-    '/reports' || '/app/reports' => TabKind.reports,
+    _
+        when path == '/reports' ||
+            path.startsWith('/reports/') ||
+            path == '/app/reports' ||
+            path.startsWith('/app/reports/') =>
+      TabKind.reports,
     '/repertoire' || '/app/repertoire' => TabKind.repertoire,
     // Head to Head is hidden for now (see DesktopDiscoveryActions).
     // '/head-to-head' || '/app/head-to-head' => TabKind.headToHead,
     _ => null,
   };
+}
+
+/// The phone Home page an arrival at [uri] selects: `/discovery` (and the
+/// phone's `/app/home/discovery` share form) opens Discovery, Home's other
+/// addresses open Today. Null for every other address, which leaves the
+/// page Home last showed.
+PhoneHomePage? desktopWebHomePage(Uri uri) {
+  final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
+  return switch (path) {
+    '/discovery' ||
+    '/home/discovery' ||
+    '/app/home/discovery' => PhoneHomePage.discovery,
+    '/' ||
+    '/home' ||
+    '/home/today' ||
+    '/app/home' ||
+    '/app/home/today' => PhoneHomePage.today,
+    _ => null,
+  };
+}
+
+/// Whether [uri] is an address the web app no longer has a page for: it
+/// lands on Home (Miniatures, `/app/miniatures[/...]` and
+/// `/miniatures/<section>`), so the address bar takes the page actually
+/// shown instead of keeping the retired address.
+bool isRetiredWebLocation(Uri uri) {
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  final root =
+      segments.firstOrNull == 'app'
+          ? segments.elementAtOrNull(1)
+          : segments.firstOrNull;
+  return root == 'miniatures' ||
+      parseChesscomArchivePath(uri.path)?.detail != null;
 }
 
 /// Settings sections the phone opens from `/app/settings/<section>` that
@@ -165,16 +216,7 @@ String provisionalEventPath({
 }
 
 String desktopWebPlayerPath(String name, String identity) {
-  var display = name.trim();
-  if (display.contains(',')) {
-    final parts = display.split(',');
-    display =
-        '${parts.sublist(1).join(',').trim()} ${parts.first.trim()}'.trim();
-  }
-  var slug = display.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-  slug = slug.replaceAll(RegExp(r'^-+|-+$'), '');
-  if (slug.length > 120) slug = slug.substring(0, 120);
-  return '/player/${slug.isEmpty ? 'player' : slug}/${Uri.encodeComponent(identity)}';
+  return '/player/${playerAddressSlug(name)}/${Uri.encodeComponent(identity)}';
 }
 
 String _pathOf(String url) {
@@ -186,7 +228,21 @@ String _pathOf(String url) {
 /// listeners. Identity and subview changes now update the address as well.
 final desktopWebLocationProvider = Provider<String>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((state) => state.active));
-  if (tab == null) return '/';
+  return tab == null ? '/' : _locationOf(ref, tab);
+});
+
+/// The address of any open tab, the ones in the background too.
+final desktopWebTabLocationProvider = Provider.autoDispose
+    .family<String, String>((ref, tabId) {
+      final tab = ref.watch(
+        desktopTabsProvider.select(
+          (state) => state.tabs.where((tab) => tab.id == tabId).firstOrNull,
+        ),
+      );
+      return tab == null ? '/' : _locationOf(ref, tab);
+    });
+
+String _locationOf(Ref ref, DesktopTab tab) {
   switch (tab.kind) {
     case TabKind.board:
       final args = ref.watch(
@@ -233,7 +289,16 @@ final desktopWebLocationProvider = Provider<String>((ref) {
       final selection = ref.watch(
         eventDirectoryByTabProvider.select((values) => values[tab.id]),
       );
-      return eventDirectoryUri(selection ?? defaultEventDirectory).toString();
+      final globe = ref.watch(
+        eventGlobeByTabProvider.select((values) => values[tab.id] ?? false),
+      );
+      final address = eventDirectoryUri(selection ?? defaultEventDirectory);
+      return (globe
+              ? address.replace(
+                queryParameters: {...address.queryParameters, 'view': 'globe'},
+              )
+              : address)
+          .toString();
     case TabKind.eventDetail:
       final opening = ref.watch(
         eventPreviewByTabProvider.select((values) => values[tab.id]?.opening),
@@ -275,6 +340,19 @@ final desktopWebLocationProvider = Provider<String>((ref) {
         path: path,
         queryParameters: query.isEmpty ? null : query,
       ).toString();
+    case TabKind.players:
+      final playerId = playerWorkspacePlayerIdFromTab(tab);
+      if (playerId == null) return '/players';
+      final player = ref.watch(
+        playerWorkspaceProvider.select(
+          (state) => state.players.where((p) => p.id == playerId).firstOrNull,
+        ),
+      );
+      if (player == null) return '/players';
+      return prepareUri(
+        player,
+        ref.watch(prepareViewByTabIdProvider.select((views) => views[tab.id])),
+      ).toString();
     case TabKind.playerProfile:
       final player = ref.watch(playerProfileByTabIdProvider)[tab.id];
       final identity =
@@ -282,7 +360,9 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           player?.fideId?.toString() ??
           player?.gamebasePlayerId;
       if (player == null || identity == null) return '/chess-players';
-      final path = desktopWebPlayerPath(player.playerName, identity);
+      final path =
+          player.canonicalPath ??
+          desktopWebPlayerPath(player.playerName, identity);
       final section =
           ref.watch(playerProfileSectionByTabIdProvider)[tab.id] ??
           (player.memorialRouteId == null
@@ -326,18 +406,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           ? '/app/head-to-head/countries'
           : '/app/head-to-head';
     case TabKind.reports:
-      final type = ref.watch(reportsGameTypeProvider);
-      final day = ref.watch(reportsDateProvider);
-      return Uri(
-        path: type == null ? '/app/reports' : '/app/reports/${type.key}',
-        queryParameters:
-            day == null
-                ? null
-                : {
-                  'date':
-                      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}',
-                },
-      ).toString();
+      return reportsQueryUri(ref.watch(reportsQueryProvider)).toString();
     case TabKind.sitePage:
       final page = sitePageForTab(
         tab,
@@ -421,9 +490,14 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           ).toString();
     case TabKind.tournaments:
       final category = ref.watch(selectedGroupCategoryProvider);
-      return category == GroupEventCategory.forYou
-          ? '/'
-          : '/?tab=${category.name}';
+      if (category != GroupEventCategory.forYou) {
+        return '/?tab=${category.name}';
+      }
+      // Phone Home's Discovery page has its own address; My Space and
+      // Today are Home itself.
+      return ref.watch(phoneHomePageProvider) == PhoneHomePage.discovery
+          ? '/discovery'
+          : '/';
     case TabKind.calendar:
       final detail = ref.watch(desktopCalendarDetailByTabIdProvider)[tab.id];
       if (detail != null) return desktopCalendarEventPath(detail.event);
@@ -440,7 +514,7 @@ final desktopWebLocationProvider = Provider<String>((ref) {
     default:
       return desktopWebBasePath(tab.kind);
   }
-});
+}
 
 /// Capture page identity with the history entry. A tab can show several games
 /// of the SAME kind, so remembering only its id (or calling goBack once) loses
@@ -460,6 +534,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
           : null;
   final events = container.read(tournamentByTabIdProvider);
   final directorySelections = container.read(eventDirectoryByTabProvider);
+  final eventGlobes = container.read(eventGlobeByTabProvider);
   final rankings = container.read(rankingsLocationByTabProvider);
   final newsKey = container.read(desktopNewsSelectedArticleIdProvider);
   final newsArrival = container.read(desktopNewsArrivalLinkProvider);
@@ -474,6 +549,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final players = container.read(playerProfileByTabIdProvider);
   final playerGames = container.read(playerGamesByTabProvider);
   final playerSections = container.read(playerProfileSectionByTabIdProvider);
+  final preparePlayers = container.read(playerWorkspacePlayerByTabIdProvider);
+  final prepareViews = container.read(prepareViewByTabIdProvider);
   final scorecards = container.read(playerScoreCardByTabIdProvider);
   final scorecardContexts = container.read(
     playerScoreCardContextByTabIdProvider,
@@ -493,9 +570,9 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
   final period = container.read(communityLikesPeriodProvider);
   final day = container.read(communityLikesDayProvider);
   final section = container.read(communityLikesSectionProvider);
-  final reportType = container.read(reportsGameTypeProvider);
-  final reportDate = container.read(reportsDateProvider);
+  final reportQuery = container.read(reportsQueryProvider);
   final category = container.read(selectedGroupCategoryProvider);
+  final homePage = container.read(phoneHomePageProvider);
   final calendarMode = container.read(desktopCalendarModeProvider);
   final year = container.read(selectedYearProvider);
   final month = container.read(selectedMonthProvider);
@@ -583,6 +660,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     }
     restore(tournamentByTabIdProvider, events);
     restore(eventDirectoryByTabProvider, directorySelections);
+    restore(eventGlobeByTabProvider, eventGlobes);
     restore(eventLocationByTabProvider, eventLocations);
     restore(eventPreviewByTabProvider, eventPreviews);
     restore(databaseGameSearchByTabIdProvider, databaseSearches);
@@ -591,6 +669,8 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(playerProfileByTabIdProvider, players);
     restore(playerGamesByTabProvider, playerGames);
     restore(playerProfileSectionByTabIdProvider, playerSections);
+    restore(playerWorkspacePlayerByTabIdProvider, preparePlayers);
+    restore(prepareViewByTabIdProvider, prepareViews);
     restore(playerScoreCardByTabIdProvider, scorecards);
     restore(playerScoreCardContextByTabIdProvider, scorecardContexts);
     restore(teamScoreCardByTabIdProvider, teams);
@@ -629,11 +709,11 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
       container.read(communityLikesSectionProvider.notifier).state = section;
     }
     if (tab.kind == TabKind.reports) {
-      container.read(reportsGameTypeProvider.notifier).state = reportType;
-      container.read(reportsDateProvider.notifier).state = reportDate;
+      container.read(reportsQueryProvider.notifier).state = reportQuery;
     }
     if (tab.kind == TabKind.tournaments) {
       container.read(selectedGroupCategoryProvider.notifier).state = category;
+      container.read(phoneHomePageProvider.notifier).state = homePage;
     }
     if (tab.kind == TabKind.calendar) {
       container.read(desktopCalendarModeProvider.notifier).state = calendarMode;
@@ -746,13 +826,18 @@ bool shouldReplaceWebHistoryEntry({
   return switch (nextKind!) {
     TabKind.board => previousBoard != null && previousBoard == nextBoard,
     TabKind.tournaments => true,
-    TabKind.events => prevUri.path == '/events' && nextUri.path == '/events',
+    TabKind.events =>
+      legacyEventDirectory(prevUri) != null &&
+          legacyEventDirectory(nextUri) != null,
     TabKind.eventDetail => () {
       final prevEvent = parseEventLocation(prevUri);
       final nextEvent = parseEventLocation(nextUri);
+      // Another edition of a series is another event. An address without one
+      // that gains it is the same page naming its edition.
       return prevEvent != null &&
           nextEvent != null &&
-          prevEvent.slug == nextEvent.slug;
+          prevEvent.slug == nextEvent.slug &&
+          (prevEvent.edition == null || prevEvent.edition == nextEvent.edition);
     }(),
     TabKind.tournamentDetail => () {
       final prevId = _broadcastPathId(prevUri);
@@ -763,6 +848,16 @@ bool shouldReplaceWebHistoryEntry({
       final prevPlayer = _playerPathIdentity(prevUri);
       final nextPlayer = _playerPathIdentity(nextUri);
       return prevPlayer != null && prevPlayer == nextPlayer;
+    }(),
+    // Opening a player and switching their tabs are steps; filters refine.
+    TabKind.players => () {
+      final prevPrepare = parsePrepareLocation(prevUri);
+      final nextPrepare = parsePrepareLocation(nextUri);
+      return prevPrepare != null &&
+          nextPrepare != null &&
+          prevPrepare.fideId == nextPrepare.fideId &&
+          (prevPrepare.tab ?? PrepareTab.overview) ==
+              (nextPrepare.tab ?? PrepareTab.overview);
     }(),
     TabKind.rankings => () {
       final prevRankings = parseRankingsLocation(prevUri);
@@ -808,13 +903,15 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.teamScoreCard ||
     TabKind.library ||
     TabKind.favorites ||
-    TabKind.players ||
     TabKind.countrymen ||
     TabKind.settings ||
     TabKind.howToUse ||
     TabKind.openingExplorer ||
     TabKind.boardEditor ||
     TabKind.watch ||
+    TabKind.referralContest ||
+    TabKind.referrals ||
+    TabKind.points ||
     TabKind.userProfile ||
     TabKind.boardSettings ||
     TabKind.play ||

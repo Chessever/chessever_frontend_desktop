@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/state/desktop_tab_event_page.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 
 const int _maxRouteHistoryEntries = 50;
@@ -59,6 +60,9 @@ enum TabKind {
 
   /// Signed-in user's desktop player profile: avatar, rating curve,
   /// achievements, and game history.
+  referrals,
+  referralContest,
+  points,
   userProfile,
 
   /// Mobile's `ChessBoardSettingsPage` — board theme, piece set, sound,
@@ -163,6 +167,12 @@ extension TabKindLabel on TabKind {
         return 'Score Card';
       case TabKind.playerProfile:
         return 'Player';
+      case TabKind.referralContest:
+        return 'Referral contest';
+      case TabKind.referrals:
+        return 'Referral';
+      case TabKind.points:
+        return 'ChessEver points';
       case TabKind.userProfile:
         return 'My profile';
       case TabKind.boardSettings:
@@ -199,11 +209,15 @@ class DesktopTabRoute {
     required this.kind,
     required this.title,
     this.subtitle,
+    this.page,
   });
 
   final TabKind kind;
   final String title;
   final String? subtitle;
+
+  /// The event this history entry shows. Not part of the route's identity.
+  final DesktopTabEventPage? page;
 
   factory DesktopTabRoute.fromTab(DesktopTab tab) {
     return DesktopTabRoute(
@@ -316,8 +330,66 @@ class DesktopTabsState {
 }
 
 class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
-  DesktopTabsNotifier()
+  DesktopTabsNotifier([this._ref])
     : super(const DesktopTabsState(tabs: [], activeId: desktopHomeTabId));
+
+  /// Reads the event a tab shows; absent in tests that build tabs alone.
+  final Ref? _ref;
+
+  bool _picking = false;
+
+  /// Whether the active tab was picked as a tab (in the strip, the menu's list
+  /// or with a tab shortcut). Otherwise a page opened, or one closed: many
+  /// pages, such as a player's score card, open as a tab of their own without
+  /// the viewer having asked for one.
+  bool get activeTabWasPicked => _activeTabWasPicked;
+  bool _activeTabWasPicked = false;
+
+  @override
+  set state(DesktopTabsState value) {
+    if (value.activeId != super.state.activeId) _activeTabWasPicked = _picking;
+    super.state = value;
+  }
+
+  DesktopTabRoute _leaving(DesktopTab tab) => DesktopTabRoute(
+    kind: tab.kind,
+    title: tab.title,
+    subtitle: tab.subtitle,
+    page: switch (_ref) {
+      final ref? => DesktopTabEventPage.capture(ref, tab.id, tab.kind),
+      null => null,
+    },
+  );
+
+  // Before the tab changes, so its pane never draws the previous event.
+  void _entering(String tabId, DesktopTabRoute route) {
+    if (_ref case final ref?) route.page?.restore(ref, tabId);
+  }
+
+  /// Rewrites entries of a tab the reader may have moved away from, such as
+  /// an event whose address was still being resolved.
+  void updateHistory(
+    String tabId,
+    DesktopTabRoute Function(DesktopTabRoute) change,
+  ) {
+    state = DesktopTabsState(
+      tabs: [
+        for (final tab in state.tabs)
+          if (tab.id == tabId)
+            tab.withRoute(
+              tab.route,
+              backHistory: [for (final route in tab.backHistory) change(route)],
+              forwardHistory: [
+                for (final route in tab.forwardHistory) change(route),
+              ],
+            )
+          else
+            tab,
+      ],
+      activeId: state.activeId,
+      activationHistory: state.activationHistory,
+    );
+  }
 
   /// Show the retained landing view without closing or reparenting any work.
   void showHome() {
@@ -474,7 +546,7 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     }
     final replaced = old.withRoute(
       route,
-      backHistory: _pushRoute(old.backHistory, old.route),
+      backHistory: _pushRoute(old.backHistory, _leaving(old)),
       forwardHistory: const <DesktopTabRoute>[],
     );
     final newTabs = [
@@ -540,8 +612,9 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     final updated = old.withRoute(
       previous,
       backHistory: old.backHistory.sublist(0, old.backHistory.length - 1),
-      forwardHistory: _pushRoute(old.forwardHistory, old.route),
+      forwardHistory: _pushRoute(old.forwardHistory, _leaving(old)),
     );
+    _entering(activeId, previous);
     final newTabs = [
       for (var i = 0; i < state.tabs.length; i++)
         if (i == idx) updated else state.tabs[i],
@@ -571,12 +644,13 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     final next = old.forwardHistory.last;
     final updated = old.withRoute(
       next,
-      backHistory: _pushRoute(old.backHistory, old.route),
+      backHistory: _pushRoute(old.backHistory, _leaving(old)),
       forwardHistory: old.forwardHistory.sublist(
         0,
         old.forwardHistory.length - 1,
       ),
     );
+    _entering(activeId, next);
     final newTabs = [
       for (var i = 0; i < state.tabs.length; i++)
         if (i == idx) updated else state.tabs[i],
@@ -605,45 +679,55 @@ class DesktopTabsNotifier extends StateNotifier<DesktopTabsState> {
     }
   }
 
+  /// [activate], for a tab the viewer picked themselves.
+  void pick(String id) {
+    _picking = true;
+    try {
+      activate(id);
+    } finally {
+      _picking = false;
+    }
+  }
+
   /// Activates the tab at a zero-based strip [index]. Kept as the underlying
   /// browser-style tab-index primitive even when the shell binds number keys
   /// to sidebar navigation.
   void activateAt(int index) {
     if (index < 0 || index >= state.tabs.length) return;
-    activate(state.tabs[index].id);
+    pick(state.tabs[index].id);
   }
 
   /// Activates the last tab in the strip. Mirrors Chrome's `Cmd/Ctrl+9`.
   void activateLast() {
     if (state.tabs.isEmpty) return;
-    activate(state.tabs.last.id);
+    pick(state.tabs.last.id);
   }
 
   /// Cycles to the next tab, wrapping at the end. Mirrors `Ctrl+Tab` and
   /// Chrome's bracket shortcuts.
   void activateNext() {
     if (state.isHomeVisible) {
-      if (state.tabs.isNotEmpty) activate(state.tabs.first.id);
+      if (state.tabs.isNotEmpty) pick(state.tabs.first.id);
       return;
     }
     final activeId = state.activeId;
     if (state.tabs.isEmpty || activeId == null) return;
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
     if (idx < 0) return;
-    activate(state.tabs[(idx + 1) % state.tabs.length].id);
+    pick(state.tabs[(idx + 1) % state.tabs.length].id);
   }
 
   /// Cycles to the previous tab, wrapping at the start.
   void activatePrevious() {
     if (state.isHomeVisible) {
-      if (state.tabs.isNotEmpty) activate(state.tabs.last.id);
+      if (state.tabs.isNotEmpty) pick(state.tabs.last.id);
       return;
     }
     final activeId = state.activeId;
     if (state.tabs.isEmpty || activeId == null) return;
     final idx = state.tabs.indexWhere((t) => t.id == activeId);
     if (idx < 0) return;
-    activate(state.tabs[(idx - 1 + state.tabs.length) % state.tabs.length].id);
+    pick(state.tabs[(idx - 1 + state.tabs.length) % state.tabs.length].id);
   }
 
   /// Closes the tab with [id]. Pinned tabs (closable == false) are ignored.
@@ -817,7 +901,9 @@ List<DesktopTabRoute> _pushRoute(
   DesktopTabRoute route,
 ) {
   if (stack.isNotEmpty && stack.last == route) {
-    return stack;
+    return route.page == null
+        ? stack
+        : [...stack.take(stack.length - 1), route];
   }
   if (stack.length >= _maxRouteHistoryEntries) {
     return <DesktopTabRoute>[
@@ -830,7 +916,7 @@ List<DesktopTabRoute> _pushRoute(
 
 final desktopTabsProvider =
     StateNotifierProvider<DesktopTabsNotifier, DesktopTabsState>(
-      (ref) => DesktopTabsNotifier(),
+      DesktopTabsNotifier.new,
     );
 
 /// Convenience derived view of "what kind is the active tab". Lets the rest

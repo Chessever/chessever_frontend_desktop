@@ -18,12 +18,13 @@ import 'position_search_location.dart';
 
 const _example =
     '3r2k1/pb3ppp/1p2p1n1/1Pp1P1q1/8/P1Q1PPP1/1B1RB2P/6K1 w - - 0 1';
-const _heading = TextStyle(
+TextStyle _heading(BuildContext context) => TextStyle(
   fontSize: 18,
   fontWeight: FontWeight.w700,
-  color: kWhiteColor,
+  color: context.chessColors.foreground,
 );
-const _hint = TextStyle(fontSize: 13, height: 1.4, color: kWhiteColor70);
+TextStyle _hint(BuildContext context) =>
+    TextStyle(fontSize: 13, height: 1.4, color: context.chessColors.secondary);
 
 /// Each search URL has its own state. A late response from an earlier
 /// position cannot replace the current board or its matches.
@@ -151,7 +152,8 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
     IconData? icon,
     bool primary = false,
   }) {
-    final color = primary ? kPrimaryColor : kWhiteColor;
+    final color =
+        primary ? context.chessColors.accent : context.chessColors.foreground;
     return DesktopRankingsButton(
       onPress: onPress,
       outlined: true,
@@ -186,12 +188,12 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
   Widget _form() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text(
+      Text(
         'Position FEN',
         style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w600,
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
         ),
       ),
       const SizedBox(height: 8),
@@ -208,9 +210,15 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
       ),
       if (_invalid) ...[
         const SizedBox(height: 8),
-        const Text(
+        Text(
           'Enter a valid FEN with the side to move.',
-          style: TextStyle(color: Color(0xffff8e8e), fontSize: 13),
+          style: TextStyle(
+            color:
+                context.chessColors.isLight
+                    ? context.chessColors.error
+                    : const Color(0xffff8e8e),
+            fontSize: 13,
+          ),
         ),
       ],
       const SizedBox(height: 10),
@@ -247,11 +255,11 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (fen == null) ...[
-          const Text('Find games from a position', style: _heading),
+          Text('Find games from a position', style: _heading(context)),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Paste the position from a board or try the example.',
-            style: _hint,
+            style: _hint(context),
           ),
           const SizedBox(height: 18),
         ] else ...[
@@ -263,15 +271,15 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: white ? kWhiteColor : kBackgroundColor,
-                  border: Border.all(color: kWhiteColor70),
+                  border: Border.all(color: context.chessColors.secondary),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   white ? 'White to move' : 'Black to move',
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontWeight: FontWeight.w600,
                     fontSize: 15,
                   ),
@@ -284,10 +292,14 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
                 onPress: _copy,
                 semanticsLabel: 'Copy position search link',
                 borderRadius: BorderRadius.circular(8),
-                hoverColor: kBlack3Color,
-                child: const SizedBox.square(
+                hoverColor: context.chessColors.hover,
+                child: SizedBox.square(
                   dimension: 42,
-                  child: Icon(FIcons.link, size: 19, color: kWhiteColor70),
+                  child: Icon(
+                    FIcons.link,
+                    size: 19,
+                    color: context.chessColors.secondary,
+                  ),
                 ),
               ),
             ],
@@ -325,11 +337,13 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
   }
 
   Widget _tail() {
-    if (_busy) return const Center(child: Text('Finding games…', style: _hint));
+    if (_busy) {
+      return Center(child: Text('Finding games…', style: _hint(context)));
+    }
     if (_failure case final failure?) {
       return Column(
         children: [
-          Text(failure, style: _hint),
+          Text(failure, style: _hint(context)),
           const SizedBox(height: 10),
           _action('Retry', _load, icon: FIcons.refreshCw),
         ],
@@ -337,10 +351,10 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
     }
     if (_more) return Center(child: _action('Load more games', _load));
     if (_games.isEmpty) {
-      return const Text(
+      return Text(
         'No matching games found. Try a different position.',
         textAlign: TextAlign.center,
-        style: _hint,
+        style: _hint(context),
       );
     }
     return const SizedBox.shrink();
@@ -366,11 +380,11 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
                 spacing: 10,
                 runSpacing: 4,
                 children: [
-                  const Text('Matching games', style: _heading),
+                  Text('Matching games', style: _heading(context)),
                   if (games.isNotEmpty)
                     Text(
                       '${games.length}${_more ? '+' : ''} · Newest first',
-                      style: _hint,
+                      style: _hint(context),
                     ),
                 ],
               ),
@@ -392,7 +406,7 @@ class _PositionSearchViewState extends ConsumerState<PositionSearchView> {
 
   @override
   Widget build(BuildContext context) => FTheme(
-    data: FThemes.zinc.dark,
+    data: context.chessColors.forui,
     child: LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth >= 800;
@@ -452,33 +466,34 @@ class _MatchRow extends StatelessWidget {
   final PositionMatch game;
   final VoidCallback onOpen;
 
-  Widget _player(PositionPlayer player, bool white) => Expanded(
-    child: Column(
-      crossAxisAlignment:
-          white ? CrossAxisAlignment.start : CrossAxisAlignment.end,
-      children: [
-        DesktopCompactPlayerNameText(
-          name: player.name,
-          textAlign: white ? TextAlign.left : TextAlign.right,
-          style: const TextStyle(
-            color: kWhiteColor,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            height: 1.25,
-          ),
+  Widget _player(BuildContext context, PositionPlayer player, bool white) =>
+      Expanded(
+        child: Column(
+          crossAxisAlignment:
+              white ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+          children: [
+            DesktopCompactPlayerNameText(
+              name: player.name,
+              textAlign: white ? TextAlign.left : TextAlign.right,
+              style: TextStyle(
+                color: context.chessColors.foreground,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                height: 1.25,
+              ),
+            ),
+            if (player.detail.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                player.detail,
+                style: _hint(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ],
         ),
-        if (player.detail.isNotEmpty) ...[
-          const SizedBox(height: 3),
-          Text(
-            player.detail,
-            style: _hint,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ],
-    ),
-  );
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -491,14 +506,14 @@ class _MatchRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(12),
         ),
         child: DesktopTappable(
           onPress: onOpen,
           semanticsLabel:
               'White ${game.white.name}, Black ${game.black.name}, $score, $caption',
-          hoverColor: kBlack3Color,
+          hoverColor: context.chessColors.hover,
           borderRadius: BorderRadius.circular(12),
           child: ExcludeSemantics(
             child: Padding(
@@ -507,7 +522,7 @@ class _MatchRow extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      _player(game.white, true),
+                      _player(context, game.white, true),
                       Container(
                         width: 55,
                         margin: const EdgeInsets.symmetric(horizontal: 6),
@@ -516,29 +531,29 @@ class _MatchRow extends StatelessWidget {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: kBlack3Color,
+                          color: context.chessColors.hover,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
                             score,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
                             ),
                           ),
                         ),
                       ),
-                      _player(game.black, false),
+                      _player(context, game.black, false),
                     ],
                   ),
                   if (caption.isNotEmpty) ...[
                     const SizedBox(height: 7),
                     Text(
                       caption,
-                      style: _hint.copyWith(fontSize: 12),
+                      style: _hint(context).copyWith(fontSize: 12),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

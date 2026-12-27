@@ -18,11 +18,13 @@ abstract interface class RepertoireLocalChanges {
   /// it replaced one in place.
   void openingSaved(RepertoireOpening opening, {String? replacedId});
 
-  void openingRemoved(RepertoireOpening opening);
+  /// An opening removed. [undoesAdd]: the reader took their add back, which
+  /// never removes an entry another device had saved before it.
+  void openingRemoved(RepertoireOpening opening, {bool undoesAdd = false});
 
   void positionSaved(RepertoirePosition position);
 
-  void positionRemoved(RepertoirePosition position);
+  void positionRemoved(RepertoirePosition position, {bool undoesAdd = false});
 
   void starChanged(RepertoireStarChoice star);
 
@@ -43,13 +45,13 @@ class NoRepertoireSync implements RepertoireLocalChanges {
   void openingSaved(RepertoireOpening opening, {String? replacedId}) {}
 
   @override
-  void openingRemoved(RepertoireOpening opening) {}
+  void openingRemoved(RepertoireOpening opening, {bool undoesAdd = false}) {}
 
   @override
   void positionSaved(RepertoirePosition position) {}
 
   @override
-  void positionRemoved(RepertoirePosition position) {}
+  void positionRemoved(RepertoirePosition position, {bool undoesAdd = false}) {}
 
   @override
   void starChanged(RepertoireStarChoice star) {}

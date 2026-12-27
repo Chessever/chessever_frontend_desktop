@@ -115,4 +115,60 @@ void main() {
       ),
     );
   });
+
+  test('holiday mornings are offered until they pass where they live', () {
+    Set<GiftMoment> at(String utc, [String zone = 'America/New_York']) =>
+        giftMoments(DateTime.parse(utc), zone).keys.toSet();
+    const holidays = {GiftMoment.christmas, GiftMoment.newYear};
+
+    expect(at('2026-12-23T18:00:00Z'), containsAll(holidays));
+    // 8 AM on the 25th has passed in Tokyo, not yet in New York.
+    expect(at('2026-12-25T00:00:00Z', 'Asia/Tokyo').intersection(holidays), {
+      GiftMoment.newYear,
+    });
+    expect(at('2026-12-25T00:00:00Z'), containsAll(holidays));
+    expect(at('2027-01-01T12:59:00Z'), contains(GiftMoment.newYear));
+    expect(at('2027-01-01T13:01:00Z').intersection(holidays), isEmpty);
+    expect(at('2027-06-01T12:00:00Z').intersection(holidays), isEmpty);
+
+    final eve = giftMoments(DateTime.utc(2026, 12, 23), 'UTC');
+    expect(eve[GiftMoment.christmas], DateTime.utc(2026, 12, 25));
+    expect(eve[GiftMoment.newYear], DateTime.utc(2027));
+    expect(defaultGiftMoment(eve.keys), GiftMoment.christmas);
+    expect(defaultGiftMoment(at('2027-06-01T12:00:00Z')), GiftMoment.now);
+  });
+
+  test('the card follows the day it arrives', () {
+    GiftCardFront on(int month, int day) =>
+        GiftCardFront.on(DateTime.utc(2026, month, day));
+    expect(on(12, 19), GiftCardFront.king);
+    expect(on(12, 20), GiftCardFront.christmas);
+    expect(on(12, 28), GiftCardFront.christmas);
+    expect(on(12, 29), GiftCardFront.newYear);
+    expect(on(1, 7), GiftCardFront.newYear);
+    expect(on(1, 8), GiftCardFront.king);
+  });
+
+  test('a draft survives the trip to Stripe and a broken one is dropped', () {
+    final before = draft(day: DateTime.utc(2027), zone: 'Europe/Istanbul');
+    final after = GiftDraft.decode(before.encode())!;
+    expect(after.toCheckoutBody(), before.toCheckoutBody());
+    expect(GiftDraft.decode(null), isNull);
+    expect(GiftDraft.decode('{"recipient":1}'), isNull);
+    expect(GiftDraft.decode('not json'), isNull);
+    expect(
+      GiftDraft.decode(before.encode().replaceAll('Istanbul', 'Nowhere')),
+      isNull,
+    );
+  });
+
+  test('the buyer starts in their own time zone', () {
+    final now = DateTime.now();
+    expect(giftHomeZone(now, reported: 'Europe/Rome'), 'Europe/Rome');
+    final guessed = giftHomeZone(now, reported: 'Mars/Base');
+    expect(
+      giftDateInZone(now, guessed),
+      DateTime.utc(now.year, now.month, now.day),
+    );
+  });
 }

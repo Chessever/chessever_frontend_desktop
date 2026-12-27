@@ -1,0 +1,65 @@
+{
+  "source": "tool/board_3d/scripts/christmas.mjs",
+  "models": [
+    {
+      "file": "white-pawn.glb",
+      "triangles": 1444,
+      "sha256": "8b2a14a02875fcf7c4b2382e5cde9a9c4399909817752d7113e35e8608b4b7e8"
+    },
+    {
+      "file": "white-rook.glb",
+      "triangles": 1776,
+      "sha256": "66f2f8102165e834000bd186709d55b8fc2e714937b05a8666e2a730aaba5389"
+    },
+    {
+      "file": "white-knight.glb",
+      "triangles": 1216,
+      "sha256": "ba5467b7da1836ec9472b8bc5cd821818e9e9cc828017064acd2aee7edaff033"
+    },
+    {
+      "file": "white-bishop.glb",
+      "triangles": 1368,
+      "sha256": "0454c40bb549b8c9166b2c7e10b9cff02ea661690b296f5a261993776e09e6e7"
+    },
+    {
+      "file": "white-queen.glb",
+      "triangles": 1856,
+      "sha256": "49d7d6024aea51cb1ad3408b855d60e99df1e383c50757da3622bf44c27dc515"
+    },
+    {
+      "file": "white-king.glb",
+      "triangles": 1588,
+      "sha256": "a229f5fbf0264e65a5a5ea7d7de3073c10328e34a1b32bac825a37dce3100f30"
+    },
+    {
+      "file": "black-pawn.glb",
+      "triangles": 964,
+      "sha256": "5c87fb1564e330c89eb36633f4bd1cce3d9e34c4644127863611575c749a20d0"
+    },
+    {
+      "file": "black-rook.glb",
+      "triangles": 1060,
+      "sha256": "8b76e83c0e015bc9d41351cbb6bd4d9629c7a4e86a6019923aced8db6d1b4fc5"
+    },
+    {
+      "file": "black-knight.glb",
+      "triangles": 1100,
+      "sha256": "6dc547adc0c4c5bb0e47d3b19ef851de0d8e969c4a50ee5b8bc2b495b542ec5e"
+    },
+    {
+      "file": "black-bishop.glb",
+      "triangles": 1468,
+      "sha256": "0457bd76a98234757b37e37d815df0638949b31d4bc379f36058689dae175b54"
+    },
+    {
+      "file": "black-queen.glb",
+      "triangles": 1568,
+      "sha256": "50bd84a7af45c69966bdb331580f439c1d75cea49f25a4c4a25bd4ff491ce8ef"
+    },
+    {
+      "file": "black-king.glb",
+      "triangles": 1524,
+      "sha256": "ac1ebb01b5568f674ae9e08b2742ce22c3feb57491762278dbdb200a83d382f2"
+    }
+  ]
+}

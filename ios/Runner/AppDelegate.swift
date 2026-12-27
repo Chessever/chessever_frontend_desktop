@@ -138,7 +138,7 @@ import OneSignalLiveActivities
       return
     }
 
-    // ALWAYS use the public OneSignal wrapper, NOT the internal Obj-C class.
+    // Always use the public OneSignal wrapper, not the internal Obj-C class.
     OneSignal.LiveActivities.startDefault(
       activityId,
       attributes: attributes,

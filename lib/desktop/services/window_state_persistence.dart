@@ -32,7 +32,10 @@ class WindowStatePersistence with WindowListener {
   /// Restores the window to its last saved bounds. Safe to call before
   /// `runApp`; if no state is stored yet the window keeps the size set by
   /// `DesktopWindow.initialize()`.
-  Future<void> restore() async {
+  ///
+  /// [displays], when given, are the displays the caller has just read, so
+  /// they are not asked for again.
+  Future<void> restore({List<DesktopDisplayArea>? displays}) async {
     if (!_isDesktop) return;
     if (_restoredOnce) return;
     _restoredOnce = true;
@@ -59,19 +62,25 @@ class WindowStatePersistence with WindowListener {
         _validDimension(width) ? width! : currentBounds.width,
         _validDimension(height) ? height! : currentBounds.height,
       );
-      final displays = await _displays();
+      final knownDisplays = displays;
+      final effectiveDisplays =
+          knownDisplays != null && knownDisplays.isNotEmpty
+              ? knownDisplays
+              : await _displays();
       final restoredRect = restoredWindowBounds(
         savedRect: savedRect,
         savedScale: savedScale,
         windowScale: windowScale,
         minimumSize: DesktopWindow.minSize,
-        displays: displays,
+        displays: effectiveDisplays,
         perMonitorScaling: desktopUsesPerMonitorScaling,
       );
       await windowManager.setMinimumSize(
         minimumWindowSizeForDisplays(
           desiredMinimumSize: DesktopWindow.minSize,
-          visibleBounds: displays.map((display) => display.visibleBounds),
+          visibleBounds: effectiveDisplays.map(
+            (display) => display.visibleBounds,
+          ),
         ),
       );
       await windowManager.setBounds(restoredRect);

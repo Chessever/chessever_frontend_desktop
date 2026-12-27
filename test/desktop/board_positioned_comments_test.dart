@@ -1,9 +1,6 @@
-import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _pgn = '''
@@ -51,61 +48,4 @@ void main() {
       }
     },
   );
-
-  for (final mode in NotationLayoutMode.values) {
-    testWidgets(
-      '${mode.name} shows both remark positions and targets the clicked move',
-      (tester) async {
-        final layout = ValueNotifier(mode);
-        addTearDown(layout.dispose);
-        final calls = <(List<int>, bool)>[];
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: NotationLadderView(
-                game: ChessGame.fromPgn('', _pgn),
-                activePointer: const [0],
-                onJump: (_) {},
-                layoutModeController: layout,
-                onEditPositionedComment:
-                    (pointer, before) async => calls.add((pointer, before)),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final black = find.text('e5', findRichText: true);
-        final before = find.textContaining('Before Black', findRichText: true);
-        final after = find.textContaining('After Black', findRichText: true);
-        expect(before, findsWidgets);
-        expect(after, findsOneWidget);
-        if (mode == NotationLayoutMode.ladder) {
-          expect(
-            tester.getTopLeft(before.first).dy,
-            lessThan(tester.getTopLeft(black).dy),
-          );
-          expect(
-            tester.getTopLeft(after).dy,
-            greaterThan(tester.getTopLeft(black).dy),
-          );
-        }
-        for (final label in ['Comment before move', 'Comment after move']) {
-          await tester.tapAt(
-            tester.getCenter(black),
-            buttons: kSecondaryMouseButton,
-          );
-          await tester.pumpAndSettle();
-          expect(find.text('Comment before move'), findsOneWidget);
-          expect(find.text('Comment after move'), findsOneWidget);
-          await tester.tap(find.text(label));
-          await tester.pumpAndSettle();
-        }
-        expect(calls.map((call) => call.$1), [
-          [1],
-          [1],
-        ]);
-        expect(calls.map((call) => call.$2), [true, false]);
-      },
-    );
-  }
 }

@@ -8,6 +8,7 @@ import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -31,6 +32,102 @@ class _SearchCacheEntry {
   _SearchCacheEntry({required this.result, required this.cachedAt});
 
   bool get isFresh => DateTime.now().difference(cachedAt) < _searchCacheTtl;
+}
+
+/// Words that tell no event from another: "chess" and "FIDE", but not the
+/// brand "Chess.com", and "and" however it is written.
+final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)|\band\b|&');
+
+/// The edition a title opens with: "41st European Club Cup", "2023 FIDE World
+/// Rapid Championship".
+final _leadingEdition = RegExp(r'^(?:\d+(?:st|nd|rd|th)|(?:19|20)\d\d)\s+');
+
+final _eventWord = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+/// An event that began this recently is the current edition of its series.
+const _currentEdition = Duration(days: 548);
+
+String _withoutFillerWords(String lowerName) =>
+    lowerName
+        .replaceAll(_fillerEventWord, ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+Iterable<String> _eventWords(String lowerName) =>
+    _eventWord.allMatches(lowerName).map((match) => match[0]!);
+
+/// Orders [events] for [query], each group newest first:
+///
+/// 1. named by it (the title starts with it), of the last 18 months or ahead
+/// 2. running now, with every typed word in the title
+/// 3. named by it, but older
+/// 4. titles that contain it
+/// 5. the rest
+///
+/// Readers type "world championship" for the "FIDE World Chess Championship",
+/// so filler words do not count, unless the query has no other. Nor does the
+/// edition a title opens with, unless the query opens with a number itself.
+/// The phone app orders by the same rule.
+@visibleForTesting
+void sortEventsForSearch(
+  List<GroupBroadcast> events,
+  String query, {
+  required DateTime now,
+}) {
+  final typed = query.toLowerCase().trim();
+  final typedKey = _withoutFillerWords(typed);
+  final wanted = typedKey.isEmpty ? typed : typedKey;
+  final wantedWords = _eventWords(wanted).toList();
+  final typedNumber = wanted.startsWith(RegExp(r'\d'));
+  DateTime? dayOf(DateTime? time) {
+    final utc = time?.toUtc();
+    return utc == null ? null : DateTime.utc(utc.year, utc.month, utc.day);
+  }
+
+  final today = dayOf(now)!;
+  final currentSince = today.subtract(_currentEdition);
+
+  int groupOf(GroupBroadcast event) {
+    final lower = event.name.toLowerCase().trim();
+    var name = typedKey.isEmpty ? lower : _withoutFillerWords(lower);
+    if (!typedNumber) name = name.replaceFirst(_leadingEdition, '');
+    final start = dayOf(event.dateStart);
+    final end = dayOf(event.dateEnd);
+
+    final named = name.startsWith(wanted);
+    if (named && start != null && !start.isBefore(currentSince)) return 1;
+    if (start != null &&
+        end != null &&
+        !start.isAfter(today) &&
+        !end.isBefore(today)) {
+      final words = _eventWords(name).toList();
+      if (wantedWords.every(
+        (wanted) => words.any((word) => word.startsWith(wanted)),
+      )) {
+        return 2;
+      }
+    }
+    if (named) return 3;
+    return name.contains(wanted) ? 4 : 5;
+  }
+
+  final groups = {for (final event in events) event.id: groupOf(event)};
+  events.sort((a, b) {
+    final byGroup = groups[a.id]!.compareTo(groups[b.id]!);
+    if (byGroup != 0) return byGroup;
+
+    final aDate = a.dateStart;
+    final bDate = b.dateStart;
+    if (aDate != null && bDate != null) {
+      final byDate = bDate.compareTo(aDate);
+      if (byDate != 0) return byDate;
+    } else if (aDate != null) {
+      return -1;
+    } else if (bDate != null) {
+      return 1;
+    }
+    return (b.maxAvgElo ?? 0).compareTo(a.maxAvgElo ?? 0);
+  });
 }
 
 final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
@@ -64,6 +161,15 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
       ref.read(liveGroupBroadcastIdsProvider).valueOrNull ??
       await ref.read(liveGroupBroadcastIdsProvider.future);
 
+  // A failed player search still shows the events it came with, but is marked
+  // so the reader can retry, and is not cached.
+  var playersFailed = false;
+  List<SearchResult> onPlayersFailed(Object error) {
+    debugPrint('[Search] Player search failed: $error');
+    playersFailed = true;
+    return const [];
+  }
+
   final parallelResults = await Future.wait([
     // 1. Supabase RPC for events
     ref
@@ -79,10 +185,17 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
         ? _fetchTopCountryPlayers(
           fideCode: normalizedCountryKey,
           countryIso2: countryIso2!,
-        )
+        ).catchError(onPlayersFailed)
         : Future.value(<SearchResult>[]),
-    // 3. Direct chess_players search
-    _fetchPlayersByName(query: trimmedQuery, limit: 25),
+    // 3. Players by name
+    ref
+        .read(chessPlayerRepositoryProvider)
+        .searchPlayersByNameWords(query: trimmedQuery, limit: 25)
+        .then((found) {
+          if (!found.complete) playersFailed = true;
+          return _playerSearchResults(found.players);
+        })
+        .catchError(onPlayersFailed),
     // 4. Bundled reviewed Memorial index. This performs no network or database
     // work and therefore cannot lengthen existing player/event queries.
     searchBundledMemorialPlayers(
@@ -115,46 +228,7 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     '[Search] Query: "$trimmedQuery", results: ${broadcasts.length} events, ${directPlayerResults.length} players',
   );
 
-  String key(String s) => s.toLowerCase().trim();
-
-  broadcasts.sort((a, b) {
-    final keyA = key(a.name);
-    final keyB = key(b.name);
-    final qLower = trimmedQuery.toLowerCase();
-
-    /* 1. exact match first */
-    final aExact = keyA == qLower;
-    final bExact = keyB == qLower;
-    if (aExact && !bExact) return -1;
-    if (!aExact && bExact) return 1;
-
-    /* 2. starts-with beats contains */
-    final aStart = keyA.startsWith(qLower);
-    final bStart = keyB.startsWith(qLower);
-    if (aStart && !bStart) return -1;
-    if (!aStart && bStart) return 1;
-
-    /* 3. contains beats no match */
-    final aContain = keyA.contains(qLower);
-    final bContain = keyB.contains(qLower);
-    if (aContain && !bContain) return -1;
-    if (!aContain && bContain) return 1;
-
-    /* 4. most recent first (by start date descending) */
-    final aDate = a.dateStart;
-    final bDate = b.dateStart;
-    if (aDate != null && bDate != null) {
-      final dateCompare = bDate.compareTo(aDate); // descending: newer first
-      if (dateCompare != 0) return dateCompare;
-    } else if (aDate != null) {
-      return -1; // a has date, b doesn't -> a comes first
-    } else if (bDate != null) {
-      return 1; // b has date, a doesn't -> b comes first
-    }
-
-    /* 5. max avg elo as tiebreaker */
-    return (b.maxAvgElo ?? 0).compareTo(a.maxAvgElo ?? 0);
-  });
+  sortEventsForSearch(broadcasts, trimmedQuery, now: DateTime.now());
 
   final tournamentResults = <SearchResult>[];
   final playerResults = <SearchResult>[];
@@ -459,7 +533,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     playerResults: playerResults,
     allPlayers: allPlayers,
     countryFedCode: fideCountryCode,
+    playersFailed: playersFailed,
   );
+  if (playersFailed) return searchResult;
 
   // Cache the result
   _searchCache[cacheKey] = _SearchCacheEntry(
@@ -634,152 +710,98 @@ Future<List<SearchResult>> _fetchTopCountryPlayers({
     return cached.results;
   }
 
-  try {
-    final supabase = Supabase.instance.client;
-    final rows = await supabase
-        .from('chess_players')
-        .select('fideid, name, title, rating, country')
-        .eq('country', fideCode)
-        .or('rating.lt.3300,rating.is.null')
-        .order('rating', ascending: false, nullsFirst: false)
-        .limit(limit);
+  final supabase = Supabase.instance.client;
+  final rows = await supabase
+      .from('chess_players')
+      .select('fideid, name, title, rating, country')
+      .eq('country', fideCode)
+      .or('rating.lt.3300,rating.is.null')
+      .order('rating', ascending: false, nullsFirst: false)
+      .limit(limit);
 
-    final country = CountryService().findByCode(countryIso2)?.name ?? fideCode;
-    final placeholderTournament = GroupEventCardModel(
-      id: 'country_$fideCode',
-      title: '$country players',
-      dates: '',
-      maxAvgElo: 0,
-      timeUntilStart: '',
-      tourEventCategory: TourEventCategory.completed,
-      timeControl: 'Standard',
-      endDate: null,
-      startDate: null,
-      location: country,
-      searchTerms: const [],
-    );
+  final country = CountryService().findByCode(countryIso2)?.name ?? fideCode;
+  final placeholderTournament = GroupEventCardModel(
+    id: 'country_$fideCode',
+    title: '$country players',
+    dates: '',
+    maxAvgElo: 0,
+    timeUntilStart: '',
+    tourEventCategory: TourEventCategory.completed,
+    timeControl: 'Standard',
+    endDate: null,
+    startDate: null,
+    location: country,
+    searchTerms: const [],
+  );
 
-    final results =
-        (rows as List)
-            .map((row) {
-              final fideId = row['fideid'] as int?;
-              final name = row['name'] as String?;
-              if (name == null || name.isEmpty) return null;
-              final player = SearchPlayer(
-                id: 'country_${fideId ?? name.hashCode}',
-                name: name,
-                title: row['title'] as String?,
-                rating: (row['rating'] as num?)?.toInt(),
-                fideId: fideId,
-                fed: row['country'] as String?,
-                tournamentId: placeholderTournament.id,
-                tournamentName: placeholderTournament.title,
-              );
-              return SearchResult(
-                tournament: placeholderTournament,
-                score: 95.0,
-                matchedText: name,
-                type: SearchResultType.player,
-                player: player,
-              );
-            })
-            .whereType<SearchResult>()
-            .toList();
+  final results =
+      (rows as List)
+          .map((row) {
+            final fideId = row['fideid'] as int?;
+            final name = row['name'] as String?;
+            if (name == null || name.isEmpty) return null;
+            final player = SearchPlayer(
+              id: 'country_${fideId ?? name.hashCode}',
+              name: name,
+              title: row['title'] as String?,
+              rating: (row['rating'] as num?)?.toInt(),
+              fideId: fideId,
+              fed: row['country'] as String?,
+              tournamentId: placeholderTournament.id,
+              tournamentName: placeholderTournament.title,
+            );
+            return SearchResult(
+              tournament: placeholderTournament,
+              score: 95.0,
+              matchedText: name,
+              type: SearchResultType.player,
+              player: player,
+            );
+          })
+          .whereType<SearchResult>()
+          .toList();
 
-    _countryPlayerCache[fideCode] = _CountryPlayerCacheEntry(
-      results: results,
-      cachedAt: DateTime.now(),
-    );
-    return results;
-  } catch (_) {
-    return [];
-  }
+  _countryPlayerCache[fideCode] = _CountryPlayerCacheEntry(
+    results: results,
+    cachedAt: DateTime.now(),
+  );
+  return results;
 }
 
-/// Fetches players by name search directly from Supabase chess_players.
-/// Supports flexible word order: "guy gov", "gov guy", "gov, guy" all match "Gov, Guy"
-Future<List<SearchResult>> _fetchPlayersByName({
-  required String query,
-  int limit = 10,
-}) async {
-  if (query.trim().length < 2) return [];
-
-  try {
-    final supabase = Supabase.instance.client;
-    final searchQuery = query.trim();
-
-    // Split query into words for flexible matching
-    // "guy gov" → ["guy", "gov"] → matches "Gov, Guy"
-    final words =
-        searchQuery
-            .replaceAll(',', ' ')
-            .split(RegExp(r'\s+'))
-            .where((w) => w.isNotEmpty && w.length >= 2)
-            .toList();
-
-    if (words.isEmpty) return [];
-
-    // Build query - each word must appear in name (any order)
-    var queryBuilder = supabase
-        .from('chess_players')
-        .select('fideid, name, title, rating, country');
-
-    // Apply ILIKE filter for each word (AND logic)
-    for (final word in words) {
-      queryBuilder = queryBuilder.ilike('name', '%$word%');
-    }
-
-    queryBuilder = queryBuilder.or('rating.lt.3300,rating.is.null');
-
-    final rows = await queryBuilder
-        .order('rating', ascending: false, nullsFirst: false)
-        .limit(limit);
-
-    final placeholderTournament = GroupEventCardModel(
-      id: 'player_search',
-      title: 'Player Search',
-      dates: '',
-      maxAvgElo: 0,
-      timeUntilStart: '',
-      tourEventCategory: TourEventCategory.completed,
-      timeControl: 'Standard',
-      endDate: null,
-      startDate: null,
-      location: '',
-      searchTerms: const [],
-    );
-
-    final results =
-        (rows as List)
-            .map((row) {
-              final fideId = row['fideid'] as int?;
-              final name = row['name'] as String?;
-              if (name == null || name.isEmpty) return null;
-              final player = SearchPlayer(
-                id: 'search_${fideId ?? name.hashCode}',
-                name: name,
-                title: row['title'] as String?,
-                rating: (row['rating'] as num?)?.toInt(),
-                fideId: fideId,
-                fed: row['country'] as String?,
-                tournamentId: placeholderTournament.id,
-                tournamentName: placeholderTournament.title,
-              );
-              return SearchResult(
-                tournament: placeholderTournament,
-                score: 95.0,
-                matchedText: name,
-                type: SearchResultType.player,
-                player: player,
-              );
-            })
-            .whereType<SearchResult>()
-            .toList();
-
-    return results;
-  } catch (_) {
-    return [];
-  }
+List<SearchResult> _playerSearchResults(List<ChessPlayer> players) {
+  final placeholderTournament = GroupEventCardModel(
+    id: 'player_search',
+    title: 'Player Search',
+    dates: '',
+    maxAvgElo: 0,
+    timeUntilStart: '',
+    tourEventCategory: TourEventCategory.completed,
+    timeControl: 'Standard',
+    endDate: null,
+    startDate: null,
+    location: '',
+    searchTerms: const [],
+  );
+  return [
+    for (final player in players)
+      if (player.name.isNotEmpty)
+        SearchResult(
+          tournament: placeholderTournament,
+          score: 95.0,
+          matchedText: player.name,
+          type: SearchResultType.player,
+          player: SearchPlayer(
+            id: 'search_${player.fideid}',
+            name: player.name,
+            title: player.title,
+            rating: player.rating,
+            fideId: player.fideid,
+            fed: player.country,
+            tournamentId: placeholderTournament.id,
+            tournamentName: placeholderTournament.title,
+          ),
+        ),
+  ];
 }
 
 SearchResult _memorialSearchResult(MemorialPlayerSearchMatch match) {

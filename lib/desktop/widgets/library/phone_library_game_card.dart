@@ -74,15 +74,22 @@ class PhoneLibraryGameCard extends StatelessWidget {
     final played = date ?? row.bucketDate;
     final score = row.gameStatus.displayText;
     final tags = _orderedTags();
+    // Tags and the lock get a line of their own; without them the menu sits
+    // on the event line instead of holding an empty one open.
+    final secondLine = tags.isNotEmpty || (analysis != null && locked);
     const radius = Radius.circular(12);
     final more = DesktopTappable(
       onPress: onMore,
       semanticsLabel: 'Game actions',
-      child: const SizedBox(
+      child: SizedBox(
         width: 44,
         height: 30,
         child: Center(
-          child: Icon(FIcons.ellipsis, color: kWhiteColor70, size: 17),
+          child: Icon(
+            FIcons.ellipsis,
+            color: context.chessColors.secondary,
+            size: 17,
+          ),
         ),
       ),
     );
@@ -93,9 +100,9 @@ class PhoneLibraryGameCard extends StatelessWidget {
         onPress: onTap,
         borderRadius: const BorderRadius.all(radius),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.all(radius),
-            color: kBlack2Color,
+            color: context.chessColors.panel,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -134,15 +141,15 @@ class PhoneLibraryGameCard extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   7,
-                  analysis == null ? 0 : 4,
-                  analysis == null ? 0 : 7,
+                  secondLine ? 4 : 0,
+                  secondLine ? 7 : 0,
                   0,
                 ),
                 child: DefaultTextStyle.merge(
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 12,
                     height: 1.3,
                   ),
@@ -169,12 +176,12 @@ class PhoneLibraryGameCard extends StatelessWidget {
                           '${played.day.toString().padLeft(2, '0')}/${played.month.toString().padLeft(2, '0')}/${played.year}',
                         ),
                       ],
-                      if (analysis == null) more,
+                      if (!secondLine) more,
                     ],
                   ),
                 ),
               ),
-              if (analysis != null)
+              if (secondLine)
                 Padding(
                   padding: const EdgeInsets.only(left: 7, bottom: 2),
                   child: Row(
@@ -187,10 +194,10 @@ class PhoneLibraryGameCard extends StatelessWidget {
                         ),
                       ),
                       if (locked)
-                        const Icon(
+                        Icon(
                           FIcons.lock,
                           size: 14,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           semanticLabel: 'Locked',
                         ),
                       more,
@@ -265,7 +272,7 @@ class _Tag extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) {
-    final color = likeTagByLabel(label)?.color ?? kWhiteColor70;
+    final color = likeTagByLabel(label)?.color ?? context.chessColors.secondary;
     return Container(
       constraints: const BoxConstraints(maxWidth: 160),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -278,8 +285,8 @@ class _Tag extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: kWhiteColor,
+        style: TextStyle(
+          color: context.chessColors.foreground,
           fontSize: 10,
           fontWeight: FontWeight.w500,
         ),
@@ -303,7 +310,7 @@ class PhoneLibraryTagFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = likeTagByLabel(label)?.color ?? kWhiteColor70;
+    final color = likeTagByLabel(label)?.color ?? context.chessColors.secondary;
     return Semantics(
       selected: selected,
       child: DesktopTappable(
@@ -329,7 +336,10 @@ class PhoneLibraryTagFilter extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: selected ? kWhiteColor : kWhiteColor70,
+                    color:
+                        selected
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
                     fontSize: 12,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
@@ -339,7 +349,10 @@ class PhoneLibraryTagFilter extends StatelessWidget {
               Text(
                 '$count',
                 style: TextStyle(
-                  color: selected ? kWhiteColor : kWhiteColor70,
+                  color:
+                      selected
+                          ? context.chessColors.foreground
+                          : context.chessColors.secondary,
                   fontSize: 12,
                 ),
               ),

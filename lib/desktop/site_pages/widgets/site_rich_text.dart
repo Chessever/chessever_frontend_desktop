@@ -11,8 +11,8 @@ import 'package:chessever/theme/app_theme.dart';
 typedef SiteHrefHandler = void Function(String href);
 
 /// The reading column's body text.
-const TextStyle kSiteBodyStyle = TextStyle(
-  color: kWhiteColor,
+TextStyle kSiteBodyStyle(BuildContext context) => TextStyle(
+  color: context.chessColors.foreground,
   fontSize: 15.5,
   height: 1.7,
 );
@@ -30,12 +30,12 @@ class SiteRichText extends StatefulWidget {
     super.key,
     required this.spans,
     required this.onLink,
-    this.style = kSiteBodyStyle,
+    this.style,
   });
 
   final List<SiteSpan> spans;
   final SiteHrefHandler onLink;
-  final TextStyle style;
+  final TextStyle? style;
 
   @override
   State<SiteRichText> createState() => _SiteRichTextState();
@@ -111,17 +111,22 @@ class _SiteRichTextState extends State<SiteRichText> {
     final hovered = _hovered == index;
     final color =
         focused
-            ? kWhiteColor
+            ? context.chessColors.foreground
             : hovered
-            ? kSiteLinkHoverColor
-            : kPrimaryColor;
+            ? (context.chessColors.isLight
+                ? context.chessColors.foreground
+                : kSiteLinkHoverColor)
+            : context.chessColors.accent;
     return TextStyle(
       color: color,
       fontWeight: span.bold ? FontWeight.w700 : null,
       decoration: TextDecoration.underline,
       decorationColor:
-          focused || hovered ? color : kPrimaryColor.withValues(alpha: 0.45),
-      backgroundColor: focused ? kPrimaryColor.withValues(alpha: 0.28) : null,
+          focused || hovered
+              ? color
+              : context.chessColors.accent.withValues(alpha: 0.45),
+      backgroundColor:
+          focused ? context.chessColors.accent.withValues(alpha: 0.28) : null,
     );
   }
 
@@ -141,7 +146,7 @@ class _SiteRichTextState extends State<SiteRichText> {
   Widget build(BuildContext context) {
     final text = Text.rich(
       TextSpan(
-        style: widget.style,
+        style: widget.style ?? kSiteBodyStyle(context),
         children: [
           for (var i = 0; i < widget.spans.length; i++)
             TextSpan(

@@ -13,7 +13,8 @@
 /// - a pull that lands after the reader flipped the switch loses to it;
 /// - an account with no choice yet takes a non-default device value (so a
 ///   reader who had turned the old switch off keeps it off everywhere);
-/// - a push only goes out for a value the account does not already hold.
+/// - a push only goes out for a value the account does not already hold, and
+///   only for the account that chose it.
 ///
 /// Guests and signed-out readers keep the value on this device only.
 library;
@@ -21,16 +22,23 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
+import 'package:chessever/desktop/state/account_bool_device_record.dart';
+import 'package:chessever/desktop/state/account_bool_sync.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
 
 /// The device copy. Shared with builds before the account switch, whose
 /// "Toby analysis" switch wrote it.
 const String kTobyEnabledPrefKey = 'desktop.analysis.toby.v1';
+
+/// The account the device copy belongs to ([AccountBoolDeviceRecord]).
+const String kTobyEnabledOwnerPrefKey = 'desktop.analysis.toby.owner.v1';
 
 const String kUserEngineSettingsTable = 'user_engine_settings';
 const String kTobyEnabledColumn = 'toby_enabled';
@@ -108,136 +116,34 @@ final tobyAccountStoreProvider = Provider<TobyAccountStore>(
   (ref) => const SupabaseTobyAccountStore(),
 );
 
-/// The ordering rules between the device value and the account, free of
-/// Flutter so they can be tested alone. A Dart port of chessever.com's
-/// `createRawPgnSync`.
-class TobyAccountSync {
+/// The ordering rules between the device value and the account
+/// ([AccountBoolSync]), with Toby's default.
+class TobyAccountSync extends AccountBoolSync {
   TobyAccountSync({
-    required this.readRemote,
-    required this.writeRemote,
-    required this.readLocal,
-    required this.writeLocal,
-    this.defaultValue = kTobyEnabledDefault,
-  });
-
-  final Future<bool?> Function(String userId) readRemote;
-  final Future<void> Function(String userId, bool value) writeRemote;
-  final bool Function() readLocal;
-  final void Function(bool value) writeLocal;
-  final bool defaultValue;
-
-  String? _userId;
-
-  /// What we believe the account holds; null when unknown or absent.
-  bool? _remote;
-
-  /// Bumped on every account change so a stale pull cannot apply.
-  int _generation = 0;
-
-  /// The reader flipped the switch while a pull was in flight: it loses.
-  bool _editedDuringPull = false;
-  bool _pulling = false;
-  Future<void> _writes = Future<void>.value();
-  final Set<Future<void>> _inflight = <Future<void>>{};
-
-  void _track(Future<void> request) {
-    _inflight.add(request);
-    unawaited(request.whenComplete(() => _inflight.remove(request)));
-  }
-
-  void _push(String id, bool value) {
-    final at = _generation;
-    _remote = value;
-    _writes = _writes.then((_) => writeRemote(id, value)).catchError((
-      Object error,
-    ) {
-      debugPrint('Toby setting could not be saved to the account: $error');
-      // Forgetting the belief makes the next local change try again.
-      if (_generation == at && _remote == value) _remote = null;
-    });
-    _track(_writes);
-  }
-
-  void _pull(String id) {
-    final at = _generation;
-    _pulling = true;
-    _editedDuringPull = false;
-    Future<bool?> read;
-    try {
-      read = readRemote(id);
-    } catch (error) {
-      read = Future<bool?>.error(error);
-    }
-    final request = read.then<void>(
-      (stored) {
-        if (_generation != at) return;
-        _pulling = false;
-        final local = readLocal();
-        if (_editedDuringPull) {
-          // The reader's latest word is the value, on both sides.
-          if (stored != local) {
-            _push(id, local);
-          } else {
-            _remote = stored;
-          }
-          return;
-        }
-        if (stored == null) {
-          // No choice on the account yet. A non-default device choice is
-          // worth keeping; the default needs no row to say it.
-          if (local != defaultValue) _push(id, local);
-          return;
-        }
-        _remote = stored;
-        if (stored != local) writeLocal(stored);
-      },
-      onError: (Object error) {
-        if (_generation == at) _pulling = false;
-        // Unreachable account: the device value stands, and a later local
-        // change still pushes because the account value is still unknown.
-        debugPrint('Toby setting could not be read from the account: $error');
-      },
-    );
-    _track(request);
-  }
-
-  /// The signed-in (non-guest) account changed; null when there is none.
-  void setUser(String? next) {
-    final id = next?.trim();
-    final normalized = id == null || id.isEmpty ? null : id;
-    if (normalized == _userId) return;
-    _generation += 1;
-    _userId = normalized;
-    _remote = null;
-    _pulling = false;
-    _editedDuringPull = false;
-    if (normalized != null) _pull(normalized);
-  }
-
-  /// The device value was written by the reader.
-  void localChanged() {
-    if (_pulling) _editedDuringPull = true;
-    final id = _userId;
-    if (id == null || _pulling) return;
-    final local = readLocal();
-    if (_remote == local) return;
-    _push(id, local);
-  }
-
-  /// Settles every request in flight. Tests await it.
-  Future<void> idle() async {
-    while (_inflight.isNotEmpty) {
-      await Future.wait(
-        _inflight.toList().map((f) => f.catchError((Object _) {})),
-      );
-    }
-  }
+    required super.readRemote,
+    required super.writeRemote,
+    required super.readLocal,
+    required super.writeLocal,
+    super.defaultValue = kTobyEnabledDefault,
+    super.record,
+  }) : super(label: 'Toby setting');
 }
 
 /// The account a value is synced for: a permanent, current account. Guests
 /// and signed-out readers keep it on this device.
 String? tobySyncUserId(DesktopAccountIdentity identity) =>
     identity.isPermanent && !identity.staleSession ? identity.userId : null;
+
+/// A guest's own session: its choices stay on this device, but are still its
+/// own should the same session become a permanent account. Null when signed
+/// out, or in a window whose session was superseded.
+String? accountSettingGuestId(DesktopAccountIdentity identity) =>
+    identity.isGuest && !identity.staleSession ? identity.userId : null;
+
+/// Who is using the device: the synced account, a guest, or nobody. Windows
+/// name it in their messages, so a flip never crosses accounts.
+String? accountSettingReader(DesktopAccountIdentity identity) =>
+    tobySyncUserId(identity) ?? accountSettingGuestId(identity);
 
 /// Whether Toby is on. True until the reader turns it off.
 final tobyEnabledProvider = NotifierProvider<TobyEnabledNotifier, bool>(
@@ -281,10 +187,17 @@ class TobyEnabledNotifier extends Notifier<bool> {
       writeRemote: store.write,
       readLocal: () => state,
       writeLocal: _applyFromAccount,
+      record: AccountBoolDeviceRecord(
+        ownerKey: kTobyEnabledOwnerPrefKey,
+        primary: ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main,
+      ),
     );
     ref.listen<DesktopAccountIdentity>(
       desktopAccountIdentityProvider,
-      (_, identity) => _sync.setUser(tobySyncUserId(identity)),
+      (_, identity) => _sync.setUser(
+        tobySyncUserId(identity),
+        guest: accountSettingGuestId(identity),
+      ),
       fireImmediately: true,
     );
     return cached ?? kTobyEnabledDefault;
@@ -308,6 +221,33 @@ class TobyEnabledNotifier extends Notifier<bool> {
     state = value;
     _save(value);
     _sync.localChanged();
+    final flip = _sync.lastFlip;
+    unawaited(
+      onFlip?.call(value).then((taken) {
+        if (taken) _sync.handedOver(flip);
+      }),
+    );
+  }
+
+  /// The same reader's flip in a board window, which counts as one made here
+  /// even when this window already shows that value.
+  void take(bool value) => value == state ? _sync.taken() : set(value);
+
+  /// Told each time the reader flips the switch in this window. Answers
+  /// whether the main window took the flip as its own.
+  Future<bool> Function(bool value)? onFlip;
+
+  /// Reads the account again: a choice made on another device, or one made
+  /// here offline that still has to be sent.
+  void pullAgain() => _sync.pullAgain();
+
+  /// The switch as the same reader has it in another window of this app.
+  /// Whoever flipped it there tells the account; nothing is written here.
+  void mirror(bool value) {
+    _edited = true;
+    if (_disposed) return;
+    _sync.mirrored();
+    if (value != state) state = value;
   }
 
   void _applyFromAccount(bool value) {
@@ -327,3 +267,22 @@ class TobyEnabledNotifier extends Notifier<bool> {
         });
   }
 }
+
+/// The least time between two foreground re-reads of the account.
+const Duration kTobyRepullInterval = Duration(minutes: 1);
+
+/// Re-reads the switch when the app comes back to the foreground. Watched by
+/// the main window's shell, which tells the board windows.
+final tobyForegroundSyncProvider = Provider<void>((ref) {
+  final toby = ref.read(tobyEnabledProvider.notifier);
+  var last = DateTime.now();
+  final lifecycle = AppLifecycleListener(
+    onResume: () {
+      final now = DateTime.now();
+      if (now.difference(last) < kTobyRepullInterval) return;
+      last = now;
+      toby.pullAgain();
+    },
+  );
+  ref.onDispose(lifecycle.dispose);
+});

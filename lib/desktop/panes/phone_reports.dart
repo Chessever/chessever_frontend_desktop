@@ -1,18 +1,9 @@
 part of 'desktop_reports_pane.dart';
 
-/// A held chip shares the category. Holding a date also pins its UTC day.
-void _showReportShare(
-  BuildContext context,
-  ReportGameType? type, {
-  DateTime? date,
-}) {
-  final day = date?.toUtc().toIso8601String().split('T').first;
-  final link =
-      Uri.https(
-        'chessever.com',
-        '/app/reports/${type?.key ?? 'all'}',
-        day == null ? null : {'date': day},
-      ).toString();
+/// Shares the current Reports query (or a variant of it: a held type chip or
+/// a held day) as a link that carries every search word and filter.
+void _showReportShare(BuildContext context, ReportsQuery query) {
+  final link = 'https://chessever.com${reportsQueryUri(query)}';
   Future<void> copy() => copyDesktopShareUrl(context, link);
   Future<void> share() async {
     final box = context.findRenderObject() as RenderBox?;
@@ -21,8 +12,15 @@ void _showReportShare(
         link,
         subject: [
           'ChessEver Reports',
-          reportGameTypeLabel(type),
-          if (day != null) day,
+          if (query.types.isNotEmpty)
+            query.types
+                .map((key) => ReportGameType.fromKey(key)?.label ?? key)
+                .join(' + '),
+          if (query.q.isNotEmpty) '"${query.q}"',
+          if (query.dateFrom != null && query.dateFrom == query.dateTo)
+            '${query.dateFrom!.year.toString().padLeft(4, '0')}-'
+                '${query.dateFrom!.month.toString().padLeft(2, '0')}-'
+                '${query.dateFrom!.day.toString().padLeft(2, '0')}',
         ].join(' · '),
         sharePositionOrigin:
             box == null ? null : box.localToGlobal(Offset.zero) & box.size,
@@ -47,9 +45,17 @@ void _showReportShare(
 }
 
 class _ReportTypeChips extends StatefulWidget {
-  const _ReportTypeChips({required this.selected, required this.onSelect});
-  final ReportGameType? selected;
-  final ValueChanged<ReportGameType?> onSelect;
+  const _ReportTypeChips({
+    required this.types,
+    required this.onClear,
+    required this.onToggle,
+    required this.onShare,
+  });
+
+  final List<String> types;
+  final VoidCallback onClear;
+  final ValueChanged<String> onToggle;
+  final ValueChanged<ReportGameType?> onShare;
 
   @override
   State<_ReportTypeChips> createState() => _ReportTypeChipsState();
@@ -67,7 +73,7 @@ class _ReportTypeChipsState extends State<_ReportTypeChips> {
   @override
   void didUpdateWidget(_ReportTypeChips oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selected != widget.selected) _revealSelection();
+    if (oldWidget.types.join(',') != widget.types.join(',')) _revealSelection();
   }
 
   // A shared category can be several widths along the horizontal strip.
@@ -99,8 +105,16 @@ class _ReportTypeChipsState extends State<_ReportTypeChips> {
   );
 
   Widget _chip(ReportGameType? type) {
-    final selected = widget.selected == type;
-    final ink = selected ? kBackgroundColor : kWhiteColor;
+    final selected =
+        type == null ? widget.types.isEmpty : widget.types.contains(type.key);
+    final keyed =
+        type == null
+            ? widget.types.isEmpty
+            : widget.types.isNotEmpty && widget.types.first == type.key;
+    final ink =
+        selected
+            ? context.chessColors.background
+            : context.chessColors.foreground;
     return DesktopTooltip(
       key: ValueKey('report_type_${type?.key ?? 'all'}'),
       message:
@@ -108,16 +122,20 @@ class _ReportTypeChipsState extends State<_ReportTypeChips> {
           'Every saved report, including unclassified games.',
       child: FTappable.static(
         selected: selected,
-        onPress: () => widget.onSelect(type),
-        onLongPress: () => _showReportShare(context, type),
+        onPress:
+            type == null ? widget.onClear : () => widget.onToggle(type.key),
+        onLongPress: () => widget.onShare(type),
         child: Padding(
-          key: selected ? _selected : null,
+          key: keyed ? _selected : null,
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Container(
             constraints: const BoxConstraints(minHeight: 40),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: selected ? kWhiteColor : kBlack2Color,
+              color:
+                  selected
+                      ? context.chessColors.foreground
+                      : context.chessColors.panel,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -142,21 +160,63 @@ class _ReportTypeChipsState extends State<_ReportTypeChips> {
   }
 }
 
+class _PhoneFilterChips extends StatelessWidget {
+  const _PhoneFilterChips({required this.chips, required this.onClearAll});
+  final List<_ActiveChip> chips;
+
+  /// Clears the search (as typed) and every filter; a single report type
+  /// (the chip row's selection) stays.
+  final VoidCallback onClearAll;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    primary: false,
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+    child: Row(
+      spacing: 8,
+      children: [
+        for (final chip in chips)
+          DesktopToolbarPillButton(
+            key: ValueKey('reports_filter_chip_${chip.id}'),
+            label: chip.label,
+            tooltip: 'Remove ${chip.label}',
+            icon: FIcons.x,
+            tone: DesktopToolbarPillTone.primary,
+            height: 44,
+            onPress: chip.onRemove,
+          ),
+        if (chips.length >= 2)
+          DesktopToolbarPillButton(
+            key: const ValueKey('reports_clear_all_filters'),
+            label: 'Clear all',
+            tooltip: 'Clear all filters',
+            icon: Icons.filter_alt_off_rounded,
+            height: 44,
+            onPress: onClearAll,
+          ),
+      ],
+    ),
+  );
+}
+
 /// The server pages through days, so the number of loaded games need not
 /// be a complete count. Show only the date beside the fold arrow.
 class _PhoneReportDay extends StatelessWidget {
   const _PhoneReportDay({
     required this.label,
     required this.date,
-    required this.type,
+    required this.query,
     required this.expanded,
     required this.onToggle,
+    required this.onShare,
   });
   final String label;
   final DateTime? date;
-  final ReportGameType? type;
+  final ReportsQuery query;
   final bool expanded;
   final VoidCallback onToggle;
+  final ValueChanged<DateTime> onShare;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -168,14 +228,19 @@ class _PhoneReportDay extends StatelessWidget {
         onLongPress:
             date == null
                 ? null
-                : () => _showReportShare(context, type, date: date),
+                : () {
+                  final utc = date!.toUtc();
+                  onShare(DateTime.utc(utc.year, utc.month, utc.day));
+                },
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kWhiteColor.withValues(alpha: .1)),
+            border: Border.all(
+              color: context.chessColors.foreground.withValues(alpha: .1),
+            ),
           ),
           child: Row(
             spacing: 12,
@@ -184,15 +249,15 @@ class _PhoneReportDay extends StatelessWidget {
                 width: 4,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: kPrimaryColor,
+                  color: context.chessColors.accent,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               Expanded(
                 child: Text(
                   label,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
@@ -202,7 +267,7 @@ class _PhoneReportDay extends StatelessWidget {
                 expanded
                     ? Icons.keyboard_arrow_up_rounded
                     : Icons.keyboard_arrow_down_rounded,
-                color: kWhiteColor.withValues(alpha: .5),
+                color: context.chessColors.subduedText(darkAlpha: .5),
                 size: 20,
               ),
             ],
@@ -215,7 +280,7 @@ class _PhoneReportDay extends StatelessWidget {
 
 /// Reports already group the finished games by date. Use the clocks' strip
 /// for the time-control mark, event name and ECO code.
-Widget _reportPairing(GamesTourModel game, Widget card) {
+Widget _reportPairing(BuildContext context, GamesTourModel game, Widget card) {
   String known(String? raw) {
     final text = raw?.trim() ?? '';
     return text == '?' || text.toLowerCase() == 'unknown' ? '' : text;
@@ -230,7 +295,7 @@ Widget _reportPairing(GamesTourModel game, Widget card) {
   final eco = known(game.eco);
   if (event.isEmpty && eco.isEmpty) return card;
   final category = classifyTimeControlCategory(game.timeControl, event: event);
-  const style = TextStyle(color: kWhiteColor, fontSize: 12);
+  final style = TextStyle(color: context.chessColors.foreground, fontSize: 12);
   return PhonePairingFooter(
     footer: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),

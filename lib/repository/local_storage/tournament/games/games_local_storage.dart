@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,16 +25,42 @@ const _gzipPrefix = 'gz:';
 ///
 /// Native builds gzip + base64 the entry, which keeps the row well under
 /// Android's 2 MB CursorWindow limit. The browser build stores the plain
-/// (legacy) entry that [_decompressAndDecode] already reads: `compute()` runs
-/// inline on the page thread there, so archive's pure-Dart GZip and the base64
-/// pass were main-thread work on every save, and IndexedDB has no cursor
-/// window to fit. Entries the browser wrote compressed before stay readable.
+/// (legacy) entry that [_decompressAndDecode] already reads, written by
+/// [encodeGamesInSlices]: `compute()` runs inline on the page thread there,
+/// and IndexedDB has no cursor window to fit. Entries the browser wrote
+/// compressed before stay readable.
 String _encodeAndCompress(List<Games> games) {
   final jsonStrings = games.map((g) => json.encode(g.toJson())).toList();
   final fullJson = json.encode(jsonStrings);
-  if (kIsWeb) return fullJson;
   final compressed = gzip.encode(utf8.encode(fullJson));
   return '$_gzipPrefix${base64.encode(compressed)}';
+}
+
+/// [_encodeAndCompress]'s browser entry, byte for byte, written a few
+/// milliseconds at a time.
+///
+/// A 550-game event took about 20 ms in one go on every live refresh, two
+/// missed frames at 120 Hz. Between slices the page draws and takes input.
+/// Returns null once [cancelled] says a newer list is being written.
+@visibleForTesting
+Future<String?> encodeGamesInSlices(
+  List<Games> games, {
+  required bool Function() cancelled,
+  Duration slice = const Duration(milliseconds: 2),
+}) async {
+  final entry = StringBuffer('[');
+  final spent = Stopwatch()..start();
+  for (var i = 0; i < games.length; i++) {
+    if (spent.elapsed >= slice) {
+      await Future<void>.delayed(Duration.zero);
+      if (cancelled()) return null;
+      spent.reset();
+    }
+    if (i > 0) entry.write(',');
+    entry.write(json.encode(json.encode(games[i].toJson())));
+  }
+  entry.write(']');
+  return entry.toString();
 }
 
 /// Whether caching [next] would store exactly what caching [previous] did.
@@ -197,6 +224,10 @@ class GamesLocalStorage {
   static final Map<String, List<Games>> _cachedTourGames =
       <String, List<Games>>{};
 
+  /// Counts each tour's cache writes, so a slower older one never replaces a
+  /// newer one.
+  static final Map<String, int> _cacheWrites = <String, int>{};
+
   String _getCacheKey(String tourId) => 'games_$tourId';
 
   List<Games>? _getReusableRecentFetch(String tourId) {
@@ -235,25 +266,44 @@ class GamesLocalStorage {
   /// Writes [games] as [tourId]'s cache entry unless the last entry this
   /// session wrote for it holds the same games.
   void _saveGamesToCache(String tourId, List<Games> games) {
+    // Any newer list, an unchanged one too, ends an older write still encoding.
+    final write = (_cacheWrites[tourId] ?? 0) + 1;
+    _cacheWrites[tourId] = write;
     final written = _cachedTourGames[tourId];
     if (written != null && sameGamesCacheSnapshot(written, games)) {
       // Keep only the newest of two equal lists reachable.
       _rememberCachedTourGames(tourId, games);
       return;
     }
+    unawaited(
+      _writeGamesToCache(
+        tourId,
+        games,
+        replaced: () => _cacheWrites[tourId] != write,
+      ),
+    );
+  }
 
-    // Native builds encode in a background isolate (see _encodeAndCompress).
-    compute(_encodeAndCompress, games).then((encoded) async {
-      try {
-        final db = ref.read(appDatabaseProvider);
-        await db.setCache(key: _getCacheKey(tourId), value: encoded);
-        _rememberCachedTourGames(tourId, games);
-      } catch (e) {
-        ref
-            .read(loggerProvider)
-            .logError('Failed to save games to cache: $e', null);
-      }
-    });
+  Future<void> _writeGamesToCache(
+    String tourId,
+    List<Games> games, {
+    required bool Function() replaced,
+  }) async {
+    // Read now: this provider can be disposed while the entry is encoded.
+    final logger = ref.read(loggerProvider);
+    try {
+      final db = ref.read(appDatabaseProvider);
+      // Native builds encode in a background isolate (see _encodeAndCompress).
+      final encoded =
+          kIsWeb
+              ? await encodeGamesInSlices(games, cancelled: replaced)
+              : await compute(_encodeAndCompress, games);
+      if (encoded == null || replaced()) return;
+      await db.setCache(key: _getCacheKey(tourId), value: encoded);
+      _rememberCachedTourGames(tourId, games);
+    } catch (e) {
+      logger.logError('Failed to save games to cache: $e', null);
+    }
   }
 
   @visibleForTesting

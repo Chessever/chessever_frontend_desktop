@@ -32,13 +32,13 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
-  // Category colors
-  static const Map<String, Color> _categoryColors = {
-    'A': Color(0xFF6366F1), // Indigo
-    'B': Color(0xFFF59E0B), // Amber
-    'C': Color(0xFF10B981), // Emerald
-    'D': Color(0xFF8B5CF6), // Violet
-    'E': Color(0xFFEC4899), // Pink
+  // Each family uses darker ink on light chips and brighter ink on dark ones.
+  static const _categoryColors = {
+    'A': (light: Color(0xFF3730A3), dark: Color(0xFFA5B4FC)),
+    'B': (light: Color(0xFF78420D), dark: Color(0xFFFBBF24)),
+    'C': (light: Color(0xFF065638), dark: Color(0xFF34D399)),
+    'D': (light: Color(0xFF551FA3), dark: Color(0xFFC4B5FD)),
+    'E': (light: Color(0xFF891146), dark: Color(0xFFF9A8D4)),
   };
 
   @override
@@ -89,8 +89,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
   }
 
   Color _getCategoryColor(String? letter) {
-    if (letter == null) return kWhiteColor;
-    return _categoryColors[letter.toUpperCase()] ?? kWhiteColor;
+    final colors = context.chessColors;
+    final category = _categoryColors[letter?.toUpperCase()];
+    if (category == null) return colors.foreground;
+    return colors.isLight ? category.light : category.dark;
   }
 
   List<MapEntry<String, String>> _getFilteredOpenings() {
@@ -131,7 +133,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
             duration: const Duration(milliseconds: 200),
             padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
             decoration: BoxDecoration(
-              color: _isExpanded ? kWhiteColor : kBlack2Color,
+              color:
+                  _isExpanded
+                      ? context.chessColors.foreground
+                      : context.chessColors.panel,
               borderRadius:
                   _isExpanded
                       ? BorderRadius.vertical(top: Radius.circular(12.br))
@@ -139,8 +144,8 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
               border: Border.all(
                 color:
                     _isExpanded
-                        ? kWhiteColor.withValues(alpha: 0.2)
-                        : kDividerColor,
+                        ? context.chessColors.foreground.withValues(alpha: 0.2)
+                        : context.chessColors.divider,
               ),
             ),
             child: Row(
@@ -163,7 +168,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                             ? 'All Openings'
                             : widget.value.code!,
                         style: AppTypography.textSmMedium.copyWith(
-                          color: _isExpanded ? kBlackColor : kWhiteColor,
+                          color:
+                              _isExpanded
+                                  ? context.chessColors.background
+                                  : context.chessColors.foreground,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -174,8 +182,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                           style: AppTypography.textXsRegular.copyWith(
                             color:
                                 _isExpanded
-                                    ? kBlackColor.withValues(alpha: 0.6)
-                                    : kSecondaryTextColor,
+                                    ? context.chessColors.background.withValues(
+                                      alpha: 0.75,
+                                    )
+                                    : context.chessColors.hint,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -192,8 +202,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                     size: 20.ic,
                     color:
                         _isExpanded
-                            ? kBlackColor.withValues(alpha: 0.7)
-                            : kSecondaryTextColor,
+                            ? context.chessColors.background.withValues(
+                              alpha: 0.7,
+                            )
+                            : context.chessColors.hint,
                   ),
                 ),
               ],
@@ -208,14 +220,14 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
           child: Container(
             constraints: BoxConstraints(maxHeight: 320.h),
             decoration: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: BorderRadius.vertical(
                 bottom: Radius.circular(12.br),
               ),
               border: Border(
-                left: BorderSide(color: kDividerColor),
-                right: BorderSide(color: kDividerColor),
-                bottom: BorderSide(color: kDividerColor),
+                left: BorderSide(color: context.chessColors.divider),
+                right: BorderSide(color: context.chessColors.divider),
+                bottom: BorderSide(color: context.chessColors.divider),
               ),
             ),
             child: Column(
@@ -238,7 +250,9 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
       padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 8.h),
       decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.5)),
+          bottom: BorderSide(
+            color: context.chessColors.divider.withValues(alpha: 0.5),
+          ),
         ),
       ),
       child: Material(
@@ -247,16 +261,18 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
           controller: _searchController,
           focusNode: _searchFocusNode,
           onChanged: (value) => setState(() => _searchQuery = value),
-          style: AppTypography.textSmMedium.copyWith(color: kWhiteColor),
+          style: AppTypography.textSmMedium.copyWith(
+            color: context.chessColors.foreground,
+          ),
           decoration: InputDecoration(
             hintText: 'Search',
             hintStyle: AppTypography.textSmRegular.copyWith(
-              color: kSecondaryTextColor.withValues(alpha: 0.6),
+              color: context.chessColors.hint,
             ),
             prefixIcon: Icon(
               Icons.search_rounded,
               size: 18.ic,
-              color: kSecondaryTextColor,
+              color: context.chessColors.hint,
             ),
             prefixIconConstraints: BoxConstraints(minWidth: 36.w),
             suffixIcon:
@@ -269,7 +285,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
                       child: Icon(
                         Icons.close_rounded,
                         size: 16.ic,
-                        color: kSecondaryTextColor,
+                        color: context.chessColors.hint,
                       ),
                     )
                     : null,
@@ -291,7 +307,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
         child: Text(
           'No openings found',
           style: AppTypography.textSmRegular.copyWith(
-            color: kSecondaryTextColor,
+            color: context.chessColors.hint,
           ),
         ),
       );
@@ -331,9 +347,14 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
         decoration: BoxDecoration(
-          color: isSelected ? kWhiteColor.withValues(alpha: 0.05) : null,
+          color:
+              isSelected
+                  ? context.chessColors.foreground.withValues(alpha: 0.05)
+                  : null,
           border: Border(
-            bottom: BorderSide(color: kDividerColor.withValues(alpha: 0.5)),
+            bottom: BorderSide(
+              color: context.chessColors.divider.withValues(alpha: 0.5),
+            ),
           ),
         ),
         child: Row(
@@ -342,13 +363,13 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
               width: 28.w,
               height: 28.w,
               decoration: BoxDecoration(
-                color: kWhiteColor.withValues(alpha: 0.1),
+                color: context.chessColors.foreground.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(6.br),
               ),
               child: Icon(
                 Icons.grid_view_rounded,
                 size: 16.ic,
-                color: kWhiteColor.withValues(alpha: 0.8),
+                color: context.chessColors.foreground.withValues(alpha: 0.8),
               ),
             ),
             SizedBox(width: 12.w),
@@ -356,13 +377,17 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
               child: Text(
                 'All Openings',
                 style: AppTypography.textSmMedium.copyWith(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
             ),
             if (isSelected)
-              Icon(Icons.check_rounded, size: 18.ic, color: kWhiteColor),
+              Icon(
+                Icons.check_rounded,
+                size: 18.ic,
+                color: context.chessColors.foreground,
+              ),
           ],
         ),
       ),
@@ -412,9 +437,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
           ),
           Text(
             '$count',
-            style: AppTypography.textXsRegular.copyWith(
-              color: color.withValues(alpha: 0.7),
-            ),
+            style: AppTypography.textXsRegular.copyWith(color: color),
           ),
         ],
       ),
@@ -436,7 +459,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
           color: isSelected ? color.withValues(alpha: 0.08) : null,
           border: Border(
             bottom: BorderSide(
-              color: kDividerColor.withValues(alpha: 0.3),
+              color: context.chessColors.divider.withValues(alpha: 0.3),
               width: 0.5,
             ),
           ),
@@ -475,7 +498,9 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
               child: Text(
                 name,
                 style: AppTypography.textSmRegular.copyWith(
-                  color: kWhiteColor.withValues(alpha: isSelected ? 1.0 : 0.85),
+                  color: context.chessColors.foreground.withValues(
+                    alpha: isSelected ? 1.0 : 0.85,
+                  ),
                   fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
                 ),
                 maxLines: 2,
@@ -512,7 +537,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
         child: Text(
           letter,
           style: AppTypography.textSmBold.copyWith(
-            color: isExpanded ? kWhiteColor : color,
+            color: isExpanded ? context.chessColors.background : color,
             fontSize: 13.f,
             letterSpacing: 0.5,
           ),

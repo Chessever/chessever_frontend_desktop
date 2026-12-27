@@ -322,8 +322,8 @@ class GroupBroadcastRepository extends BaseRepository {
 
   // group_broadcast_repository.dart
   Future<List<GroupBroadcast>> getPastGroupBroadcasts({
-    int? limit, // NEW
-    int? offset, // NEW
+    int? limit,
+    int? offset,
     String orderBy = 'date_end',
     bool ascending = false,
   }) async {
@@ -445,9 +445,19 @@ class GroupBroadcastRepository extends BaseRepository {
     });
   }
 
+  /// What a search reads of an event. The inner join leaves out events without
+  /// a section: a renamed event can leave an empty row under its old name,
+  /// which opened to nothing.
+  static const String _searchColumns =
+      'id, created_at, name, search, max_avg_elo, date_start, date_end, '
+      'time_control, tours!inner(id)';
+
+  /// Events matching [query]. A failed search answers with no events unless
+  /// [throwOnError] is set, for a caller that tells the two apart.
   Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
-    String query,
-  ) async {
+    String query, {
+    bool throwOnError = false,
+  }) async {
     final trimmedQuery = query.trim();
     if (trimmedQuery.isEmpty) return [];
 
@@ -463,12 +473,11 @@ class GroupBroadcastRepository extends BaseRepository {
       // Primary search: FTS on search_fts column, sorted by date_start descending (latest first).
       final res = await supabase
           .from('group_broadcasts')
-          .select(
-            'id, created_at, name, search, max_avg_elo, date_start, date_end, time_control',
-          )
+          .select(_searchColumns)
           .textSearch('search_fts', ftsQuery)
           .order('date_start', ascending: false, nullsFirst: false)
-          .limit(80);
+          .limit(80)
+          .limit(1, referencedTable: 'tours');
 
       final resList = res as List?;
       debugPrint('[Search] FTS query results: ${resList?.length ?? 0}');
@@ -484,12 +493,11 @@ class GroupBroadcastRepository extends BaseRepository {
       if (resultsById.length < 10) {
         final trigramRes = await supabase
             .from('group_broadcasts')
-            .select(
-              'id, created_at, name, search, max_avg_elo, date_start, date_end, time_control',
-            )
+            .select(_searchColumns)
             .ilike('name', '%$trimmedQuery%')
             .order('date_start', ascending: false, nullsFirst: false)
-            .limit(40);
+            .limit(40)
+            .limit(1, referencedTable: 'tours');
 
         final trigramList = trigramRes as List?;
         if (trigramList != null) {
@@ -514,6 +522,7 @@ class GroupBroadcastRepository extends BaseRepository {
       return results;
     } catch (e) {
       debugPrint('[Search] Error: $e');
+      if (throwOnError) rethrow;
       return [];
     }
   }

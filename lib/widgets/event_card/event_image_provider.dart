@@ -1,5 +1,6 @@
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever/utils/country_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -137,7 +138,7 @@ String? extractCountryFromLocation(String? location) {
     }
     if (upper.length == 3) {
       // Try to convert 3-letter to 2-letter code
-      final iso2 = _fideToIso2[upper];
+      final iso2 = countryCodeFromEventFederation(upper);
       if (iso2 != null) return iso2;
     }
 
@@ -185,93 +186,12 @@ String? _getDominantFederation(List players) {
 }
 
 /// Pure canonical federation conversion shared by public preview decoding.
-/// Keep the unknown-three-letter fallback identical to normal event cards.
+/// Unknown federations must not be truncated into unrelated country flags.
 String? countryCodeFromEventFederation(String? dominant) {
   if (dominant == null) return null;
-  if (dominant.length == 3) {
-    return _fideToIso2[dominant.toUpperCase()] ?? dominant.substring(0, 2);
-  }
-  return dominant.toUpperCase();
+  final iso2 = CountryUtils.toIso2Code(dominant.trim());
+  return iso2 != 'XX' && RegExp(r'^[A-Z]{2}$').hasMatch(iso2) ? iso2 : null;
 }
-
-/// Common FIDE 3-letter to ISO 2-letter code mappings
-const _fideToIso2 = {
-  'USA': 'US',
-  'GER': 'DE',
-  'FRA': 'FR',
-  'ENG': 'GB',
-  'ESP': 'ES',
-  'ITA': 'IT',
-  'NED': 'NL',
-  'POL': 'PL',
-  'RUS': 'RU',
-  'UKR': 'UA',
-  'CHN': 'CN',
-  'IND': 'IN',
-  'NOR': 'NO',
-  'SWE': 'SE',
-  'DEN': 'DK',
-  'FIN': 'FI',
-  'AUT': 'AT',
-  'SUI': 'CH',
-  'BEL': 'BE',
-  'CZE': 'CZ',
-  'HUN': 'HU',
-  'ROU': 'RO',
-  'BUL': 'BG',
-  'SRB': 'RS',
-  'CRO': 'HR',
-  'SLO': 'SI',
-  'SVK': 'SK',
-  'GRE': 'GR',
-  'TUR': 'TR',
-  'ISR': 'IL',
-  'ARM': 'AM',
-  'GEO': 'GE',
-  'AZE': 'AZ',
-  'KAZ': 'KZ',
-  'UZB': 'UZ',
-  'ARG': 'AR',
-  'BRA': 'BR',
-  'PER': 'PE',
-  'COL': 'CO',
-  'CUB': 'CU',
-  'MEX': 'MX',
-  'CAN': 'CA',
-  'AUS': 'AU',
-  'NZL': 'NZ',
-  'RSA': 'ZA',
-  'EGY': 'EG',
-  'VIE': 'VN',
-  'PHI': 'PH',
-  'INA': 'ID',
-  'MAS': 'MY',
-  'SGP': 'SG',
-  'JPN': 'JP',
-  'KOR': 'KR',
-  'IRI': 'IR',
-  'POR': 'PT',
-  'IRL': 'IE',
-  'SCO': 'GB',
-  'WLS': 'GB',
-  'LTU': 'LT',
-  'LAT': 'LV',
-  'EST': 'EE',
-  'BLR': 'BY',
-  'MDA': 'MD',
-  'MNE': 'ME',
-  'MKD': 'MK',
-  'BIH': 'BA',
-  'ALB': 'AL',
-  'LUX': 'LU',
-  'ISL': 'IS',
-  'CYP': 'CY',
-  'MLT': 'MT',
-  'AND': 'AD',
-  'MON': 'MC',
-  'LIE': 'LI',
-  'FAI': 'FO',
-};
 
 /// Common country name to ISO 2-letter code mappings
 const _countryNameToCode = {

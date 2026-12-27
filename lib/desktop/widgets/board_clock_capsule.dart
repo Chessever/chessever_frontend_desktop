@@ -22,6 +22,7 @@ class BoardClockCapsule extends StatelessWidget {
     this.result,
     this.urgent = false,
     this.compact = false,
+    this.large = false,
   });
 
   final bool isToMove;
@@ -32,6 +33,9 @@ class BoardClockCapsule extends StatelessWidget {
   final BoardClockResult? result;
   final bool urgent;
   final bool compact;
+
+  /// For a player row with height to spare.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -44,34 +48,68 @@ class BoardClockCapsule extends StatelessWidget {
         builder: (context, t, _) {
           final activeFill =
               urgent
-                  ? kRedColor.withValues(alpha: 0.22)
-                  : const Color(0xFF153A46);
-          final activeInk = urgent ? kRedColor : const Color(0xFF9BEAFF);
-          final bg = Color.lerp(const Color(0xFF24262A), activeFill, t);
+                  ? context.chessColors.error.withValues(
+                    alpha: context.chessColors.isLight ? .12 : .22,
+                  )
+                  : (context.chessColors.isLight
+                      ? context.chessColors.accent.withAlpha(30)
+                      : const Color(0xFF153A46));
+          final activeInk =
+              urgent
+                  ? context.chessColors.error
+                  : (context.chessColors.isLight
+                      ? context.chessColors.accent
+                      : const Color(0xFF9BEAFF));
+          final bg = Color.lerp(
+            (context.chessColors.isLight
+                ? context.chessColors.panel
+                : const Color(0xFF24262A)),
+            activeFill,
+            t,
+          );
           final borderColor =
               result == null
                   ? Color.lerp(
-                    kDividerColor,
-                    urgent ? kRedColor : kPrimaryColor,
+                    context.chessColors.divider,
+                    urgent
+                        ? context.chessColors.error
+                        : context.chessColors.accent,
                     t,
                   )!
-                  : kDividerColor;
+                  : context.chessColors.divider;
           final textColor =
               result != null
-                  ? kWhiteColor.withValues(alpha: 0.92)
-                  : Color.lerp(const Color(0xFFC7CBD3), activeInk, t);
+                  ? context.chessColors.foreground.withValues(alpha: 0.92)
+                  : Color.lerp(
+                    (context.chessColors.isLight
+                        ? context.chessColors.secondary
+                        : const Color(0xFFC7CBD3)),
+                    activeInk,
+                    t,
+                  );
           final textStyle = TextStyle(
             color: textColor,
-            fontSize: compact ? 14 : 18,
+            fontSize:
+                compact
+                    ? 14
+                    : large
+                    ? 20
+                    : 18,
             fontWeight: compact ? FontWeight.w700 : FontWeight.w600,
             letterSpacing: compact ? null : -0.3,
             fontFeatures: const [FontFeature.tabularFigures()],
             height: 1.0,
           );
+          final height =
+              compact
+                  ? 28.0
+                  : large
+                  ? 40.0
+                  : 32.0;
           return Container(
             key: const Key('desktop-board-result-clock-capsule'),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(large ? 9 : 7),
               border: Border.all(color: borderColor),
             ),
             clipBehavior: Clip.antiAlias,
@@ -81,15 +119,26 @@ class BoardClockCapsule extends StatelessWidget {
                 if (result != null)
                   Container(
                     key: const Key('desktop-board-result-status'),
-                    width: compact ? 42 : 52,
-                    height: compact ? 28 : 32,
+                    width:
+                        compact
+                            ? 42
+                            : large
+                            ? 56
+                            : 52,
+                    height: height,
                     color: result.color,
                     alignment: Alignment.center,
                     child: Text(
                       result.label,
                       style: TextStyle(
+                        // Result segments use saturated fills in both themes.
                         color: kWhiteColor,
-                        fontSize: compact ? 10 : 12,
+                        fontSize:
+                            compact
+                                ? 10
+                                : large
+                                ? 13
+                                : 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.15,
                         height: 1,
@@ -99,11 +148,11 @@ class BoardClockCapsule extends StatelessWidget {
                 if (clockBuilder != null)
                   Container(
                     key: const Key('desktop-board-clock-segment'),
-                    height: compact ? 28 : 32,
+                    height: height,
                     constraints:
                         compact
                             ? const BoxConstraints(minWidth: 54, maxWidth: 66)
-                            : const BoxConstraints.tightFor(width: 88),
+                            : BoxConstraints.tightFor(width: large ? 96 : 88),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     color: bg,
                     alignment: Alignment.center,

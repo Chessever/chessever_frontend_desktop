@@ -68,11 +68,28 @@ enum WebEvent {
   visitorGateView('visitor_gate_view'),
   visitorGateDismiss('visitor_gate_dismiss'),
   visitorSignupStart('visitor_signup_start'),
+  visitorNudgeView('visitor_nudge_view'),
+  visitorNudgeClick('visitor_nudge_click'),
+  setupView('setup_view'),
+  setupComplete('setup_complete'),
+  setupDismiss('setup_dismiss'),
   premiumClick('premium_click'),
   paywallView('paywall_view'),
   planSelect('plan_select'),
   beginCheckout('begin_checkout'),
   checkoutError('checkout_error'),
+  rewardAdStart('reward_ad_start'),
+  rewardAdSessionMissing('reward_ad_session_missing'),
+  rewardAdModuleFailed('reward_ad_module_failed'),
+  rewardAdBlocked('reward_ad_blocked'),
+  rewardAdOffline('reward_ad_offline'),
+  rewardAdLoadFailed('reward_ad_load_failed'),
+  rewardAdTimeout('reward_ad_timeout'),
+  rewardAdUnsupported('reward_ad_unsupported'),
+  rewardAdNoFill('reward_ad_no_fill'),
+  rewardAdPrepareFailed('reward_ad_prepare_failed'),
+  rewardAdShowFailed('reward_ad_show_failed'),
+  rewardAdUnavailable('reward_ad_unavailable'),
   downloadClick('download_click'),
   promotionView('promotion_view'),
   promotionClick('promotion_click'),
@@ -86,12 +103,12 @@ enum WebEvent {
   @visibleForTesting
   static void Function(WebEvent, WebPlacement)? debugSink;
 
-  void track(WebPlacement placement) {
+  void track(WebPlacement placement, {String? federation}) {
     assert(() {
       debugSink?.call(this, placement);
       return true;
     }());
-    transport.sendWebEvent(label, placement.name);
+    transport.sendWebEvent(label, placement.name, federation: federation);
   }
 }
 
@@ -103,6 +120,7 @@ enum WebPlacement {
   board,
   event,
   player,
+  countryRankings,
   library,
   play,
   news,

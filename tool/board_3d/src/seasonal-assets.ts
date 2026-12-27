@@ -1,5 +1,6 @@
 // This entire module, including GLTFLoader, is imported only on theme selection.
 import * as T from 'three';
+import type { StudioTheme } from './studio-settings';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Role, BoardColor } from './cg-static';
@@ -93,7 +94,7 @@ async function readModel(url: string, signal: AbortSignal, countBytes: (length: 
   }
 }
 
-export async function loadSeasonalAssets(theme: 'halloween' | 'diwali', signal: AbortSignal) {
+export async function loadSeasonalAssets(theme: Exclude<StudioTheme, 'classic'>, signal: AbortSignal) {
   const models = new Map<string, GLTF>();
   const atlasSources = new Map<string, T.Texture['source']>();
   const manager = new T.LoadingManager();

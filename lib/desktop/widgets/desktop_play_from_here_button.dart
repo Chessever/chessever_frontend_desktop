@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
@@ -16,9 +17,10 @@ class DesktopPlayFromHereButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: FButton(
         style: playPrimaryActionButtonStyle(
+          context,
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
           radius: 7,
         ),

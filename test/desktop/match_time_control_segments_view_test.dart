@@ -9,34 +9,16 @@
 //     test/desktop/match_time_control_segments_view_test.dart
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:chessever/desktop/knockout/match_play.dart';
 import 'package:chessever/desktop/knockout/match_time_controls.dart';
-import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
 import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
-import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
-import 'package:chessever/repository/supabase/game/games.dart';
-import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
-import 'package:chessever/theme/app_theme.dart';
-import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/utils/match_time_control_segments.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forui/forui.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-import 'support/current_broadcast_games.dart';
-import 'support/real_tab_fixture.dart';
 
 const _tour = 'fqCjSUpE';
 const _round = '60IswAYI';
@@ -46,8 +28,6 @@ const _fideIds = <String, int>{
   'Caruana, Fabiano': 2020009,
   'Sindarov, Javokhir': 14205483,
 };
-final _outDir = Platform.environment['MATCH_TC_PREVIEW_DIR'];
-const _shot = ValueKey('match-tc-shot');
 
 final List<Map<String, dynamic>> _rows = [
   for (final row
@@ -120,150 +100,46 @@ List<GamesTourModel> _tourRows() => [
     ),
 ];
 
-void _seedTimeControls() {
-  for (final row in _rows) {
-    rememberMatchTimeControlForTesting(
-      row['id'] as String,
-      row['timeControl'] as String,
-    );
-  }
-}
-
 Map<String, String> get _timeControlById => {
   for (final row in _rows) row['id'] as String: row['timeControl'] as String,
 };
 
-String get _lastGameId =>
-    ([..._rows]..sort(
-          (a, b) => (a['round'] as String).compareTo(b['round'] as String),
-        )).last['id']
-        as String;
-
-Future<void> _loadFonts() async {
-  final inter = FontLoader(FThemes.zinc.dark.typography.defaultFontFamily);
-  for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-    inter.addFont(
-      rootBundle.load('packages/forui/assets/fonts/inter/Inter-$weight.ttf'),
-    );
-  }
-  await inter.load();
-  final icons = FontLoader('MaterialIcons')
-    ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-  await icons.load();
-}
-
-ThemeData get _theme => AppTheme.darkTheme.copyWith(
-  textTheme: AppTheme.darkTheme.textTheme.apply(
-    fontFamily: FThemes.zinc.dark.typography.defaultFontFamily,
-  ),
-);
-
-class _IdleGames extends StateNotifier<AsyncValue<List<Games>>>
-    implements GamesTourNotifier {
-  _IdleGames() : super(const AsyncValue.data(<Games>[]));
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-
-  @override
-  void setDesktopPollingConsumer({
-    required String consumerId,
-    required bool active,
-  }) {}
-
-  @override
-  void removeDesktopPollingConsumer(String consumerId) {}
-}
-
-Widget _app(Widget child, {List<Override> overrides = const []}) =>
-    ProviderScope(
-      overrides: overrides,
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: _theme,
-        home: Scaffold(
-          backgroundColor: kBackgroundColor,
-          body: DefaultTextStyle.merge(
-            style: TextStyle(
-              fontFamily: FThemes.zinc.dark.typography.defaultFontFamily,
-            ),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: RepaintBoundary(key: _shot, child: child),
-            ),
-          ),
-        ),
-      ),
-    );
-
-Widget _rail({required double width, required double height}) {
-  final games = _railRows();
-  final activeId = _lastGameId;
-  return _app(
-    SizedBox(
-      width: width,
-      height: height,
-      child: ColoredBox(
-        color: kBackgroundColor,
-        child: const EventGamesTable(tabId: 'fixture-board'),
-      ),
-    ),
-    overrides: [
-      currentBroadcastGames,
-      gamesTourProvider.overrideWith((ref, tourId) => _IdleGames()),
-      isTeamEventProvider.overrideWith((ref, id) => false),
-      knockoutTournamentStateProvider.overrideWith(
-        (ref, id) => KnockoutTournamentState(
-          isKnockout: true,
-          isTeamEvent: false,
-          stageName: null,
-          allGames: const <GamesTourModel>[],
-        ),
-      ),
-      desktopTabsProvider.overrideWith((ref) => realTabFixture()),
-      boardTabGameArgsByTabIdProvider.overrideWith(
-        (ref) => {
-          'fixture-board': BoardTabGameArgs(
-            gameId: activeId,
-            pgn: '1. e4 e5 *',
-            label: 'Speed Chess Championship',
-            whiteName: 'Sindarov, Javokhir',
-            blackName: 'Caruana, Fabiano',
-            tournamentTitle: 'Speed Chess Championship',
-            eventGames: games,
-            gameListSelectedId: activeId,
-          ),
-        },
-      ),
-      gameUpdatesStreamProvider.overrideWith(
-        (ref, gameId) => const Stream<Map<String, dynamic>?>.empty(),
-      ),
-      gameUpdatesBatchStreamProvider.overrideWith(
-        (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
-      ),
-      dateTimeProvider.overrideWith(
-        (ref) => Stream.value(DateTime.utc(2026, 12, 17, 12)),
-      ),
-    ],
+/// A run of [a] side-A wins, [b] side-B wins, [d] draws and [live] games in
+/// progress at [timeControl].
+List<MatchSegmentGame> _run(
+  String timeControl,
+  String prefix, {
+  int a = 0,
+  int b = 0,
+  int d = 0,
+  int live = 0,
+}) {
+  var n = 0;
+  MatchSegmentGame game(double? ap, double? bp) => MatchSegmentGame(
+    id: '$prefix${n++}',
+    timeControl: timeControl,
+    played: true,
+    aPoints: ap,
+    bPoints: bp,
   );
+  return [
+    for (var i = 0; i < a; i++) game(1, 0),
+    for (var i = 0; i < b; i++) game(0, 1),
+    for (var i = 0; i < d; i++) game(0.5, 0.5),
+    for (var i = 0; i < live; i++) game(null, null),
+  ];
 }
 
-Future<void> _capture(WidgetTester tester, String name) async {
-  final dir = _outDir;
-  if (dir == null) return;
-  final boundary = tester.renderObject<RenderRepaintBoundary>(
-    find.byKey(_shot),
+List<MatchTimeControlSegment> _fixtureSegments() {
+  final section = desktopKnockoutMatchSections(_tourRows()).single;
+  return matchPlayTimeControlSegments(
+    chronology: section.matchPlayChronology!,
+    anchorIsWhiteById: section.anchorIsWhiteById!,
+    timeControlOf: (id) => _timeControlById[id],
   );
-  await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 2);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    Directory(dir).createSync(recursive: true);
-    File('$dir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
-  });
 }
 
 void main() {
-  setUpAll(_loadFonts);
   setUp(resetMatchTimeControlCacheForTesting);
 
   group('the rule over what the screens hold', () {
@@ -327,103 +203,62 @@ void main() {
     });
   });
 
-  group('board rail', () {
-    testWidgets('a divider opens each time-control run of the open match', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(EventGamesTable.width, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      _seedTimeControls();
-      await tester.pumpWidget(
-        _rail(width: EventGamesTable.width, height: 1400),
-      );
-      await tester.pump();
-
-      expect(find.byType(MatchSegmentDivider), findsNWidgets(3));
-      expect(find.text('1+1'), findsOneWidget);
-      expect(find.text('3+1'), findsOneWidget);
-      expect(find.text('5+1'), findsOneWidget);
-      expect(find.text('2½–4½'), findsOneWidget);
-      expect(find.text('3–5'), findsOneWidget);
-      expect(find.text('3–4'), findsOneWidget);
-      // Newest segment first, like the rows under it.
-      expect(
-        tester.getTopLeft(find.text('1+1')).dy,
-        lessThan(tester.getTopLeft(find.text('3+1')).dy),
-      );
-      expect(
-        tester.getTopLeft(find.text('3+1')).dy,
-        lessThan(tester.getTopLeft(find.text('5+1')).dy),
-      );
-      expect(tester.takeException(), isNull);
-      await _capture(tester, 'rail-1280-after');
-    });
-
-    testWidgets('without clocks the rail is unchanged', (tester) async {
-      tester.view.physicalSize = const Size(EventGamesTable.width, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        _rail(width: EventGamesTable.width, height: 1400),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(find.byType(MatchSegmentDivider), findsNothing);
-      expect(tester.takeException(), isNull);
-      await _capture(tester, 'rail-1280-before');
-    });
-
-    // At 375 px the web app shows the board as a swipe carousel with no
-    // section headers; the match view there is the Games tab header below.
-  });
-
   group('Games tab match header', () {
-    for (final MapEntry(key: label, value: width)
-        in const {'1280': 1000.0, '375': 343.0}.entries) {
-      testWidgets('segment strip at $label px', (tester) async {
-        tester.view.physicalSize = Size(width + 32, 200);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final section = desktopKnockoutMatchSections(_tourRows()).single;
-        final segments = matchPlayTimeControlSegments(
-          chronology: section.matchPlayChronology!,
-          anchorIsWhiteById: section.anchorIsWhiteById!,
-          timeControlOf: (id) => _timeControlById[id],
-        );
+    // Every case at desktop width (the 1280 px window's Games tab) and at a
+    // 375 px phone (343 px card) and a 320 px phone (288 px card), dark and
+    // light. The card must keep the pre-redesign height: 56 px for a
+    // one-clock match and 74 px with the segment line (one 15 px line + 3 px
+    // gap), 2208a411 / 8328be0a.
+    final cases =
+        <String, ({List<MatchTimeControlSegment> segments, bool showScore})>{
+          'three': (segments: _fixtureSegments(), showScore: true),
+          'two': (
+            segments: matchTimeControlSegments([
+              ..._run('300+1', 'a', a: 4, b: 3, d: 1),
+              ..._run('180+1', 'b', a: 1, b: 1, d: 2),
+            ]),
+            showScore: true,
+          ),
+          'long': (
+            segments: matchTimeControlSegments([
+              ..._run('300+1', 'a', a: 10, b: 9, d: 5),
+              ..._run('180+1', 'b', a: 8, b: 12, d: 4),
+              ..._run('60+1', 'c', a: 9, b: 10, d: 5),
+            ]),
+            showScore: true,
+          ),
+          'live': (
+            segments: matchTimeControlSegments([
+              ..._run('300+1', 'a', a: 3, b: 2),
+              ..._run('180+1', 'b', a: 1, b: 2, d: 1),
+              ..._run('60+1', 'c', a: 1, live: 1),
+            ]),
+            showScore: true,
+          ),
+          'hidden-scores': (segments: _fixtureSegments(), showScore: false),
+          'one-clock': (
+            segments: const <MatchTimeControlSegment>[],
+            showScore: true,
+          ),
+        };
 
-        Future<double> pump(List<MatchTimeControlSegment> segments) async {
-          await tester.pumpWidget(
-            _app(
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: width,
-                  child: buildKnockoutMatchSectionHeaderForTesting(
-                    section.header,
-                    showSchedule: false,
-                    timeControlSegments: segments,
-                  ),
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          return tester.getSize(find.byKey(_shot)).height;
-        }
-
-        final before = await pump(const []);
-        expect(find.byType(MatchSegmentStrip), findsNothing);
-        await _capture(tester, 'header-$label-before');
-
-        final after = await pump(segments);
-        expect(find.byType(MatchSegmentStrip), findsOneWidget);
-        expect(find.text('2.5–4.5'), findsOneWidget);
-        // One quiet line, nothing more.
-        expect(after - before, lessThanOrEqualTo(width < 400 ? 34 : 18));
-        await _capture(tester, 'header-$label-after');
-      });
-    }
+    test('the cases hold what they name', () {
+      expect(
+        [
+          for (final s in cases['long']!.segments)
+            matchSegmentScoreLabel(s, decimal: true),
+        ],
+        ['12.5–11.5', '10–14', '11.5–12.5'],
+      );
+      expect(
+        [
+          for (final s in cases['two']!.segments)
+            matchSegmentScoreLabel(s, decimal: true),
+        ],
+        ['4.5–3.5', '2–2'],
+      );
+      final live = cases['live']!.segments.last;
+      expect(live.finishedGames, lessThan(live.gameCount));
+    });
   });
 }

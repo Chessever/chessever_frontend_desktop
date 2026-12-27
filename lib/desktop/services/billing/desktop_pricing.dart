@@ -291,69 +291,38 @@ class DesktopPricing {
     );
   }
 
-  /// New Stripe purchases begin billing immediately.
-  static const int trialDays = 0;
-
-  /// Advertise an offer only when checkout grants it and eligibility is known.
-  static bool offersTrial(bool? eligible) => trialDays > 0 && eligible == true;
-
-  /// Reassurance line under the button. A trial changes when billing starts.
-  /// Verbatim from chessever.com/premium.
-  static String premiumAssuranceLabel({required bool showsTrial}) {
-    return showsTrial && trialDays > 0
-        ? 'Secure checkout · Cancel anytime before day $trialDays'
-        : 'Secure checkout · Cancel anytime · Every device';
-  }
-
-  /// The Monthly column's detail line in the desktop paywall. Same words as
-  /// the website's monthly subtext.
-  static String monthlyPlanDetail({required bool showsTrial}) {
-    return showsTrial && trialDays > 0
-        ? '$trialDays days free, then billed monthly'
-        : 'Billed monthly';
-  }
-
   /// The Annual column's detail line in the desktop paywall. Keeps the
-  /// monthly equivalent the dialog has always shown, with the trial prefix
-  /// and the dollars-per-year savings the website quotes.
+  /// monthly equivalent the dialog has always shown and the dollars-per-year
+  /// savings the website quotes.
   static String annualPlanDetail({
     required DesktopTierPricing pricing,
     String currencyCode = 'USD',
-    required bool showsTrial,
   }) {
-    final trialPrefix =
-        showsTrial && trialDays > 0 ? '$trialDays days free, then ' : '';
     final equivalent =
         '${formatAmount(pricing.annualMonthlyEquivalent, currencyCode)}'
         ' a month';
-    if (pricing.annualSavingsAmount <= 0) return '$trialPrefix$equivalent';
+    if (pricing.annualSavingsAmount <= 0) return '$equivalent';
     final savings = formatAmount(pricing.annualSavingsAmount, currencyCode);
-    return '$trialPrefix$equivalent · Save $savings/yr';
+    return '$equivalent · Save $savings/yr';
   }
 
   /// One-line price subtext for full-width surfaces (Settings /
   /// subscription view). Verbatim from chessever.com/premium: the annual
-  /// total billed annually with dollars-per-year savings, the trial prefix
-  /// when the user may still be eligible.
+  /// total billed annually with dollars-per-year savings.
   static String planSubtext({
     required DesktopTierPricing pricing,
     required String interval,
     String currencyCode = 'USD',
-    required bool showsTrial,
   }) {
-    final trialPrefix =
-        showsTrial && trialDays > 0 ? '$trialDays days free, then ' : '';
     if (interval == 'year') {
       final billed =
           '${formatAmount(pricing.annualAmount, currencyCode)}'
           ' billed annually';
-      if (pricing.annualSavingsAmount <= 0) return '$trialPrefix$billed';
+      if (pricing.annualSavingsAmount <= 0) return '$billed';
       final savings = formatAmount(pricing.annualSavingsAmount, currencyCode);
-      return '$trialPrefix$billed · Save $savings/yr';
+      return '$billed · Save $savings/yr';
     }
-    return showsTrial && trialDays > 0
-        ? '$trialDays days free, then billed monthly'
-        : 'Billed monthly';
+    return 'Billed monthly';
   }
 
   /// Formats a price the way the paywall quotes it. Pricing is USD-only

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -23,11 +24,15 @@ void downloadBytesFile(String fileName, Uint8List bytes, String mimeType) {
 }
 
 /// Puts a PNG image on the clipboard.
-Future<void> copyPngToClipboard(Uint8List bytes) async {
-  final png = web.Blob(
-    [bytes.toJS].toJS,
+///
+/// The clipboard is asked for at once and given [bytes] when they are ready:
+/// Safari refuses a write that starts only after the click has passed.
+Future<void> copyPngToClipboard(FutureOr<Uint8List> bytes) async {
+  Future<web.Blob> blob() async => web.Blob(
+    [(await bytes).toJS].toJS,
     web.BlobPropertyBag(type: 'image/png'),
   );
+  final png = blob().toJS;
   final item = web.ClipboardItem({'image/png': png}.jsify()! as JSObject);
   await web.window.navigator.clipboard.write([item].toJS).toDart;
 }

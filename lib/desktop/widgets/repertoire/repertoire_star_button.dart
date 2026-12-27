@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/repertoire/my_repertoire_provider.dart';
 import 'package:chessever/desktop/repertoire/repertoire_positions_provider.dart';
@@ -62,13 +64,13 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
                   upgrade
                       ? 'Get notifications for this repertoire?'
                       : 'Star your repertoire',
-                  style: RepertoireType.heading,
+                  style: RepertoireType.heading(context),
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   'Notify me sends a push to the ChessEver app on your phone '
                   'when a new game reaches an opening or position you saved.',
-                  style: RepertoireType.note,
+                  style: RepertoireType.note(context),
                 ),
                 const SizedBox(height: 20),
                 Wrap(
@@ -105,14 +107,22 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
     try {
       final user = ref.read(currentUserProvider);
       if (user == null || user.isAnonymous) {
-        final signedIn = await showDesktopAccountSignIn(
-          context,
-          surface: 'repertoire_star',
-          title: 'Sign in to star your repertoire',
-          message:
-              'Your star and its notifications belong to your account, so '
-              'they follow you to every ChessEver app.',
-        );
+        // The web visitor sheet carries the catalog's Repertoire copy; the
+        // native guest prompt keeps its own.
+        final signedIn =
+            kIsWeb
+                ? await requestVisitorGate(
+                  context,
+                  VisitorGateAction.starRepertoire,
+                )
+                : await showDesktopAccountSignIn(
+                  context,
+                  surface: 'repertoire_star',
+                  title: 'Sign in to star your repertoire',
+                  message:
+                      'Your star and its notifications belong to your account, so '
+                      'they follow you to every ChessEver app.',
+                );
         if (!signedIn || !mounted) return;
       }
       final account = ref.read(currentUserProvider)?.id;
@@ -199,7 +209,10 @@ class _RepertoireStarButtonState extends ConsumerState<RepertoireStarButton> {
         icon: Icon(
           icon,
           size: 24,
-          color: star == RepertoireStarChoice.off ? kWhiteColor : kPrimaryColor,
+          color:
+              star == RepertoireStarChoice.off
+                  ? context.chessColors.foreground
+                  : context.chessColors.accent,
         ),
         onPress: _toggle,
       );

@@ -14,9 +14,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart'
 import 'card_pgn_batcher.dart';
 import 'stockfish_singleton.dart';
 
-// REMOVED: _LichessRateLimitTracker - Lichess API removed, relying only on Stockfish
-// REMOVED: lichess_eval_repository import - no longer used
-
 /// Parameters for cascade eval with configurable multiPV and priority
 class CascadeEvalParams {
   final String fen;
@@ -304,7 +301,7 @@ Future<CloudEval?> _readGamebaseEvalFast({
   return null;
 }
 
-/// 1. local → 2. Gamebase → 3. Supabase → 4. Stockfish
+/// 1. local → 2. Gamebase → 3. Stockfish
 /// Uses autoDispose to cancel evaluations when switching games
 final cascadeEvalProvider = FutureProvider.family.autoDispose<
   CloudEval,
@@ -340,41 +337,6 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
   if (gamebaseEval != null) {
     return gamebaseEval;
   }
-
-  // 2️⃣  Supabase (DISABLED - using Gamebase + Stockfish only)
-  /*
-  try {
-    final supabaseEval = await evalsRepo
-        .fetchFromSupabase(fen, desiredMultiPv: multiPV)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
-    if (supabaseEval != null) {
-      final cloud = evalsRepo.evalsToCloudEval(fen, supabaseEval);
-      if (_isValidEvaluation(cloud)) {
-        final fenParts = fen.split(' ');
-        final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-        final cp = cloud.pvs.isNotEmpty ? cloud.pvs.first.cp : 0;
-        debugPrint(
-          "🟡 EVAL SOURCE (cascadeEval): SUPABASE - fen=$fen, side=$sideToMove, cp=$cp",
-        );
-        if (_shouldPersistCloudEval(cloud)) {
-          // OPTIMIZATION: Save to local cache in background (unawaited)
-          unawaited(
-            local
-                .save(
-                  fen,
-                  cloud,
-                  multiPV: cloud.requestedMultiPv ?? cloud.pvs.length,
-                )
-                .catchError((e) => null),
-          );
-        }
-        return cloud;
-      }
-    }
-  } catch (e) {
-    debugPrint('⚠️ cascadeEval: Supabase error: $e');
-  }
-  */
 
   // 3️⃣  Stockfish (primary engine - Lichess removed)
   final engineSettingsValue = ref.read(engineSettingsProviderNew).value;
@@ -490,7 +452,7 @@ bool _isValidEvaluation(CloudEval cloud, {bool acceptCpOnly = false}) {
   return false;
 }
 
-/// SEQUENTIAL cache-only cascade: local → Gamebase → Supabase.
+/// SEQUENTIAL cache-only cascade: local → Gamebase.
 /// Used for board evaluation - Stockfish is managed by the board notifier.
 /// Uses autoDispose to cancel evaluations when switching games
 final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
@@ -528,43 +490,8 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
     return gamebaseEval;
   }
 
-  // 2️⃣ Query Supabase (DISABLED - using Gamebase + Stockfish only)
-  /*
-  try {
-    final supabaseEval = await evalsRepo
-        .fetchFromSupabase(fen, desiredMultiPv: multiPV)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
-    if (supabaseEval != null) {
-      final cloud = evalsRepo.evalsToCloudEval(fen, supabaseEval);
-      if (_isValidEvaluation(cloud)) {
-        final fenParts = fen.split(' ');
-        final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-        final cp = cloud.pvs.isNotEmpty ? cloud.pvs.first.cp : 0;
-        debugPrint(
-          "🟡 EVAL SOURCE (board): SUPABASE - fen=$fen, side=$sideToMove, cp=$cp",
-        );
-        // Background save to local cache when meaningful
-        if (_shouldPersistCloudEval(cloud)) {
-          unawaited(
-            local
-                .save(
-                  fen,
-                  cloud,
-                  multiPV: cloud.requestedMultiPv ?? cloud.pvs.length,
-                )
-                .catchError((e) => null),
-          );
-        }
-        return cloud;
-      }
-    }
-  } catch (e) {
-    debugPrint('⚠️ cascadeEvalForBoard: Supabase error: $e');
-  }
-  */
-
   // 3️⃣ Return empty - Stockfish is managed by board notifier directly
-  // This provider is for quick cache/Supabase lookups only
+  // This provider is for quick cache/Gamebase lookups only
   // The board notifier handles Stockfish evaluation separately to avoid duplicate jobs
   if (_evalJobTraceEnabled) {
     debugPrint(
@@ -573,21 +500,6 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
   }
   return _emptyCloudEval(fen, multiPV: multiPV);
 });
-
-// REMOVED: All background upgrade functions
-//
-// The progressive depth ladder and background upgrades were causing:
-// - Multiple Stockfish instances running simultaneously
-// - Evaluation gauge showing different depth than PV cards
-// - Stockfish singleton being used incorrectly
-//
-// New approach: PROGRESSIVE DEEPENING (depth 12→50)
-// - Stockfish naturally progresses: 1→2→3→...→12→13→14→...→50
-// - UI displays results starting from depth 12 (via minReportDepth guard)
-// - Each depth update (~0.1s intervals) triggers real-time UI refresh
-// - onDepthUpdate callback in board provider fires at each depth level
-// - PV cards and eval bar update simultaneously as depth increases
-// - Priority: Show depth 12 FAST, then continuously improve to 50
 
 /// Evaluation provider for game cards and FEN previews.
 /// Uses the game's own PGN eval → local cache → (a finished game whose row
@@ -643,38 +555,6 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
   if (gamebaseEval != null) {
     return gamebaseEval;
   }
-
-  // Supabase lookup (DISABLED - using Gamebase + Stockfish only)
-  /*
-  try {
-    final supabaseEval = await evalsRepo
-        .fetchFromSupabase(fen, desiredMultiPv: multiPV)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
-    if (supabaseEval != null) {
-      final cloud = evalsRepo.evalsToCloudEval(fen, supabaseEval);
-      if (_isValidEvaluation(cloud)) {
-        final fenParts = fen.split(' ');
-        final sideToMove = fenParts.length >= 2 ? fenParts[1] : 'w';
-        final cp = cloud.pvs.isNotEmpty ? cloud.pvs.first.cp : 0;
-        debugPrint(
-          "🟡 EVAL SOURCE (gameCard): SUPABASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${cloud.depth}",
-        );
-        unawaited(
-          local
-              .save(
-                fen,
-                cloud,
-                multiPV: cloud.requestedMultiPv ?? cloud.pvs.length,
-              )
-              .catchError((_) => null),
-        );
-        return cloud;
-      }
-    }
-  } catch (e) {
-    debugPrint('⚠️ gameCardEval: Supabase error for $fen: $e');
-  }
-  */
 
   try {
     final sfEval = await StockfishSingleton().evaluatePosition(

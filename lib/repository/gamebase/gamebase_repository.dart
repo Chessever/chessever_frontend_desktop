@@ -16,6 +16,7 @@ import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models_extra.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
+import 'package:chessever/repository/gamebase/memorial_player_local_search.dart';
 import 'package:chessever/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever/repository/gamebase/collections/collection_offers_channel.dart';
@@ -2484,13 +2485,75 @@ class GamebaseRepository {
       if (ratingTo != null) 'ratingTo': ratingTo,
       if (isOnline != null) 'isOnline': isOnline,
     };
-    final response = await _dio.get(
-      '$_baseUrl/api/player/memorial/${Uri.encodeComponent(sourceIdentity)}'
-      '/games',
-      queryParameters: queryParams,
-      options: Options(headers: _headers),
+    return _getMemorialResource(
+      sourceIdentity,
+      'games',
+      queryParams,
+      whenUnlisted: const {
+        'data': <Object>[],
+        'metadata': {'totalCount': 0, 'hasMore': false},
+      },
     );
-    return Map<String, dynamic>.from(response.data);
+  }
+
+  final Map<String, String> _memorialRegularPlayerIds = {};
+
+  /// Reads a Memorial player's `games` or `stats`.
+  ///
+  /// The games service keeps its own Memorial list and answers 404 for anyone
+  /// added to ours after its last update. Those players' games are still filed
+  /// under their own FIDE ID, so read them there instead of showing none.
+  /// Someone without one gets [whenUnlisted], or the 404 when that is null.
+  Future<Map<String, dynamic>> _getMemorialResource(
+    String sourceIdentity,
+    String resource,
+    Map<String, dynamic> queryParams, {
+    Map<String, dynamic>? whenUnlisted,
+  }) async {
+    Future<Map<String, dynamic>> read(String player) async {
+      final response = await _dio.get(
+        '$_baseUrl/api/player/$player/$resource',
+        queryParameters: queryParams,
+        options: _requestOptions(),
+      );
+      return Map<String, dynamic>.from(response.data);
+    }
+
+    final knownId = _memorialRegularPlayerIds[sourceIdentity];
+    if (knownId != null) return read(knownId);
+    try {
+      return await read('memorial/${Uri.encodeComponent(sourceIdentity)}');
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
+      final regularId = await _regularPlayerIdForMemorial(sourceIdentity);
+      if (regularId == null) {
+        if (whenUnlisted == null) rethrow;
+        return whenUnlisted;
+      }
+      _memorialRegularPlayerIds[sourceIdentity] = regularId;
+      return read(regularId);
+    }
+  }
+
+  /// Null unless the FIDE ID is known to be this player's own: some old
+  /// numbers were given to someone else later.
+  Future<String?> _regularPlayerIdForMemorial(String sourceIdentity) async {
+    final memorial = await findBundledMemorialPlayerBySourceIdentity(
+      sourceIdentity,
+    );
+    final fideId = memorial?.fideId;
+    if (memorial == null ||
+        !memorial.hasGames ||
+        memorial.fideIdStatus != 'valid' ||
+        fideId != sourceIdentity) {
+      return null;
+    }
+    for (final player in await getPlayers(fideId: fideId)) {
+      if (player.fideId.trim() == fideId && player.id.trim().isNotEmpty) {
+        return player.id.trim();
+      }
+    }
+    return null;
   }
 
   /// What a player's games download holds before it starts (Gamebase
@@ -2602,13 +2665,7 @@ class GamebaseRepository {
       if (ratingTo != null) 'ratingTo': ratingTo,
       if (isOnline != null) 'isOnline': isOnline,
     };
-    final response = await _dio.get(
-      '$_baseUrl/api/player/memorial/${Uri.encodeComponent(sourceIdentity)}'
-      '/stats',
-      queryParameters: queryParams,
-      options: _requestOptions(),
-    );
-    return Map<String, dynamic>.from(response.data);
+    return _getMemorialResource(sourceIdentity, 'stats', queryParams);
   }
 
   /// Start or reuse a backend-built player opening tree.

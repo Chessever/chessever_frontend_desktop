@@ -10,7 +10,6 @@ import 'package:motor/motor.dart';
 import 'package:chessever/web/shims/window_manager.dart';
 
 import 'package:chessever/desktop/auth/web_account.dart';
-import 'package:chessever/desktop/services/billing/desktop_billing_service.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_state.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -33,6 +32,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/desktop_sidebar_footer.dart';
 import 'package:chessever/desktop/shell/desktop_activity_row.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
 import '../widgets/motion_translate.dart';
@@ -176,9 +176,6 @@ DesktopSidebarDensity desktopSidebarDensityFor({
   return DesktopSidebarDensity.tightest;
 }
 
-Future<EntitlementSnapshot?> _loadCurrentEntitlement() =>
-    DesktopBillingService.instance.currentEntitlement();
-
 /// Persistent left navigation rail for the desktop shell.
 ///
 /// Differs from the mobile bottom-nav in three ways:
@@ -207,7 +204,6 @@ class DesktopSidebar extends StatelessWidget {
     this.onOpenUserProfile,
     this.expanded = true,
     this.autoCollapsed = false,
-    this.loadEntitlement = _loadCurrentEntitlement,
     this.readOnlyPreview = false,
     this.showDownloadButton,
   });
@@ -225,9 +221,6 @@ class DesktopSidebar extends StatelessWidget {
   final VoidCallback? onOpenUserProfile;
   final bool expanded;
   final bool autoCollapsed;
-
-  /// Resolves whether the Get Premium button shows. Tests inject a stub.
-  final Future<EntitlementSnapshot?> Function() loadEntitlement;
 
   /// Prevent account, inbox and chat work in the inert sign-in backdrop.
   final bool readOnlyPreview;
@@ -253,9 +246,14 @@ class DesktopSidebar extends StatelessWidget {
       width: width,
       // The edge paints over the rail instead of insetting it, so the content
       // is the full 72 / 240 px and the collapsed pills centre on x = 36.
-      color: kBlack2Color,
-      foregroundDecoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: kDividerColor, width: 1)),
+      color: context.chessColors.navigationSurface,
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+          right: BorderSide(
+            color: context.chessColors.navigationEdge,
+            width: 1,
+          ),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -268,9 +266,12 @@ class DesktopSidebar extends StatelessWidget {
           SizedBox(
             height: kDesktopChromeBarHeight,
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
-                  bottom: BorderSide(color: kDividerColor, width: 1),
+                  bottom: BorderSide(
+                    color: context.chessColors.navigationEdge,
+                    width: 1,
+                  ),
                 ),
               ),
               child: _SidebarHeader(
@@ -289,7 +290,6 @@ class DesktopSidebar extends StatelessWidget {
               onHowToUse: onHowToUse,
               onOpenUserProfile: readOnlyPreview ? null : onOpenUserProfile,
               feedbackScreenshotKey: feedbackScreenshotKey,
-              loadEntitlement: loadEntitlement,
               readOnlyPreview: readOnlyPreview,
               showDownloadButton:
                   showDownloadButton ?? showSidebarDownloadButton,
@@ -312,7 +312,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
     required this.onHowToUse,
     required this.onOpenUserProfile,
     required this.feedbackScreenshotKey,
-    required this.loadEntitlement,
     required this.readOnlyPreview,
     required this.showDownloadButton,
   });
@@ -324,7 +323,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
   final VoidCallback onHowToUse;
   final VoidCallback? onOpenUserProfile;
   final GlobalKey feedbackScreenshotKey;
-  final Future<EntitlementSnapshot?> Function() loadEntitlement;
   final bool readOnlyPreview;
   final bool showDownloadButton;
 
@@ -333,9 +331,6 @@ class _SidebarBody extends ConsumerStatefulWidget {
 }
 
 class _SidebarBodyState extends ConsumerState<_SidebarBody> {
-  late final Future<EntitlementSnapshot?> _entitlementFuture =
-      widget.readOnlyPreview ? Future.value(null) : widget.loadEntitlement();
-
   @override
   Widget build(BuildContext context) {
     final entries = _navEntries;
@@ -371,142 +366,130 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
           listen: false,
         ).exists(importJobsProvider) &&
         ref.watch(importJobsProvider.select((s) => s.visible.isNotEmpty));
-    return FutureBuilder<EntitlementSnapshot?>(
-      future: _entitlementFuture,
-      builder: (context, snapshot) {
-        final showPremium = !(snapshot.data?.isActive ?? false);
-        final showDownload = widget.showDownloadButton;
-        final showActivity = !widget.readOnlyPreview && activityVisible;
-        final showProfile = widget.onOpenUserProfile != null;
-        // Rebuilds only when the density tier flips, not on every frame of a
-        // window resize.
-        return BucketedLayoutBuilder<DesktopSidebarDensity>(
-          bucket:
-              (constraints) => desktopSidebarDensityFor(
-                bodyHeight: constraints.maxHeight,
-                navRows: entries.length,
-                showPremium: true,
-                showDownload: showDownload,
-                showActivity: showActivity,
-                showProfile: showProfile,
-              ),
-          builder:
-              (context, density) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (showProfile)
-                    Padding(
-                      padding: EdgeInsets.only(top: density.navGap),
-                      child: _SidebarAccountRow(
-                        expanded: widget.expanded,
-                        density: density,
-                        onPress: widget.onOpenUserProfile!,
-                      ),
-                    ),
-                  Expanded(
-                    child: _SidebarNavViewport(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: density.navGap),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final entry in entries) ...[
-                              if (_groupStarts.contains(entry.pane))
-                                Divider(
-                                  height: density.navGap,
-                                  thickness: 1,
-                                  indent: 16,
-                                  endIndent: 16,
-                                  color: kDividerColor,
-                                ),
-                              _navRow(
-                                context,
-                                entry,
-                                density,
-                                creatorsSelected: creatorsSelected,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (showPremium)
-                    DesktopSidebarPremiumButton(
-                      expanded: widget.expanded,
-                      collapsedSize: density.rowHeight,
-                      expandedHeight: density.rowHeight,
-                      verticalPadding: density.premiumGap,
-                      onPress:
-                          widget.readOnlyPreview
-                              ? null
-                              : () => _openSitePage(SitePage.premium),
-                    )
-                  else
-                    SizedBox(
-                      height: density.rowHeight + density.premiumGap * 2,
-                      child: Center(
-                        child: _navRow(context, _premiumEntry, density),
-                      ),
-                    ),
-                  if (showDownload)
-                    DesktopSidebarDownloadButton(
-                      expanded: widget.expanded,
-                      onPress:
-                          widget.readOnlyPreview
-                              ? null
-                              : () => _openSitePage(SitePage.desktop),
-                      collapsedSize: density.rowHeight,
-                      expandedHeight: density.rowHeight,
-                      topPadding: 0,
-                      bottomPadding: density.premiumGap,
-                    ),
-                  if (showActivity)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: DesktopActivityRow(expanded: widget.expanded),
-                    ),
-                  const Divider(height: 1, color: kDividerColor),
-                  _SidebarItem(
-                    entry: _settingsEntry,
+    // Live membership, so signing in (or out) in this window updates the CTA
+    // immediately instead of keeping the state loaded before the account
+    // changed. A read-only preview always shows the disabled CTA.
+    final subscribed = ref.watch(
+      subscriptionProvider.select((state) => state.isSubscribed),
+    );
+    final showPremium = widget.readOnlyPreview || !subscribed;
+    final showDownload = widget.showDownloadButton;
+    final showActivity = !widget.readOnlyPreview && activityVisible;
+    final showProfile = widget.onOpenUserProfile != null;
+    // Rebuilds only when the density tier flips, not on every frame of a
+    // window resize.
+    return BucketedLayoutBuilder<DesktopSidebarDensity>(
+      bucket:
+          (constraints) => desktopSidebarDensityFor(
+            bodyHeight: constraints.maxHeight,
+            navRows: entries.length,
+            showPremium: true,
+            showDownload: showDownload,
+            showActivity: showActivity,
+            showProfile: showProfile,
+          ),
+      builder:
+          (context, density) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showProfile)
+                Padding(
+                  padding: EdgeInsets.only(top: density.navGap),
+                  child: _SidebarAccountRow(
                     expanded: widget.expanded,
                     density: density,
-                    selected: widget.current == DesktopPane.settings,
-                    onTap: ({required bool inNewTab}) {
-                      WebEvent.navigationClick.track(WebPlacement.sidebar);
-                      widget.onSelect(DesktopPane.settings, inNewTab: inNewTab);
-                    },
+                    onPress: widget.onOpenUserProfile!,
                   ),
-                  SizedBox(height: density.versionTopGap),
-                  DesktopSidebarFooter(
-                    collapsed: !widget.expanded,
-                    onHelp:
-                        widget.readOnlyPreview
-                            ? null
-                            : () {
-                              WebEvent.navigationClick.track(
-                                WebPlacement.sidebar,
-                              );
-                              widget.onHowToUse();
-                            },
-                    onFeedback:
-                        widget.readOnlyPreview
-                            ? null
-                            : () {
-                              WebEvent.navigationClick.track(
-                                WebPlacement.sidebar,
-                              );
-                              DesktopFeedbackDialog.show(
-                                context,
-                                screenshotKey: widget.feedbackScreenshotKey,
-                              );
-                            },
+                ),
+              Expanded(
+                child: _SidebarNavViewport(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: density.navGap),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final entry in entries) ...[
+                          if (_groupStarts.contains(entry.pane))
+                            Divider(
+                              height: density.navGap,
+                              thickness: 1,
+                              indent: 16,
+                              endIndent: 16,
+                              color: context.chessColors.navigationEdge,
+                            ),
+                          _navRow(
+                            context,
+                            entry,
+                            density,
+                            creatorsSelected: creatorsSelected,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                  SizedBox(height: density.versionBottomGap),
-                ],
+                ),
               ),
-        );
-      },
+              if (showPremium)
+                DesktopSidebarPremiumButton(
+                  expanded: widget.expanded,
+                  collapsedSize: density.rowHeight,
+                  expandedHeight: density.rowHeight,
+                  verticalPadding: density.premiumGap,
+                  onPress:
+                      widget.readOnlyPreview
+                          ? null
+                          : () => _openSitePage(SitePage.premium),
+                )
+              else
+                SizedBox(
+                  height: density.rowHeight + density.premiumGap * 2,
+                  child: Center(
+                    child: _navRow(context, _premiumEntry, density),
+                  ),
+                ),
+              if (showDownload)
+                DesktopSidebarDownloadButton(
+                  expanded: widget.expanded,
+                  onPress:
+                      widget.readOnlyPreview
+                          ? null
+                          : () => _openSitePage(SitePage.desktop),
+                  collapsedSize: density.rowHeight,
+                  expandedHeight: density.rowHeight,
+                  topPadding: 0,
+                  bottomPadding: density.premiumGap,
+                ),
+              if (showActivity)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: DesktopActivityRow(expanded: widget.expanded),
+                ),
+              Divider(height: 1, color: context.chessColors.navigationEdge),
+              _navRow(context, _settingsEntry, density),
+              SizedBox(height: density.versionTopGap),
+              DesktopSidebarFooter(
+                collapsed: !widget.expanded,
+                onHelp:
+                    widget.readOnlyPreview
+                        ? null
+                        : () {
+                          WebEvent.navigationClick.track(WebPlacement.sidebar);
+                          widget.onHowToUse();
+                        },
+                onFeedback:
+                    widget.readOnlyPreview
+                        ? null
+                        : () {
+                          WebEvent.navigationClick.track(WebPlacement.sidebar);
+                          DesktopFeedbackDialog.show(
+                            context,
+                            screenshotKey: widget.feedbackScreenshotKey,
+                          );
+                        },
+              ),
+              SizedBox(height: density.versionBottomGap),
+            ],
+          ),
     );
   }
 
@@ -530,33 +513,33 @@ class _SidebarBodyState extends ConsumerState<_SidebarBody> {
       _ when entry.page != null => () => _openSitePage(entry.page!),
       _ => null,
     };
-    Widget item = _SidebarItem(
-      entry: entry,
-      expanded: widget.expanded,
-      density: density,
-      selected:
-          entry.page == SitePage.creators
-              ? creatorsSelected
-              : action == null && entry.pane == widget.current,
-      onTap: ({required bool inNewTab}) {
-        if (widget.readOnlyPreview) return;
-        WebEvent.navigationClick.track(WebPlacement.sidebar);
-        if (action != null) {
-          action();
-          return;
-        }
-        widget.onSelect(entry.pane!, inNewTab: inNewTab);
-      },
-    );
-    if (entry.page != null) {
-      item = DesktopKeyboardAction(
-        label: entry.label,
-        focusRingRadius: 8,
-        onPress: widget.readOnlyPreview ? null : action,
-        child: item,
-      );
+    void open({required bool inNewTab}) {
+      if (widget.readOnlyPreview) return;
+      WebEvent.navigationClick.track(WebPlacement.sidebar);
+      if (action != null) {
+        action();
+        return;
+      }
+      widget.onSelect(entry.pane!, inNewTab: inNewTab);
     }
-    return item;
+
+    final selected =
+        entry.page == SitePage.creators
+            ? creatorsSelected
+            : action == null && entry.pane == widget.current;
+    return DesktopKeyboardAction(
+      label: entry.label,
+      selected: selected,
+      focusRingRadius: 8,
+      onPress: widget.readOnlyPreview ? null : () => open(inNewTab: false),
+      child: _SidebarItem(
+        entry: entry,
+        expanded: widget.expanded,
+        density: density,
+        selected: selected,
+        onTap: open,
+      ),
+    );
   }
 }
 
@@ -660,7 +643,10 @@ class _SidebarNavViewportState extends State<_SidebarNavViewport> {
               gradient: LinearGradient(
                 begin: top ? Alignment.topCenter : Alignment.bottomCenter,
                 end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                colors: [kBlack2Color, kBlack2Color.withValues(alpha: 0)],
+                colors: [
+                  context.chessColors.navigationSurface,
+                  context.chessColors.navigationSurface.withValues(alpha: 0),
+                ],
               ),
             ),
           ),
@@ -806,13 +792,18 @@ class DesktopSidebarToggleButton extends StatelessWidget {
         autoCollapsed && !expanded
             ? 'Sidebar auto-collapsed for compact width (⌘B)'
             : (expanded ? 'Collapse sidebar (⌘B)' : 'Expand sidebar (⌘B)');
-    return DesktopTooltip(
-      message: tooltip,
-      child: SizedBox.square(
-        dimension: kDesktopSidebarToggleSize,
-        child: _SidebarHeaderButton(
-          icon: expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
-          onTap: onTap,
+    return DesktopKeyboardAction(
+      label: expanded ? 'Collapse sidebar' : 'Expand sidebar',
+      focusRingRadius: 8,
+      onPress: onTap,
+      child: DesktopTooltip(
+        message: tooltip,
+        child: SizedBox.square(
+          dimension: kDesktopSidebarToggleSize,
+          child: _SidebarHeaderButton(
+            icon: expanded ? Icons.menu_open_rounded : Icons.menu_rounded,
+            onTap: onTap,
+          ),
         ),
       ),
     );
@@ -866,13 +857,19 @@ class _SidebarHeaderButtonState extends State<_SidebarHeaderButton>
                 final t = h.clamp(0.0, 1.0);
                 return Container(
                   decoration: BoxDecoration(
-                    color: Color.lerp(Colors.transparent, kBlack3Color, t),
+                    color: Color.lerp(
+                      Colors.transparent,
+                      context.chessColors.navigationHover,
+                      t,
+                    ),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color:
                           Color.lerp(
                             Colors.transparent,
-                            kWhiteColor.withValues(alpha: 0.10),
+                            context.chessColors.navigationTitle.withValues(
+                              alpha: 0.10,
+                            ),
                             t,
                           )!,
                     ),
@@ -881,7 +878,11 @@ class _SidebarHeaderButtonState extends State<_SidebarHeaderButton>
                   child: Icon(
                     widget.icon,
                     size: 19,
-                    color: Color.lerp(kWhiteColor70, kWhiteColor, t),
+                    color: Color.lerp(
+                      context.chessColors.navigationLabel,
+                      context.chessColors.navigationTitle,
+                      t,
+                    ),
                   ),
                 );
               },
@@ -1014,12 +1015,20 @@ class _SidebarItemState extends State<_SidebarItem>
                   final t = h.clamp(0.0, 1.0);
                   final fg =
                       selected || widget.accent
-                          ? kPrimaryColor
-                          : Color.lerp(kWhiteColor70, kWhiteColor, t)!;
+                          ? context.chessColors.navigationActiveInk
+                          : Color.lerp(
+                            context.chessColors.navigationLabel,
+                            context.chessColors.navigationTitle,
+                            t,
+                          )!;
                   final bg =
                       selected
-                          ? kPrimaryColor.withValues(alpha: 0.10)
-                          : Color.lerp(Colors.transparent, kBlack3Color, t)!;
+                          ? context.chessColors.navigationSelected
+                          : Color.lerp(
+                            Colors.transparent,
+                            context.chessColors.navigationHover,
+                            t,
+                          )!;
                   return Container(
                     height: widget.density.rowHeight,
                     decoration: BoxDecoration(
@@ -1036,7 +1045,9 @@ class _SidebarItemState extends State<_SidebarItem>
                       border: Border.all(
                         color:
                             selected
-                                ? kPrimaryColor.withValues(alpha: 0.35)
+                                ? context.chessColors.accent.withValues(
+                                  alpha: 0.35,
+                                )
                                 : Colors.transparent,
                       ),
                     ),
@@ -1099,8 +1110,11 @@ class _SidebarItemState extends State<_SidebarItem>
                                     if (shortcut != null)
                                       Text(
                                         shortcut,
-                                        style: const TextStyle(
-                                          color: kLightGreyColor,
+                                        style: TextStyle(
+                                          color:
+                                              context
+                                                  .chessColors
+                                                  .navigationLabel,
                                           fontSize: 11,
                                           fontFeatures: [
                                             FontFeature.tabularFigures(),

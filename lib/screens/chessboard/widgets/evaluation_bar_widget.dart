@@ -134,9 +134,9 @@ class _EvaluationBarWidgetState extends State<EvaluationBarWidget> {
     final rawEval = widget.evaluation ?? _lastEval ?? 0.0;
     final rawMate = widget.mate ?? _lastMate ?? 0;
 
-    // CRITICAL FIX: Chess evaluations are ALWAYS from White's perspective
+    // Chess evaluations are always from White's perspective
     // Positive = White advantage, Negative = Black advantage
-    // This should NEVER be negated based on whose turn it is
+    // This should never be negated based on whose turn it is
     final displayEval = rawEval;
     final displayMate = rawMate;
     final awaitingNewPositionData = _awaitingNewEvaluation;
@@ -205,7 +205,7 @@ class _EvaluationBarWidgetState extends State<EvaluationBarWidget> {
                       maxLines: 1,
                       textAlign: TextAlign.center,
                       style: AppTypography.textSmRegular.copyWith(
-                        color: Colors.white,
+                        color: kBackgroundColor,
                         fontSize: 3.5.f,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.5,
@@ -527,7 +527,7 @@ class _Bars extends StatelessWidget {
                   maxLines: 1,
                   textAlign: TextAlign.center,
                   style: AppTypography.textSmRegular.copyWith(
-                    color: Colors.white,
+                    color: kBackgroundColor,
                     fontSize: labelFontSize,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.5,

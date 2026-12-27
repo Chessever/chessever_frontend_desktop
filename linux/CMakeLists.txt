@@ -70,6 +70,12 @@ set_target_properties(${BINARY_NAME}
 )
 
 
+# flutter_soloud links against its own Opus, Ogg, Vorbis and FLAC libraries but
+# never bundles them, and they need a newer glibc than Ubuntu 24.04 has. With one
+# missing the plugin does not load and the app is silent. Our sounds are MP3 and
+# WAV, which SoLoud decodes itself, so build the plugin without them.
+set(ENV{NO_XIPH_LIBS} 1)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)

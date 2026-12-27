@@ -34,7 +34,7 @@ class PhoneStandingFrame extends StatelessWidget {
   Widget build(BuildContext context) => DesktopTappable(
     onPress: onOpen,
     semanticsLabel: semanticsLabel,
-    hoverColor: kBlack3Color,
+    hoverColor: context.chessColors.hover,
     child: ExcludeSemantics(
       child: LayoutBuilder(
         builder: (context, bounds) {
@@ -42,8 +42,10 @@ class PhoneStandingFrame extends StatelessWidget {
           final gap = narrow ? 8.0 : 12.0;
           return Container(
             padding: EdgeInsets.all(gap),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: kDividerColor)),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: context.chessColors.divider),
+              ),
             ),
             child: Row(
               children: [
@@ -53,8 +55,8 @@ class PhoneStandingFrame extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     child: Text(
                       '$rank',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -175,10 +177,10 @@ class PhoneStandingRow extends HookWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           height: 1.1,
                         ),
                       ),
@@ -195,8 +197,8 @@ class PhoneStandingRow extends HookWidget {
             player.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 15,
               fontWeight: FontWeight.w700,
             ),
@@ -220,8 +222,8 @@ class PhoneStandingRow extends HookWidget {
                   if (rating > 0)
                     Text(
                       '$rating',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: context.chessColors.secondary,
                         fontSize: 14,
                       ),
                     ),
@@ -230,7 +232,10 @@ class PhoneStandingRow extends HookWidget {
                     Text(
                       delta,
                       style: TextStyle(
-                        color: change > 0 ? kGreenColor2 : kRedColor,
+                        color:
+                            change > 0
+                                ? context.chessColors.success
+                                : context.chessColors.error,
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
@@ -246,8 +251,8 @@ class PhoneStandingRow extends HookWidget {
           trailing ??
           Text(
             points.isEmpty ? '–' : points,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 18,
               fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],

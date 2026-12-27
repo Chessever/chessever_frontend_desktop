@@ -165,10 +165,17 @@ class _PhoneProfileSourcesState extends State<PhoneProfileSources> {
             final source = i < sources.length ? sources[i] : null;
             final on = source != null && i == selected;
             final label = source?.description ?? 'Manage sources';
-            final color = on ? kWhiteColor : kWhiteColor70;
+            final color =
+                on
+                    ? context.chessColors.foreground
+                    : context.chessColors.secondary;
             final Widget face;
             if (source == null) {
-              face = const Icon(FIcons.plus, size: 22, color: kWhiteColor70);
+              face = Icon(
+                FIcons.plus,
+                size: 22,
+                color: context.chessColors.secondary,
+              );
             } else if (source.kind == PlayerWorkspaceSource.combined) {
               face = Text(
                 kPlayerSourceAllLabel,
@@ -248,10 +255,10 @@ class _PhoneProfileSourcesState extends State<PhoneProfileSources> {
                             ? Duration.zero
                             : const Duration(milliseconds: 240),
                     curve: Curves.easeOutCubic,
-                    child: const DecoratedBox(
+                    child: DecoratedBox(
                       key: ValueKey('source-seat'),
                       decoration: BoxDecoration(
-                        color: kBlack3Color,
+                        color: context.chessColors.hover,
                         borderRadius: BorderRadius.all(Radius.circular(5)),
                       ),
                     ),
@@ -267,7 +274,7 @@ class _PhoneProfileSourcesState extends State<PhoneProfileSources> {
             key: const ValueKey('source-strip'),
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: kPopUpColor,
+              color: context.chessColors.popup,
               borderRadius: BorderRadius.circular(8),
             ),
             child:
@@ -302,8 +309,8 @@ class _PhoneProfileSourcesState extends State<PhoneProfileSources> {
                             children: [
                               TextSpan(
                                 text: caption.name,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -312,10 +319,10 @@ class _PhoneProfileSourcesState extends State<PhoneProfileSources> {
                             ],
                           ),
                           key: const ValueKey('source-caption'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'Geist',
                             fontSize: 12,
-                            color: kWhiteColor70,
+                            color: context.chessColors.secondary,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
                           maxLines: 1,

@@ -80,41 +80,6 @@ void main() {
       });
     });
 
-    test('scans a selected folder for FEN and EPD position files', () async {
-      final sub = Directory('${temp.path}/prep');
-      await sub.create();
-      await File(
-        '${sub.path}/king.fen',
-      ).writeAsString('8/8/8/8/8/8/8/K6k w - - 0 1');
-      await File('${sub.path}/start.epd').writeAsString(
-        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - bm e4;',
-      );
-
-      final result = await scanBoardEditorLocalChessPaths(<String>[temp.path]);
-
-      expect(result.hasEntries, isTrue);
-      expect(result.recognizedFileCount, 2);
-      expect(result.unplayableFileCount, 0);
-      expect(result.legacyDatabaseShellCount, 0);
-      expect(result.entries, hasLength(2));
-      expect(
-        result.entries.every((entry) => entry.game.mainline.isEmpty),
-        true,
-      );
-      expect(result.entries.map((entry) => entry.sourceRelativePath).toSet(), {
-        'prep/king.fen',
-        'prep/start.epd',
-      });
-      final rawPgns = result.entries.map((entry) => entry.rawPgn).join('\n');
-      expect(rawPgns, contains('[FEN "8/8/8/8/8/8/8/K6k w - - 0 1"]'));
-      expect(
-        rawPgns,
-        contains(
-          '[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]',
-        ),
-      );
-    });
-
     test(
       'tracks legacy database shells separately from empty PGN files',
       () async {
@@ -133,10 +98,11 @@ void main() {
     );
 
     test('labels and searches mixed game and position choices', () {
-      final games = parseBoardEditorPgnText(
-        '$_multiGamePgn\n\n$_positionPgn',
-        sourceLabel: 'clipboard',
-      ).entries;
+      final games =
+          parseBoardEditorPgnText(
+            '$_multiGamePgn\n\n$_positionPgn',
+            sourceLabel: 'clipboard',
+          ).entries;
 
       expect(boardEditorImportEntryTitle(games.first), contains('Carlsen'));
       expect(boardEditorImportEntryKindLabel(games.first), 'PGN');

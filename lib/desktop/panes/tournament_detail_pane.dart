@@ -7,11 +7,14 @@ import 'package:forui/forui.dart' show FIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
+import 'package:chessever/utils/event_dates.dart';
+import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_standings.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/share/standings_share_button.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/widgets/botvinnik/botvinnik_launch_button.dart';
@@ -156,6 +159,10 @@ class _TournamentDetailContent extends HookConsumerWidget {
     final layoutTracker = useMemoized(TournamentDetailLayoutTracker.new, [
       tabId,
     ]);
+    final standingsFilter = useTextEditingController(
+      text: ref.read(tournamentDetailStandingsSearchByTabIdProvider(tabId)),
+    );
+    final standingsFilterFocus = useFocusNode(debugLabel: 'standings-filter');
 
     final ownsSelectedContext =
         tournament != null && selectedBroadcastId == tournament.id;
@@ -278,7 +285,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                 tabs: phoneTabs,
                 menuHeading: _DetailHeader(
                   title: tournament.title,
-                  dates: tournament.dates,
+                  dates: groupEventDatesLabel(tournament),
                   compact: true,
                   writerLabel: writerLabel,
                   botvinnikContext: botvinnikTournamentScreenContext(
@@ -303,6 +310,26 @@ class _TournamentDetailContent extends HookConsumerWidget {
                           ),
                         ),
                   ),
+                  if (effectiveSegment == TournamentDetailSegment.standings)
+                    PhoneEventAction(
+                      label: 'Save standings image',
+                      icon: FIcons.image,
+                      onPress:
+                          () => unawaited(
+                            StandingsShareButton.saveImage(
+                              context,
+                              ref,
+                              layout != TournamentDetailLayout.team
+                                  ? StandingsTable.players
+                                  : ref.read(
+                                        teamStandingsModeByTabIdProvider(tabId),
+                                      ) ==
+                                      DesktopTeamStandingsMode.teams
+                                  ? StandingsTable.teams
+                                  : StandingsTable.teamPlayers,
+                            ),
+                          ),
+                    ),
                 ],
               ),
         );
@@ -327,6 +354,13 @@ class _TournamentDetailContent extends HookConsumerWidget {
         compact &&
         effectiveSegment == TournamentDetailSegment.standings &&
         buildEmbeddedHeader != null;
+    // A team event picks teams or players first, under the header.
+    final filtersInHeader =
+        embedded &&
+        !compact &&
+        buildEmbeddedHeader != null &&
+        effectiveSegment == TournamentDetailSegment.standings &&
+        layout != TournamentDetailLayout.team;
     final segmentContent = _segmentBody(
       tabId,
       effectiveSegment,
@@ -337,6 +371,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
           initialRoundId ??
           (link?.eventId == tournament.id ? link?.roundId : null),
       isTeamEvent: layout == TournamentDetailLayout.team,
+      filtersStandings: !filtersInHeader,
       standingsHeaderBuilder:
           phoneStandings
               ? (action) => buildEmbeddedHeader(null, null, action)
@@ -404,7 +439,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
           children: [
             _DetailHeader(
               title: tournament.title,
-              dates: tournament.dates,
+              dates: groupEventDatesLabel(tournament),
               compact: compact,
               writerLabel: writerLabel,
               botvinnikContext: botvinnikTournamentScreenContext(
@@ -428,10 +463,21 @@ class _TournamentDetailContent extends HookConsumerWidget {
 
     final embeddedHeader =
         buildEmbeddedHeader != null && gamesControls == null && !phoneStandings
-            ? buildEmbeddedHeader(null, null, null)
+            ? buildEmbeddedHeader(
+              null,
+              filtersInHeader
+                  ? standingsFilterField(
+                    ref,
+                    tabId,
+                    standingsFilter,
+                    focusNode: standingsFilterFocus,
+                  )
+                  : null,
+              null,
+            )
             : null;
     final content = Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -604,6 +650,7 @@ Widget _segmentBody(
   bool preview = false,
   ValueChanged<bool>? onHeaderCollapsed,
   bool isTeamEvent = false,
+  bool filtersStandings = true,
   Widget Function(Widget action)? standingsHeaderBuilder,
   String? previewStandingsQuery,
   Widget Function(Widget search, Widget? roundActions)? gamesHeaderBuilder,
@@ -634,6 +681,8 @@ Widget _segmentBody(
           tournamentId: tournamentId,
           tournamentTitle: tournamentTitle,
           phoneQuery: phoneQuery,
+          showFilter: filtersStandings,
+          teamEvent: isTeamEvent,
         );
         if (!isTeamEvent) return playersView;
         return DesktopTeamStandingsSection(
@@ -864,8 +913,8 @@ class _DetailHeader extends StatelessWidget {
                         title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 19,
                           height: 1.16,
                           fontWeight: FontWeight.w700,
@@ -876,8 +925,8 @@ class _DetailHeader extends StatelessWidget {
                         dates.isEmpty ? writerLabel : '$dates · $writerLabel',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 11,
                         ),
                       ),
@@ -899,9 +948,9 @@ class _DetailHeader extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: kDividerColor)),
+      padding: PageGrid.sides(context, top: 18, bottom: 14),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -913,8 +962,8 @@ class _DetailHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.2,
@@ -926,7 +975,7 @@ class _DetailHeader extends StatelessWidget {
                 Text(
                   writerLabel,
                   style: TextStyle(
-                    color: kLightGreyColor.withValues(alpha: 0.82),
+                    color: context.chessColors.metadata,
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
                   ),
@@ -935,8 +984,8 @@ class _DetailHeader extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     dates,
-                    style: const TextStyle(
-                      color: kLightGreyColor,
+                    style: TextStyle(
+                      color: context.chessColors.metadata,
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
@@ -992,10 +1041,10 @@ class _SegmentBar extends StatelessWidget {
     // which is why About / Standings looked "missing" (#461 feedback).
     return Container(
       decoration: BoxDecoration(
-        color: kBackgroundColor,
+        color: context.chessColors.background,
         border:
             bordered
-                ? const Border(bottom: BorderSide(color: kDividerColor))
+                ? Border(bottom: BorderSide(color: context.chessColors.divider))
                 : null,
       ),
       child: TournamentSegmentBarLayout(
@@ -1131,11 +1180,15 @@ class _SegmentTabState extends State<_SegmentTab> {
                 final h = v.dx.clamp(0.0, 1.0);
                 final s = v.dy.clamp(0.0, 1.0);
                 final fg =
-                    Color.lerp(kWhiteColor70, kWhiteColor, h > s ? h : s)!;
+                    Color.lerp(
+                      context.chessColors.secondary,
+                      context.chessColors.foreground,
+                      h > s ? h : s,
+                    )!;
                 final indicatorColor =
                     Color.lerp(
-                      kPrimaryColor.withValues(alpha: 0.35 * h),
-                      kPrimaryColor,
+                      context.chessColors.accent.withValues(alpha: 0.35 * h),
+                      context.chessColors.accent,
                       s,
                     )!;
                 return _tabBody(selected, fg, indicatorColor);
@@ -1190,19 +1243,23 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       alignment: Alignment.center,
-      child: const Padding(
+      child: Padding(
         padding: EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.emoji_events_outlined, size: 36, color: kLightGreyColor),
+            Icon(
+              Icons.emoji_events_outlined,
+              size: 36,
+              color: context.chessColors.metadata,
+            ),
             SizedBox(height: 16),
             Text(
               'No tournament selected',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
@@ -1211,7 +1268,10 @@ class _EmptyState extends StatelessWidget {
             Text(
               'Open an event from the Events tab to see its '
               'about page, rounds, and standings here.',
-              style: TextStyle(color: kLightGreyColor, fontSize: 12),
+              style: TextStyle(
+                color: context.chessColors.metadata,
+                fontSize: 12,
+              ),
               textAlign: TextAlign.center,
             ),
           ],

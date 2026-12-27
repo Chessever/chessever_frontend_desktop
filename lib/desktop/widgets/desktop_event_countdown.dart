@@ -36,17 +36,14 @@ class DesktopEventCountdownLine extends ConsumerWidget {
     if (nextRound == null) return const SizedBox.shrink();
 
     final now = presentation?.data?.capturedAt ?? DateTime.now();
-    final remaining = nextRound.startsAt.difference(now);
-    if (remaining <= Duration.zero) return const SizedBox.shrink();
+    if (!nextRound.isNextAt(now)) return const SizedBox.shrink();
 
     final ticking =
-        presentation == null &&
-        remaining < const Duration(hours: 24) &&
-        TickerMode.valuesOf(context).enabled;
+        presentation == null && TickerMode.valuesOf(context).enabled;
     // Ticking lines read the app's one 1 Hz clock (the live game clocks use it
     // too, so they redraw in the same frame) and rebuild only when their text
-    // changes: once a minute while more than an hour is left, every second in
-    // the last hour. Watching the raw tick drew a frame every second for a
+    // changes: at midnight while more than a day is left ("tomorrow"), then
+    // once a minute, every second in the last hour. Watching the raw tick drew a frame every second for a
     // label that read "3h 12m" for a minute at a time.
     final label =
         ticking
@@ -70,8 +67,8 @@ class DesktopEventCountdownLine extends ConsumerWidget {
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kPrimaryColor,
+      style: TextStyle(
+        color: context.chessColors.accent,
         fontSize: 10.5,
         fontWeight: FontWeight.w700,
         fontFeatures: [FontFeature.tabularFigures()],
@@ -93,10 +90,10 @@ String desktopRoundStartLabel({
   required DateTime now,
 }) {
   final remaining = startsAt.difference(now);
-  if (remaining <= Duration.zero) return '';
-
   final cleanRoundName = roundName.trim();
   final prefix = cleanRoundName.isEmpty ? '' : '$cleanRoundName · ';
+  if (remaining < -lateRoundGrace) return '';
+  if (remaining <= Duration.zero) return '$prefix$lateRoundLabel';
   if (remaining < const Duration(hours: 24)) {
     return '${prefix}starts in ${desktopEventCountdownText(remaining)}';
   }

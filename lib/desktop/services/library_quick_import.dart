@@ -1,3 +1,4 @@
+import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'dart:convert';
 import 'package:chessever/web/shims/isolate.dart';
@@ -66,7 +67,9 @@ Future<int> quickImportPathsToFolder({
   if (!await ensureWebPgnAccess(context, importing: true) || !context.mounted) {
     return 0;
   }
-  final parsed = await _parseChessGamesFromPaths(paths);
+  final parsed = await UnfinishedWork.track(
+    () => _parseChessGamesFromPaths(paths),
+  );
   final games = parsed.games;
   _quickImportLog('paths import parsed games=${games.length}');
   if (games.isEmpty) {
@@ -133,7 +136,9 @@ Future<int> quickImportClipboardToFolder({
   }
   _quickImportLog('clipboard import parse dispatch chars=${text.length}');
   final games =
-      (await parsePgnsToChessGamesAsync(text)).map((e) => e.chessGame).toList();
+      (await UnfinishedWork.track(
+        () => parsePgnsToChessGamesAsync(text),
+      )).map((e) => e.chessGame).toList();
   if (isCurrentOwner?.call() == false) return 0;
   _quickImportLog('clipboard import parsed games=${games.length}');
   if (games.isEmpty) {
@@ -229,7 +234,7 @@ Future<int> _saveAndToast({
   required List<ChessGame> games,
   required String verb,
   bool Function()? isCurrentOwner,
-}) async {
+}) => UnfinishedWork.track(() async {
   try {
     final saved = await _bulkSave(
       context: context,
@@ -262,7 +267,7 @@ Future<int> _saveAndToast({
     }
     return 0;
   }
-}
+});
 
 Future<int> _bulkSave({
   required BuildContext context,

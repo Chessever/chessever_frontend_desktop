@@ -21,10 +21,22 @@ import 'package:chessever/desktop/services/billing/desktop_billing_service.dart'
 import 'package:chessever/desktop/services/billing/site_premium_checkout.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
+import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
+import 'package:chessever/desktop/state/desktop_window_role.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_checkout_waiting.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
+import 'package:chessever/desktop/widgets/paywall/premium_welcome.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/web/holiday_strip.dart';
+import 'package:chessever/web/premium_attribution.dart';
 import 'package:chessever/web/premium_plan_memory.dart';
+import 'package:chessever/web/premium_return_memory.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
-import 'package:chessever/desktop/services/billing/desktop_trial_eligibility_provider.dart';
+import 'package:chessever/desktop/services/billing/premium_purchase.dart';
+import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
@@ -41,6 +53,8 @@ final Map<ProviderContainer, Future<bool>> _pendingDesktopPaywalls = {};
 
 @visibleForTesting
 int get debugPendingDesktopPaywallCount => _pendingDesktopPaywalls.length;
+
+final paywallRewardPresenterProvider = Provider((ref) => watchWebReward);
 
 /// Test seam for the sign-in hand-off. Production calls the shared
 /// `showAuthUpgradeSheet`, which opens desktop sign-in.
@@ -183,18 +197,9 @@ Future<bool> _presentPaywall(
   );
   await showDesktopModal<void>(
     context,
-    maxWidth: kIsWeb || !isMacAppStore ? WebPremiumPaywall.maxWidth : 480,
-    maxHeight:
-        (kIsWeb || !isMacAppStore)
-            ? WebPremiumPaywall.maxHeight(MediaQuery.sizeOf(context).height)
-            : null,
-    shape:
-        (kIsWeb || !isMacAppStore)
-            ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: kDividerColor),
-            )
-            : null,
+    maxWidth: WebPremiumPaywall.maxWidth,
+    maxHeight: WebPremiumPaywall.maxHeight(MediaQuery.sizeOf(context).height),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     builder:
         (_) => DesktopPaywallView(
           decision: decision,
@@ -209,7 +214,23 @@ Future<bool> _presentPaywall(
     account: session.account,
     reason: decision.reason,
   );
-  if (!verified) return false;
+  final purchases = PremiumPurchases.instance;
+  if (!verified) {
+    // The payment may still arrive with this paywall closed. The window's
+    // host then welcomes the reader and takes them on from here.
+    purchases.of(session.account)?.resume ??= resume;
+    return false;
+  }
+  if (container.read(subscriptionProvider).isSubscribed &&
+      purchases.complete(session.account) != null &&
+      context.mounted) {
+    unawaited(purchases.bringToFront?.call());
+    final goOn = await showPremiumWelcome(
+      context,
+      resumes: resume != null || accessContext != null,
+    );
+    if (!goOn) return false;
+  }
   if (resume != null && (resume.stillMatches?.call() ?? true)) {
     DesktopAccessAnalytics.continuationResumed(
       decision,
@@ -307,39 +328,63 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
 }
 
 class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
-  String _interval = 'month';
+  RankingGameTarget? get _rankingGame =>
+      widget.accessContext?.origin == DesktopDiscoveryOrigin.countrymen
+          ? widget.accessContext?.rankingGame
+          : null;
+  bool _trackedRankingOffer = false;
+
+  String _interval = 'year';
   _PaywallPhase _phase = _PaywallPhase.idle;
   bool _needsSignIn = false;
   bool _closing = false;
   String? _error;
 
-  /// A created Checkout Session held back because the trial it was sold
-  /// with turned out not to be granted. Same shape as the website's
-  /// pending checkout: the session exists in Stripe either way, and
-  /// declining just never opens it.
-  DesktopCheckoutSession? _pendingTrialCheckout;
+  /// What the browser is asking the reader to pay for, while it does.
+  ({DesktopCheckoutSession session, String plan})? _checkout;
+  bool _checkingPayment = false;
+  bool _slowPayment = false;
+  bool _polling = false;
+  bool _reopened = false;
+  String? _notice;
+  StreamSubscription<PremiumCheckoutReturn>? _returns;
+  Timer? _leaving;
+  late final AppLifecycleListener _lifecycle;
+
+  Timer? _declineTimer;
   StreamSubscription<EntitlementSnapshot>? _pollSub;
 
   @override
   void initState() {
     super.initState();
-    WebEvent.paywallView.track(WebPlacement.premium);
+    if (_rankingGame == null) WebEvent.paywallView.track(WebPlacement.premium);
     _needsSignIn = widget.decision.outcome == DesktopAccess.accountRequired;
+    _returns = PremiumCheckoutReturns.instance.stream.listen(_onReturn);
+    // The browser's Back button can restore this page as it was left.
+    _lifecycle = AppLifecycleListener(onShow: _stopLeaving);
   }
 
   @override
   void dispose() {
+    _declineTimer?.cancel();
+    _leaving?.cancel();
+    _lifecycle.dispose();
+    unawaited(_returns?.cancel());
     unawaited(_pollSub?.cancel());
     super.dispose();
   }
 
   bool _requestingReward = false;
   String? _rewardMessage;
+  String? _adWarningTitle;
 
   Future<void> _watchAd() async {
     if (_requestingReward || _phase != _PaywallPhase.idle) return;
     final initial = ref.read(desktopEntitlementProvider);
-    if (!initial.hasPermanentAccount) return _signIn();
+    final visitor = !initial.hasPermanentAccount;
+    final collection =
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead;
+    if (visitor && collection) return _signIn();
     final container = ProviderScope.containerOf(context, listen: false);
     bool sameViewer() {
       final current = container.read(desktopEntitlementProvider);
@@ -351,27 +396,47 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     setState(() {
       _requestingReward = true;
       _rewardMessage = null;
+      _adWarningTitle = null;
     });
+    final placement =
+        collection ? WebPlacement.collection : WebPlacement.premium;
     var result = 'unavailable';
     try {
-      final flow = container.read(collectionRewardFlowProvider);
+      final present = container.read(paywallRewardPresenterProvider);
+      final flow =
+          visitor ? null : container.read(collectionRewardFlowProvider);
       bool eligible() =>
           mounted &&
           !_closing &&
           _phase == _PaywallPhase.idle &&
           ModalRoute.of(context)?.isCurrent == true &&
           sameViewer() &&
-          flow?.hasSignedInSession == true;
-      if (flow != null && flow.hasSignedInSession) {
+          (visitor || flow?.hasSignedInSession == true);
+      if (visitor) {
+        // Guests earn only the tab timer. No account or server pass is created.
+        WebEvent.rewardAdStart.track(placement);
+        result = await present(
+          eligible,
+          () {},
+          prepare: (_) async => 'local-tool',
+        );
+        if (result == 'earned' && eligible()) {
+          container.read(webRewardProvider.notifier).grant();
+        }
+      } else if (flow == null || !flow.hasSignedInSession) {
+        result = 'session_missing';
+      } else {
         result = await flow.unlock(
           current: sameViewer,
           grantLocalTool:
-              widget.decision.reason ==
-                      DesktopAccessReason.premiumCollectionRead
+              collection
                   ? null
                   : () => container.read(webRewardProvider.notifier).grant(),
-          present:
-              (prepare) => watchWebReward(eligible, () {}, prepare: prepare),
+          present: (prepare) {
+            // Checking a pending reward doesn't request another ad.
+            WebEvent.rewardAdStart.track(placement);
+            return present(eligible, () {}, prepare: prepare);
+          },
           onPending: () {
             if (mounted) {
               setState(() => _rewardMessage = 'Confirming your reward…');
@@ -387,23 +452,72 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     } catch (_) {
       // Blocked scripts and unsupported browsers must leave checkout usable.
     }
+    // Send only fixed categories, even if the user dismissed the paywall.
+    // Never forward the attempt, account, ad unit or an exception.
+    final (failure, message) = switch (result) {
+      'session_missing' => (
+        WebEvent.rewardAdSessionMissing,
+        'We couldn’t confirm your sign-in. Reload ChessEver and sign in again.',
+      ),
+      'module_failed' => (
+        WebEvent.rewardAdModuleFailed,
+        'The ad player couldn’t load. Reload ChessEver and try again.',
+      ),
+      'blocked' => (
+        WebEvent.rewardAdBlocked,
+        'Disable your ad blocker for ChessEver and try again.',
+      ),
+      'offline' => (
+        WebEvent.rewardAdOffline,
+        'You’re offline. Reconnect and try again.',
+      ),
+      'load_failed' => (
+        WebEvent.rewardAdLoadFailed,
+        'Check your connection. If you use an ad blocker, disable it for ChessEver and try again.',
+      ),
+      'timeout' => (
+        WebEvent.rewardAdTimeout,
+        'The ad took too long to load. Check your connection and try again.',
+      ),
+      'unsupported' => (
+        WebEvent.rewardAdUnsupported,
+        'This page can’t show a rewarded ad. Try opening ChessEver in another browser.',
+      ),
+      'no_fill' => (
+        WebEvent.rewardAdNoFill,
+        'No ads are available right now. Please try again later.',
+      ),
+      'prepare_failed' => (
+        WebEvent.rewardAdPrepareFailed,
+        'ChessEver couldn’t set up your reward. Please try again.',
+      ),
+      'show_failed' => (
+        WebEvent.rewardAdShowFailed,
+        'The ad loaded but couldn’t open. Reload the page and try again.',
+      ),
+      'pending' => (
+        null,
+        'Waiting for confirmation. Check again without watching another ad.',
+      ),
+      'expired' => (null, 'This reward has expired.'),
+      'unconfirmed' => (null, 'The ad closed without a confirmed reward.'),
+      'closed' => (null, 'Ad closed. No reward earned.'),
+      'earned' => (null, null),
+      _ => (
+        WebEvent.rewardAdUnavailable,
+        'The ad couldn’t start. Please try again.',
+      ),
+    };
+    failure?.track(placement);
     if (!mounted) return;
     setState(() {
       _requestingReward = false;
-      _rewardMessage = switch (result) {
-        'blocked' =>
-          'Ads appear to be blocked. Pause your ad blocker for ChessEver, then reload and try again.',
-        'load_failed' =>
-          'The ad couldn’t load. Check your connection. If you use an ad blocker, pause it for ChessEver and reload.',
-        'offline' => 'You’re offline. Reconnect and try again.',
-        'pending' =>
-          'Waiting for confirmation. Check again without watching another ad.',
-        'expired' => 'This reward has expired.',
-        'unconfirmed' => 'The ad closed without a confirmed reward.',
-        'closed' => 'Ad closed. No reward earned.',
-        'earned' => null,
-        _ => 'No ad available right now. Try again later.',
+      _adWarningTitle = switch (result) {
+        'blocked' => 'Ads appear to be blocked',
+        'load_failed' => 'The ad couldn’t load',
+        _ => null,
       };
+      _rewardMessage = message;
     });
   }
 
@@ -523,7 +637,16 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
   }
 
   Future<void> _signIn() async {
-    final signedIn = await debugDesktopPaywallSignIn(context);
+    // A same-tab OAuth handoff destroys this dialog. With an in-place
+    // sign-in the original admission future continues and owns the open.
+    final game = _rankingGame;
+    if (game != null) rememberPremiumReturn(rankingGame: game);
+    final bool signedIn;
+    try {
+      signedIn = await debugDesktopPaywallSignIn(context);
+    } finally {
+      if (game != null) clearRankingGameReturn(game);
+    }
     if (!mounted) return;
     final entitlement = ref.read(desktopEntitlementProvider);
     if (signedIn || entitlement.hasPermanentAccount) {
@@ -532,10 +655,81 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     }
   }
 
-  /// The browser buys on the Premium page: it shows the visitor's regional
-  /// price and any running sale, and its checkout service charges exactly
-  /// that. The selected plan stays selected there; the buyer stays signed in.
+  /// A signed-in reader goes straight to the checkout the Premium page opens.
+  /// Signing in can reload the tab, which would lose this dialog, so everyone
+  /// else continues on the Premium page with the same plan selected.
+  Future<void> _buyInBrowser(SitePremiumCheckout checkout) async {
+    final account = checkout.accountId;
+    if (account == null) return _openPlansInApp();
+    setState(() {
+      _phase = _PaywallPhase.openingCheckout;
+      _error = null;
+    });
+    WebEvent.premiumClick.track(WebPlacement.premium);
+    DesktopAccessAnalytics.upgradeStarted(
+      widget.decision,
+      context: widget.accessContext,
+      surface: widget.surface,
+      interval: _interval,
+    );
+    rememberPremiumReturn(rankingGame: _rankingGame);
+    var leaving = false;
+    try {
+      leaving = await openSitePremiumCheckout(
+        checkout: checkout,
+        account: account,
+        rankingGame: _rankingGame,
+        interval: _interval,
+        prices: ref.read(sitePremiumPricesProvider).valueOrNull,
+        now: ref.read(sitePremiumClockProvider)(),
+        stillHere: () => mounted && !_closing,
+        trialDays:
+            ref.read(premiumTrialProvider).valueOrNull?.daysFor(_interval) ?? 0,
+      );
+    } on PremiumTrialRefused catch (refused) {
+      clearPendingPremiumPlan();
+      if (mounted) {
+        _refuseTrial();
+        _error = refused.message;
+      }
+    } catch (error) {
+      clearPendingPremiumPlan();
+      WebEvent.checkoutError.track(WebPlacement.premium);
+      DesktopAccessAnalytics.operationalError(
+        widget.decision,
+        context: widget.accessContext,
+        surface: widget.surface,
+        stage: 'checkout_open',
+      );
+      if (mounted) {
+        _error =
+            error is PremiumCheckoutProblem
+                ? error.message
+                : PremiumCheckoutProblem.unavailable.message;
+      }
+    } finally {
+      final game = _rankingGame;
+      if (!leaving && game != null) clearRankingGameReturn(game);
+      if (mounted && leaving) {
+        // This tab is loading Stripe. A live button would start another
+        // checkout; it only comes back if the page does not leave.
+        _leaving?.cancel();
+        _leaving = Timer(const Duration(seconds: 20), _stopLeaving);
+      } else if (mounted) {
+        setState(() => _phase = _PaywallPhase.idle);
+      }
+    }
+  }
+
+  void _stopLeaving() {
+    if (_leaving == null) return;
+    _leaving?.cancel();
+    _leaving = null;
+    if (mounted) setState(() => _phase = _PaywallPhase.idle);
+  }
+
   void _openPlansInApp() {
+    rememberPremiumReturn(rankingGame: _rankingGame);
     WebEvent.premiumClick.track(WebPlacement.premium);
     DesktopAccessAnalytics.upgradeStarted(
       widget.decision,
@@ -545,6 +739,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     );
     rememberPendingPremiumPlan(_interval);
     final container = ProviderScope.containerOf(context, listen: false);
+    container.read(requestedPremiumPlanProvider.notifier).state = _interval;
     _close();
     unawaited(openDesktopWebLocation(SitePage.premium.webAppUri, container));
   }
@@ -578,17 +773,42 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       surface: widget.surface,
       interval: _interval,
     );
-    // Whether THIS purchase was sold as a trial, read before the round trip.
-    final soldAsTrial = DesktopPricing.offersTrial(
-      ref.read(desktopTrialEligibilityOverrideProvider) ??
-          ref.read(desktopTrialEligibilityProvider).valueOrNull,
-    );
+    final trialDays =
+        ref.read(premiumTrialProvider).valueOrNull?.daysFor(_interval) ?? 0;
+    final account = ref.read(desktopEntitlementProvider).accountId;
+    final plan = '$_interval:$trialDays:${pricing.pricing.tier}';
     final DesktopCheckoutSession created;
     try {
-      created = await DesktopBillingService.instance.createCheckoutSession(
-        tier: pricing.pricing.tier,
-        interval: _interval,
-      );
+      final open =
+          account == null
+              ? null
+              : PremiumPurchases.instance.openCheckout(account, plan);
+      created =
+          open ??
+          await DesktopBillingService.instance.createCheckoutSession(
+            tier: pricing.pricing.tier,
+            interval: _interval,
+            trialDays: trialDays,
+          );
+    } on PremiumTrialRefused catch (refused) {
+      if (mounted) {
+        _refuseTrial();
+        setState(() {
+          _phase = _PaywallPhase.idle;
+          _error = refused.message;
+        });
+      }
+      return;
+    } on DesktopCheckoutException catch (refused) {
+      // The server's own reason, such as an account that already has Premium.
+      if (mounted) {
+        setState(() {
+          _phase = _PaywallPhase.idle;
+          _error = refused.message;
+        });
+        unawaited(_readMembership());
+      }
+      return;
     } catch (_) {
       DesktopAccessAnalytics.operationalError(
         widget.decision,
@@ -605,20 +825,21 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       return;
     }
     if (!mounted) return;
-    // We promised a trial and Stripe is not giving one: either this person
-    // has already had theirs, or an eligibility read failed and fell
-    // closed. Opening the browser anyway would charge someone who clicked a
-    // button that said "free", so stop and let them choose — the same stop
-    // chessever.com/premium makes. The columns above re-render without the
-    // trial first, so the notice explains a change already on screen.
-    if (soldAsTrial && created.trialDays == 0) {
-      ref.read(desktopTrialEligibilityOverrideProvider.notifier).state = false;
-      setState(() {
-        _phase = _PaywallPhase.idle;
-        _pendingTrialCheckout = created;
-      });
-      return;
+    if (account != null) {
+      PremiumPurchases.instance.checkoutOpened(account, plan, created);
     }
+    final amount =
+        _interval == 'year'
+            ? pricing.pricing.annualAmount
+            : pricing.pricing.monthlyAmount;
+    final name = _interval == 'year' ? 'Annual' : 'Monthly';
+    _checkout = (
+      session: created,
+      plan:
+          trialDays > 0
+              ? '$name, $trialDays days free'
+              : '$name, ${DesktopPricing.formatAmount(amount, pricing.currencyCode)}',
+    );
     await _openSessionAndPoll(created);
   }
 
@@ -644,16 +865,26 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     if (!mounted) return;
     setState(() {
       _phase = _PaywallPhase.awaitingCheckout;
-      _pendingTrialCheckout = null;
+      _slowPayment = false;
+      _notice = null;
     });
-    await _pollSub?.cancel();
+    if (created.trialDays > 0) _watchForDecline();
+    // Opening the page again joins the check that is already running.
+    if (_polling) return;
+    _polling = true;
     _pollSub = DesktopBillingService.instance
         .pollAfterCheckout(created.authToken)
         .listen(
           (entry) {
             // The poll is a hint, not proof. Re-read the notifier; the live
             // decision closes the dialog once IT says Premium is active.
-            if (entry.isActive) unawaited(_refresh());
+            if (entry.isActive) unawaited(_readMembership());
+          },
+          onDone: () {
+            _polling = false;
+            if (mounted && _phase == _PaywallPhase.awaitingCheckout) {
+              setState(() => _slowPayment = true);
+            }
           },
           onError: (Object _) {
             DesktopAccessAnalytics.operationalError(
@@ -666,11 +897,113 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         );
   }
 
-  Future<void> _confirmPendingTrialCheckout() async {
-    final pending = _pendingTrialCheckout;
-    if (pending == null || _phase != _PaywallPhase.idle) return;
-    setState(() => _phase = _PaywallPhase.openingCheckout);
-    await _openSessionAndPoll(pending);
+  Future<bool> _readMembership() async {
+    try {
+      final entry = await DesktopSubscriptionNotifier.current
+          ?.refreshFromBackend(forceSessionRefresh: true);
+      return entry?.isActive == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _checkPayment() async {
+    if (_checkingPayment) return;
+    setState(() {
+      _checkingPayment = true;
+      _notice = null;
+    });
+    final active = await _readMembership();
+    if (!mounted) return;
+    setState(() {
+      _checkingPayment = false;
+      if (!active) {
+        _notice =
+            'No payment has reached us yet. It can take a minute after you pay.';
+      }
+    });
+  }
+
+  /// The same checkout again, never a second one beside it.
+  Future<void> _reopenCheckout() async {
+    final open = _checkout;
+    if (open == null) return _backToPlans();
+    await _openSessionAndPoll(open.session);
+    if (mounted) setState(() => _reopened = true);
+  }
+
+  Future<void> _startOver() async {
+    // Paid at the last moment: no second checkout then.
+    await _checkPayment();
+    if (!mounted || _closing || ref.read(subscriptionProvider).isSubscribed) {
+      return;
+    }
+    PremiumPurchases.instance.forgetCheckout(
+      ref.read(desktopEntitlementProvider).accountId,
+    );
+    _reopened = false;
+    _notice = null;
+    await _purchase(ref.read(desktopPricingProvider).valueOrNull);
+  }
+
+  void _backToPlans({String? notice}) {
+    // The check goes on: the page in the browser can still be paid.
+    _declineTimer?.cancel();
+    setState(() {
+      _phase = _PaywallPhase.idle;
+      _slowPayment = false;
+      _notice = notice;
+      _error = null;
+    });
+  }
+
+  void _onReturn(PremiumCheckoutReturn value) {
+    if (!mounted || _phase != _PaywallPhase.awaitingCheckout) return;
+    switch (value) {
+      case PremiumCheckoutReturn.paid:
+        unawaited(_checkPayment());
+      case PremiumCheckoutReturn.canceled:
+        // Stripe's own way back from a page that was not paid.
+        _backToPlans(notice: 'You left checkout. You were not charged.');
+    }
+  }
+
+  /// A trial can end right after checkout, when its card has had one before.
+  /// Premium then never arrives, so ask why instead of waiting in silence.
+  void _watchForDecline() {
+    _declineTimer?.cancel();
+    var left = 18;
+    _declineTimer = Timer.periodic(const Duration(seconds: 10), (timer) async {
+      if (!mounted || _phase == _PaywallPhase.idle || left-- == 0) {
+        timer.cancel();
+        return;
+      }
+      final reason = await DesktopBillingService.instance.fetchTrialDecline();
+      if (reason == null || !mounted || !timer.isActive) return;
+      timer.cancel();
+      await _pollSub?.cancel();
+      _polling = false;
+      if (!mounted) return;
+      // That checkout is used up. Another card may still get the trial.
+      PremiumPurchases.instance.forgetCheckout(
+        ref.read(desktopEntitlementProvider).accountId,
+      );
+      if (!const {'card_used', 'card_unreadable'}.contains(reason)) {
+        _refuseTrial();
+      }
+      setState(() {
+        _phase = _PaywallPhase.idle;
+        _error = premiumTrialDeclinedMessage(reason);
+      });
+    });
+  }
+
+  void _refuseTrial() {
+    final account = ref.read(desktopEntitlementProvider).accountId;
+    if (account == null) return;
+    ref
+        .read(premiumTrialRefusedProvider.notifier)
+        .update((seen) => {...seen, account});
   }
 
   @override
@@ -697,21 +1030,84 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       context: widget.accessContext,
     );
 
-    if ((kIsWeb || !isMacAppStore) &&
-        (shown.outcome == DesktopAccess.premiumRequired ||
-            shown.outcome == DesktopAccess.quotaExceeded)) {
+    if (shown.outcome == DesktopAccess.premiumRequired ||
+        shown.outcome == DesktopAccess.quotaExceeded) {
+      final federation = _rankingGame?.federation;
+      if (federation != null && !_trackedRankingOffer) {
+        _trackedRankingOffer = true;
+        WebEvent.paywallView.track(
+          WebPlacement.countryRankings,
+          federation: federation,
+        );
+      }
+      final general =
+          copy.planTitle == null && copy.title == 'Choose your plan';
+      final scene = PaywallScene.of(
+        shown.reason,
+        widget.accessContext,
+        ownCountry:
+            federation == null && ref.watch(temporaryCountryProvider) == null,
+      );
+      final (headline, emphasis) =
+          scene.title ??
+          // A plan overview names no feature to lead with.
+          (general
+              ? ('Every tool,', 'one plan.')
+              : ('${copy.planTitle ?? copy.title},', 'and a lot more.'));
       return WebPremiumPaywall(
-        headline: copy.planTitle ?? copy.title,
-        detail: copy.capacityLine ?? copy.planDetail,
+        headline: headline,
+        emphasis: emphasis,
+        scene: scene,
+        country:
+            scene.subject == PaywallSubject.flag
+                ? federation ??
+                    ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
+                : null,
+        players:
+            scene.subject == PaywallSubject.lineup
+                ? ref.watch(favoritePlayersProviderNew).valueOrNull ?? const []
+                : const [],
+        capacity: copy.capacityLine,
+        detail: scene.line ?? copy.planDetail,
+        reason: shown.reason,
+        footer: _pricingFooter(),
         children: [
           ..._pricingBody(),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _error!,
-              style: const TextStyle(color: kRedColor, fontSize: 12),
+          if (_planNotice(entitlement.accountId) case final notice?) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                notice,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 13.5,
+                  height: 1.45,
+                ),
+              ),
             ),
           ],
+          // Beside the button that failed, not below everything else.
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+          if (ref.watch(sitePremiumCheckoutProvider) != null &&
+              _phase == _PaywallPhase.idle &&
+              widget.permitsAdOffer)
+            _adOffer(ref.watch(desktopEntitlementProvider)),
         ],
       );
     }
@@ -735,8 +1131,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -745,8 +1141,8 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                   const SizedBox(height: 14),
                   Text(
                     copy.capacityLine!,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -761,7 +1157,10 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                   const SizedBox(height: 12),
                   Text(
                     _error!,
-                    style: const TextStyle(color: kRedColor, fontSize: 12),
+                    style: TextStyle(
+                      color: context.chessColors.error,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ],
@@ -772,10 +1171,33 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
     );
   }
 
+  /// What to know before pressing the plan button again.
+  String? _planNotice(String? account) {
+    if (_phase != _PaywallPhase.idle) return null;
+    // The browser and Apple's plans open no page beside this one.
+    if (_notice != null ||
+        isMacAppStore ||
+        ref.read(sitePremiumCheckoutProvider) != null) {
+      return _notice;
+    }
+    final trial = ref.read(premiumTrialProvider).valueOrNull;
+    final tier = ref.read(desktopPricingProvider).valueOrNull?.pricing.tier;
+    final other = PremiumPurchases.instance.hasOtherCheckout(
+      account,
+      '$_interval:${trial?.daysFor(_interval) ?? 0}:$tier',
+    );
+    return other
+        ? 'Another plan’s payment page is still open in your browser. '
+            'Close it, so you only pay once.'
+        : null;
+  }
+
   Widget _adOffer(DesktopEntitlementSnapshot entitlement) {
-    if (!entitlement.hasPermanentAccount) {
+    if (!entitlement.hasPermanentAccount &&
+        widget.decision.reason == DesktopAccessReason.premiumCollectionRead) {
       return WebPremiumAdOffer(
-        label: 'Sign in to watch an ad',
+        label: 'Sign in to unlock this collection',
+        message: 'Collection access requires a verified account.',
         onPress: _signIn,
       );
     }
@@ -783,10 +1205,13 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
       label:
           _requestingReward
               ? (_rewardMessage == null ? 'Loading ad…' : 'Checking reward…')
-              : ref.read(collectionRewardFlowProvider)?.pending == true
-              ? 'Check reward'
-              : 'Watch an ad',
+              : _adWarningTitle ??
+                  (ref.read(collectionRewardFlowProvider)?.pending == true
+                      ? 'Check reward'
+                      : 'Watch an ad for 10 free minutes'),
+      busy: _requestingReward,
       message: _rewardMessage,
+      warning: _adWarningTitle != null,
       onPress: _requestingReward ? null : _watchAd,
     );
   }
@@ -822,56 +1247,101 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         ];
       case DesktopAccess.premiumRequired:
       case DesktopAccess.quotaExceeded:
-        return _pricingBody();
+        return [..._pricingBody(), ..._pricingFooter()];
     }
   }
 
   List<Widget> _pricingBody() {
     if (!kIsWeb && isMacAppStore) {
-      return [MacAppStorePlans(onAccountBound: widget.onAccountBound)];
-    }
-    final pricingState = ref.watch(desktopPricingProvider);
-    final pricing = pricingState.valueOrNull;
-    final showsTrial = DesktopPricing.offersTrial(
-      effectiveTrialEligibility(ref),
-    );
-    if (_phase == _PaywallPhase.awaitingCheckout) {
       return [
-        const _Progress(
-          label: 'Finish checkout in your browser. This updates on its own.',
-        ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: DesktopDialogButton(
-            label: 'I have paid, refresh',
-            tone: DesktopDialogButtonTone.primary,
-            icon: Icons.refresh_rounded,
-            onPress: _phase == _PaywallPhase.refreshing ? null : _refresh,
-          ),
+        MacAppStorePlans(
+          onAccountBound: widget.onAccountBound,
+          // The paywall lists them beside the plans.
+          benefits: false,
         ),
       ];
     }
-    final pendingTrial = _pendingTrialCheckout;
-    final browserCheckout = ref.watch(sitePremiumCheckoutProvider) != null;
-    final visitor = ref.watch(webVisitorProvider);
-    final canCheckout =
-        _phase == _PaywallPhase.idle && pendingTrial == null && pricing != null;
+    final pricingState = ref.watch(desktopPricingProvider);
+    final pricing = pricingState.valueOrNull;
+    if (_phase == _PaywallPhase.awaitingCheckout) {
+      return [
+        PremiumCheckoutWaiting(
+          plan: _checkout?.plan ?? 'Premium',
+          checking: _checkingPayment,
+          slow: _slowPayment,
+          message: _notice,
+          onReopen: () => unawaited(_reopenCheckout()),
+          onCheck: () => unawaited(_checkPayment()),
+          onBack: _backToPlans,
+          onStartOver:
+              _reopened || _slowPayment ? () => unawaited(_startOver()) : null,
+        ),
+      ];
+    }
+    final checkout = ref.watch(sitePremiumCheckoutProvider);
+    final idle = _phase == _PaywallPhase.idle;
+    // The browser sells at the website's own regional quote. A desktop build
+    // opens its own checkout, which takes no sale code, so it never quotes
+    // the sale.
+    final sitePrices =
+        checkout == null ? null : ref.watch(sitePremiumPricesProvider);
+    final sale =
+        checkout != null &&
+        HolidayPhase.at(ref.watch(sitePremiumClockProvider)()) ==
+            HolidayPhase.sale &&
+        !readPremiumAttribution().forPlan(_interval).hasPromo;
+    final enterCode = sale && !ref.watch(saleAppliedAtCheckoutProvider);
+    final tier =
+        checkout == null ? pricing?.pricing : sitePrices!.valueOrNull?.pricing;
+    final currency = checkout == null ? pricing?.currencyCode ?? 'USD' : 'USD';
+    PremiumQuote quote(String interval, double amount) => PremiumQuote(
+      interval: interval,
+      regular: amount,
+      sale: sale,
+      money: (value) => DesktopPricing.formatAmount(value, currency),
+      trial: ref.watch(premiumTrialProvider).valueOrNull,
+      now: ref.watch(sitePremiumClockProvider)(),
+      codeToEnter: enterCode ? HolidayPhase.saleCode : null,
+    );
+    final quotes =
+        tier == null
+            ? null
+            : (
+              month: quote('month', tier.monthlyAmount),
+              year: quote('year', tier.annualAmount),
+            );
+    final selected = _interval == 'year' ? quotes?.year : quotes?.month;
+    final plan = _interval == 'year' ? 'Annual' : 'Monthly';
+    // The website's checkout prices the plan itself and Stripe shows the
+    // amount before payment, so a slow quote never blocks it there.
+    final canCheckout = idle && (checkout != null || pricing != null);
+    final tone = PremiumTone.of(context);
     return [
       WebPremiumPlans(
-        pricing: pricing,
+        quotes: quotes,
         interval: _interval,
-        showsTrial: showsTrial,
+        sale: sale,
+        savings: tier?.annualSavingsPercent ?? 0,
+        unpriced:
+            sitePrices?.hasError == true && !sitePrices!.isLoading
+                ? _PriceProblem(
+                  onRetry: () => ref.invalidate(sitePremiumPricesProvider),
+                )
+                : null,
         onChanged:
-            _phase == _PaywallPhase.idle && pendingTrial == null
+            idle
                 ? (interval) {
                   WebEvent.planSelect.track(WebPlacement.premium);
                   setState(() => _interval = interval);
                 }
                 : null,
       ),
-      const SizedBox(height: 16),
-      if (pricing == null && pricingState.hasError) ...[
+      const SizedBox(height: 18),
+      if (enterCode && quotes != null) ...[
+        PremiumSaleCode(tone: tone),
+        const SizedBox(height: 10),
+      ],
+      if (checkout == null && pricing == null && pricingState.hasError) ...[
         DesktopDialogButton(
           label: 'Could not load prices. Retry',
           fillWidth: true,
@@ -880,27 +1350,43 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         const SizedBox(height: 10),
       ],
       WebPremiumCheckoutButton(
+        tone: tone,
         label:
             _phase == _PaywallPhase.openingCheckout
                 ? 'Opening checkout'
-                : pricing == null
+                : checkout == null && pricing == null
                 ? 'Loading prices'
-                : browserCheckout
-                ? _interval == 'month'
-                    ? 'Continue with Monthly'
-                    : 'Continue with Annual'
-                : 'Continue to checkout',
-        isPlanAction: true,
+                // Never name an amount the payment page would not open with.
+                : selected == null || (enterCode && selected.trialDays == 0)
+                ? 'Get $plan'
+                : selected.action(plan),
         onPress:
             !canCheckout
                 ? null
-                : browserCheckout
-                ? _openPlansInApp
+                : checkout != null
+                ? () => _buyInBrowser(checkout)
                 : () => _purchase(pricing),
       ),
-      const SizedBox(height: 5),
+      const SizedBox(height: 10),
+      PremiumTerms(selected?.terms ?? 'Cancel anytime.', tone: tone),
+    ];
+  }
+
+  /// What follows the offer: proof and membership help.
+  List<Widget> _pricingFooter() {
+    if ((!kIsWeb && isMacAppStore) ||
+        _phase == _PaywallPhase.awaitingCheckout) {
+      return const [];
+    }
+    final tone = PremiumTone.of(context);
+    final visitor = ref.watch(webVisitorProvider);
+    return [
+      PremiumStoreRatings(
+        tone: tone,
+        padding: const EdgeInsets.only(top: 18, bottom: 2),
+      ),
+      const SizedBox(height: 6),
       WebPremiumRefresh(
-        showsTrial: showsTrial,
         refreshing: _phase == _PaywallPhase.refreshing,
         // A browser visitor has no membership to refresh. Signing in binds
         // the flow to the account, and a Premium account closes the dialog
@@ -911,20 +1397,33 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? (visitor ? _signIn : _refresh)
                 : null,
       ),
-      if (browserCheckout &&
-          _phase == _PaywallPhase.idle &&
-          widget.permitsAdOffer)
-        _adOffer(ref.watch(desktopEntitlementProvider)),
-      if (pendingTrial != null) ...[
-        const SizedBox(height: 16),
-        _PendingTrialConfirm(
-          busy: _phase != _PaywallPhase.idle,
-          onConfirm: _confirmPendingTrialCheckout,
-          onDismiss: () => setState(() => _pendingTrialCheckout = null),
-        ),
-      ],
     ];
   }
+}
+
+/// The website's regional price did not load. Checkout still works: Stripe
+/// shows the exact amount before payment.
+class _PriceProblem extends StatelessWidget {
+  const _PriceProblem({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 8,
+    children: [
+      Text(
+        'Couldn’t load your local price. Checkout shows it before you pay.',
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 14,
+          height: 1.45,
+        ),
+      ),
+      DesktopDialogButton(label: 'Retry', onPress: onRetry),
+    ],
+  );
 }
 
 class _Header extends StatelessWidget {
@@ -942,8 +1441,8 @@ class _Header extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               title,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
                 height: 1.3,
@@ -962,73 +1461,6 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// The withheld-trial stop: same copy as chessever.com/premium's pending
-/// checkout. The plan columns above have already re-rendered without the
-/// trial, so this explains a change the user can see.
-class _PendingTrialConfirm extends StatelessWidget {
-  const _PendingTrialConfirm({
-    required this.busy,
-    required this.onConfirm,
-    required this.onDismiss,
-  });
-
-  final bool busy;
-  final VoidCallback onConfirm;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: kBackgroundColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kDividerColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            "You've already used your free trial",
-            style: TextStyle(
-              color: kWhiteColor,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Continuing starts your subscription today at the price shown above.',
-            style: TextStyle(
-              color: kWhiteColor70,
-              fontSize: 12.5,
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              DesktopDialogButton(
-                label: busy ? 'Opening checkout' : 'Continue to checkout',
-                tone: DesktopDialogButtonTone.primary,
-                onPress: busy ? null : onConfirm,
-              ),
-              DesktopDialogButton(
-                label: 'Not now',
-                tone: DesktopDialogButtonTone.ghost,
-                onPress: busy ? null : onDismiss,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Progress extends StatelessWidget {
   const _Progress({required this.label});
 
@@ -1038,20 +1470,23 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const SizedBox(
+        SizedBox(
           width: 14,
           height: 14,
           child: DesktopSpinner(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation(kPrimaryColor),
-            backgroundColor: kDividerColor,
+            valueColor: AlwaysStoppedAnimation(context.chessColors.accent),
+            backgroundColor: context.chessColors.divider,
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
@@ -1124,8 +1559,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
               children: [
                 Text(
                   copy.title,
-                  style: const TextStyle(
-                    color: kWhiteColor,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     height: 1.3,
@@ -1139,8 +1574,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
                 else if (copy.body.isNotEmpty)
                   Text(
                     copy.body,
-                    style: const TextStyle(
-                      color: kWhiteColor70,
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -1149,8 +1584,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
                   const SizedBox(height: 10),
                   Text(
                     copy.capacityLine!,
-                    style: const TextStyle(
-                      color: kWhiteColor,
+                    style: TextStyle(
+                      color: context.chessColors.foreground,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -1188,6 +1623,70 @@ class DesktopPaywallHost extends ConsumerStatefulWidget {
 class _DesktopPaywallHostState extends ConsumerState<DesktopPaywallHost> {
   VoidCallback? _unregister;
   ProviderContainer? _container;
+  StreamSubscription<PremiumCheckoutReturn>? _returns;
+  bool _awaitingPayment = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _returns = PremiumCheckoutReturns.instance.stream.listen(_onReturn);
+  }
+
+  bool get _paywallOpen => _pendingDesktopPaywalls.containsKey(_container);
+
+  /// A return from Stripe that no open paywall is waiting for.
+  void _onReturn(PremiumCheckoutReturn value) {
+    final container = _container;
+    if (!mounted || container == null || _paywallOpen) return;
+    final account = container.read(desktopEntitlementProvider).accountId;
+    if (PremiumPurchases.instance.of(account) == null) return;
+    switch (value) {
+      case PremiumCheckoutReturn.canceled:
+        final shown = widget.navigatorKey.currentContext;
+        if (shown != null && shown.mounted) {
+          showDesktopToast(shown, 'You left checkout. You were not charged.');
+        }
+      case PremiumCheckoutReturn.paid:
+        unawaited(_awaitPayment(account));
+    }
+  }
+
+  /// Stripe's page returns a moment before the membership is written.
+  Future<void> _awaitPayment(String? account) async {
+    if (_awaitingPayment) return;
+    _awaitingPayment = true;
+    try {
+      for (var tries = 0; tries < 30 && mounted; tries++) {
+        if (PremiumPurchases.instance.of(account) == null) return;
+        await DesktopSubscriptionNotifier.current?.refreshFromBackend(
+          forceSessionRefresh: tries == 0,
+        );
+        await Future<void>.delayed(const Duration(seconds: 4));
+      }
+    } finally {
+      _awaitingPayment = false;
+    }
+  }
+
+  /// Premium arrived with the paywall closed: welcome the reader and take
+  /// them to what they wanted, if it is still on screen.
+  Future<void> _welcome() async {
+    final container = _container;
+    final shown = widget.navigatorKey.currentContext;
+    if (container == null || _paywallOpen || shown == null || !shown.mounted) {
+      return;
+    }
+    final purchases = PremiumPurchases.instance;
+    final bought = purchases.complete(
+      container.read(desktopEntitlementProvider).accountId,
+    );
+    if (bought == null) return;
+    final resume = bought.resume;
+    bool matches() => resume != null && (resume.stillMatches?.call() ?? true);
+    unawaited(purchases.bringToFront?.call());
+    final goOn = await showPremiumWelcome(shown, resumes: matches());
+    if (goOn && matches()) await resume!.run();
+  }
 
   @override
   void didChangeDependencies() {
@@ -1219,11 +1718,18 @@ class _DesktopPaywallHostState extends ConsumerState<DesktopPaywallHost> {
   @override
   void dispose() {
     _unregister?.call();
+    unawaited(_returns?.cancel());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(desktopWindowRoleProvider) == DesktopWindowRole.main) {
+      ref.listen<SubscriptionState>(subscriptionProvider, (_, next) {
+        // After this change has reached the providers built on it.
+        if (next.isSubscribed) Future<void>.microtask(_welcome);
+      });
+    }
     if (widget.isWebApp) {
       // The dialog can close before verification finishes. Listen at the
       // window root so only an activated pass triggers feedback.

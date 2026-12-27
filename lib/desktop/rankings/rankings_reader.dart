@@ -29,9 +29,15 @@ Uri rankingsApiBase({required bool inBrowser, Uri? page, String? mount}) {
   );
 }
 
-typedef RankingPlayers = ({List<RankedPlayer> players, String? nextCursor});
+typedef RankingPlayers =
+    ({List<RankedPlayer> players, String? nextCursor, String? summary});
 typedef RankingQuery =
     ({String? category, String? country, RankingList list, bool all});
+
+String? _summaryText(Object? value) =>
+    value is String && value.trim().isNotEmpty && value.length <= 400
+        ? value
+        : null;
 
 typedef RankingPeak = ({int? rating, DateTime? period});
 
@@ -53,7 +59,10 @@ class RankedPlayer {
       classical = json['rating'] as int?,
       rapid = json['rapid_rating'] as int?,
       blitz = json['blitz_rating'] as int?,
-      profilePath = json['profilePath'] as String?,
+      profilePath = switch (json['profilePath']) {
+        final String path => path,
+        _ => null,
+      },
       birthYear = json['birthday'] as int?,
       inactive =
           (json['flag'] as String?)?.toLowerCase().contains('i') ?? false,
@@ -77,6 +86,19 @@ class RankedPlayer {
   final RankingPeak classicalPeak;
   final RankingPeak rapidPeak;
   final RankingPeak blitzPeak;
+
+  // Only the server knows whether this profile is public. Keep its canonical
+  // slug (including transliteration) and verify it belongs to this row.
+  static final _countryPath = RegExp(
+    r'^(/player/[a-z0-9][a-z0-9-]{0,119}/([1-9][0-9]{0,15}))(?:/overview)?$',
+  );
+
+  String? get countryProfilePath {
+    final match = _countryPath.firstMatch(profilePath ?? '');
+    return match != null && match[2] == '$id' && id <= 9007199254740991
+        ? match[1]
+        : null;
+  }
 
   RankingPeak peak(RankingList list) => switch (list) {
     RankingList.classical => classicalPeak,
@@ -127,9 +149,19 @@ typedef FederationOverview =
       List<FederationEvent> events,
     });
 
+typedef PlayerPeakRating = ({int rating, String? month});
+
 typedef PlayerBiography =
     ({
       List<String> summary,
+
+      /// A checked birth date, as precise as the source: a year, a month or a
+      /// day.
+      String? birthDate,
+      String? birthPlace,
+
+      /// When FIDE awarded the player's current title.
+      String? titleYear,
       List<({String? year, String label})> achievements,
       List<({String label, Uri url})> sources,
     });
@@ -153,7 +185,7 @@ typedef PlayerEditorial =
       List<PlayerNewsGroup>? news,
       int newsCount,
       int? birthYear,
-      List<PlayerPublicAccount> accounts,
+      PlayerPeakRating? peakClassical,
     });
 
 // These links come from the published profile. Never substitute accounts
@@ -250,6 +282,8 @@ typedef MemorialCatalog =
 class RankingSearchLimit implements Exception {
   const RankingSearchLimit();
 }
+
+enum PlayerLinksError { unauthorized, limited, unavailable }
 
 class RankingsReader {
   RankingsReader(
@@ -454,6 +488,36 @@ class RankingsReader {
     );
   }
 
+  // Never prefetch, store in ranking previews or attach auth to public reads.
+  Future<List<PlayerPublicAccount>> playerLinks(
+    int fideId,
+    String token,
+  ) async {
+    if (token.isEmpty) throw PlayerLinksError.unauthorized;
+    final uri = _base.replace(
+      pathSegments: ['', ..._base.pathSegments, 'player', '$fideId', 'links'],
+    );
+    final request =
+        http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          });
+    final response = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode == 401) throw PlayerLinksError.unauthorized;
+    if (response.statusCode == 429) throw PlayerLinksError.limited;
+    if (response.statusCode != 200) throw PlayerLinksError.unavailable;
+    final data =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final accounts = _publicAccounts(data['accounts'], fideId);
+    if (accounts.isEmpty) throw PlayerLinksError.unavailable;
+    return accounts;
+  }
+
   Future<PlayerEditorial> playerEditorial(int fideId) async {
     final data = await _get(['player', '$fideId', 'editorial']);
     final about = data['about'] as Map<String, dynamic>?;
@@ -480,16 +544,25 @@ class RankingsReader {
                   ),
             ];
     return (
-      accounts: _publicAccounts(data['accounts'], fideId),
       birthYear:
           year is int && year >= 1000 && year <= DateTime.now().year
               ? year
               : null,
+      peakClassical: switch (data['peakClassical']) {
+        {'rating': final int rating, 'month': final month} when rating > 0 => (
+          rating: rating,
+          month: month is String ? month : null,
+        ),
+        _ => null,
+      },
       about:
           about == null
               ? null
               : (
                 summary: (about['summary'] as List).cast<String>(),
+                birthDate: about['birthDate'] as String?,
+                birthPlace: about['birthPlace'] as String?,
+                titleYear: about['titleYear'] as String?,
                 achievements: (about['achievements'] as List)
                     .cast<Map<String, dynamic>>()
                     .map(
@@ -621,11 +694,34 @@ class RankingsReader {
         if (search.isNotEmpty) 'q': search,
       },
     );
-    final players = _players(result.data['players']);
+    final rows = result.data['players'];
+    final players = _players(rows);
     final nextCursor = result.data['nextCursor'] as String?;
-    final page = (players: players, nextCursor: nextCursor);
-    if (firstPage && result.canSave && result.revision != null) {
-      previews._rememberPage(query, page, result.revision!);
+    final title =
+        firstPage
+            ? countryRankingTitle(query.country, query.list, query.all)
+            : null;
+    final summary = result.data['rankingSummary'];
+    final page = (
+      players: players,
+      nextCursor: nextCursor,
+      summary:
+          title != null && summary is Map && summary['title'] == title
+              ? _summaryText(summary['description'])
+              : null,
+    );
+    // A response from an older server can carry the same rating revision.
+    // Persist only rows with profile decisions and, where expected, a summary.
+    // Unversioned country pages stay in memory only for quick switches.
+    if (firstPage &&
+        result.canSave &&
+        (result.revision != null || query.country != null) &&
+        (title == null || page.summary != null) &&
+        (query.country == null ||
+            (rows as List).every(
+              (row) => row is Map && row.containsKey('profilePath'),
+            ))) {
+      previews._rememberPage(query, page, result.revision);
     }
     if (result.canSave &&
         limit == rankingPreviewSize &&

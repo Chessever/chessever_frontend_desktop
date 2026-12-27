@@ -22,6 +22,29 @@ class FidePhotoService {
   /// Placeholder/default images from FIDE are typically smaller.
   static const int _minValidPhotoSize = 5000;
 
+  /// Only for a reviewed profile whose normal lookup returned no photo.
+  /// A previous miss may still be cached, or the compressed thumbnail can
+  /// be smaller than 5 KB. Check the stored JPEG itself without forcing a
+  /// refresh or accepting an unverified file when the request fails.
+  static Future<String?> reviewedOriginal(
+    int fideId, {
+    String Function(String path)? publicUrl,
+  }) async {
+    if (fideId <= 0) return null;
+    final path = 'fide/$fideId.jpg';
+    final url =
+        publicUrl != null
+            ? publicUrl(path)
+            : Supabase.instance.client.storage
+                .from('player-photos')
+                .getPublicUrl(path);
+    final status = await _checkPhotoValidity(url).timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => _PhotoValidity.unknown,
+    );
+    return status == _PhotoValidity.valid ? url : null;
+  }
+
   /// How long to wait before retrying after a transient failure.
   static const Duration _transientRetryBackoff = Duration(minutes: 2);
 
@@ -40,9 +63,13 @@ class FidePhotoService {
   /// Returns null if no valid photo exists for the player.
   /// Only returns a URL when the edge function confirms a photo exists
   /// AND the image file size is above the minimum threshold.
+  ///
+  /// [checkSize] false trusts the edge function and saves the extra request
+  /// behind that threshold, for pictures that are only decoration.
   static Future<String?> getPhotoUrl(
     String fideId, {
     bool forceRefresh = false,
+    bool checkSize = true,
   }) async {
     if (fideId.isEmpty) return null;
 
@@ -82,6 +109,7 @@ class FidePhotoService {
         return null;
       }
 
+      if (!checkSize) return url;
       final validity = await _checkPhotoValidity(url);
       switch (validity) {
         case _PhotoValidity.valid:
@@ -149,9 +177,14 @@ class FidePhotoService {
   static Future<String?> getPhotoUrlOrNull(
     String? fideId, {
     bool forceRefresh = false,
+    bool checkSize = true,
   }) async {
     if (fideId == null || fideId.isEmpty) return null;
-    return getPhotoUrl(fideId, forceRefresh: forceRefresh);
+    return getPhotoUrl(
+      fideId,
+      forceRefresh: forceRefresh,
+      checkSize: checkSize,
+    );
   }
 
   /// Clears all cached photo URLs. Useful when debugging or after updates.

@@ -6,6 +6,7 @@ import 'package:chessever/providers/event_pin_refresh_provider.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/for_you_games_logic.dart';
+import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/api_utils/api_exceptions.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
@@ -37,6 +38,19 @@ const int kGamesPerEvent = 4;
 const int kDesktopForYouGamesPerEvent = 12;
 const int _kPageSize = 20;
 const Duration _kForYouStaleThreshold = Duration(minutes: 5);
+
+/// Shortest time between two top-games reads caused by boards finishing or
+/// rounds changing. At the end of a Titled Tuesday round every finished board
+/// asked for its row again: 40 reads in three minutes from one open tab.
+const Duration _kForYouTopGamesGap = Duration(seconds: 15);
+
+/// The most events one background re-read of the list covers. Rows loaded
+/// beyond it stay as they are.
+const int _kForYouRereadLimit = 60;
+
+/// The list is not re-read while the reader scrolled this recently, so rows
+/// do not move under them.
+const Duration kForYouScrollRest = Duration(minutes: 1);
 
 /// How often the feed on screen asks which boards are in play.
 const Duration kForYouLiveBoardCheckInterval = Duration(seconds: 20);
@@ -209,6 +223,17 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   final Map<String, List<String>> _tourIdsByEvent = <String, List<String>>{};
   final Map<String, String> _liveRepickRequested = <String, String>{};
   bool _isCheckingLiveBoards = false;
+  // Waits after failed reads of the event list and of the rows' boards.
+  final LiveRetryGate _listGate = LiveRetryGate();
+  final LiveRetryGate _boardGate = LiveRetryGate();
+  // Live events whose own read failed; only these are asked for again.
+  final LiveRetryGate _hydrationGate = LiveRetryGate();
+  final Set<String> _failedHydrationIds = <String>{};
+  DateTime? _lastScrollAt;
+  bool _loadMoreRequested = false;
+  final Set<String> _queuedTopGameEventIds = <String>{};
+  Timer? _queuedTopGamesTimer;
+  DateTime? _topGamesRequestedAt;
 
   ForYouNotifier(this.ref) : super(const ForYouState(isLoading: true)) {
     _liveFirst = ref.read(liveFirstOrderingProvider);
@@ -261,6 +286,21 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
         _refreshTopGameSnapshotsForLiveSignal();
       });
+    });
+
+    // A live stream works again after failing: what failed meanwhile is read
+    // on the next check instead of after the rest of its wait.
+    ref.listen<int>(liveRecoveryProvider, (_, _) {
+      _boardGate.reset();
+      _hydrationGate.reset();
+      if (!_listGate.failing) return;
+      _listGate.reset();
+      _lastRefreshAt = null;
+    });
+
+    // Set while the reader scrolls the live cards.
+    ref.listen<bool>(liveGameCardsPausedProvider, (_, _) {
+      _lastScrollAt = DateTime.now();
     });
 
     ref.listen(favoritePlayersProviderNew, (_, next) {
@@ -414,14 +454,65 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   }
 
   Future<void> loadMore() async {
+    if (_isFetching) _loadMoreRequested = true;
     if (_isFetching || !state.hasMore || state.isLoading) return;
     await _fetchPage(isInitial: false);
   }
 
-  Future<void> _fetchPage({required bool isInitial}) async {
+  /// Re-reads the event list in place when it is old, or when its last read
+  /// failed and the wait after that failure is over.
+  ///
+  /// Called every [kForYouLiveBoardCheckInterval] while the feed is on screen
+  /// and at once on return, so a computer that slept through the interval
+  /// catches up on its first check. No loading state: the rows stay.
+  Future<void> keepListCurrent({DateTime? now}) async {
+    if (!mounted || _isFetching) return;
+    final at = now ?? DateTime.now();
+    if (_failedHydrationIds.isNotEmpty && _hydrationGate.isOpen(at)) {
+      final live =
+          ref.read(liveGroupBroadcastIdsProvider).valueOrNull ??
+          const <String>[];
+      final again = _failedHydrationIds.intersection(live.toSet());
+      _failedHydrationIds.clear();
+      if (again.isNotEmpty) unawaited(hydrateEvents(again));
+    }
+    if (!_listGate.isOpen(at)) return;
+    final last = _lastRefreshAt;
+    final age = last == null ? null : at.difference(last);
+    final due =
+        _listGate.failing ||
+        age == null ||
+        age.isNegative ||
+        age >= _kForYouStaleThreshold;
+    if (!due) return;
+    final scrolledAt = _lastScrollAt;
+    if (_sessionEvents.isNotEmpty &&
+        scrolledAt != null &&
+        at.difference(scrolledAt).abs() < kForYouScrollRest) {
+      return;
+    }
+    // A new stage can add a tour to an event.
+    _tourIdsByEvent.clear();
+    _loadMoreRequested = false;
+    await _fetchPage(isInitial: true, inPlace: true, now: at);
+    if (!mounted) return;
+    if (_loadMoreRequested) unawaited(loadMore());
+  }
+
+  Future<void> _fetchPage({
+    required bool isInitial,
+    bool inPlace = false,
+    DateTime? now,
+  }) async {
     if (_isFetching) return;
     _isFetching = true;
     if (isInitial) _isInitialFetching = true;
+    // An in-place read covers what is loaded, so a reader who paged further
+    // keeps those rows.
+    final offset = isInitial ? 0 : _offset;
+    final loaded = _offset;
+    final limit =
+        inPlace ? loaded.clamp(_kPageSize, _kForYouRereadLimit) : _kPageSize;
 
     try {
       final filters = _readAppliedFilterParams();
@@ -450,21 +541,25 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       // while the realtime settings stream is reconnecting.
       final liveIds = await _getLiveIdsSnapshot();
 
-      final broadcasts = await repo.getForYouGroupBroadcasts(
-        limit: _kPageSize,
-        offset: _offset,
-        timeControlFilters: formatFilters.isNotEmpty ? formatFilters : null,
-        minElo: minElo,
-        maxElo: maxElo,
-        statusFilters: statusFilters.isNotEmpty ? statusFilters.toList() : null,
-      );
+      final broadcasts = await repo
+          .getForYouGroupBroadcasts(
+            limit: limit,
+            offset: offset,
+            timeControlFilters: formatFilters.isNotEmpty ? formatFilters : null,
+            minElo: minElo,
+            maxElo: maxElo,
+            statusFilters:
+                statusFilters.isNotEmpty ? statusFilters.toList() : null,
+          )
+          .timeout(kLiveReadTimeout);
 
       debugPrint(
-        '[ForYou] RPC fetched ${broadcasts.length} events (offset: $_offset, filters: format=$formatFilters, elo=$hasEloFilter, status=$statusFilters)',
+        '[ForYou] RPC fetched ${broadcasts.length} events (offset: $offset, filters: format=$formatFilters, elo=$hasEloFilter, status=$statusFilters)',
       );
 
-      final dbHasMore = broadcasts.length >= _kPageSize;
-      _offset += broadcasts.length;
+      final keepsTail = inPlace && loaded > limit;
+      final dbHasMore = keepsTail ? state.hasMore : broadcasts.length >= limit;
+      _offset = keepsTail ? loaded : offset + broadcasts.length;
 
       // Convert to models
       final models =
@@ -476,7 +571,17 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       // Once the final event list is known below, stale entries are pruned in
       // the same synchronous turn that publishes that list. This prevents a
       // retained live event from observing a cache-cleared intermediate state.
-      await _prefetchTopGameSnapshots(models, replace: false);
+      // An in-place read asks only for rows without boards and rows that can
+      // have moved on.
+      if (inPlace) {
+        await _ensureTopGameSnapshotsForEvents(models);
+        if (!mounted) return;
+        await _refreshVisibleTopGameSnapshots(
+          models.where(isLiveRefreshingForYouEvent).toList(growable: false),
+        );
+      } else {
+        await _prefetchTopGameSnapshots(models, replace: false);
+      }
 
       if (!mounted) return;
 
@@ -497,6 +602,18 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           _nextSessionEventOrder = 0;
         }
         var canonicalEvents = _sortPageOnceForSession(models);
+        if (keepsTail) {
+          final readIds = models.map((event) => event.id).toSet();
+          // The feed's own order differs from the server's, so a row missing
+          // from this read may just rank below it. Only finished ones go.
+          canonicalEvents = <GroupEventCardModel>[
+            ...canonicalEvents,
+            for (final event in _sessionEvents)
+              if (!readIds.contains(event.id) &&
+                  event.tourEventCategory != TourEventCategory.completed)
+                event,
+          ];
+        }
         canonicalEvents = _retainHydratedLiveEvents(canonicalEvents, liveIds);
         await _refreshLiveCohortForInitialPage(
           canonicalEvents,
@@ -513,12 +630,19 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           ...canonicalEvents,
           ..._liveCohortAdditions,
         ]);
-        state = ForYouState(
-          events: presented,
-          isLoading: false,
-          hasMore: dbHasMore,
-        );
-        _lastRefreshAt = DateTime.now();
+        if (!inPlace ||
+            state.error != null ||
+            state.isLoading ||
+            state.hasMore != dbHasMore ||
+            !listEquals(state.events, presented)) {
+          state = ForYouState(
+            events: presented,
+            isLoading: false,
+            hasMore: dbHasMore,
+          );
+        }
+        _lastRefreshAt = now ?? DateTime.now();
+        _listGate.reset();
         _maybeFinalizePendingFavoritePlayerOrder();
         unawaited(hydrateEvents(liveIds));
       } else {
@@ -545,7 +669,12 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       debugPrint('[ForYou] Error: $e');
       debugPrint('[ForYou] Stack: $stack');
       _logErrorToSentry(e, stack);
-      state = state.copyWith(isLoading: false, error: e.toString());
+      if (!mounted) return;
+      if (isInitial) _listGate.failed(now ?? DateTime.now());
+      // A failed background read leaves a feed that has rows as it is.
+      if (!inPlace || state.events.isEmpty || state.isLoading) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+      }
     } finally {
       _isFetching = false;
       if (isInitial) _isInitialFetching = false;
@@ -593,8 +722,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       try {
         final broadcasts = await ref
             .read(groupBroadcastRepositoryProvider)
-            .getGroupBroadcastsByIdsOrNames(missing.toList(growable: false));
+            .getGroupBroadcastsByIdsOrNames(missing.toList(growable: false))
+            .timeout(kLiveReadTimeout);
         if (!mounted) return;
+        _failedHydrationIds.removeAll(missing);
+        if (_failedHydrationIds.isEmpty) _hydrationGate.reset();
         if (broadcasts.isNotEmpty) {
           additions = broadcasts
               .map(
@@ -608,6 +740,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       } catch (e, stack) {
         debugPrint('[ForYou] Event hydration failed: $e');
         _logErrorToSentry(e, stack);
+        // Nothing else asks for these events until the live ids change.
+        _failedHydrationIds.addAll(missing);
+        _hydrationGate.failed(DateTime.now());
       } finally {
         _hydratingEventIds.removeAll(missing);
       }
@@ -647,12 +782,14 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     int? maxElo,
   }) async {
     try {
-      return await repo.getLiveFirstGroupBroadcasts(
-        timeControlFilters:
-            timeControlFilters.isNotEmpty ? timeControlFilters : null,
-        minElo: minElo,
-        maxElo: maxElo,
-      );
+      return await repo
+          .getLiveFirstGroupBroadcasts(
+            timeControlFilters:
+                timeControlFilters.isNotEmpty ? timeControlFilters : null,
+            minElo: minElo,
+            maxElo: maxElo,
+          )
+          .timeout(kLiveReadTimeout);
     } catch (error, stackTrace) {
       debugPrint('[ForYou] Live-first ordering query failed: $error');
       if (shouldReportForYouLiveFirstQueryFailure(error)) {
@@ -954,6 +1091,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
   Future<void> _retryUnresolvedTopGameSnapshots() async {
     if (!mounted) return;
+    if (!ref.read(liveGameStreamingLifecycleProvider)) {
+      // Nobody is looking: wait on without asking.
+      _scheduleUnresolvedTopGameRetry();
+      return;
+    }
     final onScreen = <String, GroupEventCardModel>{
       for (final event in [..._sessionEvents, ...state.events])
         if (_unresolvedTopGameEventIds.contains(event.id)) event.id: event,
@@ -973,6 +1115,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   @override
   void dispose() {
     _unresolvedTopGameRetryTimer?.cancel();
+    _queuedTopGamesTimer?.cancel();
     super.dispose();
   }
 
@@ -983,13 +1126,43 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         .where(isLiveRefreshingForYouEvent)
         .toList(growable: false);
     if (visibleEvents.isEmpty) return;
-    unawaited(_refreshVisibleTopGameSnapshots(visibleEvents));
+    unawaited(_requestTopGames(visibleEvents.map((event) => event.id)));
   }
 
-  Future<void> _refreshVisibleTopGameSnapshots(
+  /// Reads the rows of [eventIds] now, or together with whatever else asks
+  /// before [_kForYouTopGamesGap] since the last such read is over.
+  Future<void> _requestTopGames(Iterable<String> eventIds) async {
+    _queuedTopGameEventIds.addAll(eventIds);
+    if (_queuedTopGamesTimer?.isActive ?? false) return;
+    final last = _topGamesRequestedAt;
+    final since = last == null ? null : DateTime.now().difference(last);
+    final early =
+        since != null && !since.isNegative && since < _kForYouTopGamesGap;
+    if (early || _isRefreshingVisibleTopGameSnapshots) {
+      _queuedTopGamesTimer = Timer(
+        early ? _kForYouTopGamesGap - since : const Duration(seconds: 1),
+        () {
+          _queuedTopGamesTimer = null;
+          if (mounted) unawaited(_requestTopGames(const <String>[]));
+        },
+      );
+      return;
+    }
+    final models = <GroupEventCardModel>[
+      for (final event in state.events)
+        if (_queuedTopGameEventIds.contains(event.id)) event,
+    ];
+    _queuedTopGameEventIds.clear();
+    if (models.isEmpty) return;
+    _topGamesRequestedAt = DateTime.now();
+    await _refreshVisibleTopGameSnapshots(models);
+  }
+
+  /// Whether the server answered.
+  Future<bool> _refreshVisibleTopGameSnapshots(
     List<GroupEventCardModel> visibleEvents,
   ) async {
-    if (_isRefreshingVisibleTopGameSnapshots) return;
+    if (_isRefreshingVisibleTopGameSnapshots) return false;
 
     _isRefreshingVisibleTopGameSnapshots = true;
     try {
@@ -998,7 +1171,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           .where((eventId) => eventId.isNotEmpty)
           .toSet()
           .toList(growable: false);
-      if (eventIds.isEmpty) return;
+      if (eventIds.isEmpty) return true;
 
       final gameRepository = ref.read(gameRepositoryProvider);
       final gamesByEvent = await gameRepository
@@ -1017,16 +1190,18 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       if (mounted) {
         bumpForYouEventsRefreshSignal(ref);
       }
+      return true;
     } catch (e, stack) {
       _markTopGameSnapshotsUnresolved(
         visibleEvents.map((event) => event.id).where((id) => id.isNotEmpty),
       );
       if (!shouldReportForYouLiveTopGameRefreshFailure(e)) {
-        return;
+        return false;
       }
       debugPrint('[ForYou] Live top-game refresh failed: $e');
       debugPrint('[ForYou] Live top-game stack: $stack');
       _logErrorToSentry(e, stack);
+      return false;
     } finally {
       _isRefreshingVisibleTopGameSnapshots = false;
     }
@@ -1043,7 +1218,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   /// in the feed, and a top-games fetch only for the events
   /// [forYouEventsNeedingLiveRepick] names.
   Future<void> checkLiveBoards({DateTime? now}) async {
+    final at = now ?? DateTime.now();
     if (!mounted ||
+        !_boardGate.isOpen(at) ||
         _isCheckingLiveBoards ||
         _isFetching ||
         _isRefreshingVisibleTopGameSnapshots ||
@@ -1085,9 +1262,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           .read(gameRepositoryProvider)
           .getForYouLiveBoardRefs(
             tourIds: eventByTour.keys.toList(growable: false),
-            activeSince: (now ?? DateTime.now()).subtract(
-              _kForYouLiveBoardWindow,
-            ),
+            activeSince: at.subtract(_kForYouLiveBoardWindow),
           )
           .timeout(const Duration(seconds: 6));
       if (!mounted) return;
@@ -1108,7 +1283,10 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         lastRequested: _liveRepickRequested,
         maxGames: ref.read(forYouGamesPerEventLimitProvider),
       );
-      if (needed.isEmpty) return;
+      if (needed.isEmpty) {
+        _boardGate.reset();
+        return;
+      }
 
       for (final eventId in needed) {
         _liveRepickRequested[eventId] = forYouLiveBoardsSignature(
@@ -1116,11 +1294,21 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         );
       }
       debugPrint('[ForYou] Boards in play changed for $needed; fetching rows');
-      await _refreshVisibleTopGameSnapshots([
+      final answered = await _refreshVisibleTopGameSnapshots([
         for (final event in events)
           if (needed.contains(event.id)) event,
       ]);
+      if (answered) {
+        _boardGate.reset();
+      } else {
+        // The rows still show the old boards, so the same boards in play must
+        // be asked for again: otherwise a finished round stayed on screen
+        // until the next start or finish.
+        needed.forEach(_liveRepickRequested.remove);
+        _boardGate.failed(at);
+      }
     } catch (e, stack) {
+      _boardGate.failed(at);
       if (e is TimeoutException || isLocalNetworkFailure(e)) {
         return;
       }
@@ -1147,15 +1335,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       if (!_handledFinishedTopGameRefreshes.add(refreshKey)) return;
     }
 
-    GroupEventCardModel? model;
-    for (final event in state.events) {
-      if (event.id == eventId) {
-        model = event;
-        break;
-      }
-    }
-    if (model == null) return;
-    await _refreshVisibleTopGameSnapshots([model]);
+    await _requestTopGames([eventId]);
   }
 
   void _writeTopGameSnapshots({
@@ -1357,7 +1537,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           .getForYouFavoritePlayerFideIdsByEventIds(
             eventIds: eventIds,
             favoriteFideIds: snapshot.fideIds,
-          );
+          )
+          .timeout(kLiveReadTimeout);
       return (matches: matches, authoritative: true);
     } catch (e, stack) {
       debugPrint('[ForYou] Favorite player count prefetch failed: $e');
@@ -1487,18 +1668,22 @@ final forYouEventsProvider =
       return ForYouNotifier(ref);
     });
 
-/// Runs [ForYouNotifier.checkLiveBoards] every
-/// [kForYouLiveBoardCheckInterval] while something watches it and the app is
-/// visible, and once at once when either starts.
+/// Keeps the feed on screen current: runs [ForYouNotifier.keepListCurrent] and
+/// [ForYouNotifier.checkLiveBoards] every [kForYouLiveBoardCheckInterval]
+/// while something watches it and the app is visible, and once at once when
+/// either starts.
 ///
 /// The feed watches it only while it is the active tab and streaming, so a
 /// hidden tab, a minimised window or a background browser tab never polls.
 final forYouLiveBoardCheckProvider = Provider.autoDispose<void>((ref) {
   if (!ref.watch(liveGameStreamingLifecycleProvider)) return;
   if (!ref.watch(shouldStreamProvider)) return;
-  final notifier = ref.read(forYouEventsProvider.notifier);
   void check() {
-    if (notifier.mounted) unawaited(notifier.checkLiveBoards());
+    // Read each time: applying a filter replaces the notifier.
+    final notifier = ref.read(forYouEventsProvider.notifier);
+    if (!notifier.mounted) return;
+    unawaited(notifier.keepListCurrent());
+    unawaited(notifier.checkLiveBoards());
   }
 
   final first = Timer(Duration.zero, check);

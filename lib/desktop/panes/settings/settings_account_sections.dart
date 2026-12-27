@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/panes/chess_username.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -11,6 +12,7 @@ import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/desktop/panes/settings/settings_system_sections.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -45,6 +47,7 @@ class SettingsAccountSection extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final backend = ref.watch(settingsBackendAvailableProvider);
     final account = ref.watch(settingsAccountProvider);
+    final usernameOwner = useChessUsernameOwner();
     final signingIn = useState(false);
     final error = useState<String?>(null);
 
@@ -107,7 +110,10 @@ class SettingsAccountSection extends HookConsumerWidget {
               padding: const EdgeInsets.only(top: 10),
               child: Text(
                 error.value!,
-                style: const TextStyle(color: kDangerColor, fontSize: 12.5),
+                style: TextStyle(
+                  color: context.chessColors.danger,
+                  fontSize: 12.5,
+                ),
               ),
             );
 
@@ -201,6 +207,8 @@ class SettingsAccountSection extends HookConsumerWidget {
                 onPress: () => openCurrentUserProfileTab(ref),
               ),
             ),
+            if (usernameOwner != null)
+              ChessUsernameSettings(owner: usernameOwner),
             SettingsRow(
               label: 'Linked chess accounts',
               description:
@@ -228,7 +236,7 @@ class SettingsAccountSection extends HookConsumerWidget {
               label: 'Delete account',
               description:
                   'Permanently deletes your account and synced data. It does '
-                  'not cancel an App Store or Google Play subscription; cancel '
+                  'not cancel ${!kIsWeb && isMacAppStore ? 'a store' : 'an App Store or Google Play'} subscription; cancel '
                   'that in the store first.',
               trailing: SettingsButton(
                 key: const ValueKey('desktop-delete-account-open'),
@@ -304,14 +312,16 @@ class _InitialsAvatar extends StatelessWidget {
       height: 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         shape: BoxShape.circle,
-        border: Border.all(color: kWhiteColor.withValues(alpha: 0.12)),
+        border: Border.all(
+          color: context.chessColors.foreground.withValues(alpha: 0.12),
+        ),
       ),
       child: Text(
         initials,
-        style: const TextStyle(
-          color: kWhiteColor70,
+        style: TextStyle(
+          color: context.chessColors.secondary,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -332,15 +342,15 @@ Future<void> _confirmSignOut(
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder:
         (ctx, _, _) => FTheme(
-          data: FThemes.zinc.dark,
+          data: ctx.chessColors.forui,
           child: Center(
             child: Container(
               width: 420,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: ctx.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: ctx.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.4),
@@ -355,10 +365,10 @@ Future<void> _confirmSignOut(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
+                    Text(
                       'Sign out?',
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: ctx.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
@@ -371,8 +381,8 @@ Future<void> _confirmSignOut(
                           : 'You will be signed out of ${account.email}. You '
                               'can sign back in any time; settings on this '
                               'device stay as they are.',
-                      style: const TextStyle(
-                        color: kWhiteColor70,
+                      style: TextStyle(
+                        color: ctx.chessColors.secondary,
                         fontSize: 13,
                         height: 1.5,
                       ),
@@ -539,6 +549,8 @@ class SettingsPremiumSection extends HookConsumerWidget {
               ? 'Premium until ${settingsFormatDate(expiry)}'
               : ending
               ? 'Ends ${settingsFormatDate(expiry)}, won’t renew'
+              : sub.inTrial
+              ? 'Free trial, first payment ${settingsFormatDate(expiry)}'
               : 'Renews ${settingsFormatDate(expiry)}';
       final description =
           grace
@@ -547,7 +559,11 @@ class SettingsPremiumSection extends HookConsumerWidget {
               : [when, if (billedBy != null) billedBy].join(' · ');
       // The store edition sends only App Store members to Apple; every other
       // member is told where they subscribed, without a website link.
+      // A claimed gift has no Stripe customer, so the billing page could
+      // only answer with an error.
+      final gift = PremiumMembership.of(sub)?.gift ?? false;
       final Uri? manage = switch (home) {
+        _ when gift => null,
         SettingsBillingHome.appStore => Uri.parse(kAppStoreSubscriptionsUrl),
         _ when storeEdition => null,
         SettingsBillingHome.web => desktopAccountWebUri(),
@@ -564,7 +580,7 @@ class SettingsPremiumSection extends HookConsumerWidget {
         SettingsBillingHome.mobileApp || SettingsBillingHome.unknown => '',
       };
       final hint = switch (home) {
-        _ when manage != null => null,
+        _ when manage != null || gift => null,
         SettingsBillingHome.web =>
           'Manage it on chessever.com/account in a browser.',
         SettingsBillingHome.googlePlay || SettingsBillingHome.mobileApp =>
@@ -597,13 +613,13 @@ class SettingsPremiumSection extends HookConsumerWidget {
                           ? SettingsChipTone.neutral
                           : SettingsChipTone.positive,
                 ),
-                Text(description, style: kSettingsDescriptionStyle),
+                Text(description, style: kSettingsDescriptionStyle(context)),
               ],
             ),
             if (hint != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(hint, style: kSettingsDescriptionStyle),
+                child: Text(hint, style: kSettingsDescriptionStyle(context)),
               ),
           ],
         ),
@@ -636,7 +652,7 @@ class SettingsPremiumSection extends HookConsumerWidget {
             planRow,
             if (showGift)
               SettingsRow(
-                label: 'Give Premium',
+                label: 'Gift Premium',
                 description: 'Send a Premium membership to another player.',
                 onTap: () => openSettingsLink(context, '/gift'),
                 trailing: const SettingsValueChevron(),
@@ -648,7 +664,10 @@ class SettingsPremiumSection extends HookConsumerWidget {
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
             child: Text(
               error.value!,
-              style: const TextStyle(color: kDangerColor, fontSize: 12.5),
+              style: TextStyle(
+                color: context.chessColors.danger,
+                fontSize: 12.5,
+              ),
             ),
           ),
       ],
@@ -665,7 +684,7 @@ class _LoadingPlanRow extends StatelessWidget {
       width: w,
       height: h,
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(4),
       ),
     );

@@ -1,20 +1,23 @@
 import { loadAuthorDocument } from './author_ssr.js';
 import { videoSitemap } from './watch_thumbnail.js';
-import { eventSource } from './public_seo.js';
+import { eventSource, fallbackHead } from './public_seo.js';
 import { billingRead } from './billing_read.js';
-import { homeHead } from '../web/home_seo.js';
+import { contestPath, homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
+import { countryPage, countryPreview } from './rankings_ssr.js';
 import { relayRankings } from './rankings_relay.js';
+import { friendMatch } from './rankings_match.js';
 import { appRatings } from './app_ratings.js';
+import { BR_PREFIX, brotliVariant, isBootAsset } from './boot_assets.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
-import { eventDocument, loadEventDocument } from './events_ssr.js';
+import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
-import { pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
+import { contestMarkup, pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
-import { cachedEventHead, cachedPageHead, isWatchHeadPath } from './metadata_cache.js';
+import { cachedEventHead, cachedPageHead, isAppEventsHeadPath, isWatchHeadPath } from './metadata_cache.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
 // assets; this script only runs for /_img, /_broadcast/, /_rankings/, the sign-in preview
@@ -50,6 +53,8 @@ const RELAY_HOSTS = new Set([
 // Shared hosts where only one bucket is relayed.
 const RELAY_PREFIXES = [
   { host: 'storage.googleapis.com', path: '/cdn.chessmanager.com/' },
+  // The FIDE calendar's event pictures (calendar_events.image_url).
+  { host: 'calendar.fide.com', path: '/event_photos/' },
 ];
 // image.lichess1.org now answers every request with a 301 to the same path on
 // image.lichess.org; going there directly saves a round trip per image.
@@ -113,12 +118,33 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
+  // Public profiles never mint a click until the visitor chooses to join.
+  const profile = /^\/@([a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
+  if (profile && ['GET', 'HEAD'].includes(request.method)) {
+    return env.RANKINGS_SITE.fetch(new Request(
+      url.origin + '/api/friends/profile?username=' + profile[1].toLowerCase(), request));
+  }
+  const friend = /^\/r\/([2-9a-hj-km-np-z]{8}|[a-f0-9]{32}|[a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
+  if (friend && ['GET', 'HEAD'].includes(request.method)) {
+    return env.RANKINGS_SITE.fetch(new Request(
+      url.origin + '/api/friends/click?code=' + friend[1].toLowerCase(), request));
+  }
   const moved = APEX_REDIRECTS.get(path.replace(/\/$/, ''));
   if (moved && (request.method === 'GET' || request.method === 'HEAD')) {
     return new Response(null, { status: 301, headers: { Location: moved + url.search } });
   }
   // First-party Learn tutorial, including the byte-range requests used by video players.
   if (path === '/videos/learn/favorite-player-news.mp4') return serveAsset(request, env);
+  if (path === '/rankings-history/match') return friendMatch(request, env);
+  // Both frames and their monthly data are app assets, including JSON
+  // requests without a document Accept header. Let the edge compress them.
+  if (path.startsWith('/rankings-history/')) {
+    const response = await serveAsset(request, env);
+    if (response.ok || response.status === 304) {
+      response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+    }
+    return response;
+  }
   if (path === GIFT_CHECKOUT_PATH || path.startsWith('/api/signin-preview/') ||
       path.startsWith('/_rankings/') || path === '/_img' ||
       path.startsWith(BROADCAST_RELAY_PREFIX) || BUILD_PATH.test(path)) {
@@ -139,7 +165,15 @@ async function serveApex(request, url, env, ctx) {
       console.error('event api read failed', path, error?.message ?? error);
       return eventsUnavailable();
     }
-    const response = new Response(upstream.body, upstream);
+    // Off switch for the globe on the Events page (docs/agents/web.md): said in
+    // the list the apps read anyway, so nobody pays a request for it.
+    let body = upstream.body;
+    if (env.EVENTS_GLOBE === 'off' && path === '/api/events/directory' && upstream.ok) {
+      const text = await upstream.text();
+      body = text.startsWith('{"') ? '{"globe":false,' + text.slice(1) : text;
+    }
+    const response = new Response(body, upstream);
+    if (body !== upstream.body) response.headers.delete('Content-Length');
     // Keep the site's cache hit/miss and measure time to upstream headers.
     response.headers.append('Server-Timing', `event-api;dur=${Date.now() - start}`);
     return response;
@@ -150,6 +184,13 @@ async function serveApex(request, url, env, ctx) {
     return env.RANKINGS_SITE.fetch(request);
   }
   if (isDocumentRequest(request)) {
+    // The 3D and immersive iframe uses a directory URL for relative assets.
+    // Apex disables HTML handling, so request the bundle's index explicitly.
+    if (/^\/board-3d\/[0-9a-f]{16}\/$/.test(path)) {
+      const index = new URL(url);
+      index.pathname += 'index.html';
+      return serveAsset(new Request(index, request), env);
+    }
     const event = await legacyEventsRedirect(request, url, env.RANKINGS_SITE, { apex: true });
     if (event) return event;
     if (isApexAppPage(url)) {
@@ -255,12 +296,31 @@ async function route(request, url, env, ctx) {
     serveAppDocument(request, url, env, ctx);
 }
 
+// Fetch the existing stylesheet while the preview is still arriving. Keep
+// the ordinary link in appShell and reserve the notice's position on browsers
+// that cannot run Flutter before the first body chunk is ready.
+// A cold player document's head: the name the address spells, until the
+// profile's own head is at the edge.
+function playerFallbackHead(player) {
+  const source = new URL(player.canonical);
+  const name = source.pathname.split('/')[2].split('-').filter(Boolean)
+    .map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
+  return fallbackHead({ source, title: `${name} - Chess Player Profile`, canonical: player.canonical });
+}
+
+function preparePreview(shell) {
+  return shell.replace('<body>', '<body data-public-preview>')
+    .replace('<script id="chessever-appearance">', tag =>
+      '<link rel="preload" href="ssr.css" as="style">\n  ' + tag);
+}
+
 async function serveAppDocument(request, url, env, ctx) {
   // Resolve HEAD through the same route as GET, but never start a preview read.
   const head = request.method === 'HEAD';
   const routeRequest = head ? new Request(url, { headers: request.headers }) : request;
-  const event = env.RANKINGS_SITE && eventDocument(routeRequest, url);
-  const player = !event && env.RANKINGS_SITE && playerDocument(routeRequest, url);
+  const publicRoute = !url.searchParams.has('code') && env.RANKINGS_SITE;
+  const event = publicRoute && eventDocument(routeRequest, url);
+  const player = !event && publicRoute && playerDocument(routeRequest, url);
   const page = !event && !player && pageDocument(routeRequest, url);
   if (!event && !player && !page) {
     const asset = await serveAsset(request, env, url.pathname.replace(/\/$/, ''));
@@ -276,12 +336,16 @@ async function serveAppDocument(request, url, env, ctx) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // Watch players and public author profiles render for all visitors.
+  // Country standings also stream a live table to browsers below.
   const renderPreview = crawler || Boolean(page?.watchEmbed || page?.authorId);
   const publicPage = event
-    ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true }
+    ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true,
+      // Keep the player list and coverage pages distinct from Games and Standings.
+      ...(event.view === 'players' || (event.section === 'games' && event.view !== 'games')
+        ? { shareUrl: event.canonical } : {}) }
     : page?.source ? { ...page, metadataOnly: !renderPreview } : null;
-  if (!renderPreview && !publicPage && !player && !page?.period) {
+  const contest = page?.path === contestPath;
+  if (!contest && !renderPreview && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);
     if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
     asset.headers.append('Vary', 'User-Agent');
@@ -298,7 +362,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Only the app's small, fixed index.html asset is read here. Send the loader
   // as its own chunk so a slow catalog response cannot hold up Flutter startup.
   let shell = head ? '' : await asset.text();
-  if (page?.period) {
+  if (page?.period || contest) {
     shell = shell.replace(/<meta name="description"[^>]*>/, '')
       .replace('<title>ChessEver</title>',
         `<title>${page.title.replaceAll('&', '&amp;')}</title>\n${homeHead(page)}`);
@@ -310,35 +374,111 @@ async function serveAppDocument(request, url, env, ctx) {
   if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
   if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
   asset.headers.append('Vary', 'User-Agent');
-  if (head) return previewHeaders(new Response(null, asset));
+  if (head) {
+    if (event?.view) {
+      const seo = await tabVerdict(event);
+      if (seo?.empty) asset.headers.set('X-Robots-Tag', 'noindex, follow');
+      if (seo) asset.headers.set('Link', `<${tabCanonical(event, seo)}>; rel="canonical"`);
+    }
+    return previewHeaders(new Response(null, asset));
+  }
+
+  if (contest) {
+    shell = preparePreview(shell).replace(marker, () => marker + contestMarkup(page));
+    return documentHeaders(new Response(shell, asset));
+  }
 
   // Start the catalog read alongside the Next.js metadata read. The latter
   // is shared with the archive preview and never forwards browser cookies.
   // An event page's head is kept at the edge (metadata_cache.js): reading it
   // from Next took about 2 s and held the whole document.
   const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
+  const country = env.RANKINGS_SITE && countryPage(page, shell);
+  const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler);
+  if (country && !crawler) {
+    shell = preparePreview(shell).replace('var streamedCountry = null;', () =>
+      'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
+  }
+  // Keep the route title and canonical if the separate Next metadata read fails.
+  const countryHead = country && `<title>${escape(country.title)} | ChessEver</title>` +
+    `<link rel="canonical" href="${escape(country.source.href)}">` +
+    `<meta name="description" content="${escape(country.description)}">`;
+  // The phone's Events link opens the same list as /events.
+  const appEvents = !crawler && publicPage?.metadataOnly && isAppEventsHeadPath(publicPage.source.pathname);
+  // A browser never waits for a head the edge does not hold yet (Next took
+  // 2-5 s): it gets the route's own title now, and the read fills the cache.
+  // Without an edge cache there is nothing to fill, so it reads as before.
+  const browserHead = crawler || !publicPage || !globalThis.caches?.default ? undefined
+    : { head: fallbackHead(appEvents ? { ...publicPage, title: 'Chess Events' } : publicPage) };
+  // A browser's player document takes the profile's head and its preview
+  // header from the edge too; a cold one gets the name from the address.
+  const playerHead = player && !crawler && globalThis.caches?.default
+    ? { head: playerFallbackHead(player), markup: '' } : undefined;
   const document = page?.authorId ? loadAuthorDocument(env, page)
-    : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
-    : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
-      // A browser's Watch directory needs only the head; crawlers still read the
+    : page?.history ? loadPageDocument(null, publicPage)
+    : country ? cachedPageHead('country', country.source,
+    () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
+    ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
+    : player ? (crawler ? loadPlayerDocument(env.RANKINGS_SITE, player, false)
+      : cachedPageHead('player', new URL(player.canonical),
+        () => loadPlayerDocument(env.RANKINGS_SITE, player, true), ctx, globalThis.caches?.default, playerHead))
+    : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
+      globalThis.caches?.default, browserHead, crawler && event.endpoint.searchParams.has('slug'))
+      // A browser's Watch page needs only the head; crawlers still read the
       // rendered body, which is never stored.
       : !crawler && publicPage?.metadataOnly && isWatchHeadPath(publicPage.source.pathname)
-        ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
-        : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+        ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
+          globalThis.caches?.default, browserHead)
+        : appEvents
+          ? cachedPageHead('page', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx,
+            globalThis.caches?.default, browserHead)
+          // Every other browser page (/app/*, openings, ...) reads only the
+          // head, keyed by its own path (the share URL is part of it) and the
+          // query the website is asked with. A raw query would make every
+          // click id from a social or ad link its own cold entry.
+          : !crawler && publicPage?.metadataOnly
+            ? cachedPageHead('document', new URL(documentPath + publicPage.source.search, url.origin),
+              () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
+            : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player || page?.authorId) {
-    const { head: card, schema, canonical: target, robots, missing, status } = await document;
-    if (status === 503) {
+    const result = await document;
+    if (result.status === 503) {
       asset.headers.delete('Link');
       asset.headers.set('Retry-After', '300');
-      return previewHeaders(new Response(shell, { status, headers: asset.headers }));
+      return previewHeaders(new Response(shell, { status: 503, headers: asset.headers }));
+    }
+    let { canonical: target, robots } = result;
+    // The country preview streams its CollectionPage with the visible rows. There is
+    // no FAQ in the app preview, so only retain the upstream breadcrumbs.
+    const schema = country?.description ? result.schema?.filter(node => node['@type'] === 'BreadcrumbList') : result.schema;
+    let card = result.head || (crawler && publicPage && !result.missing &&
+      (countryHead || (!result.skipCard && fallbackHead(publicPage))));
+    // Only tab previews need their content before committing the headers.
+    // The directory and landing page still stream immediately.
+    if (event?.view && !result.missing) {
+      const seo = await tabVerdict(event, eventMarkup, ctx);
+      ({ head: card, canonical: target, robots } = eventTabHead(event, result, card || fallbackHead(publicPage), seo));
+    }
+    if (country?.description && crawler && card) {
+      // Crawlers already wait for the table. Use its description even if a
+      // new list arrived during the independently cached head's lifetime.
+      const { description } = await standings;
+      card = card.replace(/(<meta (?:name|property)="(?:og:|twitter:)?description" content=")[^"]*"/g,
+        (_, start) => start + escape(description) + '"');
     }
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
+    if (!crawler && event) {
+      const summary = eventSummary(event, url.searchParams, result);
+      if (summary) {
+        shell = preparePreview(shell).replace(marker, () => marker + summary);
+      }
+    }
     if (card || schema?.length) {
       let metadata = card || '<title>ChessEver</title>';
       if (card) shell = shell.replace(/<meta name="description"[^>]*>/, '');
-      if (card?.includes('name="theme-color"')) shell = shell.replace(/<meta name="theme-color"[^>]*>/, '');
+      if (card && card.includes('name="theme-color"')) shell = shell.replace(/<meta name="theme-color"[^>]*>/, '');
       if (schema?.length) {
         const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }).replaceAll('<', '\\u003c');
         metadata += `<script type="application/ld+json">${json}</script>`;
@@ -346,23 +486,32 @@ async function serveAppDocument(request, url, env, ctx) {
       shell = shell.replace('<title>ChessEver</title>', () =>
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
     }
-    if (missing) {
+    if (result.missing) {
       asset.headers.delete('Link');
-      // Preserve explicit HTTP errors. A streamed noindex alone does not
-      // prove the page is gone, so keep its original shell status.
-      return previewHeaders(new Response(shell, { status: status ?? asset.status, headers: asset.headers }));
+      if (country) {
+        const { markup } = await standings;
+        shell = preparePreview(shell).replace(marker, () => marker + markup);
+      }
+      return previewHeaders(new Response(shell, { status: result.status ?? asset.status, headers: asset.headers }));
+    }
+    // Only plain overview URLs use the lightweight public header. Leave
+    // auth callbacks and deep links with query parameters to Flutter.
+    if (!crawler && player && !url.search && result.markup) {
+      shell = preparePreview(shell).replace(marker, () => marker + result.markup);
     }
   }
-  if (!renderPreview) {
+  if (!renderPreview && !country) {
     // Name this page's first Events read so index.html can start it while
-    // Flutter loads, instead of after the app's first frame.
-    if (event) {
+    // Flutter loads, instead of after the app's first frame. The bare phone
+    // link reads the default Current list, as /events does.
+    const firstRead = event?.endpoint ?? (appEvents && documentPath === '/app/events' && !url.search
+      ? eventDocument(routeRequest, new URL('/events', url))?.endpoint : null);
+    if (firstRead) {
       shell = shell.replace('<head>', () =>
-        `<head>\n  <meta name="chessever-events-api" content="${escape(event.endpoint.href)}">`);
+        `<head>\n  <meta name="chessever-events-api" content="${escape(firstRead.href)}">`);
     }
-    const response = previewHeaders(new Response(shell, asset));
-    response.headers.delete('Content-Encoding');
-    return response;
+    // One whole document: let the edge compress it (about 85 KB to 20 KB).
+    return documentHeaders(new Response(shell, asset));
   }
   const slot = shell.indexOf(marker) + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
@@ -372,7 +521,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Home sends its heading and description with the loader; only the event
   // cards wait for the directory.
   const home = page?.period ? homePageParts(page) : null;
-  const markup = event ? eventMarkup
+  const markup = country ? standings.then(result => result.markup) : event ? eventMarkup.then(preview => preview.markup || '')
     : home ? loadHomeCards(site, page)
       : document.then(result => result.markup);
   const encoder = new TextEncoder();
@@ -400,18 +549,43 @@ function previewHeaders(response) {
   return response;
 }
 
+// A document sent whole. Cloudflare compresses it for the browser, which a
+// streamed preview cannot allow (no-transform, identity) without the edge
+// holding its loader chunk back. Each one is built for its request, so the
+// browser revalidates rather than reusing it.
+function documentHeaders(response) {
+  response.headers.set('Cache-Control', 'private, no-cache');
+  for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
+    response.headers.delete(header);
+  }
+  return response;
+}
+
+function missingBuildAsset() {
+  return new Response('Not found', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+  });
+}
+
 async function serveAsset(request, env, documentPath) {
-  const asset = await env.ASSETS.fetch(request);
   const path = new URL(request.url).pathname;
+  if (path.startsWith(BR_PREFIX)) return missingBuildAsset();
+  // Off switch for the shader preparation (web/shader-prep), as a Worker secret
+  // so that it needs no build: docs/agents/web.md.
+  if (path === '/shader-prep/list.json' && env.SHADER_PREP === 'off') {
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const boot = isBootAsset(path);
+  const variant = boot && await brotliVariant(request, env.ASSETS);
+  const asset = variant || await env.ASSETS.fetch(request);
   const build = BUILD_PATH.test(path);
   if (build && (asset.status === 404 || asset.headers.get('Content-Type')?.startsWith('text/html'))) {
     await asset.body?.cancel();
-    return new Response('Not found', {
-      status: 404,
-      headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
-    });
+    return missingBuildAsset();
   }
-  const response = new Response(asset.body, asset);
+  // Keep encodeBody: 'manual' on the already compressed stream.
+  const response = variant || new Response(asset.body, asset);
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
   }
@@ -424,7 +598,10 @@ async function serveAsset(request, env, documentPath) {
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {
-    response.headers.set('Cache-Control', IMMUTABLE);
+    response.headers.set('Cache-Control', variant ? IMMUTABLE + ', no-transform' : IMMUTABLE);
+    if (boot && !/(^|,)\s*(accept-encoding|\*)\s*(,|$)/i.test(response.headers.get('Vary') || '')) {
+      response.headers.append('Vary', 'Accept-Encoding');
+    }
   }
   return response;
 }

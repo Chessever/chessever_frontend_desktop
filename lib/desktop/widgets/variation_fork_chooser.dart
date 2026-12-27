@@ -490,9 +490,9 @@ class _GameContinuationActionDialogState
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.45),
@@ -507,16 +507,16 @@ class _GameContinuationActionDialogState
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.alt_route_rounded,
                         size: 14,
-                        color: kPrimaryColor,
+                        color: context.chessColors.accent,
                       ),
                       const SizedBox(width: 8),
-                      const Text(
+                      Text(
                         'Use continuation…',
                         style: TextStyle(
-                          color: kWhiteColor,
+                          color: context.chessColors.foreground,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.2,
@@ -525,8 +525,8 @@ class _GameContinuationActionDialogState
                       const Spacer(),
                       Text(
                         countLabel,
-                        style: const TextStyle(
-                          color: kLightGreyColor,
+                        style: TextStyle(
+                          color: context.chessColors.muted,
                           fontSize: 10,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -615,16 +615,16 @@ class _GameContinuationOptionRowState
                   ),
                   decoration: BoxDecoration(
                     color: Color.lerp(
-                      kBlack3Color.withValues(alpha: 0.35),
-                      kPrimaryColor.withValues(alpha: 0.16),
+                      context.chessColors.hover.withValues(alpha: 0.35),
+                      context.chessColors.accent.withValues(alpha: 0.16),
                       t,
                     ),
                     borderRadius: BorderRadius.circular(7),
                     border: Border.all(
                       color:
                           Color.lerp(
-                            kDividerColor,
-                            kPrimaryColor.withValues(alpha: 0.55),
+                            context.chessColors.divider,
+                            context.chessColors.accent.withValues(alpha: 0.55),
                             t,
                           )!,
                     ),
@@ -640,15 +640,15 @@ class _GameContinuationOptionRowState
                   child: Center(
                     child:
                         widget.selected
-                            ? const Icon(
+                            ? Icon(
                               Icons.chevron_right_rounded,
                               size: 18,
-                              color: kPrimaryColor,
+                              color: context.chessColors.accent,
                             )
                             : Text(
                               '${widget.index + 1}',
-                              style: const TextStyle(
-                                color: kLightGreyColor,
+                              style: TextStyle(
+                                color: context.chessColors.muted,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
                                 fontFeatures: [FontFeature.tabularFigures()],
@@ -657,7 +657,11 @@ class _GameContinuationOptionRowState
                   ),
                 ),
                 const SizedBox(width: 7),
-                Icon(widget.option.icon, size: 16, color: kPrimaryColor),
+                Icon(
+                  widget.option.icon,
+                  size: 16,
+                  color: context.chessColors.accent,
+                ),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Column(
@@ -668,8 +672,8 @@ class _GameContinuationOptionRowState
                         widget.option.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor,
+                        style: TextStyle(
+                          color: context.chessColors.foreground,
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
                         ),
@@ -679,8 +683,8 @@ class _GameContinuationOptionRowState
                         widget.option.detail,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -815,9 +819,9 @@ class _ForkChooserDialogState extends ConsumerState<_ForkChooserDialog> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
               decoration: BoxDecoration(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: kDividerColor),
+                border: Border.all(color: context.chessColors.divider),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.5),
@@ -884,21 +888,23 @@ class _ForkChooserHeader extends StatelessWidget {
             height: 20,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: 0.14),
+              color: context.chessColors.accent.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: 0.34)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: 0.34),
+              ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.alt_route_rounded,
               size: 12,
-              color: kPrimaryColor,
+              color: context.chessColors.accent,
             ),
           ),
           const SizedBox(width: 9),
-          const Text(
+          Text(
             'Continue with',
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
@@ -908,14 +914,14 @@ class _ForkChooserHeader extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
             decoration: BoxDecoration(
-              color: kBlack3Color,
+              color: context.chessColors.hover,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: kDividerColor),
+              border: Border.all(color: context.chessColors.divider),
             ),
             child: Text(
               '$count lines',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.muted,
                 fontSize: 9.5,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.4,
@@ -957,8 +963,8 @@ class _ForkOptionRowState extends State<_ForkOptionRow> {
   Widget build(BuildContext context) {
     final selectedValue = widget.selected ? 1.0 : 0.0;
 
-    const sanStyle = TextStyle(
-      color: kWhiteColor,
+    final sanStyle = TextStyle(
+      color: context.chessColors.foreground,
       fontSize: 13,
       fontWeight: FontWeight.w700,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -990,16 +996,16 @@ class _ForkOptionRowState extends State<_ForkOptionRow> {
                   ),
                   decoration: BoxDecoration(
                     color: Color.lerp(
-                      kBlack3Color.withValues(alpha: 0.28),
-                      kPrimaryColor.withValues(alpha: 0.13),
+                      context.chessColors.hover.withValues(alpha: 0.28),
+                      context.chessColors.accent.withValues(alpha: 0.13),
                       t,
                     ),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color:
                           Color.lerp(
-                            kDividerColor,
-                            kPrimaryColor.withValues(alpha: 0.55),
+                            context.chessColors.divider,
+                            context.chessColors.accent.withValues(alpha: 0.55),
                             t,
                           )!,
                     ),
@@ -1021,8 +1027,8 @@ class _ForkOptionRowState extends State<_ForkOptionRow> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: Color.lerp(
-                            kBlack3Color.withValues(alpha: 0.9),
-                            kPrimaryColor,
+                            context.chessColors.hover.withValues(alpha: 0.9),
+                            context.chessColors.accent,
                             t,
                           ),
                           borderRadius: BorderRadius.circular(5),
@@ -1030,7 +1036,11 @@ class _ForkOptionRowState extends State<_ForkOptionRow> {
                         child: Text(
                           '${widget.index + 1}',
                           style: TextStyle(
-                            color: Color.lerp(kLightGreyColor, kBlack2Color, t),
+                            color: Color.lerp(
+                              context.chessColors.muted,
+                              context.chessColors.panel,
+                              t,
+                            ),
                             fontSize: 10,
                             fontWeight: FontWeight.w800,
                             height: 1.0,
@@ -1080,14 +1090,14 @@ class _HintChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: kLightGreyColor,
+        style: TextStyle(
+          color: context.chessColors.muted,
           fontSize: 9,
           fontWeight: FontWeight.w700,
         ),

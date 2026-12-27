@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 23.15.57+1038
+version: 24.0.143+1382
 environment:
   sdk: ^3.7.2
 
@@ -56,7 +56,8 @@ dependencies:
   flutter_svg: ^2.5.1
 
   #for custom dropdown button and country picker and flags
-  country_flags: ^4.1.2
+  # 4.2.0 redrew the US flag with SVG markers, which jovial_svg cannot draw: no stars.
+  country_flags: 4.1.2
   jovial_svg: ^1.1.31 # Raster cache for the existing country flag artwork.
   flutter_country_flags: ^0.0.1  # For England, Scotland, Wales flags
   dropdown_button2: ^2.3.9
@@ -179,7 +180,7 @@ dependencies:
   receive_sharing_intent: ^1.8.1
 
   # ─────────────────────────────────────────────────────────────────────────
-  # DESKTOP (macOS + Windows). See CLAUDE.md §6 for the migration matrix.
+  # DESKTOP (macOS + Windows).
   # The packages above this block include several mobile-only deps that will
   # be removed as their call-sites migrate to the desktop equivalents below.
   # ─────────────────────────────────────────────────────────────────────────
@@ -273,10 +274,17 @@ flutter:
     - assets/board_3d/
     - assets/board_3d/board-assets/halloween/
     - assets/board_3d/board-assets/diwali/
+    - assets/board_3d/board-assets/christmas/
     - assets/board_3d/board-mediapipe/
     - assets/board_3d/board-mediapipe/wasm/
+    # The website takes this folder from the repo in scripts/build_web.sh, so
+    # its asset list, which every visitor loads, does not grow by a byte.
+    - path: assets/events_globe/
+      platforms: [macos, windows, linux]
     - assets/data/memorial-player-catalog.json
     - assets/data/memorial-player-about.json
+    - assets/data/past_winners/
+    - assets/data/player-photo-credits.json
     - assets/fonts/Geist-VariableFont_wght.ttf
     - assets/fonts/Geist-Italic-VariableFont_wght.ttf
     - assets/svgs/
@@ -293,6 +301,7 @@ flutter:
     - assets/sounds/lisp/
     - assets/web_preview/
     - assets/marketing/
+    - assets/premium/
     - assets/site_pages/
     # Bundled Stockfish 17.1 binaries — engine "just works" out of the box.
     # The desktop driver (lib/desktop/services/engine/uci_engine.dart) copies

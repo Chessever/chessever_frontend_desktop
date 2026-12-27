@@ -48,7 +48,7 @@ class PhoneGamePeekPreview extends ConsumerWidget {
     final right = rightGauge ? gauge : 0.0;
     return ColoredBox(
       key: const ValueKey('phone-game-peek-preview'),
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final side = math.max(
@@ -136,7 +136,10 @@ class PhoneGameThumbnail extends StatelessWidget {
               white ? game.whitePlayer : game.blackPlayer,
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 11,
+              ),
             ),
           ),
         );
@@ -160,7 +163,10 @@ class PhoneGameThumbnail extends StatelessWidget {
               borderRadius: BorderRadius.circular(5),
               border: Border.all(
                 width: 2,
-                color: selected ? kPrimaryColor : const Color(0x00000000),
+                color:
+                    selected
+                        ? context.chessColors.accent
+                        : const Color(0x00000000),
               ),
             ),
             child: Padding(
@@ -205,13 +211,17 @@ class _StillBoard extends ConsumerWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: kBlack3Color,
+          color: context.chessColors.hover,
           borderRadius: BorderRadius.circular(4),
         ),
         child:
             access == PeekedEventGameAccess.locked
-                ? const Center(
-                  child: Icon(FIcons.lock, color: kWhiteColor70, size: 28),
+                ? Center(
+                  child: Icon(
+                    FIcons.lock,
+                    color: context.chessColors.secondary,
+                    size: 28,
+                  ),
                 )
                 : null,
       );
@@ -253,8 +263,8 @@ class _PeekPlayerRow extends StatelessWidget {
           if (title.isNotEmpty) ...[
             Text(
               title,
-              style: const TextStyle(
-                color: kPrimaryColor,
+              style: TextStyle(
+                color: context.chessColors.accent,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
               ),
@@ -266,8 +276,8 @@ class _PeekPlayerRow extends StatelessWidget {
               player.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -277,17 +287,20 @@ class _PeekPlayerRow extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               '${player.rating}',
-              style: const TextStyle(color: kWhiteColor70, fontSize: 13),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
             ),
           ],
           if (player.clock != null && player.clock! >= 0) ...[
             const Spacer(),
             Text(
               formatClockDisplayFromSeconds(player.clock!),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: kWhiteColor70,
+                color: context.chessColors.secondary,
               ),
             ),
           ],

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
@@ -8,6 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/desktop/share/collection_card.dart';
+import 'package:chessever/desktop/share/share_picture.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/billing/collection_purchase_client.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
@@ -58,16 +62,18 @@ class CollectionCoverThumb extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: kPrimaryColor.withValues(alpha: 0.12),
+        color: context.chessColors.accent.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kPrimaryColor.withValues(alpha: 0.35)),
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: 0.35),
+        ),
       ),
       child: Icon(
         kind == CollectionKind.event
             ? Icons.emoji_events_outlined
             : Icons.auto_stories_outlined,
         size: size * 0.56,
-        color: kPrimaryColor,
+        color: context.chessColors.accent,
       ),
     );
     final url = coverUrl?.trim() ?? '';
@@ -86,6 +92,79 @@ class CollectionCoverThumb extends StatelessWidget {
         fadeInDuration: const Duration(milliseconds: 120),
         placeholder: (_, _) => well,
         errorWidget: (_, _, _) => well,
+      ),
+    );
+  }
+}
+
+/// A collection's cover at a catalog row's height: a book's whole standing
+/// jacket, an event's picture cropped to the same slot.
+class CollectionJacket extends StatelessWidget {
+  const CollectionJacket({
+    super.key,
+    required this.coverUrl,
+    required this.kind,
+    this.width = CollectionCatalogColumns.coverWidth,
+    this.alignment = Alignment.center,
+  });
+
+  /// Where a jacket narrower or shorter than its slot stands.
+  final Alignment alignment;
+
+  final String? coverUrl;
+  final CollectionKind kind;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final height = width * 1.4;
+    final event = kind == CollectionKind.event;
+    final radius = BorderRadius.circular(4);
+    final plate = Container(
+      width: width,
+      height: height,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.hover,
+        borderRadius: radius,
+        border: Border.all(color: colors.divider),
+      ),
+      child: Icon(
+        event ? Icons.emoji_events_outlined : Icons.auto_stories_outlined,
+        size: math.min(width * 0.45, 36),
+        color: colors.metadata,
+      ),
+    );
+    final url = coverUrl?.trim() ?? '';
+    if (url.isEmpty) return plate;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: CachedNetworkImage(
+        imageUrl: url,
+        // A jacket shown whole is never wider than its slot.
+        memCacheWidth:
+            event
+                ? collectionThumbDecodeWidth(context, width)
+                : (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
+        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
+        fadeInDuration: const Duration(milliseconds: 120),
+        imageBuilder:
+            (context, image) => Align(
+              alignment: alignment,
+              child: ClipRRect(
+                borderRadius: radius,
+                child: Image(
+                  image: image,
+                  width: event ? width : null,
+                  height: event ? height : null,
+                  fit: event ? BoxFit.cover : BoxFit.contain,
+                ),
+              ),
+            ),
+        placeholder: (_, _) => plate,
+        errorWidget: (_, _, _) => plate,
       ),
     );
   }
@@ -118,14 +197,19 @@ class CollectionStarButton extends ConsumerWidget {
                   // Gold, as the phone draws it.
                   ? const DesktopIcon(SvgAsset.starFilledIcon, size: _glyphSize)
                   : TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(end: lit ? kWhiteColor : kWhiteColor70),
+                    tween: ColorTween(
+                      end:
+                          lit
+                              ? context.chessColors.foreground
+                              : context.chessColors.secondary,
+                    ),
                     duration: const Duration(milliseconds: 120),
                     curve: Curves.easeOut,
                     builder:
                         (context, color, _) => _LineGlyph(
                           SvgAsset.starIcon,
                           size: _glyphSize,
-                          color: color ?? kWhiteColor70,
+                          color: color ?? context.chessColors.secondary,
                         ),
                   ),
       onPress: () => unawaited(pressCollectionStar(context, collection)),
@@ -161,14 +245,19 @@ class CollectionShareButton extends StatelessWidget {
             debugLabel: 'collection-share',
             glyph:
                 (lit) => TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: lit ? kWhiteColor : kWhiteColor70),
+                  tween: ColorTween(
+                    end:
+                        lit
+                            ? context.chessColors.foreground
+                            : context.chessColors.secondary,
+                  ),
                   duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOut,
                   builder:
                       (context, color, _) => Icon(
                         Icons.ios_share_rounded,
                         size: _glyphSize,
-                        color: color ?? kWhiteColor70,
+                        color: color ?? context.chessColors.secondary,
                       ),
                 ),
             onPress: () {
@@ -190,13 +279,15 @@ class CollectionShareButton extends StatelessWidget {
   }
 }
 
-enum CollectionShareAction { share, copyLink }
+enum CollectionShareAction { share, copyLink, copyImage, saveImage }
 
-/// The two ways to send a collection, as entries any collection menu can
+/// The ways to send a collection, as entries any collection menu can
 /// list; [runCollectionShareAction] carries out the one picked.
 List<DesktopContextMenuEntry<T>> collectionShareMenuEntries<T>({
   required T share,
   required T copyLink,
+  required T copyImage,
+  required T saveImage,
 }) => [
   DesktopContextMenuItem(
     value: share,
@@ -207,6 +298,16 @@ List<DesktopContextMenuEntry<T>> collectionShareMenuEntries<T>({
     value: copyLink,
     icon: Icons.copy_rounded,
     label: 'Copy collection link',
+  ),
+  DesktopContextMenuItem(
+    value: copyImage,
+    icon: Icons.image_outlined,
+    label: 'Copy image',
+  ),
+  DesktopContextMenuItem(
+    value: saveImage,
+    icon: Icons.save_alt_rounded,
+    label: 'Save image...',
   ),
 ];
 
@@ -225,6 +326,15 @@ Future<void> runCollectionShareAction(
         copiedLabel: 'Collection link copied to clipboard',
         missingLabel: 'This collection has no shareable link.',
       );
+    case CollectionShareAction.copyImage:
+    case CollectionShareAction.saveImage:
+      await exportSharePicture(
+        context,
+        poster: () => collectionSharePoster(context, collection),
+        fileName: collection.title,
+        placement: WebPlacement.collection,
+        save: action == CollectionShareAction.saveImage,
+      );
   }
 }
 
@@ -241,6 +351,8 @@ Future<void> showCollectionShareMenu(
     entries: collectionShareMenuEntries(
       share: CollectionShareAction.share,
       copyLink: CollectionShareAction.copyLink,
+      copyImage: CollectionShareAction.copyImage,
+      saveImage: CollectionShareAction.saveImage,
     ),
   );
   if (action == null || !context.mounted) return;
@@ -514,7 +626,7 @@ class CollectionCatalogColumns {
   final bool showDates;
 
   static const double gutter = 16;
-  static const double coverWidth = 27;
+  static const double coverWidth = 40;
   static const double authorWidth = 160;
   static const double gamesWidth = 72;
   static const double viewsWidth = 60;
@@ -709,14 +821,15 @@ class _SortHeaderCellState extends State<_SortHeaderCell>
             widget.column == CollectionSortColumn.lastGameAdded);
     final ascending = widget.sort.ascending;
     final color =
-        active
-            ? kWhiteColor
-            : (_hovered || _focused ? kWhiteColor70 : kLightGreyColor);
+        active || _hovered || _focused
+            ? context.chessColors.foreground
+            : context.chessColors.metadata;
     // The label's line is as tall as the direction mark, with its capitals
     // in the middle of it. A typeface sets its capitals off the centre of
     // its line box, each by its own amount; anchored on the baseline, the
     // label and the mark share a centre on every platform.
-    final capitals = (kLibraryCatalogHeaderStyle.fontSize ?? 10.5) * 0.7;
+    final capitals =
+        (kLibraryCatalogHeaderStyle(context).fontSize ?? 10.5) * 0.7;
     final label = Flexible(
       child: SizedBox(
         height: _SortMark.size,
@@ -728,9 +841,9 @@ class _SortHeaderCellState extends State<_SortHeaderCell>
             key: ValueKey(active),
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
-            style: DefaultTextStyle.of(
-              context,
-            ).style.merge(kLibraryCatalogHeaderStyle.copyWith(color: color)),
+            style: DefaultTextStyle.of(context).style.merge(
+              kLibraryCatalogHeaderStyle(context).copyWith(color: color),
+            ),
             child: Text(
               widget.label,
               maxLines: 1,
@@ -812,10 +925,10 @@ class _SortMark extends StatelessWidget {
       quarterTurns: ascending ? 2 : 0,
       child: Transform.translate(
         offset: const Offset(-size * _drawnOffCentre, 0),
-        child: const _LineGlyph(
+        child: _LineGlyph(
           SvgAsset.arrowDown,
           size: size,
-          color: kWhiteColor,
+          color: context.chessColors.foreground,
         ),
       ),
     );
@@ -839,6 +952,8 @@ class CollectionCatalogRow extends ConsumerWidget {
   final VoidCallback onOpen;
   final ValueChanged<Offset>? onContextMenu;
 
+  static const double height = 76;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locked = watchCollectionLocked(ref, collection);
@@ -858,6 +973,7 @@ class CollectionCatalogRow extends ConsumerWidget {
     final lastGameAdded = collectionCatalogDate(collection.lastGameAddedAt);
     return LibraryCatalogRowFrame(
       selected: selected,
+      height: height,
       focusDebugLabel: 'collection-row-${collection.slug}',
       semanticsLabel: [
         collection.title,
@@ -876,18 +992,15 @@ class CollectionCatalogRow extends ConsumerWidget {
       onContextMenu: onContextMenu,
       builder:
           (context, hovered) => _CatalogColumnsLayout(
-            leading: CollectionCoverThumb(
+            leading: CollectionJacket(
               coverUrl: collection.coverUrl,
               kind: collection.kind,
-              size: CollectionCatalogColumns.coverWidth,
             ),
-            name: CollectionTitleLine(
+            name: _CatalogName(
               title: collection.title,
-              caption: caption,
+              caption: [offerNote, caption].nonNulls.join(' · '),
               selected: selected,
-              locked: locked,
-              lockReason: collectionLockReason(collection),
-              offerNote: offerNote,
+              lockReason: locked ? collectionLockReason(collection) : null,
             ),
             author: LibraryCatalogMutedCell(credit ?? ''),
             games: LibraryCatalogMutedCell(games, textAlign: TextAlign.right),
@@ -917,6 +1030,65 @@ class CollectionCatalogRow extends ConsumerWidget {
   }
 }
 
+/// A row's title, with the Premium lock after it, over a quiet caption.
+class _CatalogName extends StatelessWidget {
+  const _CatalogName({
+    required this.title,
+    required this.caption,
+    required this.selected,
+    required this.lockReason,
+  });
+
+  final String title;
+  final String caption;
+  final bool selected;
+
+  /// What the lock glyph says it stands for; null on an open collection.
+  final String? lockReason;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text.rich(
+        TextSpan(
+          style: libraryCatalogTitleStyle(
+            context,
+            selected: selected,
+          ).copyWith(fontSize: 15, fontWeight: FontWeight.w600, height: 1.3),
+          children: [
+            TextSpan(text: title),
+            if (lockReason case final reason?)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 7),
+                  child: DesktopLockGlyph(reason: reason, size: 13),
+                ),
+              ),
+          ],
+        ),
+        maxLines: caption.isEmpty ? 2 : 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      if (caption.isNotEmpty) ...[
+        const SizedBox(height: 3),
+        Text(
+          caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.chessColors.metadata,
+            fontSize: 13,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
 class _CollectionDateCell extends StatelessWidget {
   const _CollectionDateCell(this.value, {super.key});
 
@@ -927,8 +1099,8 @@ class _CollectionDateCell extends StatelessWidget {
     value,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
-    style: const TextStyle(
-      color: kWhiteColor70,
+    style: TextStyle(
+      color: context.chessColors.secondary,
       fontSize: 11.5,
       fontWeight: FontWeight.w600,
       fontFeatures: [FontFeature.tabularFigures()],
@@ -966,7 +1138,7 @@ class CollectionTitleLine extends StatelessWidget {
     final note = caption?.trim() ?? '';
     return Text.rich(
       TextSpan(
-        style: libraryCatalogTitleStyle(selected: selected),
+        style: libraryCatalogTitleStyle(context, selected: selected),
         children: [
           TextSpan(text: title),
           if (locked)
@@ -981,7 +1153,10 @@ class CollectionTitleLine extends StatelessWidget {
             TextSpan(
               text: '   $note',
               style: TextStyle(
-                color: note == 'Owned' ? kWhiteColor : kWhiteColor70,
+                color:
+                    note == 'Owned'
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
@@ -990,8 +1165,8 @@ class CollectionTitleLine extends StatelessWidget {
           if (note.isNotEmpty)
             TextSpan(
               text: '   $note',
-              style: const TextStyle(
-                color: kLightGreyColor,
+              style: TextStyle(
+                color: context.chessColors.metadata,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
               ),

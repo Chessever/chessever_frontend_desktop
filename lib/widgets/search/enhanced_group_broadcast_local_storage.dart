@@ -12,11 +12,16 @@ class EnhancedSearchResult {
   final List<SearchPlayer> allPlayers;
   final String? countryFedCode;
 
+  /// Part of the player search failed, so [playerResults] may be missing
+  /// players. An empty list then does not mean nobody matched.
+  final bool playersFailed;
+
   const EnhancedSearchResult({
     required this.tournamentResults,
     required this.playerResults,
     this.allPlayers = const [],
     this.countryFedCode,
+    this.playersFailed = false,
   });
   factory EnhancedSearchResult.empty() => const EnhancedSearchResult(
     tournamentResults: [],

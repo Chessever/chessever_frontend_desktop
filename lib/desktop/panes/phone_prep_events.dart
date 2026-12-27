@@ -37,10 +37,10 @@ class _PhonePrepEvents extends HookConsumerWidget {
       return _PrepNeedsGames(onSources: onSources);
     }
     if (events.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           'No named tournaments',
-          style: TextStyle(color: kWhiteColor70),
+          style: TextStyle(color: context.chessColors.secondary),
         ),
       );
     }
@@ -56,8 +56,8 @@ class _PhonePrepEvents extends HookConsumerWidget {
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
             child: Text(
               'Tournaments (${events.length})',
-              style: const TextStyle(
-                color: kWhiteColor,
+              style: TextStyle(
+                color: context.chessColors.foreground,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
@@ -78,14 +78,14 @@ class _PhonePrepEvents extends HookConsumerWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               decoration: BoxDecoration(
-                color: kPopUpColor,
+                color: context.chessColors.popup,
                 borderRadius: radius,
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.emoji_events_outlined,
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     size: 22,
                   ),
                   const SizedBox(width: 12),
@@ -97,8 +97,8 @@ class _PhonePrepEvents extends HookConsumerWidget {
                           event.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: kWhiteColor,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                           ),
@@ -106,15 +106,18 @@ class _PhonePrepEvents extends HookConsumerWidget {
                         const SizedBox(height: 4),
                         Text(
                           detail,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 13,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: kWhiteColor70),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: context.chessColors.secondary,
+                  ),
                 ],
               ),
             ),

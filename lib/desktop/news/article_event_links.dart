@@ -119,27 +119,35 @@ class _ArticleEventLinksState extends ConsumerState<ArticleEventLinks>
             constraints: const BoxConstraints(minHeight: 46),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: kPrimaryColor.withValues(alpha: hovered ? .16 : .08),
+              color: context.chessColors.accent.withValues(
+                alpha: hovered ? .16 : .08,
+              ),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kPrimaryColor.withValues(alpha: .28)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: .28),
+              ),
             ),
             child: Row(
               children: [
-                Icon(icon, color: kPrimaryColor, size: 17),
+                Icon(icon, color: context.chessColors.accent, size: 17),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       height: 1.35,
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(FIcons.chevronRight, color: kPrimaryColor, size: 16),
+                Icon(
+                  FIcons.chevronRight,
+                  color: context.chessColors.accent,
+                  size: 16,
+                ),
               ],
             ),
           ),

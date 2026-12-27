@@ -1,3 +1,4 @@
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -121,7 +122,7 @@ class LibraryActionsToolbar extends ConsumerWidget {
     }
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -237,22 +238,34 @@ class _IconActionState extends State<_IconAction>
                 ? widget.accent.withValues(alpha: _hovered ? 0.85 : 0.55)
                 : _hovered
                 ? widget.accent.withValues(alpha: 0.70)
-                : const Color(0xFF3F3F46))
-            : const Color(0xFF27272A);
+                : (context.chessColors.isLight
+                    ? context.chessColors.divider
+                    : const Color(0xFF3F3F46)))
+            : (context.chessColors.isLight
+                ? context.chessColors.divider
+                : const Color(0xFF27272A));
     final background =
         !enabled
-            ? const Color(0xFF141416)
+            ? (context.chessColors.isLight
+                ? context.chessColors.background
+                : const Color(0xFF141416))
             : (_pressed
                 ? widget.accent.withValues(alpha: 0.22)
                 : (_hovered
                     ? widget.accent.withValues(alpha: 0.14)
                     : widget.emphasized
                     ? widget.accent.withValues(alpha: 0.10)
-                    : const Color(0xFF18181B)));
+                    : (context.chessColors.isLight
+                        ? context.chessColors.panel
+                        : const Color(0xFF18181B))));
     final iconColor =
         !enabled
             ? const Color(0xFF71717A)
-            : (_hovered ? widget.accent : const Color(0xFFE4E4E7));
+            : (_hovered
+                ? widget.accent
+                : (context.chessColors.isLight
+                    ? context.chessColors.foreground
+                    : const Color(0xFFE4E4E7)));
     final effectiveHitSize =
         widget.hitSize == null || widget.hitSize! < widget.buttonSize
             ? widget.buttonSize

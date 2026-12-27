@@ -54,7 +54,7 @@ class SiteWatchPlayback extends HookConsumerWidget {
     final data = permanent ? null : result.valueOrNull;
     if (data == null) {
       return result.isLoading
-          ? const Text('Loading video…', style: kSiteBodyStyle)
+          ? Text('Loading video…', style: kSiteBodyStyle(context))
           : _WatchMessage(
             message:
                 permanent
@@ -76,7 +76,10 @@ class SiteWatchPlayback extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
-          const Text('This video is unavailable here.', style: kSiteBodyStyle),
+          Text(
+            'This video is unavailable here.',
+            style: kSiteBodyStyle(context),
+          ),
           for (final alternative in streams)
             DesktopDialogButton(
               label: alternative.label,
@@ -109,9 +112,9 @@ class SiteWatchPlayback extends HookConsumerWidget {
           ),
         ),
         if (publication?.sessionMismatch == true)
-          const Text(
+          Text(
             'This channel has moved on to another broadcast. This session is no longer available.',
-            style: kSiteBodyStyle,
+            style: kSiteBodyStyle(context),
           )
         else if (providerUrl != null &&
             providerUrl.scheme == 'https' &&
@@ -139,23 +142,28 @@ class SiteWatchPlayback extends HookConsumerWidget {
           // The page title is Watch's; the video is the first heading.
           child: Text(
             publication?.title ?? '${data.title} · ${stream.label}',
-            style: PageTitleRow.sectionStyle.copyWith(fontSize: 20),
+            style: PageTitleRow.sectionStyle
+                .copyWith(color: context.chessColors.foreground)
+                .copyWith(fontSize: 20),
           ),
         ),
         if (publication?.isLive == true)
-          const Text('Video live', style: TextStyle(color: kPrimaryColor))
+          Text(
+            'Video live',
+            style: TextStyle(color: context.chessColors.accent),
+          )
         else if (publication?.status == 'ended')
-          const Text(
+          Text(
             'Broadcast ended. Replay availability depends on the provider.',
-            style: kSiteBodyStyle,
+            style: kSiteBodyStyle(context),
           )
         else if (scheduled != null)
           Text(
             'Scheduled coverage · ${DateFormat.yMMMd().add_jm().format(scheduled.toLocal())}',
-            style: kSiteBodyStyle,
+            style: kSiteBodyStyle(context),
           ),
         if (publication?.description case final description?)
-          Text(description, style: kSiteBodyStyle),
+          Text(description, style: kSiteBodyStyle(context)),
         LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.maxWidth < 920) {
@@ -280,7 +288,7 @@ class _WatchRoundBoards extends HookConsumerWidget {
     final data = result.valueOrNull;
     if (data == null) {
       return result.isLoading
-          ? const Text('Loading boards…', style: kSiteBodyStyle)
+          ? Text('Loading boards…', style: kSiteBodyStyle(context))
           : _WatchMessage(
             message: 'Could not load boards.',
             onAction: () => ref.invalidate(provider),
@@ -306,16 +314,16 @@ class _WatchRoundBoards extends HookConsumerWidget {
       children: [
         Text(
           round.name,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
         ),
         if (featured == null)
-          const Text(
+          Text(
             'No boards have been published for this round.',
-            style: kSiteBodyStyle,
+            style: kSiteBodyStyle(context),
           )
         else ...[
           Align(
@@ -424,7 +432,7 @@ class _WatchMessage extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 8,
     children: [
-      Text(message, style: kSiteBodyStyle),
+      Text(message, style: kSiteBodyStyle(context)),
       if (onAction != null)
         DesktopDialogButton(
           label: actionLabel ?? 'Try again',

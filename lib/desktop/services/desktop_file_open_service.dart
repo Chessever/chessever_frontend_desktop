@@ -6,9 +6,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
+import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/local_chess_file_access.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/utils/host_platform.dart';
+
+/// A return from Stripe that this build answers. Windows and Linux deliver it
+/// by starting the app again, so it must reach the window that is already
+/// open; otherwise a paid reader ends up with a second ChessEver.
+bool isDesktopBillingReturn(Uri uri) =>
+    uri.scheme == DesktopBuildIdentity.current.urlScheme &&
+    uri.host == 'billing' &&
+    const {
+      '/success',
+      '/cancel',
+      '/portal-return',
+      '/collection-success',
+      '/collection-cancel',
+    }.contains(uri.path);
 
 class DesktopFileOpenService {
   DesktopFileOpenService._();
@@ -35,11 +50,29 @@ class DesktopFileOpenService {
     _pendingUris.clear();
   }
 
-  final _pendingSingleInstancePaths = <String>[];
+  /// Paths delivered before [listenForOpenPaths]: by the OS, or by a second
+  /// launch that handed its files over.
+  final _pendingPaths = <String>[];
   bool _started = false;
   ServerSocket? _singleInstanceServer;
 
-  Stream<List<String>> get openPaths => _controller.stream;
+  /// Opens [initialPaths] (what [start] returned) together with every path
+  /// delivered since, then each later delivery.
+  ///
+  /// [start] runs beside the rest of the boot, long before the primary window
+  /// can open a file. Subscribing and replaying are synchronous, so nothing
+  /// delivered in between is lost.
+  void listenForOpenPaths(
+    void Function(List<String>) onPaths, {
+    List<String> initialPaths = const <String>[],
+  }) {
+    _controller.stream.listen(onPaths);
+    final waiting = _dedupePaths(<String>[
+      ...initialPaths,
+      ..._takePendingPaths(),
+    ]);
+    if (waiting.isNotEmpty) onPaths(waiting);
+  }
 
   Future<bool> forwardToPrimaryIfRunning({
     List<String> initialArguments = const <String>[],
@@ -97,20 +130,20 @@ class DesktopFileOpenService {
             _pendingUris.add(uri);
           }
         }
-        _emitForwardedPaths(await chessPathsFromSingleInstancePayload(payload));
+        _deliverPaths(await chessPathsFromSingleInstancePayload(payload));
       } finally {
         await socket.close();
       }
     }());
   }
 
-  void _emitForwardedPaths(List<String> paths) {
+  void _deliverPaths(List<String> paths) {
     if (paths.isEmpty) return;
-    if (_started && _controller.hasListener) {
+    if (_controller.hasListener) {
       _controller.add(paths);
-      return;
+    } else {
+      _pendingPaths.addAll(paths);
     }
-    _pendingSingleInstancePaths.addAll(paths);
   }
 
   Future<List<String>> start({
@@ -123,8 +156,7 @@ class DesktopFileOpenService {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'openFiles':
-          final paths = await chessPathsFromPlatformPayload(call.arguments);
-          if (paths.isNotEmpty) _controller.add(paths);
+          _deliverPaths(await chessPathsFromPlatformPayload(call.arguments));
         default:
           throw MissingPluginException(
             'No handler for ${call.method} on chessever.desktop/file_open',
@@ -139,32 +171,23 @@ class DesktopFileOpenService {
         );
         return _dedupePaths(<String>[
           ...initialPaths,
-          ..._takePendingSingleInstancePaths(),
+          ..._takePendingPaths(),
           ...await chessPathsFromPlatformPayload(pending),
         ]);
       } on MissingPluginException {
-        return _dedupePaths(<String>[
-          ...initialPaths,
-          ..._takePendingSingleInstancePaths(),
-        ]);
+        return _dedupePaths(<String>[...initialPaths, ..._takePendingPaths()]);
       } catch (_) {
-        return _dedupePaths(<String>[
-          ...initialPaths,
-          ..._takePendingSingleInstancePaths(),
-        ]);
+        return _dedupePaths(<String>[...initialPaths, ..._takePendingPaths()]);
       }
     }
 
-    return _dedupePaths(<String>[
-      ...initialPaths,
-      ..._takePendingSingleInstancePaths(),
-    ]);
+    return _dedupePaths(<String>[...initialPaths, ..._takePendingPaths()]);
   }
 
-  List<String> _takePendingSingleInstancePaths() {
-    if (_pendingSingleInstancePaths.isEmpty) return const <String>[];
-    final paths = List<String>.of(_pendingSingleInstancePaths);
-    _pendingSingleInstancePaths.clear();
+  List<String> _takePendingPaths() {
+    if (_pendingPaths.isEmpty) return const <String>[];
+    final paths = List<String>.of(_pendingPaths);
+    _pendingPaths.clear();
     return paths;
   }
 
@@ -179,7 +202,9 @@ class DesktopFileOpenService {
   static List<Uri> _attachmentArguments(Iterable<String> arguments) => [
     for (final arg in arguments)
       if (Uri.tryParse(arg) case final Uri uri)
-        if (desktopAttachmentLocation(uri) != null) uri,
+        if (desktopAttachmentLocation(uri) != null ||
+            isDesktopBillingReturn(uri))
+          uri,
   ];
 
   @visibleForTesting

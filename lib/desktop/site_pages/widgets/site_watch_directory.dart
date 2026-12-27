@@ -21,6 +21,7 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 
 export 'package:chessever/desktop/site_pages/widgets/site_watch_library.dart'
     show watchGroupIdsProvider;
@@ -87,17 +88,18 @@ class SiteWatchDirectory extends HookConsumerWidget {
         container: true,
         label: 'Language',
         child: FTheme(
-          data: sitePageControlsTheme,
+          data: sitePageControlsTheme(context),
           child: FSelect<String>.rich(
             key: ValueKey(filterReset.value),
             initialValue: language.value,
             enabled: languages.isNotEmpty,
-            format: (code) =>
-                languages
-                    .where((choice) => choice.code == code)
-                    .firstOrNull
-                    ?.label ??
-                'All languages',
+            format:
+                (code) =>
+                    languages
+                        .where((choice) => choice.code == code)
+                        .firstOrNull
+                        ?.label ??
+                    'All languages',
             popoverConstraints: const FPortalConstraints(
               maxWidth: 260,
               maxHeight: 280,
@@ -121,10 +123,10 @@ class SiteWatchDirectory extends HookConsumerWidget {
       ].join(' · '),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        color: kWhiteColor70,
+        color: context.chessColors.secondary,
         fontFeatures: [FontFeature.tabularFigures()],
       ),
     );
@@ -133,7 +135,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
       padding: const EdgeInsets.only(bottom: PageGrid.space3),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 12, color: kWhiteColor70),
+        style: TextStyle(fontSize: 12, color: context.chessColors.secondary),
       ),
     );
 
@@ -149,10 +151,12 @@ class SiteWatchDirectory extends HookConsumerWidget {
       revealLabel: 'Show Watch filters',
       body: LayoutBuilder(
         builder: (context, bounds) {
-          final twoColumns = bounds.maxWidth >= 760;
-          final cardWidth = twoColumns
-              ? (bounds.maxWidth - _cardGap) / 2
-              : bounds.maxWidth;
+          final columns =
+              bounds.maxWidth >= 760
+                  ? PageGrid.columnsFor(bounds.maxWidth, 2)
+                  : 1;
+          final cardWidth =
+              (bounds.maxWidth - _cardGap * (columns - 1)) / columns;
           Widget grid(List<Widget> children) =>
               Wrap(spacing: _cardGap, runSpacing: _cardGap, children: children);
           return Column(
@@ -180,7 +184,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
                 note(
                   'Couldn’t refresh the library. Showing the videos already loaded.',
                 ),
-              if (library?.stale ?? false)
+              if (library?.outdated ?? false)
                 note('Showing the last complete library while videos refresh.'),
               if (library?.partial ?? false)
                 note(
@@ -189,7 +193,8 @@ class SiteWatchDirectory extends HookConsumerWidget {
               if (library == null && result.hasError)
                 SiteWatchUnavailable(
                   message: 'Event videos are temporarily unavailable.',
-                  detail: 'We couldn’t read the library. Check your connection and try again.',
+                  detail:
+                      'We couldn’t read the library. Check your connection and try again.',
                   onRetry: () => ref.invalidate(watchLibraryProvider),
                   onOpenWebsite: onOpenWebsite,
                 )
@@ -217,7 +222,7 @@ class SiteWatchDirectory extends HookConsumerWidget {
                         events.isEmpty
                             ? 'No published event videos right now'
                             : 'No matching videos',
-                        style: kSiteBodyStyle,
+                        style: kSiteBodyStyle(context),
                       ),
                       if (events.isEmpty)
                         SiteRichText(
@@ -229,9 +234,9 @@ class SiteWatchDirectory extends HookConsumerWidget {
                           onLink: onLink,
                         )
                       else ...[
-                        const Text(
+                        Text(
                           'Try another event, channel or language.',
-                          style: kSiteBodyStyle,
+                          style: kSiteBodyStyle(context),
                         ),
                         sitePagePill(
                           label: 'Clear filters',
@@ -247,15 +252,17 @@ class SiteWatchDirectory extends HookConsumerWidget {
                   for (final event in filtered)
                     SizedBox(
                       key: ValueKey(event.id),
-                      width: openId.value == event.id
-                          ? bounds.maxWidth
-                          : cardWidth,
+                      width:
+                          openId.value == event.id
+                              ? bounds.maxWidth
+                              : cardWidth,
                       child: _WatchCard(
                         event: event,
                         expanded: openId.value == event.id,
-                        onToggle: () => openId.value = openId.value == event.id
-                            ? null
-                            : event.id,
+                        onToggle:
+                            () =>
+                                openId.value =
+                                    openId.value == event.id ? null : event.id,
                         onLink: onLink,
                       ),
                     ),
@@ -288,9 +295,10 @@ class _WatchCard extends StatelessWidget {
       '$count ${count == 1 ? 'video' : 'videos'}',
       if (event.languageContext.isNotEmpty) event.languageContext,
     ].join('  ·  ');
-    final edge = expanded
-        ? kPrimaryColor.withValues(alpha: .45)
-        : kEventCardEdgeColor;
+    final edge =
+        expanded
+            ? context.chessColors.accent.withValues(alpha: .45)
+            : context.chessColors.edge;
     // The Events card's chrome: the card surface, a quiet resting edge, an
     // accent edge on hover or focus, and the accent edge while open.
     final header = FButton.raw(
@@ -299,12 +307,14 @@ class _WatchCard extends StatelessWidget {
         (style) => style.copyWith(
           decoration: FWidgetStateMap({
             WidgetState.hovered | WidgetState.focused: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: _cardRadius,
-              border: Border.all(color: kPrimaryColor.withValues(alpha: .45)),
+              border: Border.all(
+                color: context.chessColors.accent.withValues(alpha: .45),
+              ),
             ),
             WidgetState.any: BoxDecoration(
-              color: kBlack2Color,
+              color: context.chessColors.panel,
               borderRadius: _cardRadius,
               border: Border.all(color: edge),
             ),
@@ -312,110 +322,98 @@ class _WatchCard extends StatelessWidget {
         ),
       ),
       child: LayoutBuilder(
-        builder: (context, bounds) => Container(
-          constraints: const BoxConstraints(minHeight: 90),
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            spacing: 14,
-            children: [
-              ExcludeSemantics(
-                child: _EventPoster(
-                  event: event,
-                  width: bounds.maxWidth < 600 ? 92 : 128,
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 3,
-                  children: [
-                    Text(
-                      event.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kWhiteColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
-                      ),
+        builder:
+            (context, bounds) => Container(
+              constraints: const BoxConstraints(minHeight: 90),
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                spacing: 14,
+                children: [
+                  ExcludeSemantics(
+                    child: _EventPoster(
+                      event: event,
+                      width: bounds.maxWidth < 600 ? 92 : 128,
                     ),
-                    Text(
-                      summary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: kWhiteColor70,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (event.live)
-                      const _LiveLine()
-                    else if (event.sessionContext.isNotEmpty)
-                      Text(
-                        event.sessionContext,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: kWhiteColor70,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 3,
+                      children: [
+                        Text(
+                          event.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.chessColors.foreground,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
                         ),
-                      ),
-                  ],
-                ),
+                        Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.chessColors.secondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (event.live)
+                          const LiveIndicator.label()
+                        else if (event.sessionContext.isNotEmpty)
+                          Text(
+                            event.sessionContext,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.chessColors.secondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 26,
+                    child: Icon(
+                      expanded ? FIcons.chevronUp : FIcons.chevronDown,
+                      size: 20,
+                      color:
+                          expanded
+                              ? context.chessColors.accent
+                              : context.chessColors.secondary,
+                    ),
+                  ),
+                ],
               ),
-              SizedBox(
-                width: 26,
-                child: Icon(
-                  expanded ? FIcons.chevronUp : FIcons.chevronDown,
-                  size: 20,
-                  color: expanded ? kPrimaryColor : kWhiteColor70,
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
       ),
     );
     return Semantics(
       expanded: expanded,
       label: 'Browse commentary for ${event.name}',
-      child: expanded
-          ? DecoratedBox(
-              decoration: BoxDecoration(
-                color: kBlack2Color,
-                borderRadius: _cardRadius,
-                border: Border.all(color: edge),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  header,
-                  _WatchDetails(event: event, onLink: onLink),
-                ],
-              ),
-            )
-          : header,
+      child:
+          expanded
+              ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.chessColors.panel,
+                  borderRadius: _cardRadius,
+                  border: Border.all(color: edge),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    _WatchDetails(event: event, onLink: onLink),
+                  ],
+                ),
+              )
+              : header,
     );
   }
-}
-
-/// The Events card's live line: accent, bold, capitals.
-class _LiveLine extends StatelessWidget {
-  const _LiveLine();
-
-  @override
-  Widget build(BuildContext context) => const Text(
-    'LIVE NOW',
-    style: TextStyle(
-      color: kPrimaryColor,
-      fontSize: 12,
-      fontWeight: FontWeight.w700,
-      letterSpacing: .35,
-      height: 1.4,
-    ),
-  );
 }
 
 class _WatchDetails extends HookWidget {
@@ -438,22 +436,22 @@ class _WatchDetails extends HookWidget {
     for (final item in videos) {
       sessions.putIfAbsent(item.sessionKey, () => []).add(item);
     }
-    final ordered = sessions.values.toList()
-      ..sort((a, b) {
-        final left = a.first.sessionTime, right = b.first.sessionTime;
-        if (left == null || right == null) {
-          return left == right ? 0 : (left == null ? 1 : -1);
-        }
-        return right.compareTo(left);
-      });
+    final ordered =
+        sessions.values.toList()..sort((a, b) {
+          final left = a.first.sessionTime, right = b.first.sessionTime;
+          if (left == null || right == null) {
+            return left == right ? 0 : (left == null ? 1 : -1);
+          }
+          return right.compareTo(left);
+        });
     final sessionItems = sessions[video.sessionKey]!;
     final sameLanguage = sessionItems.where(
       (item) => item.language.code == video.language.code,
     );
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -461,28 +459,34 @@ class _WatchDetails extends HookWidget {
         children: [
           Text(
             _sessionTitle(video),
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final entry in {
-                for (final item in sessionItems.reversed)
-                  item.language.code: item,
-              }.values)
+              for (final entry
+                  in {
+                    for (final item in sessionItems.reversed)
+                      item.language.code: item,
+                  }.values)
                 DesktopDialogButton(
                   label: entry.language.label,
-                  tone: video.language.code == entry.language.code
-                      ? DesktopDialogButtonTone.primary
-                      : DesktopDialogButtonTone.secondary,
-                  prefix: entry.language.countryCode == null
-                      ? null
-                      : RasterCountryFlag(
-                          entry.language.countryCode!,
-                          width: 20,
-                          height: 14,
-                        ),
+                  tone:
+                      video.language.code == entry.language.code
+                          ? DesktopDialogButtonTone.primary
+                          : DesktopDialogButtonTone.secondary,
+                  prefix:
+                      entry.language.countryCode == null
+                          ? null
+                          : RasterCountryFlag(
+                            entry.language.countryCode!,
+                            width: 20,
+                            height: 14,
+                          ),
                   onPress: () => picked.value = entry.path,
                 ),
             ],
@@ -527,7 +531,7 @@ class _WatchDetails extends HookWidget {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           if (video.description case final description?)
-            Text(description, style: kSiteBodyStyle),
+            Text(description, style: kSiteBodyStyle(context)),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -587,35 +591,36 @@ class _EventPoster extends StatelessWidget {
     final fallback = Center(
       child: Text(
         event.name.characters.first,
-        style: const TextStyle(
-          color: kPrimaryColor,
+        style: TextStyle(
+          color: context.chessColors.accent,
           fontSize: 25,
           fontWeight: FontWeight.w700,
         ),
       ),
     );
-    final thumbnail = event.videos
-        .map((video) => video.thumbnail)
-        .nonNulls
-        .firstOrNull;
+    final thumbnail =
+        event.videos.map((video) => video.thumbnail).nonNulls.firstOrNull;
     return _Frame(
       width: width,
-      child: artwork != null
-          ? Image(
-              image: eventBannerImage(
-                artwork,
-                desktopEventBannerDecodeWidth(
-                  width * MediaQuery.devicePixelRatioOf(context),
+      child:
+          artwork != null
+              ? Image(
+                image: eventBannerImage(
+                  artwork,
+                  desktopEventBannerDecodeWidth(
+                    width * MediaQuery.devicePixelRatioOf(context),
+                  ),
                 ),
-              ),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => thumbnail == null
-                  ? fallback
-                  : _Thumbnail(thumbnail, fallback),
-            )
-          : thumbnail != null
-          ? _Thumbnail(thumbnail, fallback)
-          : fallback,
+                fit: BoxFit.cover,
+                errorBuilder:
+                    (_, _, _) =>
+                        thumbnail == null
+                            ? fallback
+                            : _Thumbnail(thumbnail, fallback),
+              )
+              : thumbnail != null
+              ? _Thumbnail(thumbnail, fallback)
+              : fallback,
     );
   }
 }
@@ -641,29 +646,7 @@ class _VideoPoster extends StatelessWidget {
           Positioned.fill(child: _Thumbnail(uri, const SizedBox.shrink())),
         const Icon(FIcons.circlePlay, size: 58, color: kWhiteColor),
         if (live)
-          Positioned(
-            left: 10,
-            top: 10,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: kPrimaryColor,
-                borderRadius: BorderRadius.all(Radius.circular(4)),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Text(
-                  'LIVE',
-                  style: TextStyle(
-                    color: kBlackColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: .35,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const Positioned(left: 10, top: 10, child: LiveIndicator.solid()),
       ],
     ),
   );
@@ -701,11 +684,11 @@ class _Frame extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: const BorderRadius.all(Radius.circular(8)),
-        border: Border.all(color: kDividerColor),
-        gradient: const LinearGradient(
+        border: Border.all(color: context.chessColors.divider),
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [kBlack3Color, kBlack2Color],
+          colors: [context.chessColors.hover, context.chessColors.panel],
         ),
       ),
       child: child,
@@ -724,9 +707,9 @@ class _WatchCardPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) => ExcludeSemantics(
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: _cardRadius,
-        border: Border.all(color: kEventCardEdgeColor),
+        border: Border.all(color: context.chessColors.edge),
       ),
       child: LayoutBuilder(
         builder: (context, bounds) {
@@ -770,9 +753,9 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: height,
-    child: const DecoratedBox(
+    child: DecoratedBox(
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.all(Radius.circular(3)),
       ),
     ),

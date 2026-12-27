@@ -211,7 +211,7 @@ class _BotvinnikReportDialogState extends ConsumerState<BotvinnikReportDialog> {
           style:
               (style) => style.copyWith(
                 decoration: BoxDecoration(
-                  color: kBlack2Color,
+                  color: context.chessColors.panel,
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
@@ -225,10 +225,10 @@ class _BotvinnikReportDialogState extends ConsumerState<BotvinnikReportDialog> {
                     children: [
                       Semantics(
                         header: true,
-                        child: const Text(
+                        child: Text(
                           'Report unsafe answer',
                           style: TextStyle(
-                            color: kWhiteColor,
+                            color: context.chessColors.foreground,
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),
@@ -243,8 +243,8 @@ class _BotvinnikReportDialogState extends ConsumerState<BotvinnikReportDialog> {
                               : _sent
                               ? 'Report sent to ChessEver for safety review.'
                               : 'Share this answer with ChessEver for safety review',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             height: 1.5,
                           ),
                         ),
@@ -255,8 +255,8 @@ class _BotvinnikReportDialogState extends ConsumerState<BotvinnikReportDialog> {
                           liveRegion: true,
                           child: Text(
                             _error!,
-                            style: const TextStyle(
-                              color: kWhiteColor,
+                            style: TextStyle(
+                              color: context.chessColors.foreground,
                               height: 1.5,
                             ),
                           ),

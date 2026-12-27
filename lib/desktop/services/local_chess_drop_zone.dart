@@ -134,14 +134,14 @@ class _DropOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kPrimaryColor.withValues(alpha: 0.10),
+      color: context.chessColors.accent.withValues(alpha: 0.10),
       child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kPrimaryColor, width: 2),
+            border: Border.all(color: context.chessColors.accent, width: 2),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.5),
@@ -153,24 +153,27 @@ class _DropOverlay extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.file_download_rounded,
                 size: 36,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Drop chess files or folders',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 localChessDropFormatsMessage,
-                style: TextStyle(color: kLightGreyColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.muted,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),

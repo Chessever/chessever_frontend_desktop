@@ -74,6 +74,14 @@ class _PhonePlayerHeader extends ConsumerWidget {
             icon: Icons.account_tree_outlined,
             label: 'Build Tree',
           ),
+        DesktopContextMenuItem(
+          value:
+              () => profile.onShare(
+                box.localToGlobal(Offset(0, box.size.height)),
+              ),
+          icon: Icons.ios_share_rounded,
+          label: 'Share',
+        ),
       ],
     );
     if (anchor.mounted) action?.call();
@@ -97,6 +105,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
     final federation =
         (profile?.federation ?? _account?.federation)?.trim() ?? '';
     final birthday = profile?.birthday?.trim() ?? '';
+    final lifespan = profile?.lifespan;
     final name =
         _account?.playerName ?? _Header._formatDisplayName(profile!.name);
     final identity = Column(
@@ -143,7 +152,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
                               fontSize: narrow ? 13 : 14,
                               height: 1.5,
                               fontWeight: FontWeight.w800,
-                              color: kPrimaryColor,
+                              color: context.chessColors.accent,
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -156,7 +165,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
                               height: 1.2,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.25,
-                              color: kWhiteColor,
+                              color: context.chessColors.foreground,
                             ),
                           ),
                         ),
@@ -174,7 +183,10 @@ class _PhonePlayerHeader extends ConsumerWidget {
                         : 'Favorite this player',
                 icon: Icon(
                   profile.isFavorite ? Icons.favorite : Icons.favorite_border,
-                  color: profile.isFavorite ? kRedColor : kWhiteColor,
+                  color:
+                      profile.isFavorite
+                          ? context.chessColors.error
+                          : context.chessColors.foreground,
                 ),
                 onPress: profile.onToggleFavorite,
               ),
@@ -204,9 +216,7 @@ class _PhonePlayerHeader extends ConsumerWidget {
         ),
         if (!compact &&
             profile != null &&
-            (profile.hasFideId ||
-                birthday.isNotEmpty ||
-                profile.accounts.isNotEmpty))
+            (profile.hasFideId || birthday.isNotEmpty || lifespan != null))
           Padding(
             padding: EdgeInsets.only(
               left: back == null ? 8 : 48,
@@ -220,19 +230,22 @@ class _PhonePlayerHeader extends ConsumerWidget {
               children: [
                 if (profile.hasFideId)
                   _HeaderMeta(label: 'FIDE ID ${profile.fideId}'),
-                if (birthday.isNotEmpty) _HeaderMeta(label: 'Born $birthday'),
-                if (profile.accounts.isNotEmpty)
-                  PlayerLinksButton(name: name, accounts: profile.accounts),
+                if (lifespan != null)
+                  _HeaderMeta(label: lifespan)
+                else if (birthday.isNotEmpty)
+                  _HeaderMeta(label: 'Born $birthday'),
+                if (profile.canShowLinks)
+                  PlayerLinksButton(name: name, fideId: profile.fideId!),
               ],
             ),
           ),
       ],
     );
     if (compact || profile == null) {
-      return FTheme(data: FThemes.zinc.dark, child: identity);
+      return FTheme(data: context.chessColors.forui, child: identity);
     }
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final sideBySide = constraints.maxWidth >= 560;
@@ -263,14 +276,21 @@ class _PhonePlayerHeader extends ConsumerWidget {
               ],
             ),
           );
-          if (sideBySide) {
-            return Row(
-              children: [Expanded(child: identity), Expanded(child: ratings)],
-            );
-          }
           return Column(
             mainAxisSize: MainAxisSize.min,
-            children: [identity, ratings],
+            children: [
+              if (sideBySide)
+                Row(
+                  children: [
+                    Expanded(child: identity),
+                    Expanded(child: ratings),
+                  ],
+                )
+              else ...[
+                identity,
+                ratings,
+              ],
+            ],
           );
         },
       ),
@@ -300,10 +320,10 @@ class _PhoneRatingCard extends StatelessWidget {
             color:
                 card.selected
                     ? card.accent.withValues(alpha: 0.12)
-                    : kBlack2Color,
+                    : context.chessColors.panel,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: card.selected ? card.accent : kDividerColor,
+              color: card.selected ? card.accent : context.chessColors.divider,
             ),
           ),
           child: Column(
@@ -320,9 +340,9 @@ class _PhoneRatingCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Text(
                         card.label,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: kWhiteColor70,
+                          color: context.chessColors.secondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -338,7 +358,10 @@ class _PhoneRatingCard extends StatelessWidget {
                   child: Text(
                     value,
                     style: TextStyle(
-                      color: card.selected ? card.accent : kWhiteColor,
+                      color:
+                          card.selected
+                              ? card.accent
+                              : context.chessColors.foreground,
                       fontSize: 19,
                       height: 1.1,
                       fontWeight: FontWeight.w800,

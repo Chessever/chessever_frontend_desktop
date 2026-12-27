@@ -20,8 +20,8 @@ class _PhonePrepSources extends StatelessWidget {
       children: [
         Text(
           playerWorkspaceDisplayName(player),
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 17,
             fontWeight: FontWeight.w700,
           ),
@@ -166,7 +166,7 @@ class _PhoneSourceCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       decoration: BoxDecoration(
-        color: kBlack2Color,
+        color: context.chessColors.panel,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -199,8 +199,8 @@ class _PhoneSourceCard extends StatelessWidget {
                                 name,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: kWhiteColor,
+                                style: TextStyle(
+                                  color: context.chessColors.foreground,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -208,8 +208,8 @@ class _PhoneSourceCard extends StatelessWidget {
                               const SizedBox(height: 3),
                               Text(
                                 caption,
-                                style: const TextStyle(
-                                  color: kWhiteColor70,
+                                style: TextStyle(
+                                  color: context.chessColors.secondary,
                                   fontSize: 12,
                                 ),
                               ),
@@ -251,7 +251,10 @@ class _PhoneSourceCard extends StatelessWidget {
               ] else if (a != null)
                 PhoneEventButton(
                   label: 'Stop download',
-                  icon: const Icon(Icons.stop_rounded, color: kRedColor),
+                  icon: Icon(
+                    Icons.stop_rounded,
+                    color: context.chessColors.error,
+                  ),
                   onPress: () => rail.onCancelOperation(a),
                 ),
             ],
@@ -266,8 +269,14 @@ class _PhoneSourceCard extends StatelessWidget {
               ),
             ),
           if (connected && !ready)
-            _SourcePreviewLines(account: a, fallback: _sourceGameCountLine(a)),
-          if (connected &&
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _SourcePreviewLines(
+                account: a,
+                fallback: _sourceGameCountLine(a),
+              ),
+            ),
+          if (ready &&
               op == null &&
               playerWorkspaceShowsIdleDownloadProgress(a))
             _DownloadProgress(account: a),
@@ -281,7 +290,10 @@ class _PhoneSourceCard extends StatelessWidget {
                 a.downloadPreferences.describe(
                   dailyCorrespondence: source == PlayerWorkspaceSource.chesscom,
                 ),
-                style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 12,
+                ),
               ),
             ),
           _SourceImportProgress(
@@ -294,7 +306,10 @@ class _PhoneSourceCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 6, right: 8),
               child: Text(
                 a!.error!,
-                style: const TextStyle(color: kRedColor, fontSize: 12),
+                style: TextStyle(
+                  color: context.chessColors.error,
+                  fontSize: 12,
+                ),
               ),
             ),
         ],

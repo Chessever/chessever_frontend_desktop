@@ -13,11 +13,12 @@ const WORKSPACE_PAGES = new Set([
   '/', '/home', '/events', '/analysis', '/games/search', '/collections',
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
+  '/rankings/time-machine', '/rankings/game',
   '/auxnews', '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
-  '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
+  '/referrals/year-end', '/app/referrals', '/app/points', '/app/settings/board', '/app/profile', '/app/home', '/app/home/today',
   '/app/board', '/app/learn', '/app/rankings', '/app/events',
   '/app/events/current', '/app/events/past', '/app/events/upcoming',
   '/app/favorites', '/app/favorites/games', '/app/favorites/list',
@@ -58,9 +59,9 @@ const MIGRATED_DETAILS = [
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/auxnews\/[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
-  /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/,
+  /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
-  /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/,
+  /^\/chess-players\/country\/[a-z0-9-]+(?:\/(?:news|games))?$/,
   /^\/player\/[^/]+\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(?:overview|about|games|events|news))?$/i,
   /^\/player\/(?:\d+(?:-reused)?|memorial-[a-f0-9]{16})(?:\/(?:overview|about|games|events|news))?$/,
   /^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/,
@@ -103,6 +104,10 @@ const ALIASES = new Map([
   ['/board', '/analysis'],
   ['/profile', '/app/profile'],
   ['/prep', '/players'],
+  // The sidebar names this page Prepare; a typed address should reach it
+  // instead of the website's 404.
+  ['/prepare', '/players'],
+  ['/app/prepare', '/players'],
   ['/app', '/mobile'],
   ['/gtc', '/privacy-policy'],
   ['/app/home/discovery', '/discovery'],
@@ -136,6 +141,30 @@ export function isDocumentRequest(request) {
 export function publicRedirect(request, url, { apex = false } = {}) {
   if (!isDocumentRequest(request)) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  // The historical page predates the recycled-ID suffix. Its slug is unique.
+  if (/^\/player\/eva-karakas\/704660-reused(?:\/|$)/.test(path)) {
+    const canonical = new URL(url);
+    canonical.pathname = path.replace('704660-reused', '704660');
+    return new Response(null, { status: 301, headers: { Location: canonical.href } });
+  }
+  // Only the bare install link varies by device. Never cache one phone's
+  // destination for another, or forward the original query to a store.
+  if (apex && path === '/app') {
+    const ua = request.headers.get('User-Agent') || '';
+    const params = cleanApexQuery(path, url.searchParams).toString();
+    let target = params ? `/mobile?${params}` : '/mobile';
+    if (!isCrawlerRequest(request)) {
+      if (/iPhone|iPad|iPod|Macintosh.*Mobile\//i.test(ua)) {
+        target = 'https://apps.apple.com/app/id6752567269';
+      } else if (/Android/i.test(ua)) {
+        target = 'https://play.google.com/store/apps/details?id=com.chessEver.app';
+      }
+    }
+    return new Response(null, {
+      status: 302,
+      headers: { Location: target, 'Cache-Control': 'private, no-store', Vary: 'User-Agent' },
+    });
+  }
   let query = apex ? cleanApexQuery(path, url.searchParams) : url.searchParams;
   let location = ALIASES.get(path);
   let status = ['/profile', '/app/home/discovery', '/app/calendar'].includes(path) ? 307 : 308;
@@ -182,7 +211,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
   } else if (/^\/app\/(?:news(?:\/.*)?|books\/[^/]+|player\/.+|broadcast\/.+)$/.test(path)) {
     location = path.replace(/^\/app\/broadcast\/([\w~-]+)$/, '/broadcast/event/$1');
     if (location === path) location = path.slice('/app'.length);
-  } else if (/^\/event\/[\w~.-]+(?:\/(?:about|games|players|results|schedule|news))?$/.test(path)) {
+  } else if (/^\/event\/[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/.test(path)) {
     location = path.replace('/event/', '/events/');
   } else if (/^\/player\/[a-z0-9][a-z0-9-]{0,199}\/[1-9]\d{0,15}\/(?:classical|rapid|blitz)$/.test(path)) {
     // The website treats these old rating suffixes as the default profile.
@@ -228,16 +257,21 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     }
   }
 
-  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games))?$/.exec(path);
-  if (legacyEventTab && !isStaticFilePath(path) && (
-    legacyEventTab[2] === 'home' ||
-    (!legacyEventTab[2] && ['home', 'about'].includes(query.get('tab'))) ||
-    (legacyEventTab[2] === 'games' && query.get('tab') === 'about')
-  )) {
-    location = `/events/${legacyEventTab[1]}/about`;
-    query = new URLSearchParams(query);
-    query.delete('tab');
-    status = 307;
+  const legacyEventTab = /^\/events\/((?!chesscom(?:\/|$))[\w~.-]+)(?:\/(home|games|players|roster))?$/.exec(path);
+  if (legacyEventTab && !isStaticFilePath(path)) {
+    const [, slug, section] = legacyEventTab;
+    const tab = query.get('tab');
+    let view;
+    if (section === 'home' || (!section && ['home', 'about'].includes(tab))) view = 'about';
+    if (section === 'games' && ['about', 'bracket', 'board-prizes', 'standings'].includes(tab)) view = tab;
+    if (section === 'games' && tab === 'players') view = 'player-standings';
+    if (section === 'roster' || (section === 'players' && tab === 'roster')) view = 'players';
+    if (view) {
+      location = `/events/${slug}/${view}`;
+      query = new URLSearchParams(query);
+      query.delete('tab');
+      status = 307;
+    }
   }
 
   // The former website also accepts the Lichess broadcast share format and

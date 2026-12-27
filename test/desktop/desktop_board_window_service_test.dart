@@ -15,6 +15,22 @@ import 'package:chessever/screens/premium_games/providers/premium_games_provider
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 void main() {
+  test('a detached rankings board keeps its own Countrymen feed', () {
+    for (final federation in ['SCO', 'WLS', 'ENG', null]) {
+      final continuation = BoardTabGamesContinuation.countrymen(federation);
+      final args = _args(
+        gameId: 'game-1',
+        routeGamesContinuation: continuation,
+      );
+      final restored =
+          DesktopBoardWindowPayload.decode(
+            DesktopBoardWindowPayload.fromArgs(args).encode(),
+          ).args!.routeGamesContinuation!;
+      expect(restored.argument, federation);
+      expect(restored.signature, continuation.signature);
+    }
+  });
+
   test('board window payload round-trips serializable board args', () {
     final args = _args(
       gameId: 'game-1',

@@ -265,12 +265,12 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
 
     final fg =
         !enabled
-            ? kLightGreyColor
+            ? context.chessColors.muted
             : active
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : _hovered
-            ? kWhiteColor
-            : kWhiteColor70;
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
 
     final vertical = widget.vertical;
     final glyph = Icon(
@@ -289,7 +289,7 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
           _HintPips(
             left: usage.hintsLeft,
             total: usage.allowance,
-            color: enabled ? fg : kLightGreyColor,
+            color: enabled ? fg : context.chessColors.muted,
             dot: 5,
             gap: 3,
           ),
@@ -305,13 +305,16 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
       decoration: BoxDecoration(
         color:
             active
-                ? kPrimaryColor.withValues(alpha: 0.10)
+                ? context.chessColors.accent.withValues(alpha: 0.10)
                 : _hovered && enabled
-                ? kBlack3Color
+                ? context.chessColors.hover
                 : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: active ? kPrimaryColor.withValues(alpha: 0.35) : kDividerColor,
+          color:
+              active
+                  ? context.chessColors.accent.withValues(alpha: 0.35)
+                  : context.chessColors.divider,
         ),
       ),
       child: ClipRRect(
@@ -339,7 +342,9 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
                         widthFactor: vertical ? 1 : t,
                         heightFactor: vertical ? t : 1,
                         child: ColoredBox(
-                          color: kPrimaryColor.withValues(alpha: 0.12),
+                          color: context.chessColors.accent.withValues(
+                            alpha: 0.12,
+                          ),
                         ),
                       ),
                 ),
@@ -377,7 +382,7 @@ class _PlayHelpTriggerState extends ConsumerState<PlayHelpTrigger> {
                       _HintPips(
                         left: usage.hintsLeft,
                         total: usage.allowance,
-                        color: enabled ? fg : kLightGreyColor,
+                        color: enabled ? fg : context.chessColors.muted,
                       ),
                     ],
                   ],
@@ -527,8 +532,8 @@ class PlayHelpCurtain extends ConsumerWidget {
     ];
     final verb = Text(
       peek ? 'Hold' : 'Hint',
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 13,
         fontWeight: FontWeight.w700,
       ),
@@ -539,7 +544,10 @@ class PlayHelpCurtain extends ConsumerWidget {
             : _HintPips(
               left: usage.hintsLeft,
               total: usage.allowance,
-              color: usage.hintsLeft > 0 ? kWhiteColor70 : kLightGreyColor,
+              color:
+                  usage.hintsLeft > 0
+                      ? context.chessColors.secondary
+                      : context.chessColors.muted,
             );
     final how =
         peek
@@ -559,10 +567,10 @@ class PlayHelpCurtain extends ConsumerWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
+            Text(
               'Your help is held back',
               style: TextStyle(
-                color: kWhiteColor,
+                color: context.chessColors.foreground,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
@@ -574,8 +582,8 @@ class PlayHelpCurtain extends ConsumerWidget {
         Text(
           how,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: kSecondaryTextColor,
+          style: TextStyle(
+            color: context.chessColors.hint,
             fontSize: 12,
             height: 1.4,
           ),
@@ -606,7 +614,7 @@ class PlayHelpCurtain extends ConsumerWidget {
                   ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
                   : const EdgeInsets.fromLTRB(20, 18, 20, 18),
           decoration: BoxDecoration(
-            color: kBlack2Color,
+            color: context.chessColors.panel,
             borderRadius: BorderRadius.circular(10),
           ),
           child:
@@ -636,7 +644,7 @@ class PlayHelpCurtain extends ConsumerWidget {
                                       ),
                                   ], box);
                               return ScrollEdgeArrows(
-                                background: kBlack2Color,
+                                background: context.chessColors.panel,
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   child: Row(
@@ -663,7 +671,7 @@ class PlayHelpCurtain extends ConsumerWidget {
                   : constraints.hasBoundedHeight
                   ? ScrollEdgeArrows(
                     axis: Axis.vertical,
-                    background: kBlack2Color,
+                    background: context.chessColors.panel,
                     child: LayoutBuilder(
                       builder:
                           (context, box) => SingleChildScrollView(
@@ -747,7 +755,7 @@ class PlayHelpKeycap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = color ?? kWhiteColor70;
+    final fg = color ?? context.chessColors.secondary;
     return Container(
       constraints: const BoxConstraints(minWidth: 20),
       height: 20,
@@ -814,12 +822,12 @@ class _ShelfChipState extends State<_ShelfChip> {
     final active = widget.active;
     final fg =
         !enabled
-            ? kLightGreyColor
+            ? context.chessColors.muted
             : active
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : _hovered
-            ? kWhiteColor
-            : kWhiteColor70;
+            ? context.chessColors.foreground
+            : context.chessColors.secondary;
     final key = widget.keyLabel;
     final keyOnly = widget.keyOnly && key != null;
     final body = AnimatedContainer(
@@ -833,13 +841,18 @@ class _ShelfChipState extends State<_ShelfChip> {
       decoration: BoxDecoration(
         color:
             active
-                ? kPrimaryColor.withValues(alpha: _hovered ? 0.16 : 0.10)
+                ? context.chessColors.accent.withValues(
+                  alpha: _hovered ? 0.16 : 0.10,
+                )
                 : _hovered && enabled
-                ? kBlack3Color
+                ? context.chessColors.hover
                 : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: active ? kPrimaryColor.withValues(alpha: 0.35) : kDividerColor,
+          color:
+              active
+                  ? context.chessColors.accent.withValues(alpha: 0.35)
+                  : context.chessColors.divider,
         ),
       ),
       child: Row(
@@ -908,7 +921,7 @@ class PlayHeldBackBar extends StatelessWidget {
       height: height,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: kBlack2Color,
+          color: context.chessColors.panel,
           borderRadius: BorderRadius.circular(4),
         ),
       ),
@@ -963,15 +976,15 @@ class PlayHelpStylePicker extends ConsumerWidget {
     };
 
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
+          Text(
             'Help style',
             style: TextStyle(
-              color: kWhiteColor,
+              color: context.chessColors.foreground,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
@@ -989,8 +1002,8 @@ class PlayHelpStylePicker extends ConsumerWidget {
           const SizedBox(height: 8),
           Text(
             note,
-            style: const TextStyle(
-              color: kSecondaryTextColor,
+            style: TextStyle(
+              color: context.chessColors.hint,
               fontSize: 12,
               height: 1.35,
             ),
@@ -1005,11 +1018,11 @@ class PlayHelpStylePicker extends ConsumerWidget {
             maintainState: true,
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Hints a game',
                     style: TextStyle(
-                      color: kWhiteColor70,
+                      color: context.chessColors.secondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),

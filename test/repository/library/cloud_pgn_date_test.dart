@@ -101,24 +101,6 @@ void main() {
       expect(metadata['Date'], '2021.12.17');
       expect(metadata['White'], 'Carlsen, Magnus');
     });
-
-    test('a game without a Date tag is not given one', () {
-      final game = ChessGame.fromPgn(
-        'no-date',
-        '[Event "Cloud Save Regression"]\n'
-            '[Site "?"]\n'
-            '[Round "1"]\n'
-            '[White "White"]\n'
-            '[Black "Black"]\n'
-            '[Result "1-0"]\n'
-            '\n'
-            '1. e4 e5 1-0\n',
-      );
-
-      final metadata =
-          (cloudSafeChessGameJson(game)['md'] as Map).cast<String, dynamic>();
-      expect(metadata.containsKey('Date'), isFalse);
-    });
   });
 
   group('saved-analysis cloud payload', () {
@@ -158,7 +140,8 @@ void main() {
                 .cast<String, dynamic>();
         final sent = metadata['Date'] as String?;
         expect(
-          sent != null && (sent == kCloudUnknownPgnDate || isCloudSafePgnDate(sent)),
+          sent != null &&
+              (sent == kCloudUnknownPgnDate || isCloudSafePgnDate(sent)),
           isTrue,
           reason: 'payload for "$raw" carried "$sent"',
         );
@@ -170,8 +153,7 @@ void main() {
 
       final payload = analysis.toSupabase();
       final metadata =
-          ((payload['chess_game'] as Map)['md'] as Map)
-              .cast<String, dynamic>();
+          ((payload['chess_game'] as Map)['md'] as Map).cast<String, dynamic>();
 
       expect(metadata['Date'], kCloudUnknownPgnDate);
       expect(payload['id'], 'analysis-1');

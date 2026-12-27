@@ -46,6 +46,7 @@ class WebFileSystem {
 
   final Map<String, _Node> _nodes = {'/': _Node.directory()};
   final Set<String> _dirty = {};
+
   /// Removed paths and how many chunk records each had in IndexedDB.
   final Map<String, int> _deleted = {};
 
@@ -64,10 +65,15 @@ class WebFileSystem {
       fs._db = await _openDatabase();
       final writer = await _becomeWriter();
       await fs._loadAll();
+      fs._hadLocalDatabase = fs._nodes.keys.any(
+        (path) => path.endsWith(_localDatabase),
+      );
       if (!writer) {
         // ignore: avoid_print
-        print('[web] another tab saves the files; this one keeps its own '
-            'changes in memory');
+        print(
+          '[web] another tab saves the files; this one keeps its own '
+          'changes in memory',
+        );
         fs._db = null;
         fs._storage = WebFileStorage.otherTab;
       }
@@ -160,6 +166,20 @@ class WebFileSystem {
   /// change after [mount], which is how a full browser quota shows up.
   WebFileStorage get storage => _storage;
 
+  bool _hadLocalDatabase = false;
+
+  /// Whether the reader's files changed and this tab has not stored them: for
+  /// good when it is not the one saving, for a moment otherwise. Folders,
+  /// caches and a local database the app only just set up are not the reader's.
+  bool get hasUnsavedFiles => {..._dirty, ..._deleted.keys}.any(
+    (path) =>
+        !(_nodes[path]?.isDirectory ?? false) &&
+        !path.contains('/cache/') &&
+        (_hadLocalDatabase || !path.contains(_localDatabase)),
+  );
+
+  static const String _localDatabase = '/chessever_local_chess.db';
+
   void Function(WebFileStorage storage)? onStorageChanged;
 
   static String normalize(String path) {
@@ -219,7 +239,11 @@ class WebFileSystem {
     }
   }
 
-  _Node _createFile(String path, {bool recursive = false, bool exclusive = false}) {
+  _Node _createFile(
+    String path, {
+    bool recursive = false,
+    bool exclusive = false,
+  }) {
     final key = normalize(path);
     final existing = _nodes[key];
     if (existing != null) {
@@ -232,7 +256,11 @@ class WebFileSystem {
     final parent = p.posix.dirname(key);
     if (_nodes[parent] == null) {
       if (!recursive) {
-        throw FileSystemException('Cannot create file', path, const OSError('No such file or directory', 2));
+        throw FileSystemException(
+          'Cannot create file',
+          path,
+          const OSError('No such file or directory', 2),
+        );
       }
       _mkdirs(parent);
     }
@@ -245,7 +273,11 @@ class WebFileSystem {
   _Node _requireFile(String path) {
     final n = _nodeAt(path);
     if (n == null) {
-      throw FileSystemException('Cannot open file', path, const OSError('No such file or directory', 2));
+      throw FileSystemException(
+        'Cannot open file',
+        path,
+        const OSError('No such file or directory', 2),
+      );
     }
     if (n.isDirectory) throw FileSystemException('Is a directory', path);
     return n;
@@ -255,7 +287,11 @@ class WebFileSystem {
     final key = normalize(path);
     if (_nodes[key]?.isDirectory ?? false) return;
     if (!recursive && _nodes[p.posix.dirname(key)] == null) {
-      throw FileSystemException('Creation failed', path, const OSError('No such file or directory', 2));
+      throw FileSystemException(
+        'Creation failed',
+        path,
+        const OSError('No such file or directory', 2),
+      );
     }
     _mkdirs(key);
   }
@@ -264,7 +300,11 @@ class WebFileSystem {
     final key = normalize(path);
     final n = _nodes[key];
     if (n == null) {
-      throw FileSystemException('Deletion failed', path, const OSError('No such file or directory', 2));
+      throw FileSystemException(
+        'Deletion failed',
+        path,
+        const OSError('No such file or directory', 2),
+      );
     }
     final children =
         n.isDirectory
@@ -284,10 +324,18 @@ class WebFileSystem {
     final target = normalize(to);
     final n = _nodes[source];
     if (n == null) {
-      throw FileSystemException('Cannot rename file', from, const OSError('No such file or directory', 2));
+      throw FileSystemException(
+        'Cannot rename file',
+        from,
+        const OSError('No such file or directory', 2),
+      );
     }
     if (_nodes[p.posix.dirname(target)] == null) {
-      throw FileSystemException('Cannot rename file', to, const OSError('No such file or directory', 2));
+      throw FileSystemException(
+        'Cannot rename file',
+        to,
+        const OSError('No such file or directory', 2),
+      );
     }
     final moves = <String, _Node>{target: n};
     for (final child in _childrenOf(source, recursive: true)) {
@@ -314,7 +362,11 @@ class WebFileSystem {
   List<String> list(String dir, {bool recursive = false}) {
     final key = normalize(dir);
     if (!(_nodes[key]?.isDirectory ?? false)) {
-      throw FileSystemException('Directory listing failed', dir, const OSError('No such file or directory', 2));
+      throw FileSystemException(
+        'Directory listing failed',
+        dir,
+        const OSError('No such file or directory', 2),
+      );
     }
     return _childrenOf(key, recursive: recursive).toList()..sort();
   }
@@ -463,7 +515,8 @@ class WebFileSystem {
                 : (n.dirtyChunks.where((i) => i < count).toList()..sort());
         for (final i in indices) {
           final start = i * _chunkSize;
-          final end = start + _chunkSize > n.length ? n.length : start + _chunkSize;
+          final end =
+              start + _chunkSize > n.length ? n.length : start + _chunkSize;
           store.put(
             Uint8List.fromList(
               Uint8List.sublistView(n._buffer, start, end),
@@ -511,8 +564,10 @@ class WebFileSystem {
     });
     if (_storage != WebFileStorage.full) {
       // ignore: avoid_print
-      print('[web] could not save files to browser storage; '
-          'changes last until the page is closed');
+      print(
+        '[web] could not save files to browser storage; '
+        'changes last until the page is closed',
+      );
       _setStorage(WebFileStorage.full);
     }
     // Space can be freed (a database deleted here or elsewhere); try again
@@ -579,9 +634,9 @@ class WebFileSystem {
         ((web.Event _) => completer.complete(request.result as web.IDBDatabase))
             .toJS;
     request.onerror =
-        ((web.Event _) => completer.completeError(
-          StateError('IndexedDB unavailable'),
-        )).toJS;
+        ((web.Event _) =>
+                completer.completeError(StateError('IndexedDB unavailable')))
+            .toJS;
     return completer.future;
   }
 
@@ -590,9 +645,9 @@ class WebFileSystem {
     request.onsuccess =
         ((web.Event _) => completer.complete(request.result as T)).toJS;
     request.onerror =
-        ((web.Event _) => completer.completeError(
-          StateError('IndexedDB request failed'),
-        )).toJS;
+        ((web.Event _) =>
+                completer.completeError(StateError('IndexedDB request failed')))
+            .toJS;
     return completer.future;
   }
 
@@ -804,8 +859,10 @@ final class _WebIOOverrides extends IOOverrides {
       WebFileSystem.normalize(path1) == WebFileSystem.normalize(path2);
 
   @override
-  Future<FileSystemEntityType> fseGetType(String path, bool followLinks) async =>
-      _fs.typeOf(path);
+  Future<FileSystemEntityType> fseGetType(
+    String path,
+    bool followLinks,
+  ) async => _fs.typeOf(path);
 
   @override
   FileSystemEntityType fseGetTypeSync(String path, bool followLinks) =>
@@ -882,7 +939,8 @@ abstract class _WebEntity implements FileSystemEntity {
   }) => const Stream.empty();
 
   @override
-  String toString() => "${runtimeType == _WebFile ? 'File' : 'Directory'}: '$path'";
+  String toString() =>
+      "${runtimeType == _WebFile ? 'File' : 'Directory'}: '$path'";
 }
 
 class _WebFile extends _WebEntity implements File {
@@ -989,14 +1047,12 @@ class _WebFile extends _WebEntity implements File {
         mode == FileMode.writeOnly ||
         mode == FileMode.append ||
         mode == FileMode.writeOnlyAppend;
-    final node =
-        writes ? _fs._createFile(path) : _fs._requireFile(path);
+    final node = writes ? _fs._createFile(path) : _fs._requireFile(path);
     if (mode == FileMode.write || mode == FileMode.writeOnly) {
       node.truncate(0);
       _fs._markDirty(_key);
     }
-    final appends =
-        mode == FileMode.append || mode == FileMode.writeOnlyAppend;
+    final appends = mode == FileMode.append || mode == FileMode.writeOnlyAppend;
     return _WebRandomAccessFile(path, node, appends ? node.length : 0);
   }
 
@@ -1112,7 +1168,8 @@ class _WebDirectory extends _WebEntity implements Directory {
   static int _tempCounter = 0;
 
   @override
-  Future<Directory> createTemp([String? prefix]) async => createTempSync(prefix);
+  Future<Directory> createTemp([String? prefix]) async =>
+      createTempSync(prefix);
 
   @override
   Directory createTempSync([String? prefix]) {

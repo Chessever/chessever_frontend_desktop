@@ -14,7 +14,9 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/reports/reports_query.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_kind_restore.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
@@ -232,6 +234,9 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
   'initialBoardFlipped': args.initialBoardFlipped,
   'fenSeed': args.fenSeed,
   'initialFen': args.initialFen,
+  if (args.revealReportOnOpen) 'revealReportOnOpen': true,
+  if (args.reportStoryPlies.isNotEmpty)
+    'reportStoryPlies': args.reportStoryPlies,
   'gameEndingPlyIndex': args.gameEndingPlyIndex,
   'timeControlText': args.timeControlText,
   'viewSource': args.viewSource.name,
@@ -267,6 +272,8 @@ Map<String, Object?> _argsToJson(BoardTabGameArgs args) => <String, Object?>{
       for (final entry in args.gameCopyLevels.entries)
         entry.key: entry.value.wireName,
     },
+  if (args.collectionVideos != null)
+    'collectionVideos': args.collectionVideos!.toJson(),
 };
 
 BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
@@ -288,6 +295,8 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     initialBoardFlipped: json['initialBoardFlipped'] == true,
     fenSeed: _nullableString(json['fenSeed']),
     initialFen: _nullableString(json['initialFen']),
+    revealReportOnOpen: json['revealReportOnOpen'] == true,
+    reportStoryPlies: _reportStoryPliesFromJson(json['reportStoryPlies']),
     gameEndingPlyIndex: _nullableInt(json['gameEndingPlyIndex']),
     timeControlText: _nullableString(json['timeControlText']),
     viewSource: _viewSource(json['viewSource']),
@@ -316,10 +325,23 @@ BoardTabGameArgs _argsFromJson(Map<String, Object?> json) {
     allowGameCopy: _nullableBool(json['allowGameCopy']),
     allowGameSave: _nullableBool(json['allowGameSave']),
     gameCopyLevels: _gameCopyLevelsFromJson(json['gameCopyLevels']),
+    collectionVideos: CollectionGameVideos.fromJson(json['collectionVideos']),
   );
 }
 
 bool? _nullableBool(Object? value) => value is bool ? value : null;
+
+Map<String, int> _reportStoryPliesFromJson(Object? value) {
+  if (value is! Map) return const <String, int>{};
+  final plies = <String, int>{};
+  value.forEach((key, raw) {
+    final ply = _nullableInt(raw);
+    if (key is String && key.isNotEmpty && ply != null && ply > 0) {
+      plies[key] = ply;
+    }
+  });
+  return plies;
+}
 
 Map<String, CollectionCopyLevel> _gameCopyLevelsFromJson(Object? value) {
   if (value is! Map) return const <String, CollectionCopyLevel>{};
@@ -524,6 +546,9 @@ Map<String, Object?>? _continuationToJson(
   if (continuation == null) return null;
   return <String, Object?>{
     'kind': continuation.kind.name,
+    if (continuation.kind == BoardTabGamesContinuationKind.countrymen &&
+        continuation.argument != null)
+      'federation': continuation.argument,
     if (continuation.argument is LocalBoardGamesSource)
       'localPgnSource':
           (continuation.argument! as LocalBoardGamesSource).toJson(),
@@ -534,6 +559,9 @@ Map<String, Object?>? _continuationToJson(
       'playerProfileKey': _playerProfileKeyToJson(
         continuation.argument! as PlayerProfileKey,
       ),
+    if (continuation.argument is ReportsQuery)
+      'reportsQuery':
+          reportsQueryUri(continuation.argument! as ReportsQuery).toString(),
   };
 }
 
@@ -567,7 +595,9 @@ BoardTabGamesContinuation? _continuationFromJson(Object? value) {
     case BoardTabGamesContinuationKind.favorites:
       return const BoardTabGamesContinuation.favorites();
     case BoardTabGamesContinuationKind.countrymen:
-      return const BoardTabGamesContinuation.countrymen();
+      return BoardTabGamesContinuation.countrymen(
+        json['federation'] as String?,
+      );
     case BoardTabGamesContinuationKind.twicDatabase:
       return const BoardTabGamesContinuation.twicDatabase();
     case BoardTabGamesContinuationKind.localPgn:
@@ -582,6 +612,28 @@ BoardTabGamesContinuation? _continuationFromJson(Object? value) {
       return BoardTabGamesContinuation.playerProfile(
         _playerProfileKeyFromJson(keyJson.cast<String, Object?>()),
       );
+    case BoardTabGamesContinuationKind.reports:
+      final uri = Uri.tryParse(json['reportsQuery']?.toString() ?? '');
+      if (uri != null && uri.path.isNotEmpty) {
+        return BoardTabGamesContinuation.reports(parseReportsQuery(uri));
+      }
+      // A window opened by a build that keyed the feed on type and day.
+      // Read through the address codec so its day is a UTC day, as that
+      // build wrote it (`YYYY-MM-DD`), never a local midnight.
+      final legacy = json['reportsFeedKey'];
+      if (legacy is Map) {
+        final type = legacy['gameType']?.toString().trim() ?? '';
+        final day = legacy['day']?.toString().trim() ?? '';
+        return BoardTabGamesContinuation.reports(
+          parseReportsQuery(
+            Uri(
+              path: type.isEmpty ? '/app/reports' : '/app/reports/$type',
+              queryParameters: day.isEmpty ? null : {'date': day},
+            ),
+          ),
+        );
+      }
+      return const BoardTabGamesContinuation.reports(ReportsQuery.empty);
   }
 }
 

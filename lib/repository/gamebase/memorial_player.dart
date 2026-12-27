@@ -117,5 +117,6 @@ String? memorialPlayerPhotoUrl({
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '');
   if (slug.isEmpty) return null;
+  if (slug == 'boris-v-spassky') slug = 'boris-spassky';
   return 'https://chessever.com/images/memorial/players/$slug.webp';
 }

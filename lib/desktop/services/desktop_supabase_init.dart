@@ -1,3 +1,4 @@
+import 'friend_attribution.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/repository/local_storage/supabase_safe_storage.dart';
+import 'package:chessever/web/partner_attribution.dart';
 import 'package:chessever/web/shared_auth_cookie_jar.dart';
 import 'package:chessever/web/shared_auth_session.dart';
 
@@ -67,17 +69,27 @@ class DesktopSupabaseInit {
       return false;
     }
 
+    if (kIsWeb) FriendAttribution.capture(Uri.base);
+    // Before anything can change the address the visitor arrived at.
+    if (kIsWeb) PartnerAttribution.browser.capture(Uri.base);
     final sessionKey = persistSessionKey(url);
     final ownStorage = SafeSupabaseLocalStorage(persistSessionKey: sessionKey);
     // In the browser, app.chessever.com and chessever.com/webapp share one
     // sign-in through a chessever.com cookie (lib/web/shared_auth_session.dart).
-    final jar = sharedAuthCookieJar();
+    final embedded =
+        kIsWeb &&
+        Uri.base.queryParameters['embedded'] == '1' &&
+        const {'/app/referrals', '/app/points'}.contains(Uri.base.path);
+    final jar = embedded ? null : sharedAuthCookieJar();
     final sharedStorage =
         jar == null
             ? null
             : SharedAuthSessionStorage(jar: jar, mirror: ownStorage);
     final authOptions = FlutterAuthClientOptions(
-      localStorage: sharedStorage ?? ownStorage,
+      localStorage:
+          embedded
+              ? _PhoneStorage(takeFriendSession())
+              : sharedStorage ?? ownStorage,
       pkceAsyncStorage: SafeGotrueAsyncStorage(),
     );
 
@@ -92,6 +104,8 @@ class DesktopSupabaseInit {
             () => throw TimeoutException('Supabase.initialize timed out'),
       );
       _initialized = isInitialized;
+      if (_initialized) FriendAttribution.start();
+      if (_initialized && kIsWeb) PartnerAttribution.start();
       if (_initialized && sharedStorage != null) {
         _followSharedSession(sharedStorage);
       }
@@ -105,4 +119,13 @@ class DesktopSupabaseInit {
       return false;
     }
   }
+}
+
+class _PhoneStorage extends EmptyLocalStorage {
+  const _PhoneStorage(this.session);
+  final String? session;
+  @override
+  Future<bool> hasAccessToken() async => session != null;
+  @override
+  Future<String?> accessToken() async => session;
 }

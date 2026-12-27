@@ -181,6 +181,11 @@ class GroupBroadcastLocalStorage {
     }
   }
 
+  /// The server's list; throws when it cannot be read, where [refresh]
+  /// answers with the saved copy.
+  Future<List<GroupBroadcast>> refreshFromServer() =>
+      _fetchSaveAndReturnGroupBroadcasts();
+
   Future<List<GroupBroadcast>> refresh() async {
     try {
       return await _fetchSaveAndReturnGroupBroadcasts();

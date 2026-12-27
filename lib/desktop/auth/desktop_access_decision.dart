@@ -434,6 +434,12 @@ _Requirement _requirementFor(
       return _paidSourceFreeActions.contains(context.action)
           ? _free
           : const _Requirement.premium(DesktopAccessReason.premiumHeadToHead);
+    case DesktopFeature.repertoire:
+      return _paidSourceFreeActions.contains(context.action)
+          ? _free
+          : const _Requirement.premium(
+            DesktopAccessReason.premiumRepertoireGames,
+          );
 
     case DesktopFeature.ownedDocument:
     case DesktopFeature.sharedBook:

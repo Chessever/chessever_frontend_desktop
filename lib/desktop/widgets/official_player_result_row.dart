@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:chessever/services/official_round_results.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
-import 'cursor_mode.dart';
 import 'desktop_tooltip.dart';
+import 'player_name_link.dart';
 
 /// A verified outcome, not a playable game. Opponent activation is independent.
 class OfficialPlayerResultRow extends StatefulWidget {
@@ -62,8 +62,8 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
       result.opponentName,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: kWhiteColor,
+      style: TextStyle(
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
@@ -108,8 +108,8 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                         child: Text(
                           roundLabel ?? 'R${result.roundNumber}',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 11,
                           ),
                         ),
@@ -126,7 +126,9 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                             borderRadius: BorderRadius.circular(14),
                             color: white ? kWhiteColor : kBlackColor,
                             border: Border.all(
-                              color: kWhiteColor.withValues(alpha: .28),
+                              color: context.chessColors.foreground.withValues(
+                                alpha: .28,
+                              ),
                             ),
                           ),
                           child: Text(
@@ -154,8 +156,8 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                       if (result.opponentTitle?.trim().isNotEmpty ?? false) ...[
                         Text(
                           result.opponentTitle!,
-                          style: const TextStyle(
-                            color: kPrimaryColor,
+                          style: TextStyle(
+                            color: context.chessColors.accent,
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                           ),
@@ -166,20 +168,19 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                         child:
                             onOpenOpponent == null || result.color == null
                                 ? name
-                                : ClickCursor(
-                                  child: GestureDetector(
-                                    onTap: onOpenOpponent,
-                                    behavior: HitTestBehavior.opaque,
-                                    child: name,
-                                  ),
+                                : PlayerNameLink(
+                                  playerName: result.opponentName,
+                                  onTap: onOpenOpponent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
                       ),
                       if (rating != null && rating.isFinite && rating > 0) ...[
                         const SizedBox(width: 6),
                         Text(
                           '${rating.round()}',
-                          style: const TextStyle(
-                            color: kWhiteColor70,
+                          style: TextStyle(
+                            color: context.chessColors.secondary,
                             fontSize: 11,
                           ),
                         ),
@@ -193,10 +194,10 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                             style: TextStyle(
                               color:
                                   ratingChange > 0
-                                      ? kGreenColor
+                                      ? context.chessColors.statusGreen
                                       : ratingChange < 0
-                                      ? kRedColor
-                                      : kWhiteColor70,
+                                      ? context.chessColors.error
+                                      : context.chessColors.secondary,
                               fontSize: 11,
                             ),
                           ),
@@ -206,11 +207,14 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                   ),
                 ),
                 if (_expanded)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(14, 0, 14, 8),
                     child: Text(
                       _hint,
-                      style: TextStyle(color: kLightGreyColor, fontSize: 11),
+                      style: TextStyle(
+                        color: context.chessColors.muted,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
               ],

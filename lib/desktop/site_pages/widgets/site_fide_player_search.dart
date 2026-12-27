@@ -44,7 +44,7 @@ class SiteFidePlayerSearch extends HookConsumerWidget {
         ),
         if (results != null)
           results.when(
-            loading: () => const Text('Searching…', style: kSiteBodyStyle),
+            loading: () => Text('Searching…', style: kSiteBodyStyle(context)),
             error:
                 (_, _) => DesktopDialogButton(
                   label: 'Retry player search',
@@ -53,9 +53,9 @@ class SiteFidePlayerSearch extends HookConsumerWidget {
             data:
                 (players) =>
                     players.isEmpty
-                        ? const Text(
+                        ? Text(
                           'No matching players.',
-                          style: kSiteBodyStyle,
+                          style: kSiteBodyStyle(context),
                         )
                         : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,

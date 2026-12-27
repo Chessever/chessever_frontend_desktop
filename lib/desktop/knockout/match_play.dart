@@ -6,8 +6,8 @@
 /// own day, until the round holds ~200 boards a month later. Read as a plain
 /// round that is a pile of unrelated rows whose players swap sides every game.
 ///
-/// The rule (identical on the phone, on chessever.com and here; AGENTS.md
-/// "Match-play knockouts"):
+/// The rule (identical on the phone, on chessever.com and here;
+/// `docs/agents/knockouts.md`):
 ///  - GATE. A round of a KNOCKOUT event is match-play when one unordered pair
 ///    of players has 2+ games inside one source round. Every other round keeps
 ///    its existing code path; callers only opt in for knockout events.
@@ -204,16 +204,20 @@ MatchPlayGameFacts matchPlayFactsOfRawGame(Games game) {
 /// finishes (Quarterfinals played earlier than the remaining Round of 16
 /// matches), using the latest played move time keeps the stage with newer
 /// play on top even when neither stage is currently flagged live.
+///
+/// [identityOf] is a cheaper [factsOf] with the same players and round. Given
+/// one, a round that is not match-play is ruled out before any position is
+/// read.
 DateTime? matchPlayRoundLatestActivity<T>(
   Iterable<T> games,
   MatchPlayGameFacts Function(T game) factsOf, {
+  MatchPlayGameFacts Function(T game)? identityOf,
   DateTime? now,
 }) {
-  final facts = [for (final game in games) factsOf(game)];
-  if (facts.length < 2) return null;
-  if (!isMatchPlayRound<MatchPlayGameFacts>(facts, (fact) => fact)) {
+  if (games.length < 2 || !isMatchPlayRound(games, identityOf ?? factsOf)) {
     return null;
   }
+  final facts = [for (final game in games) factsOf(game)];
   final ceiling = (now ?? DateTime.now()).add(const Duration(minutes: 5));
   DateTime? latest;
   for (final fact in facts) {
@@ -234,11 +238,13 @@ DateTime? matchPlayEffectiveRoundTime<T>({
   required DateTime? scheduledStartsAt,
   required Iterable<T> games,
   required MatchPlayGameFacts Function(T game) factsOf,
+  MatchPlayGameFacts Function(T game)? identityOf,
   DateTime? now,
 }) {
   final latestActivity = matchPlayRoundLatestActivity(
     games,
     factsOf,
+    identityOf: identityOf,
     now: now,
   );
   if (latestActivity == null) return scheduledStartsAt;
@@ -707,7 +713,7 @@ class _Identities {
         (game.whiteName, game.whiteFideId),
         (game.blackName, game.blackFideId),
       ]) {
-        final normalized = _normalizedPlayerName(name);
+        final normalized = _cleanName(name).name;
         if (normalized.isEmpty || fideId == null || fideId <= 0) continue;
         fideIdsByName.putIfAbsent(normalized, () => <int>{}).add(fideId);
       }
@@ -722,8 +728,8 @@ class _Identities {
   final Map<String, int> _fideIdByName = <String, int>{};
 
   String? idFor(String name, int? fideId) {
-    final normalized = _normalizedPlayerName(name);
-    if (_isPlaceholderPlayerName(normalized)) return null;
+    final (name: normalized, :placeholder) = _cleanName(name);
+    if (placeholder) return null;
     final resolved =
         (fideId != null && fideId > 0) ? fideId : _fideIdByName[normalized];
     return resolved == null ? 'name:$normalized' : 'fide:$resolved';
@@ -739,9 +745,36 @@ class _Identities {
   }
 }
 
-bool _isPlaceholderPlayerName(String name) {
+final RegExp _nonNameCharacters = RegExp(r'[^a-z0-9?]+');
+final RegExp _leadingTitles = RegExp(
+  r'^(?:(?:GM|IM|FM|CM|WGM|WIM|WFM|WCM|NM|WNM)\.?\s+)+',
+  caseSensitive: false,
+);
+final RegExp _whitespace = RegExp(r'\s+');
+
+/// Cleaned names by the name as the feed spells it. The gate runs over every
+/// game of a round on each rebuild and live refresh, always for the same few
+/// hundred players, and the clean-up was most of its cost.
+final Map<String, ({String name, bool placeholder})> _cleanNames = {};
+
+({String name, bool placeholder}) _cleanName(String raw) {
+  final known = _cleanNames[raw];
+  if (known != null) return known;
+  final name =
+      raw
+          .trim()
+          .replaceFirst(_leadingTitles, '')
+          .toLowerCase()
+          .replaceAll('’', "'")
+          .replaceAll(_whitespace, ' ')
+          .trim();
+  if (_cleanNames.length >= 8192) _cleanNames.clear();
+  return _cleanNames[raw] = (name: name, placeholder: _isPlaceholder(name));
+}
+
+bool _isPlaceholder(String name) {
   final normalized =
-      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9?]+'), ' ').trim();
+      name.toLowerCase().replaceAll(_nonNameCharacters, ' ').trim();
   return normalized.isEmpty ||
       normalized == '?' ||
       normalized == '??' ||
@@ -753,21 +786,6 @@ bool _isPlaceholderPlayerName(String name) {
       normalized.startsWith('winner of ') ||
       normalized.startsWith('loser of ');
 }
-
-String _normalizedPlayerName(String name) =>
-    name
-        .trim()
-        .replaceFirst(
-          RegExp(
-            r'^(?:(?:GM|IM|FM|CM|WGM|WIM|WFM|WCM|NM|WNM)\.?\s+)+',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .toLowerCase()
-        .replaceAll('’', "'")
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
 
 /// What focus-follow remembers about the game the board is showing.
 @immutable
@@ -808,6 +826,9 @@ class MatchPlayFollowDecision {
 ///  - on the first observation of a focused game (opening a historical game
 ///    shows it, it does not jump);
 ///  - when the reader opened this game after a later one had already started;
+///  - unless the reader watched this game live to its end
+///    ([sawFocusedGameEnd], see `observeWatchedGame`): a later game that merely
+///    loads late looks the same as one that has just started;
 ///  - while the reader is analysing on the board (the start is consumed, so
 ///    finishing the analysis does not jump either).
 /// A start seen before the focused game's own result has landed waits for it.
@@ -819,6 +840,7 @@ MatchPlayFollowDecision decideMatchPlayFocusFollow({
   required MatchPlayFollowState? previous,
   required String? focusedGameId,
   required List<MatchPlayGameFacts>? matchGames,
+  required bool sawFocusedGameEnd,
   required bool Function() isUserAnalysing,
 }) {
   final focusId = focusedGameId?.trim() ?? '';
@@ -855,7 +877,9 @@ MatchPlayFollowDecision decideMatchPlayFocusFollow({
   if (previous.suppressed) return MatchPlayFollowDecision(state: consumed);
   // The next game's first move can arrive before this game's result.
   if (!focused.isFinished) return MatchPlayFollowDecision(state: previous);
-  if (isUserAnalysing()) return MatchPlayFollowDecision(state: consumed);
+  if (!sawFocusedGameEnd || isUserAnalysing()) {
+    return MatchPlayFollowDecision(state: consumed);
+  }
 
   MatchPlayGameFacts? target;
   for (final game in later.reversed) {

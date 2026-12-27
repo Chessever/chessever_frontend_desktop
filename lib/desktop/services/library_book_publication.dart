@@ -4,7 +4,7 @@ import 'package:chessever/desktop/services/library_book_failure_message.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, mapEquals;
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -230,13 +230,66 @@ String bookAuthorCredit(Iterable<String> names) {
 /// The most authors one collection can credit, the first one included.
 const libraryBookMaxAuthors = 6;
 
+/// Whether [edited] differs from [loaded] (no map and an empty one agree).
+bool gameVideoMapEdited(
+  Map<String, String>? loaded,
+  Map<String, String>? edited,
+) => !mapEquals(loaded ?? const {}, edited ?? const {});
+
+/// What turned [loaded] into [edited], as a save sends it: a value sets that
+/// game's entry and null removes it. The server keeps every game left out, so
+/// an untouched one is never sent. Null when nothing changed.
+Map<String, String?>? gameVideoChanges({
+  required Map<String, String>? loaded,
+  required Map<String, String>? edited,
+}) {
+  final before = loaded ?? const <String, String>{};
+  final after = edited ?? const <String, String>{};
+  final changes = <String, String?>{
+    for (final key in before.keys)
+      if (!after.containsKey(key)) key: null,
+    for (final entry in after.entries)
+      if (before[entry.key] != entry.value) entry.key: entry.value,
+  };
+  return changes.isEmpty ? null : changes;
+}
+
+/// [current] with a saved draft's edits, which turned [base] into [edited].
+/// An edit counts only while the server still has what it was made on, so a
+/// draft left behind neither removes nor brings back a later choice.
+Map<String, String> applyGameVideoDraft({
+  required Map<String, String> base,
+  required Map<String, String> edited,
+  required Map<String, String>? current,
+}) {
+  final next = {...?current};
+  final changes = gameVideoChanges(loaded: base, edited: edited);
+  for (final MapEntry(:key, :value) in (changes ?? const {}).entries) {
+    if (current?[key] != base[key]) continue;
+    if (value == null) {
+      next.remove(key);
+    } else {
+      next[key] = value;
+    }
+  }
+  return next;
+}
+
 class LibraryBookMetadata {
   final Map<String, String>? gameVideos;
   final Map<String, String>? gameVideoLanguages;
+
+  /// What a save changes in the two maps above ([gameVideoChanges]). The maps
+  /// themselves are only what the server last answered and are never sent.
+  final Map<String, String?>? videoChanges;
+  final Map<String, String?>? videoLanguageChanges;
+
   const LibraryBookMetadata({
     required this.title,
     this.gameVideos,
     this.gameVideoLanguages,
+    this.videoChanges,
+    this.videoLanguageChanges,
     this.subtitle = '',
     this.slug,
     this.annotator,
@@ -397,7 +450,39 @@ class LibraryBookMetadata {
     );
   }
 
+  /// This with the video changes a save sends; null sends none.
+  LibraryBookMetadata withVideoChanges({
+    required Map<String, String?>? videos,
+    required Map<String, String?>? languages,
+  }) => _copy(videoChanges: videos, videoLanguageChanges: languages);
+
   LibraryBookMetadata copyWith({
+    String? author,
+    AuthorCredit? authorCredit,
+    bool clearAuthorCredit = false,
+    String? authorPhotoUrl,
+    List<BookAuthor>? coAuthors,
+    bool? sendAuthorList,
+    String? authorUserId,
+    String? authorAuthProject,
+    bool clearAuthorLink = false,
+  }) => _copy(
+    videoChanges: videoChanges,
+    videoLanguageChanges: videoLanguageChanges,
+    author: author,
+    authorCredit: authorCredit,
+    clearAuthorCredit: clearAuthorCredit,
+    authorPhotoUrl: authorPhotoUrl,
+    coAuthors: coAuthors,
+    sendAuthorList: sendAuthorList,
+    authorUserId: authorUserId,
+    authorAuthProject: authorAuthProject,
+    clearAuthorLink: clearAuthorLink,
+  );
+
+  LibraryBookMetadata _copy({
+    required Map<String, String?>? videoChanges,
+    required Map<String, String?>? videoLanguageChanges,
     String? author,
     AuthorCredit? authorCredit,
     bool clearAuthorCredit = false,
@@ -411,6 +496,8 @@ class LibraryBookMetadata {
     title: title,
     gameVideos: gameVideos,
     gameVideoLanguages: gameVideoLanguages,
+    videoChanges: videoChanges,
+    videoLanguageChanges: videoLanguageChanges,
     subtitle: subtitle,
     slug: slug,
     annotator: annotator,
@@ -433,8 +520,9 @@ class LibraryBookMetadata {
   );
 
   Map<String, dynamic> toJson() => {
-    if (gameVideos != null) 'gameVideos': gameVideos,
-    if (gameVideoLanguages != null) 'gameVideoLanguages': gameVideoLanguages,
+    if (videoChanges != null) 'gameVideos': videoChanges,
+    if (videoLanguageChanges != null)
+      'gameVideoLanguages': videoLanguageChanges,
     'title': title.trim(),
     'subtitle': _nullable(subtitle),
     if (slug != null && slug!.trim().isNotEmpty) 'slug': slug!.trim(),

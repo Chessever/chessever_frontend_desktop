@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -11,17 +12,24 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/events/event_past_winners.dart';
+import 'package:chessever/desktop/events/past_winners_source.dart';
+import 'package:chessever/desktop/events/event_before_start.dart';
 import 'package:chessever/desktop/events/event_board_timing.dart';
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
+import 'package:chessever/desktop/events/event_tint.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/desktop/events/event_news.dart';
 import 'package:chessever/desktop/events/event_player_navigation.dart';
+import 'package:chessever/desktop/events/event_reading.dart';
 import 'package:chessever/desktop/events/event_directory_card.dart';
+import 'package:chessever/desktop/events/event_globe.dart';
 import 'package:chessever/desktop/shell/phone_scroll_actions.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
@@ -30,31 +38,49 @@ import 'package:chessever/desktop/events/phone_catalog_header.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/panes/players_pane.dart'
+    show ChesscomLeaderboard;
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
+import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/services/desktop_web_location.dart'
+    show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/state/live_event_ids.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:chessever/desktop/state/combined_tournament.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_feedback_transition.dart';
 import 'package:chessever/desktop/shell/desktop_pane.dart';
 import 'package:chessever/desktop/shell/desktop_pane_navigation.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_panel.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
+import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
+import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
+import 'package:chessever/desktop/widgets/desktop_underline_tab.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/scroll_edge_arrows.dart';
-import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/events/event_copy_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_team_standings_view.dart';
+import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/providers/event_favorite_players_provider.dart';
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -63,7 +89,9 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -71,21 +99,40 @@ import 'package:chessever/theme/app_theme.dart';
 
 part 'event_directory.dart';
 
-FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle({
+FBaseButtonStyle Function(FButtonStyle) _eventButtonStyle(
+  BuildContext context, {
   bool selected = false,
   Color fill = Colors.transparent,
   Color border = Colors.transparent,
   double radius = 4,
 }) => FButtonStyle.ghost(
   (style) => style.copyWith(
+    tappableStyle:
+        (tappable) => tappable.copyWith(
+          motion:
+              (_) =>
+                  MediaQuery.disableAnimationsOf(context)
+                      ? FTappableMotion.none
+                      : const FTappableMotion(
+                        bounceDownDuration: DesktopMotion.pressDuration,
+                        bounceUpDuration: DesktopMotion.feedbackDuration,
+                        bounceUpCurve: DesktopMotion.smoothOut,
+                      ),
+        ),
     decoration: FWidgetStateMap({
       WidgetState.hovered | WidgetState.focused: BoxDecoration(
-        color: selected ? kPrimaryColor.withValues(alpha: .13) : kBlack2Color,
-        border: Border.all(color: kPrimaryColor.withValues(alpha: .5)),
+        color:
+            selected
+                ? context.chessColors.accent.withValues(alpha: .13)
+                : context.chessColors.panel,
+        border: Border.all(
+          color: context.chessColors.accent.withValues(alpha: .5),
+        ),
         borderRadius: BorderRadius.circular(radius),
       ),
       WidgetState.any: BoxDecoration(
-        color: selected ? kPrimaryColor.withValues(alpha: .13) : fill,
+        color:
+            selected ? context.chessColors.accent.withValues(alpha: .13) : fill,
         border: Border.all(color: border),
         borderRadius: BorderRadius.circular(radius),
       ),
@@ -106,7 +153,7 @@ class DesktopEventTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FButton.raw(
     selected: selected,
-    style: _eventButtonStyle(selected: selected),
+    style: _eventButtonStyle(context, selected: selected),
     onPress: onPress,
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 36),
@@ -115,14 +162,34 @@ class DesktopEventTab extends StatelessWidget {
         child: Center(
           widthFactor: 1,
           heightFactor: 1,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? kActiveCalendarColor : kWhiteColor70,
-            ),
+          // Font metrics stay fixed across selection so neighbours never
+          // shift under the pointer. Only the label opacity changes.
+          child: AnimatedOpacity(
+            opacity: selected ? 1 : .75,
+            duration:
+                MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : DesktopMotion.feedbackDuration,
+            curve: DesktopMotion.smoothOut,
+            child:
+                label.isEmpty
+                    // As wide as "Standings", the name it most often gets.
+                    ? const SizedBox(
+                      width: 64,
+                      child: Center(child: EventTabNamePending()),
+                    )
+                    : Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            selected
+                                ? context.chessColors.active
+                                : context.chessColors.foreground,
+                      ),
+                    ),
           ),
         ),
       ),
@@ -141,55 +208,30 @@ String _eventDate(String? value) {
   return date == null ? value ?? '' : DateFormat.yMMMd('en_US').format(date);
 }
 
-const _eventMetaStyle = TextStyle(
-  fontSize: 12,
-  height: 1.3,
-  color: kWhiteColor70,
-);
-
-class _LiveEventStatus extends StatelessWidget {
-  const _LiveEventStatus();
-
-  @override
-  Widget build(BuildContext context) {
-    const color = kRedColor;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: color.withValues(alpha: 0.35),
-              width: 1.5,
-            ),
-          ),
-          child: const SizedBox.square(dimension: 8),
-        ),
-        const SizedBox(width: 6),
-        const Text(
-          'LIVE',
-          style: TextStyle(
-            color: color,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1,
-          ),
-        ),
-      ],
-    );
-  }
-}
+TextStyle _eventMetaStyle(BuildContext context) =>
+    TextStyle(fontSize: 12, height: 1.3, color: context.chessColors.secondary);
 
 // A verified broadcast has its own overview, round list and standings.
 // The website can enrich these with editorial content, sections and news.
 class _BroadcastPreview {
-  const _BroadcastPreview(this.tour, this.rounds, this.homeImage);
+  const _BroadcastPreview(
+    this.tour,
+    this.rounds,
+    this.homeImage, {
+    this.groupTours = const [],
+    this.roundsKnown = true,
+  });
 
   final Tour tour;
   final List<Round> rounds;
+
+  /// False while the rounds are still being read. Their picker and the
+  /// Standings tab hold their places until then.
+  final bool roundsKnown;
   final String? homeImage;
+
+  /// Every section of the tour's group, as the website lists them.
+  final List<Tour> groupTours;
   String? get image => homeImage ?? tour.image;
 
   List<Map<String, dynamic>> entries(EventSection? section) {
@@ -207,38 +249,74 @@ class _BroadcastPreview {
             {'title': fact.key, 'description': fact.value},
       ];
     }
-    if (section != EventSection.schedule) return const [];
-    return [
-      for (final round in rounds)
-        {
-          'group': 'schedule',
-          'round': round.id,
-          'cells': [
-            if (round.startsAt?.toUtc().toIso8601String()
-                case final stamp?) ...[
-              stamp.substring(0, 10),
-              '${stamp.substring(11, 16)} UTC',
-            ] else ...[
-              '',
-              '',
-            ],
-            round.name,
-          ],
-        },
-    ];
+    return section == EventSection.schedule ? schedule(rounds) : const [];
   }
 
-  EventDetails details(EventCardData card, EventLocation location) =>
-      EventDetails.broadcastPreview(
-        card: card,
-        edition: location.edition,
-        tour: tour.id,
-        rounds: [
-          for (final round in rounds)
-            {'id': round.id, 'slug': round.slug, 'title': round.name},
+  /// The Schedule rows of [rounds], as the website's catalog lists them.
+  static List<Map<String, dynamic>> schedule(List<Round> rounds) => [
+    for (final round in rounds)
+      {
+        'group': 'schedule',
+        'round': round.id,
+        'cells': [
+          if (round.startsAt?.toUtc().toIso8601String() case final stamp?) ...[
+            stamp.substring(0, 10),
+            '${stamp.substring(11, 16)} UTC',
+          ] else ...[
+            '',
+            '',
+          ],
+          round.name,
         ],
-        entries: entries(location.section),
-      );
+      },
+  ];
+
+  /// [catalog], when given, is this event's own last catalog: its section
+  /// list (hub and series entries included) is kept instead of the group's.
+  EventDetails details(
+    EventCardData card,
+    EventLocation location, {
+    bool withSections = true,
+    EventDetails? catalog,
+  }) => EventDetails.broadcastPreview(
+    card: card,
+    edition: location.edition,
+    tour: tour.id,
+    rounds: [
+      for (final round in rounds)
+        {'id': round.id, 'slug': round.slug, 'title': round.name},
+    ],
+    entries: entries(location.section),
+    tours: !withSections ? const [] : catalog?.tours ?? sections,
+    // The website offers Combined for every group of several sections.
+    sectionCount: catalog?.sectionCount ?? groupTours.length,
+    canCombine: withSections && (catalog?.canCombine ?? groupTours.length > 1),
+    keepsStandings: !roundsKnown,
+  );
+
+  // The website lists the group's sections and puts the tour first when it
+  // is missing from them. Draw the same picker before its catalog arrives.
+  List<Map<String, dynamic>> get sections {
+    // The website's order: sections before mirrors, then by rating.
+    final members = [
+      for (final item in groupTours)
+        if (item.id.isNotEmpty && item.slug.isNotEmpty) item,
+    ]..sort(
+      (a, b) =>
+          a.isMirror != b.isMirror
+              ? (a.isMirror ? 1 : -1)
+              : (b.avgElo ?? 0) != (a.avgElo ?? 0)
+              ? (b.avgElo ?? 0).compareTo(a.avgElo ?? 0)
+              : a.id.compareTo(b.id),
+    );
+    return [
+          if (members.length > 1 && !members.any((item) => item.id == tour.id))
+            tour,
+          if (members.length > 1) ...members,
+        ]
+        .map((item) => {'id': item.id, 'slug': item.slug, 'title': item.name})
+        .toList();
+  }
 }
 
 // The server chooses the live section for this exact URL. A larger sibling
@@ -329,8 +407,13 @@ class DesktopEventDetailPane extends HookConsumerWidget {
 
     // Share the requests already needed for the first board. Subscribe from
     // the first primary frame so an auto-disposed round list isn't read twice.
-    _BroadcastPreview? readBroadcast(String groupId, String primary) {
-      final group = ref.watch(_eventBroadcastProvider(groupId)).valueOrNull;
+    _BroadcastPreview? readBroadcast(
+      String groupId,
+      String primary, {
+      GroupBroadcast? loaded,
+    }) {
+      final group =
+          loaded ?? ref.watch(eventBroadcastProvider(groupId)).valueOrNull;
       final tours = ref.watch(initialGroupToursProvider(groupId)).valueOrNull;
       final rounds = ref.watch(initialTourRoundsProvider(primary)).valueOrNull;
       final tour = tours?.where((item) => item.id == primary).firstOrNull;
@@ -339,6 +422,11 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         tour,
         rounds ?? const [],
         preview?.card.image,
+        roundsKnown: rounds != null,
+        groupTours: [
+          for (final item in tours!)
+            if (item.groupBroadcastId == groupId) item,
+        ],
       );
     }
 
@@ -351,7 +439,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         ref.watch(liveRoundsIdProvider.future);
         final primary = preview!.primaryTour;
         if (primary == null) {
-          ref.watch(_eventBroadcastProvider(opening.groupId));
+          ref.watch(eventBroadcastProvider(opening.groupId));
           final onlyTour =
               ref
                   .watch(initialGroupToursProvider(opening.groupId))
@@ -381,7 +469,13 @@ class DesktopEventDetailPane extends HookConsumerWidget {
             return _EventPage(
               tabId: tabId,
               location: target,
-              details: source.details(preview.card, target),
+              // The address is still being resolved; a section chosen now
+              // could not be kept, so the Section picker waits for it.
+              details: source.details(
+                preview.card,
+                target,
+                withSections: false,
+              ),
               broadcast: source,
               provisional: true,
               opening: opening,
@@ -393,7 +487,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         card: preview!.card,
         loadingTabs: true,
         showGamesTab: true,
-        content: const _EventsLoading(),
+        content: const _EventsLoading(games: true),
       );
     }
     final visibleTour = location?.tour;
@@ -402,7 +496,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         visibleTour != null &&
         location?.section == EventSection.games &&
         location?.coverage != 'board-prizes') {
-      final group = ref.watch(_eventBroadcastProvider(visibleTour)).valueOrNull;
+      final group = ref.watch(eventBroadcastProvider(visibleTour)).valueOrNull;
       if (group != null) ref.watch(initialGroupToursProvider(group.id));
     }
     final phone = isCompactWebLayout(context);
@@ -442,7 +536,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
         detail.isLoading &&
         singleGroup != null &&
         members.any((item) => item.groupBroadcastId == singleGroup)) {
-      ref.watch(_eventBroadcastProvider(singleGroup));
+      ref.watch(eventBroadcastProvider(singleGroup));
       ref.watch(liveRoundsIdProvider.future);
       final onlyTour = members.singleOrNull;
       if (onlyTour != null && onlyTour.id.isNotEmpty) {
@@ -488,7 +582,18 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     // The broadcast is independent of the website catalog. A failed catalog
     // lookup must not tear down a game that is already on the screen.
     Widget pending(Widget content, {bool loading = false}) {
-      final card = preview?.card;
+      // The Events list's own first page is held at the edge and usually
+      // answers in about 0.1 s, long before this event's catalog. Its card
+      // for this exact address is the website's own title, artwork and
+      // dates, so the header is drawn once, as it will stay.
+      // Kept on a failed catalog too, so the page drawn from it stays.
+      final listed =
+          active &&
+                  (preview != null || location.tour != null) &&
+                  location.edition == preview?.card.edition
+              ? eventCardFromDirectory(ref, location)
+              : null;
+      final card = listed ?? preview?.card;
       final previous = retained.value;
       if (previous != null &&
           previous.details.card.slug == location.slug &&
@@ -496,6 +601,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           previous.request.tour == request.tour) {
         final last = previous.details;
         final local = source?.tour.id == last.tour ? source : null;
+        final lastTour = last.tour;
         return _EventPage(
           tabId: tabId,
           location: location,
@@ -504,6 +610,51 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           broadcast: local,
           provisional: true,
           pendingContent: content,
+          pendingSchedule:
+              active &&
+                      location.section == EventSection.schedule &&
+                      lastTour != null
+                  ? _BroadcastPreview.schedule(
+                    ref
+                            .watch(initialTourRoundsProvider(lastTour))
+                            .valueOrNull ??
+                        const [],
+                  )
+                  : const [],
+          retryRefresh: loading ? null : retry,
+        );
+      }
+      // Another section of the event on screen. The page being left already
+      // has the header, tabs and section list, so nothing is looked up first.
+      final nextTour = location.tour;
+      if (previous != null &&
+          nextTour != null &&
+          !location.combined &&
+          previous.details.card.slug == location.slug &&
+          previous.request.edition == request.edition &&
+          previous.details.tours.any((item) => item['id'] == nextTour)) {
+        final rounds =
+            active
+                ? ref.watch(initialTourRoundsProvider(nextTour)).valueOrNull
+                : null;
+        return _EventPage(
+          tabId: tabId,
+          location: location,
+          details: EventDetails.onSection(
+            previous.details,
+            tour: nextTour,
+            rounds: [
+              for (final round in rounds ?? const <Round>[])
+                {'id': round.id, 'slug': round.slug, 'title': round.name},
+            ],
+            keepsStandings: rounds == null && previous.details.hasStandings,
+          ),
+          provisional: true,
+          pendingContent: content,
+          pendingSchedule:
+              location.section == EventSection.schedule
+                  ? _BroadcastPreview.schedule(rounds ?? const [])
+                  : const [],
           retryRefresh: loading ? null : retry,
         );
       }
@@ -532,7 +683,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
       }
       if (sameHome &&
           active &&
-          location.coverage == null &&
+          (location.coverage == null || location.coverage == 'standings') &&
           !location.combined &&
           const {
             EventSection.games,
@@ -553,6 +704,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
                   tour: home.tourId,
                   rounds: const [],
                   entries: const [],
+                  keepsStandings: true,
                 ),
             broadcast: current,
             provisional: true,
@@ -560,7 +712,57 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           );
         }
       }
-      final currentCard = card?.slug == location.slug ? card : null;
+      // A shared link names its tour. The broadcast records the Games pane
+      // reads anyway also name the group's sections and rounds, so the full
+      // header (Section and Round pickers included) need not wait for the
+      // website's catalog either.
+      final linkedTour = location.tour;
+      // Switching sections keeps this event's own card (from the page just
+      // shown) instead of blanking the header until the new catalog lands.
+      final shown = previous?.details.card;
+      final sameEvent =
+          shown != null &&
+          shown.slug == location.slug &&
+          previous!.request.edition == location.edition;
+      final early =
+          sameEvent
+              ? shown
+              : listed ??
+                  (preview?.card.slug == location.slug ? preview?.card : null);
+      if (early != null &&
+          active &&
+          linkedTour != null &&
+          location.coverage == null &&
+          !location.combined &&
+          // A series keeps its Edition picker only in the catalog.
+          location.edition == null &&
+          // A roster or standings link waits for the catalog to choose.
+          const {
+            EventSection.games,
+            EventSection.about,
+            EventSection.schedule,
+          }.contains(location.section)) {
+        final group = ref.watch(eventBroadcastProvider(linkedTour)).valueOrNull;
+        final current =
+            group == null
+                ? null
+                : readBroadcast(group.id, linkedTour, loaded: group);
+        if (current != null) {
+          return _EventPage(
+            tabId: tabId,
+            location: location,
+            details: current.details(
+              early,
+              location,
+              catalog: sameEvent ? previous.details : null,
+            ),
+            broadcast: current,
+            provisional: true,
+            retryRefresh: loading ? null : retry,
+          );
+        }
+      }
+      final currentCard = early;
       if (currentCard == null && !loading && !phone) return content;
       return _EventPreviewPane(
         card: currentCard,
@@ -571,6 +773,9 @@ class DesktopEventDetailPane extends HookConsumerWidget {
     }
 
     return detail.when(
+      // Keep an already loaded broadcast in place during a refresh. On a
+      // cold retry, replace the error immediately so it cannot be retried twice.
+      skipLoadingOnRefresh: detail.hasValue,
       skipError: true,
       loading:
           () => pending(
@@ -654,7 +859,7 @@ class DesktopEventDetailPane extends HookConsumerWidget {
   }
 }
 
-class _EventPreviewPane extends StatelessWidget {
+class _EventPreviewPane extends ConsumerWidget {
   const _EventPreviewPane({
     required this.card,
     required this.content,
@@ -667,18 +872,26 @@ class _EventPreviewPane extends StatelessWidget {
   final bool loadingTabs;
   final bool showGamesTab;
 
+  /// An address alone says nothing, and most events have games.
+  bool get _hasGames =>
+      showGamesTab ||
+      card == null ||
+      card!.openingGroupSize != null ||
+      card!.groupIds.isNotEmpty;
+
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: kBackgroundColor,
+  Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
+    color: context.chessColors.background,
     child: FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (isCompactWebLayout(context))
             PhoneEventHeader(
               title: card?.title ?? 'Events',
-              isLive: card?.state == 'live',
+              isLive:
+                  card?.isLiveAmong(ref.watch(liveEventIdsProvider)) ?? false,
               loading: loadingTabs,
               tabs: [
                 if (showGamesTab && loadingTabs)
@@ -686,22 +899,20 @@ class _EventPreviewPane extends StatelessWidget {
               ],
             )
           else
-            Container(
-              margin: const EdgeInsets.fromLTRB(24, 18, 24, 12),
-              decoration: BoxDecoration(
-                color: kBlack2Color,
-                border: Border.all(color: kDividerColor),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (card case final event?) _EventHero(card: event),
-                  if (loadingTabs)
-                    DesktopEventToolbar(
-                      navigation: _EventTabsPending(showGames: showGamesTab),
-                    ),
-                ],
-              ),
+            _EventHeaderFrame(
+              image: card?.image,
+              navigation:
+                  loadingTabs
+                      ? _EventTabsPending(
+                        showGames: showGamesTab,
+                        hasGames: _hasGames,
+                      )
+                      : null,
+              holdsControls: loadingTabs && showGamesTab,
+              banner: switch (card) {
+                final event? => _EventBannerFor(card: event),
+                null => const _EventBannerPending(),
+              },
             ),
           Expanded(child: content),
         ],
@@ -710,39 +921,484 @@ class _EventPreviewPane extends StatelessWidget {
   );
 }
 
-class _EventTabsPending extends StatelessWidget {
-  const _EventTabsPending({this.showGames = true});
+/// The top of an event page: the event in the light of its own picture, its
+/// sections, then what the open section can be narrowed by. The page being
+/// opened is drawn in the same frame, so nothing in it moves when the event
+/// arrives.
+class _EventHeaderFrame extends StatelessWidget {
+  const _EventHeaderFrame({
+    required this.banner,
+    required this.navigation,
+    this.navigationWidth = 0,
+    this.image,
+    this.streams,
+    this.controls,
+    this.holdsControls = false,
+  });
 
-  final bool showGames;
+  /// Space either side of the page. The rounds below use the same.
+  static const double gutter = PageGrid.gutter;
+
+  /// The tabs share their line with the event's stream list, so the line is as
+  /// tall as that list.
+  static const double tabsHeight = EventVideoRow.height;
+
+  final Widget banner;
+  final Widget? navigation;
+
+  /// Room the tabs take, kept free of streams.
+  final double navigationWidth;
+
+  /// The picture the header takes its colour from.
+  final String? image;
+
+  /// The event's streams, given the room to leave at their left. They stand at
+  /// the end of the tabs' line, where a list that arrives after the games
+  /// moves nothing; an opened player takes the space under the line.
+  final Widget Function(double leadingInset)? streams;
+  final Widget? controls;
+
+  /// Keeps the controls' line while they are still on their way.
+  final bool holdsControls;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 8,
-    children: [
-      if (showGames)
-        const DesktopEventTab(label: 'Games', selected: true, onPress: null),
-      Semantics(
-        label: 'Loading event tabs',
-        child: const Skeletonizer(
-          key: ValueKey('event-tabs-shimmer'),
-          effect: ShimmerEffect(
-            baseColor: kBlack3Color,
-            highlightColor: kDarkGreyColor,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final line = Border(bottom: BorderSide(color: colors.divider));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _EventLight(
+          image: image,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Bone(width: 62, height: 24, uniRadius: 6),
-              Bone(width: 70, height: 24, uniRadius: 6),
-              Bone(width: 67, height: 24, uniRadius: 6),
-              Bone(width: 62, height: 24, uniRadius: 6),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(gutter, 18, gutter, 10),
+                child: banner,
+              ),
+              Stack(
+                children: [
+                  if (navigation != null)
+                    Container(
+                      height: tabsHeight,
+                      decoration: BoxDecoration(border: line),
+                    ),
+                  if (streams case final streams?)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: gutter),
+                      child: streams(navigationWidth),
+                    ),
+                  if (navigation case final navigation?)
+                    Positioned(
+                      left: gutter - DesktopUnderlineTab.padding,
+                      top: 0,
+                      height: tabsHeight,
+                      right: streams == null ? gutter : null,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        widthFactor: 1,
+                        child: ScrollEdgeArrows(
+                          axis: Axis.horizontal,
+                          shrinkWrap: true,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: navigation,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ],
+          ),
+        ),
+        if (controls case final controls?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 4),
+            child: controls,
+          )
+        else if (holdsControls)
+          const SizedBox(height: 12 + desktopToolbarControlHeight + 4),
+      ],
+    );
+  }
+}
+
+/// Lights [child] with the colour of the event's picture, from the corner the
+/// picture stands in out into the page. A page whose picture has no colour, or
+/// is still loading, keeps the plain background.
+class _EventLight extends StatelessWidget {
+  const _EventLight({required this.image, required this.child});
+
+  final String? image;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: EventTintBuilder(
+              url: image,
+              width: _EventBanner.artworkWidth,
+              builder: (context, tint) {
+                final surface = tint?.surface(colors) ?? colors.background;
+                final glow = tint?.glow(colors) ?? colors.background;
+                return AnimatedOpacity(
+                  opacity: tint == null ? 0 : 1,
+                  duration:
+                      MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : DesktopMotion.revealDuration,
+                  curve: Curves.easeOut,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          surface,
+                          Color.lerp(surface, colors.background, .55)!,
+                        ],
+                      ),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(-.82, -.35),
+                          radius: 2.6,
+                          colors: [glow, glow.withValues(alpha: 0)],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+/// The event itself: its picture, its name and the facts a visitor checks
+/// first.
+class _EventBanner extends StatelessWidget {
+  const _EventBanner({
+    required this.title,
+    required this.artwork,
+    required this.facts,
+    this.back,
+    this.action,
+  });
+
+  /// The picture's width on a full page. It gives way on a narrow one.
+  static const double artworkWidth = 256;
+
+  final String title;
+  final Widget Function(double width) artwork;
+  final List<Widget> facts;
+
+  /// The way back, over the name.
+  final Widget? back;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final width = bounds.maxWidth;
+      final picture =
+          width >= 940
+              ? artworkWidth
+              : width >= 640
+              ? 200.0
+              : 136.0;
+      final radius = BorderRadius.circular(10);
+      return Row(
+        children: [
+          DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              // Holds the edge of a picture as dark, or as white, as the page.
+              border: Border.all(
+                color: context.chessColors.foreground.withValues(alpha: .1),
+              ),
+            ),
+            child: ClipRRect(borderRadius: radius, child: artwork(picture)),
+          ),
+          SizedBox(width: width >= 640 ? 26 : 16),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (back != null || action != null)
+                  Row(
+                    children: [
+                      if (back case final back?)
+                        // The label, not its hover box, stands over the title.
+                        Transform.translate(
+                          offset: const Offset(-12, 0),
+                          child: back,
+                        ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: action,
+                        ),
+                      ),
+                    ],
+                  ),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: width >= 640 ? 32 : 24,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.5,
+                    height: 1.14,
+                  ),
+                ),
+                if (facts.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 18,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: facts,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// One fact beside the event's name.
+class _EventFact extends StatelessWidget {
+  const _EventFact({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.chessColors.secondary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 7),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 14, height: 1.3, color: color),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Dec 18–23, 2026": the event page names the year.
+String _eventDateRange(String? start, String? end) {
+  final from = _eventUtcDate(start);
+  final to = _eventUtcDate(end);
+  if (from == null && to == null) return start ?? end ?? '';
+  return eventDatesLabel(from, to);
+}
+
+/// [_EventBanner] for an event the page knows.
+class _EventBannerFor extends ConsumerWidget {
+  const _EventBannerFor({
+    required this.card,
+    this.tourImage,
+    this.isSeries = false,
+    this.ticketUrl,
+    this.link,
+  });
+
+  final EventCardData card;
+  final String? tourImage;
+  final bool isSeries;
+  final String? ticketUrl;
+
+  /// The page's address, once it has one.
+  final Uri? link;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = card.isLiveAmong(ref.watch(liveEventIdsProvider));
+    final dates = isSeries ? '' : _eventDateRange(card.start, card.end);
+    return _EventBanner(
+      title: card.title,
+      back: const _EventsBackLink(),
+      action: switch (link) {
+        final link? => EventCopyAction(link: link),
+        null => null,
+      },
+      artwork:
+          (width) => EventHeroArtwork(
+            location: card.location,
+            image: card.image,
+            tourImage: tourImage,
+            width: width,
+            aspect: 2,
+          ),
+      facts: [
+        if (live) const LiveIndicator.chip(fontSize: 12),
+        if (dates.isNotEmpty)
+          _EventFact(icon: Icons.calendar_today_outlined, text: dates),
+        if (card.location case final venue? when venue.isNotEmpty)
+          _EventFact(icon: Icons.place_outlined, text: venue),
+        if (ticketUrl case final href?)
+          DesktopEventTab(
+            label: 'Official tickets',
+            onPress: () => launchUrl(Uri.parse(href)),
+          ),
+      ],
+    );
+  }
+}
+
+class _EventsBackLink extends ConsumerWidget {
+  const _EventsBackLink();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => DesktopEventTab(
+    label: '← Events',
+    onPress: () => ref.read(desktopTabsProvider.notifier).open(TabKind.events),
+  );
+}
+
+/// An event known only by its address, in the shape its header will take.
+class _EventBannerPending extends StatelessWidget {
+  const _EventBannerPending();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Skeletonizer(
+      effect: ShimmerEffect(
+        baseColor: context.chessColors.hover,
+        highlightColor: context.chessColors.raised,
+      ),
+      child: _EventBanner(
+        title: 'Name of the event',
+        back: const Skeleton.keep(child: _EventsBackLink()),
+        artwork: (width) => Bone(width: width, height: width / 2),
+        facts: const [
+          _EventFact(
+            icon: Icons.calendar_today_outlined,
+            text: 'Dec 18 – 23, 2026',
+          ),
+          _EventFact(icon: Icons.place_outlined, text: 'City, Country'),
+        ],
+      ),
+    ),
+  );
+}
+
+class _EventTabsPending extends StatelessWidget {
+  const _EventTabsPending({this.showGames = true, this.hasGames = true});
+
+  final bool showGames;
+  final bool hasGames;
+
+  @override
+  Widget build(BuildContext context) =>
+      hasGames
+          // The tabs an event with games opens with, under their own names.
+          ? Semantics(
+            key: const ValueKey('event-tabs-shimmer'),
+            label: 'Loading event tabs',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const _EventSectionTab(label: 'About'),
+                _EventSectionTab(label: 'Games', selected: showGames),
+                const _EventSectionTab(label: ''),
+                const _EventSectionTab(label: 'Schedule'),
+              ],
+            ),
+          )
+          : _bones(context);
+
+  Widget _bones(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (showGames) const _EventSectionTab(label: 'Games', selected: true),
+      Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesktopUnderlineTab.padding,
+        ),
+        child: Semantics(
+          label: 'Loading event tabs',
+          child: Skeletonizer(
+            key: const ValueKey('event-tabs-shimmer'),
+            effect: ShimmerEffect(
+              baseColor: context.chessColors.hover,
+              highlightColor: context.chessColors.raised,
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 24,
+              children: [
+                Bone(width: 42, height: 14, uniRadius: 4),
+                Bone(width: 48, height: 14, uniRadius: 4),
+                Bone(width: 70, height: 14, uniRadius: 4),
+                Bone(width: 64, height: 14, uniRadius: 4),
+              ],
+            ),
           ),
         ),
       ),
     ],
+  );
+}
+
+/// One of the event's sections. Without a name yet, it holds the room of
+/// "Standings", the name it most often gets.
+class _EventSectionTab extends StatelessWidget {
+  const _EventSectionTab({
+    required this.label,
+    this.selected = false,
+    this.onPress,
+  });
+
+  static const height = _EventHeaderFrame.tabsHeight;
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onPress;
+
+  @override
+  Widget build(BuildContext context) => DesktopUnderlineTab(
+    label: label,
+    selected: selected,
+    onPress: onPress,
+    height: height,
+    child:
+        label.isEmpty
+            ? const SizedBox(
+              width: 70,
+              child: Center(child: EventTabNamePending()),
+            )
+            : null,
   );
 }
 
@@ -763,6 +1419,7 @@ class _EventPage extends HookConsumerWidget {
     required this.details,
     this.detailRequest,
     this.pendingContent,
+    this.pendingSchedule = const [],
     this.opening,
     this.provisional = false,
     this.broadcast,
@@ -775,6 +1432,10 @@ class _EventPage extends HookConsumerWidget {
   final EventDetails details;
   final EventDetailsRequest? detailRequest;
   final Widget? pendingContent;
+
+  /// Schedule rows from the rounds already loaded, shown while (or when) the
+  /// website's own answer is missing.
+  final List<Map<String, dynamic>> pendingSchedule;
   final HomeEventOpening? opening;
   final bool provisional;
   final _BroadcastPreview? broadcast;
@@ -783,12 +1444,46 @@ class _EventPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final section = details.sectionFor(location);
     final edition = details.edition;
     final tour = details.tour;
+    // A live event vouches for its Standings tab, but not in a section that
+    // has no rounds. Ask before the tabs are named.
+    if (tour != null &&
+        details.card.state == 'live' &&
+        details.rounds.isEmpty &&
+        !details.keepsStandings &&
+        !details.standingsKnown) {
+      final rounds = ref.watch(initialTourRoundsProvider(tour)).valueOrNull;
+      if (rounds != null) details.noteRounds(any: rounds.isNotEmpty);
+    }
+    final section = details.sectionFor(location);
     final card = details.card;
     final isGames = section == EventSection.games;
-    final started = ref.watch(eventStandingsReadyProvider(details));
+    // Ask from the first frame whether this tour has been played. The Home
+    // card, the Events list and the catalog can disagree about an event
+    // between rounds, so until that answer is in, a tour that looked started
+    // stays started, and one that did not has no name for its tab yet.
+    final checkingPlayed =
+        details.hasStandings &&
+        tour != null &&
+        ref.watch(eventTourPlayedProvider(tour)).isLoading;
+    final startedTours = useRef(<String>{});
+    final started =
+        ref.watch(eventStandingsReadyProvider(details)) ||
+        (provisional || checkingPlayed) &&
+            details.hasStandings &&
+            (startedTours.value.contains(tour) ||
+                // Until this section's rounds are known, the tab keeps the
+                // name it had on the section just left.
+                details.keepsStandings && startedTours.value.isNotEmpty);
+    // While that is being asked, an event some days in already offers its
+    // roster, which would push the page's text down if it came later.
+    final offersRoster =
+        started ||
+        checkingPlayed && eventBegunBefore(details.card, DateTime.now());
+    if (started && tour != null && !details.keepsStandings) {
+      startedTours.value.add(tour);
+    }
     final waitingForTour =
         !details.hasStandings &&
         !provisional &&
@@ -811,17 +1506,20 @@ class _EventPage extends HookConsumerWidget {
     final participantPage =
         section == EventSection.players &&
         details.hasStandings &&
-        location.coverage != 'roster';
+        !location.isPlayerList;
+    final awaitingStandings =
+        location.coverage == 'standings' && !started && !details.started;
     final showStandings =
+        !awaitingStandings &&
         participantPage &&
         (started || !details.sections.contains(EventSection.players));
     final canSelectCombined = isGames && details.canCombine;
     final coverageTabs = details.navigationCoverage;
     final visibleSections = [
       for (final item in details.sections)
-        if (details.showTab(item.name, section)) item,
+        if (details.showTab(item.name)) item,
     ];
-    final selectedTab = details.activeTab(location, section);
+    final selectedTab = details.activeTab(location, section, started: started);
     const combinedOption = '';
     final normalized =
         provisional || pendingContent != null
@@ -843,10 +1541,12 @@ class _EventPage extends HookConsumerWidget {
                           as String?)
                       : null,
               coverage:
-                  section == EventSection.players &&
-                          location.coverage == 'roster'
-                      ? 'roster'
-                      : isGames && details.coverage.contains(location.coverage)
+                  location.isPlayerList
+                      ? location.coverage
+                      : awaitingStandings || participantPage && started
+                      ? 'standings'
+                      : isGames &&
+                          details.navigationCoverage.contains(location.coverage)
                       ? location.coverage
                       : null,
               combined: isGames && location.combined && details.canCombine,
@@ -886,6 +1586,9 @@ class _EventPage extends HookConsumerWidget {
             );
         return;
       }
+      if (opensAnotherEdition(location, next, shown: edition)) {
+        ref.read(desktopWebPushNextLocationProvider.notifier).state = true;
+      }
       ref
           .read(eventLocationByTabProvider.notifier)
           .update((values) => {...values, tabId: next});
@@ -912,6 +1615,41 @@ class _EventPage extends HookConsumerWidget {
     }, [location, normalized, card.title, pendingContent != null, provisional]);
 
     final phone = isCompactWebLayout(context);
+    Widget? pastWinners(EventDetails data, EventLocation target) {
+      if ((target.section ?? data.initialSection) != EventSection.about) {
+        return null;
+      }
+      final event = data.card;
+      final query = pastWinnersQuery(event);
+      final asked = ref.watch(pastWinnersProvider(query));
+      if (asked.isLoading && !asked.hasValue) {
+        return const EventPastWinnersPending();
+      }
+      final winners = watchPastWinners(
+        ref,
+        query: query,
+        sections: data.tours.map((tour) => tour['title']).whereType<String>(),
+        section:
+            data.tours
+                    .where((item) => item['id'] == data.tour)
+                    .firstOrNull?['title']
+                as String?,
+        start: DateTime.tryParse(event.start ?? event.startsAt ?? ''),
+        end: DateTime.tryParse(event.end ?? ''),
+        finished: event.state == 'past',
+      );
+      if (winners == null) return null;
+      return EventPastWinners(
+        key: ValueKey(('past-winners', event.slug, data.edition)),
+        history: winners.history,
+        section: winners.section,
+      );
+    }
+
+    // Asked beside About's own content, and only when About is open.
+    if (section == EventSection.about && !provisional) {
+      ref.listen(pastWinnersProvider(pastWinnersQuery(card)), (_, _) {});
+    }
     Widget directoryContent(EventDetails data, EventLocation target) =>
         target.coverage == 'board-prizes'
             ? _EventBoardPrizes(snapshot: data.boardPrizes)
@@ -937,32 +1675,37 @@ class _EventPage extends HookConsumerWidget {
               event: data,
             )
             : _EventEntries(
+              // The page of an event under way never asks for its plan. The
+              // website can call one upcoming between two rounds, so its
+              // start and its played games are asked too.
+              plannedTour:
+                  data.card.state == 'upcoming' &&
+                          !started &&
+                          !data.coverage.contains('standings') &&
+                          mayStillStart(
+                            data.card.startsAt ?? data.card.start,
+                          ) &&
+                          const {
+                            EventSection.about,
+                            EventSection.schedule,
+                          }.contains(target.section ?? data.initialSection)
+                      ? data.tour
+                      : null,
+              pastWinners: pastWinners(data, target),
               related: [
                 if ((target.section ?? data.initialSection) ==
-                    EventSection.about)
-                  for (final item in [
-                    EventSection.players,
-                    EventSection.results,
-                  ])
-                    if (data.sections.contains(item) &&
-                        !data.showTab(item.name, EventSection.about) &&
-                        (item == EventSection.players
-                            ? data.hasPlayerRoster && started
-                            : data.card.state != 'upcoming' || data.isSeries))
-                      DesktopEventTab(
-                        label:
-                            item == EventSection.players
-                                ? 'View roster'
-                                : 'View results',
-                        onPress:
-                            () => navigate(
-                              item == EventSection.players
-                                  ? eventCoverageLocation(target, 'roster')
-                                  : selectEventSection(target, item),
-                            ),
-                      ),
+                        EventSection.about &&
+                    data.sections.contains(EventSection.players) &&
+                    !data.showTab('players') &&
+                    data.hasPlayerRoster &&
+                    offersRoster)
+                  DesktopEventTab(
+                    label: 'View roster',
+                    onPress:
+                        () => navigate(eventCoverageLocation(target, 'roster')),
+                  ),
               ],
-              entries: data.entries,
+              entries: data.entriesFor(target.section ?? data.initialSection),
               section: target.section ?? data.initialSection,
               nextEditionLabel: data.nextEditionLabel,
               nextEditionHref: data.nextEditionHref,
@@ -992,6 +1735,7 @@ class _EventPage extends HookConsumerWidget {
                     .valueOrNull;
         final standings =
             target.section == EventSection.players &&
+            !target.isPlayerList &&
             details.hasStandings &&
             (started || !details.sections.contains(EventSection.players));
         if (standings ||
@@ -1024,12 +1768,26 @@ class _EventPage extends HookConsumerWidget {
               navigate: navigate,
               preview: preview,
               started: started,
+              checkingPlayed: checkingPlayed,
             )
             : const <PhoneEventTab>[];
+    // While a section request is pending, use only data known to belong
+    // to this section. Never paint the previous section's entries in it.
+    final panelReady =
+        !awaitingStandings &&
+        normalized.coverage != 'board-prizes' &&
+        (isGames || showStandings) &&
+        tour != null;
+    final reusePanel =
+        provisional &&
+        !normalized.combined &&
+        (normalized.section == EventSection.games ||
+            (normalized.section == EventSection.players && showStandings));
+    final showsPanel = panelReady && (pendingContent == null || reusePanel);
     // The same Round picker in the full header and in the bar it folds into.
     final roundOption =
         (isGames || showStandings) &&
-                details.rounds.isNotEmpty &&
+                (details.rounds.isNotEmpty || details.keepsStandings) &&
                 !normalized.combined
             ? _EventOption(
               label: 'Round',
@@ -1050,32 +1808,41 @@ class _EventPage extends HookConsumerWidget {
                   )),
             )
             : null;
+    final sectionTabs = [
+      for (final item in visibleSections) ...[
+        (
+          label: item.label,
+          selected: selectedTab == item.name,
+          open: () => navigate(selectEventSection(normalized, item)),
+        ),
+        if (item == EventSection.games)
+          for (final tab in coverageTabs)
+            if (details.showTab(tab) &&
+                !details.sections.any((s) => s.name == tab))
+              (
+                label:
+                    tab == 'standings' && !started
+                        ? (checkingPlayed ? '' : 'Players')
+                        : tab == 'board-prizes'
+                        ? 'Board Prizes'
+                        : _capitalized(tab),
+                selected: selectedTab == tab,
+                open:
+                    () => navigate(
+                      eventCoverageLocation(normalized, tab, started: started),
+                    ),
+              ),
+      ],
+    ];
     Widget sectionNavigation() => Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 4,
       children: [
-        for (final item in visibleSections) ...[
-          DesktopEventTab(
-            label: item.label,
-            selected: selectedTab == item.name,
-            onPress: () => navigate(selectEventSection(normalized, item)),
+        for (final tab in sectionTabs)
+          _EventSectionTab(
+            label: tab.label,
+            selected: tab.selected,
+            onPress: tab.open,
           ),
-          if (item == EventSection.games)
-            for (final tab in coverageTabs)
-              if (details.showTab(tab, section) &&
-                  !details.sections.any((s) => s.name == tab))
-                DesktopEventTab(
-                  label:
-                      tab == 'standings' && !started
-                          ? 'Players'
-                          : tab == 'board-prizes'
-                          ? 'Board Prizes'
-                          : _capitalized(tab),
-                  selected: selectedTab == tab,
-                  onPress:
-                      () => navigate(eventCoverageLocation(normalized, tab)),
-                ),
-        ],
       ],
     );
     // Folds into a one-line bar (title, tabs, round, search) while the page
@@ -1084,135 +1851,129 @@ class _EventPage extends HookConsumerWidget {
       Widget? gamesControls,
       Widget? search,
       Widget? roundActions,
-    ) => CollapsibleHeader(
-      collapsed: _EventCollapsedBar(
-        card: card,
-        tourImage: broadcast?.image,
-        navigation: sectionNavigation(),
-        round: roundOption,
-        search: search is DesktopSearchField ? search : null,
-      ),
-      expanded: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 18, 24, 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                DesktopEventTab(
-                  label: '← Events',
-                  onPress:
-                      () => ref
-                          .read(desktopTabsProvider.notifier)
-                          .open(TabKind.events),
-                ),
-                if (opening == null)
-                  DesktopDialogIconButton(
-                    icon: Icons.link,
-                    tooltip: 'Copy event link',
-                    onPress: () async {
-                      final link = Uri.https(
-                        'chessever.com',
-                      ).resolveUri(eventLocationUri(normalized));
-                      await Clipboard.setData(
-                        ClipboardData(text: link.toString()),
-                      );
-                      if (context.mounted) {
-                        showDesktopToast(context, 'Event link copied.');
-                      }
-                    },
-                  ),
-              ],
-            ),
+      Widget Function(double leadingInset)? streams,
+    ) {
+      final selectors = [
+        if (details.editions.isNotEmpty &&
+            const {
+              EventSection.games,
+              EventSection.players,
+              EventSection.results,
+              EventSection.schedule,
+            }.contains(section))
+          _EventOption(
+            label: 'Edition',
+            items: details.editions,
+            selection: edition,
+            onChange:
+                (id) => navigate((
+                  slug: card.slug,
+                  section: section,
+                  edition: id,
+                  tour: null,
+                  round: null,
+                  coverage: null,
+                  combined: false,
+                )),
           ),
-          Container(
-            margin: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-            decoration: BoxDecoration(
-              color: kBlack2Color,
-              border: Border.all(color: kDividerColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _EventHero(
-                  card: card,
-                  tourImage: broadcast?.image,
-                  isSeries: details.isSeries,
-                  ticketUrl: details.ticketUrl,
-                  search: search,
-                  roundActions: roundActions,
-                  gamesControls: gamesControls,
-                  selectors: [
-                    if (details.editions.isNotEmpty &&
-                        const {
-                          EventSection.games,
-                          EventSection.players,
-                          EventSection.results,
-                          EventSection.schedule,
-                        }.contains(section))
-                      _EventOption(
-                        label: 'Edition',
-                        items: details.editions,
-                        selection: edition,
-                        onChange:
-                            (id) => navigate((
-                              slug: card.slug,
-                              section: section,
-                              edition: id,
-                              tour: null,
-                              round: null,
-                              coverage: null,
-                              combined: false,
-                            )),
-                      ),
-                    if (canSelectCombined ||
-                        (details.tours.length > 1 &&
-                            const {
-                              EventSection.games,
-                              EventSection.players,
-                              EventSection.results,
-                              EventSection.schedule,
-                            }.contains(section)))
-                      _EventOption(
-                        label: 'Section',
-                        items: [
-                          if (canSelectCombined)
-                            {'id': combinedOption, 'title': 'Combined'},
-                          ...details.tours,
-                        ],
-                        selection: normalized.combined ? combinedOption : tour,
-                        onChange: (id) {
-                          final combined = id == combinedOption;
-                          navigate((
-                            slug: card.slug,
-                            section: section,
-                            edition: combined ? normalized.edition : edition,
-                            tour: combined ? normalized.tour : id,
-                            round: null,
-                            coverage: combined ? null : normalized.coverage,
-                            combined: combined,
-                          ));
-                        },
-                      ),
-                    if (roundOption != null) roundOption,
-                  ],
-                ),
-                const Divider(height: 1, color: kDividerColor),
-                DesktopEventToolbar(navigation: sectionNavigation()),
-              ],
-            ),
+        if (canSelectCombined ||
+            (details.tours.length > 1 &&
+                const {
+                  EventSection.games,
+                  EventSection.players,
+                  EventSection.results,
+                  EventSection.schedule,
+                }.contains(section)))
+          _EventOption(
+            label: 'Section',
+            items: [
+              if (canSelectCombined)
+                {'id': combinedOption, 'title': 'Combined'},
+              // Whole names all open with the event's own, and
+              // the field shows only its first letters.
+              for (final (index, label)
+                  in eventSectionLabels([
+                    for (final item in details.tours)
+                      item['title'] as String? ?? '',
+                  ], eventName: card.title).indexed)
+                {'id': details.tours[index]['id'], 'title': label},
+            ],
+            selection: normalized.combined ? combinedOption : tour,
+            onChange: (id) {
+              final combined = id == combinedOption;
+              navigate((
+                slug: card.slug,
+                section: section,
+                edition: combined ? normalized.edition : edition,
+                tour: combined ? normalized.tour : id,
+                round: null,
+                coverage: combined ? null : normalized.coverage,
+                combined: combined,
+              ));
+            },
           ),
-        ],
-      ),
-    );
+        if (roundOption != null) roundOption,
+      ];
+      final hasControls =
+          selectors.isNotEmpty ||
+          search != null ||
+          roundActions != null ||
+          gamesControls != null;
+      return CollapsibleHeader(
+        collapsed: _EventCollapsedBar(
+          card: card,
+          tourImage: broadcast?.image,
+          navigation: sectionNavigation(),
+          round: roundOption,
+          search: search is DesktopSearchField ? search : null,
+        ),
+        expanded: _EventHeaderFrame(
+          image: card.image ?? broadcast?.image,
+          navigation: sectionNavigation(),
+          navigationWidth: DesktopUnderlineTab.widthOf(context, [
+            for (final tab in sectionTabs)
+              tab.label.isEmpty ? 'Standings' : tab.label,
+          ]),
+          streams: streams,
+          holdsControls: isGames && !normalized.combined,
+          controls:
+              hasControls
+                  ? _EventControls(
+                    selectors: selectors,
+                    search: search,
+                    roundActions: roundActions,
+                    gamesControls: gamesControls,
+                  )
+                  : null,
+          banner: _EventBannerFor(
+            card: card,
+            tourImage: broadcast?.image,
+            isSeries: details.isSeries,
+            ticketUrl: details.ticketUrl,
+            link:
+                opening == null
+                    ? Uri.https(
+                      'chessever.com',
+                    ).resolveUri(eventLocationUri(normalized))
+                    : null,
+          ),
+        ),
+      );
+    }
 
-    Widget eventHeader(Widget? controls, Widget? search, Widget? roundActions) {
-      if (!phone) return desktopHeader(controls, search, roundActions);
+    Widget eventHeader(
+      Widget? controls,
+      Widget? search,
+      Widget? roundActions,
+      Widget Function(double leadingInset)? streams,
+    ) {
+      if (!phone) {
+        return desktopHeader(controls, search, roundActions, streams);
+      }
       if (opening != null) {
         return PhoneEventHeader(
           title: card.title,
-          isLive: card.state == 'live',
+          isLive: card.isLiveAmong(ref.watch(liveEventIdsProvider)),
           tabs: tabs,
           controls: controls,
           actions: [if (roundActions != null) roundActions],
@@ -1225,6 +1986,7 @@ class _EventPage extends HookConsumerWidget {
         navigate: navigate,
         tabs: tabs,
         loading: false,
+        loadsEvent: showsPanel,
         hero: _EventHero(
           card: card,
           tourImage: broadcast?.image,
@@ -1240,9 +2002,10 @@ class _EventPage extends HookConsumerWidget {
       Widget? controls,
       Widget? search,
       Widget? roundActions, {
+      Widget Function(double leadingInset)? streams,
       bool showNotice = true,
     }) => CollapsibleHeader.map(
-      eventHeader(controls, search, roundActions),
+      eventHeader(controls, search, roundActions, streams),
       (header) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1255,18 +2018,7 @@ class _EventPage extends HookConsumerWidget {
     );
 
     final Widget body;
-    // While a section request is pending, use only data known to belong
-    // to this section. Never paint the previous section's entries in it.
-    final panelReady =
-        normalized.coverage != 'board-prizes' &&
-        (isGames || showStandings) &&
-        tour != null;
-    final reusePanel =
-        provisional &&
-        !normalized.combined &&
-        (normalized.section == EventSection.games ||
-            (normalized.section == EventSection.players && showStandings));
-    if (panelReady && (pendingContent == null || reusePanel)) {
+    if (showsPanel) {
       body = _EventGames(
         tabId: tabId,
         openingGroupId: opening?.groupId,
@@ -1288,6 +2040,12 @@ class _EventPage extends HookConsumerWidget {
     } else {
       Widget content() {
         if (pendingContent == null) {
+          if (awaitingStandings) {
+            return const _EventsMessage(
+              'Standings will be available after the event starts.',
+              icon: Icons.schedule_rounded,
+            );
+          }
           return directoryContent(details, normalized);
         }
         if (provisional &&
@@ -1298,6 +2056,19 @@ class _EventPage extends HookConsumerWidget {
           if (early.entries.isNotEmpty) {
             return directoryContent(early, normalized);
           }
+        }
+        if (section == EventSection.schedule &&
+            pendingSchedule.isNotEmpty &&
+            tour != null) {
+          return directoryContent(
+            EventDetails.onSection(
+              details,
+              tour: tour,
+              rounds: details.rounds,
+              entries: pendingSchedule,
+            ),
+            normalized,
+          );
         }
         return pendingContent!;
       }
@@ -1316,38 +2087,32 @@ class _EventPage extends HookConsumerWidget {
       );
     }
     return ColoredBox(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       child: FTheme(
-        data: FThemes.zinc.dark,
+        data: context.chessColors.forui,
         child: phone ? PhoneEventSwipe(tabs: tabs, child: body) : body,
       ),
     );
   }
 }
 
-class _EventHero extends StatelessWidget {
+/// The event under a phone's toolbar.
+class _EventHero extends ConsumerWidget {
   const _EventHero({
     required this.card,
     this.tourImage,
     this.isSeries = false,
     this.ticketUrl,
-    this.selectors = const [],
-    this.search,
-    this.roundActions,
-    this.gamesControls,
   });
 
-  final List<Widget> selectors;
-  final Widget? search;
-  final Widget? roundActions;
-  final Widget? gamesControls;
   final EventCardData card;
   final String? tourImage;
   final bool isSeries;
   final String? ticketUrl;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = card.isLiveAmong(ref.watch(liveEventIdsProvider));
     final heroDates = [
       _eventDate(card.start ?? card.end),
       if (card.start != null &&
@@ -1359,53 +2124,55 @@ class _EventHero extends StatelessWidget {
       title: card.title,
       artwork:
           (width) => EventHeroArtwork(
+            location: card.location,
             image: card.image,
             tourImage: tourImage,
             width: width,
           ),
-      selectors: selectors,
-      search: search,
-      roundActions: roundActions,
-      gamesControls: gamesControls,
       details: [
         if (!isSeries && heroDates.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               heroDates,
-              style: const TextStyle(fontSize: 14, color: kWhiteColor70),
+              style: TextStyle(
+                fontSize: 14,
+                color: context.chessColors.secondary,
+              ),
             ),
           ),
         if (card.location case final venue? when venue.isNotEmpty)
           Text(
             venue,
-            style: const TextStyle(fontSize: 14, color: kWhiteColor70),
+            style: TextStyle(
+              fontSize: 14,
+              color: context.chessColors.secondary,
+            ),
           ),
         if (ticketUrl case final href?)
           DesktopEventTab(
             label: 'Official tickets',
             onPress: () => launchUrl(Uri.parse(href)),
           ),
-        if (card.state == 'live')
+        if (live)
           const Padding(
             padding: EdgeInsets.only(top: 8),
-            child: _LiveEventStatus(),
+            child: LiveIndicator.chip(),
           ),
       ],
     );
   }
 }
 
-/// The event identity and adaptive controls, shared with Repertoire.
+/// A page's identity and adaptive controls: Repertoire, and an event on a
+/// phone.
 class DesktopEventHero extends StatelessWidget {
   const DesktopEventHero({
     super.key,
     required this.title,
     required this.artwork,
     required this.details,
-    this.selectors = const [],
     this.search,
-    this.roundActions,
     this.gamesControls,
     this.titleMaxLines,
     this.artworkMaxWidth,
@@ -1417,9 +2184,7 @@ class DesktopEventHero extends StatelessWidget {
   /// Allow a strip of saved boards to use some of the free title space.
   final double? artworkMaxWidth;
   final List<Widget> details;
-  final List<Widget> selectors;
   final Widget? search;
-  final Widget? roundActions;
   final Widget? gamesControls;
   final int? titleMaxLines;
 
@@ -1438,36 +2203,18 @@ class DesktopEventHero extends StatelessWidget {
         // Reserve space for the artwork and a readable title. The controls
         // can wrap into two rows inside the existing artwork height.
         final controlsWidth = inline ? width - 495 : width;
-        const spacing = 12.0;
-        final fullSearch =
-            controlsWidth >=
-            460 + selectors.length * (_EventOption.width + spacing);
+        final hasControls = search != null || gamesControls != null;
         final controls = ConstrainedBox(
           constraints: BoxConstraints(maxWidth: controlsWidth),
           child: Wrap(
             alignment: inline ? WrapAlignment.end : WrapAlignment.start,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: spacing,
-            runSpacing: 8,
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              ...selectors,
-              if (search != null ||
-                  roundActions != null ||
-                  gamesControls != null)
-                Wrap(
-                  alignment: inline ? WrapAlignment.end : WrapAlignment.start,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (search case final DesktopSearchField field)
-                      _EventSearch(field: field, compact: !fullSearch)
-                    else if (search != null)
-                      SizedBox(width: 216, child: search),
-                    if (roundActions != null) roundActions!,
-                    if (gamesControls != null) gamesControls!,
-                  ],
-                ),
+              if (search case final search?)
+                SizedBox(width: 216, child: search),
+              if (gamesControls != null) gamesControls!,
             ],
           ),
         );
@@ -1485,7 +2232,7 @@ class DesktopEventHero extends StatelessWidget {
                     overflow:
                         titleMaxLines == null ? null : TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontSize: compact ? 20 : 30,
                       fontWeight: FontWeight.w700,
                       height: 1.15,
@@ -1495,7 +2242,7 @@ class DesktopEventHero extends StatelessWidget {
                 ],
               ),
             ),
-            if (inline) controls,
+            if (inline && hasControls) controls,
           ],
         );
         return Padding(
@@ -1504,11 +2251,7 @@ class DesktopEventHero extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               identity,
-              if (!inline &&
-                  (selectors.isNotEmpty ||
-                      search != null ||
-                      gamesControls != null ||
-                      roundActions != null)) ...[
+              if (!inline && hasControls) ...[
                 const SizedBox(height: 12),
                 controls,
               ],
@@ -1518,6 +2261,62 @@ class DesktopEventHero extends StatelessWidget {
       },
     );
   }
+}
+
+/// What the open section can be narrowed by at the left, how it is shown at
+/// the right. The search folds to its icon before the line has to break.
+class _EventControls extends StatelessWidget {
+  const _EventControls({
+    required this.selectors,
+    this.search,
+    this.roundActions,
+    this.gamesControls,
+  });
+
+  final List<Widget> selectors;
+  final Widget? search;
+  final Widget? roundActions;
+  final Widget? gamesControls;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      const spacing = 10.0;
+      final fullSearch =
+          bounds.maxWidth >=
+          selectors.length * (_EventOption.width + spacing) + 216 + 330;
+      return Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 8,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: spacing,
+            runSpacing: 8,
+            children: [
+              ...selectors,
+              if (search case final DesktopSearchField field)
+                _EventSearch(field: field, compact: !fullSearch)
+              else if (search != null)
+                SizedBox(width: 216, child: search),
+            ],
+          ),
+          if (roundActions != null || gamesControls != null)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (roundActions != null) roundActions!,
+                if (gamesControls != null) gamesControls!,
+              ],
+            ),
+        ],
+      );
+    },
+  );
 }
 
 class _EventSearch extends HookWidget {
@@ -1566,7 +2365,7 @@ class DesktopEventToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: kBackgroundColor,
+    color: context.chessColors.background,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: ScrollEdgeArrows(
@@ -1610,50 +2409,31 @@ class _EventOption extends StatelessWidget {
     }
     final menuWidth =
         (MediaQuery.sizeOf(context).width - 16).clamp(0.0, 360.0).toDouble();
-    final select = _EventOptionField(
-      key: ValueKey((label, selection)),
-      options: options,
-      selection: selection,
-      onChange: onChange,
-      fieldWidth: width,
-      menuWidth: menuWidth,
-    );
-    return Semantics(
-      label: label,
-      child: Stack(
-        children: [
-          Padding(padding: const EdgeInsets.only(top: 7), child: select),
-          PositionedDirectional(
-            top: 0,
-            start: 12,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: ColoredBox(
-                  color: kBlack2Color,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      label,
-                      style: const TextStyle(
-                        color: kWhiteColor70,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // Forui binds motion when creating the controllers. Recreate them only
+    // if the system preference changes, keeping the field's stable key.
+    final select = KeyedSubtree(
+      key: ValueKey(reduce),
+      child: _EventOptionField(
+        key: ValueKey((label, selection)),
+        reduceMotion: reduce,
+        label: label,
+        options: options,
+        selection: selection,
+        onChange: onChange,
+        fieldWidth: width,
+        menuWidth: menuWidth,
       ),
     );
+    return select;
   }
 }
 
 class _EventOptionField extends StatefulWidget {
   const _EventOptionField({
     required super.key,
+    required this.reduceMotion,
+    required this.label,
     required this.options,
     required this.selection,
     required this.onChange,
@@ -1661,11 +2441,13 @@ class _EventOptionField extends StatefulWidget {
     required this.menuWidth,
   });
 
+  final String label;
   final Map<String, String> options;
   final String? selection;
   final ValueChanged<String> onChange;
   final double fieldWidth;
   final double menuWidth;
+  final bool reduceMotion;
 
   @override
   State<_EventOptionField> createState() => _EventOptionFieldState();
@@ -1676,8 +2458,34 @@ class _EventOptionFieldState extends State<_EventOptionField>
   late final _select = FSelectController<String>(
     vsync: this,
     value: widget.selection,
+    popoverMotion:
+        widget.reduceMotion
+            ? FPopoverMotion.none.copyWith(
+              entranceDuration: Duration.zero,
+              exitDuration: Duration.zero,
+            )
+            : const FPopoverMotion(
+              entranceDuration: DesktopMotion.revealDuration,
+              exitDuration: DesktopMotion.feedbackDuration,
+              expandCurve: DesktopMotion.smoothOut,
+              collapseCurve: DesktopMotion.smoothOut,
+              scaleTween: FImmutableTween(begin: .97, end: 1),
+            ),
   );
-  late final _tooltip = FTooltipController(vsync: this);
+  late final _tooltip = FTooltipController(
+    vsync: this,
+    motion:
+        widget.reduceMotion
+            ? FTooltipMotion.none.copyWith(
+              entranceDuration: Duration.zero,
+              exitDuration: Duration.zero,
+            )
+            : const FTooltipMotion(
+              entranceDuration: DesktopMotion.feedbackDuration,
+              exitDuration: Duration(milliseconds: 50),
+              scaleTween: FImmutableTween(begin: .98, end: 1),
+            ),
+  );
   Timer? _hoverDelay;
 
   @override
@@ -1728,6 +2536,53 @@ class _EventOptionFieldState extends State<_EventOptionField>
             width: widget.fieldWidth,
             child: FSelect<String>.rich(
               controller: _select,
+              // As the search field beside it: one height, one fill, one edge.
+              style:
+                  (style) => style.copyWith(
+                    selectFieldStyle:
+                        (field) => field.copyWith(
+                          filled: true,
+                          fillColor: context.chessColors.panel,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          contentTextStyle: field.contentTextStyle.map(
+                            (text) => text.copyWith(
+                              fontSize: 13,
+                              height: 1.3,
+                              fontWeight: FontWeight.w600,
+                              color: context.chessColors.foreground,
+                            ),
+                          ),
+                        ),
+                    iconStyle: IconThemeData(
+                      color: context.chessColors.secondary,
+                      size: 16,
+                    ),
+                  ),
+              prefixBuilder:
+                  (context, _, _) => Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        widget.label,
+                        style: TextStyle(
+                          color: context.chessColors.metadata,
+                          fontSize: 13,
+                          height: 1.3,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+              // Keep the label inside Forui’s field semantics.
+              builder:
+                  (context, _, _, field) => Semantics(
+                    label: widget.label,
+                    onTap: _select.popover.toggle,
+                    child: field,
+                  ),
               format: (value) => titles[value] ?? '',
               popoverConstraints: FPortalConstraints(
                 minWidth: math.min(widget.fieldWidth, widget.menuWidth),
@@ -1758,7 +2613,8 @@ class _EventOptionFieldState extends State<_EventOptionField>
   }
 }
 
-final _eventBroadcastProvider = FutureProvider.autoDispose
+/// The event (group) a broadcast tour or group id belongs to.
+final eventBroadcastProvider = FutureProvider.autoDispose
     .family<GroupBroadcast, String>(
       (ref, id) => ref
           .watch(groupBroadcastRepositoryProvider)
@@ -1785,8 +2641,9 @@ class _EventGames extends HookConsumerWidget {
   final Widget Function(
     Widget? gamesControls,
     Widget? search,
-    Widget? roundActions,
-  )
+    Widget? roundActions, {
+    Widget Function(double leadingInset)? streams,
+  })
   buildHeader;
 
   @override
@@ -1821,7 +2678,7 @@ class _EventGames extends HookConsumerWidget {
                 home.tourId == tour
             ? home.groupId
             : null);
-    final lookup = _eventBroadcastProvider(groupId ?? tour);
+    final lookup = eventBroadcastProvider(groupId ?? tour);
     final direct = ref.watch(lookup);
     // Missing groups still go through the normal tour lookup.
     final fallback =
@@ -1829,7 +2686,7 @@ class _EventGames extends HookConsumerWidget {
         (direct.hasError ||
             direct.hasValue && direct.valueOrNull?.id != groupId);
     final broadcast =
-        fallback ? ref.watch(_eventBroadcastProvider(tour)) : direct;
+        fallback ? ref.watch(eventBroadcastProvider(tour)) : direct;
     final group = broadcast.valueOrNull;
     final ownEvent = ref.watch(tournamentForTabProvider(tabId));
     final active = ref.watch(
@@ -1880,6 +2737,12 @@ class _EventGames extends HookConsumerWidget {
                     ),
                   },
                 );
+          }
+          final held = (event: group.id, tour: tour);
+          if (ref.read(tournamentTourByTabIdProvider)[tabId] != held) {
+            ref
+                .read(tournamentTourByTabIdProvider.notifier)
+                .update((tours) => {...tours, tabId: held});
           }
           if (selectedGroup != group.id) {
             ref.read(selectedBroadcastModelProvider.notifier).state = group;
@@ -2046,47 +2909,76 @@ class _EventGames extends HookConsumerWidget {
         tabId: tabId,
         embedded: true,
         embeddedSegment: switchingPanel ? segment : null,
-        embeddedHeaderBuilder:
-            (controls, search, roundActions) => CollapsibleHeader.map(
-              buildHeader(controls, search, roundActions),
-              (header) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  header,
-                  if (controls != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: BroadcastVideoPanel(
-                        tourId: tour,
-                        tournamentStorageId: group.id,
-                        roundId: coverageScope.roundId,
-                        active: active,
-                        eventOverview: true,
-                        clientPlatform: platform,
-                        maxPlayerWidth: 850,
-                        maxPlayerHeight:
-                            (MediaQuery.sizeOf(context).height * .44)
-                                .clamp(160.0, 480.0)
-                                .toDouble(),
-                      ),
-                    ),
-                ],
-              ),
+        embeddedHeaderBuilder: (controls, search, roundActions) {
+          final phone = isCompactWebLayout(context);
+          Widget videos(double? leadingInset) => BroadcastVideoPanel(
+            tourId: tour,
+            tournamentStorageId: group.id,
+            roundId: coverageScope.roundId,
+            active: active,
+            eventOverview: true,
+            clientPlatform: platform,
+            maxPlayerWidth: 850,
+            maxPlayerHeight: eventPlayerMaxHeight(
+              MediaQuery.sizeOf(context).height,
             ),
+            toolbarLeadingInset: leadingInset,
+          );
+          if (!phone) {
+            return buildHeader(
+              controls,
+              search,
+              roundActions,
+              // The tabs' line is always there, so a list of streams that
+              // arrives after the games moves nothing.
+              streams:
+                  controls == null
+                      ? null
+                      : (inset) => KeyedSubtree(
+                        key: ValueKey(tour),
+                        child: videos(inset),
+                      ),
+            );
+          }
+          return CollapsibleHeader.map(
+            buildHeader(controls, search, roundActions),
+            (header) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                if (controls != null)
+                  Padding(
+                    padding: PageGrid.sides(context),
+                    child: EventVideoRow(
+                      key: ValueKey(tour),
+                      scope: coverageScope,
+                      platform: platform,
+                      child: videos(null),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
         initialRoundId: location.round,
       );
     }
     final content = broadcast.when(
-      loading: () => const _EventsLoading(),
+      loading:
+          () => _EventsLoading(games: segment == TournamentDetailSegment.games),
       error:
           (_, _) => _EventsMessage(
             'Game coverage could not be loaded.',
             onRetry:
                 () => ref.invalidate(
-                  fallback ? _eventBroadcastProvider(tour) : lookup,
+                  fallback ? eventBroadcastProvider(tour) : lookup,
                 ),
           ),
-      data: (_) => _EventCoveragePending(tour: tour),
+      data:
+          (_) => _EventCoveragePending(
+            tour: tour,
+            games: segment == TournamentDetailSegment.games,
+          ),
     );
     return CollapsingHeaderLayout.wrap(
       header: buildHeader(null, null, null),
@@ -2098,9 +2990,133 @@ class _EventGames extends HookConsumerWidget {
   }
 }
 
+/// The player's share of the window. A laptop window still gets Twitch's
+/// smallest player; only a really short one falls back to the stream's link.
+double eventPlayerMaxHeight(double windowHeight) =>
+    (windowHeight * .44)
+        .clamp(
+          windowHeight >= 600 ? BroadcastVideoProvider.twitch.minHeight : 160.0,
+          480.0,
+        )
+        .toDouble();
+
+/// The event's stream row, which takes room only while the event has streams.
+///
+/// Whether a round has any takes about a second to learn, and the games are on
+/// screen by then; streams also come and go during a round. So the row never
+/// holds an empty place, and while the reader's pointer is on the games a
+/// change waits: it is made once the pointer leaves them, or behind the header
+/// while the list is scrolled, where nothing the reader sees moves.
+class EventVideoRow extends ConsumerStatefulWidget {
+  const EventVideoRow({
+    super.key,
+    required this.scope,
+    required this.platform,
+    required this.child,
+  });
+
+  /// The row's own height, with its stream list and without a player.
+  static const double height = BroadcastVideoToolbar.slot + 12;
+
+  final BroadcastVideoScope scope;
+  final BroadcastVideoClientPlatform platform;
+  final Widget child;
+
+  @override
+  ConsumerState<EventVideoRow> createState() => _EventVideoRowState();
+}
+
+class _EventVideoRowState extends ConsumerState<EventVideoRow> {
+  /// Whether the row is on the page, and whether it should be.
+  bool _shown = false;
+  bool _wanted = false;
+
+  /// Whether the pointer was last seen on the games. False until it moves, so
+  /// the row of a page that just opened is not held back.
+  bool _onGames = false;
+  CollapsingHeaderController? _header;
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointerMoved);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final header = CollapsingHeaderController.maybeOf(context);
+    if (identical(header, _header)) return;
+    _header?.removeListener(_settle);
+    _header = header?..addListener(_settle);
+  }
+
+  void _pointerMoved(PointerEvent event) {
+    if (event is PointerRemovedEvent ||
+        event is PointerCancelEvent ||
+        event is PointerUpEvent && event.kind == PointerDeviceKind.touch) {
+      _onGames = false;
+    } else if (event is PointerHoverEvent ||
+        event is PointerDownEvent ||
+        event is PointerMoveEvent) {
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) return;
+      final at = box.globalToLocal(event.position);
+      _onGames =
+          at.dy > box.size.height && at.dx >= 0 && at.dx <= box.size.width;
+    }
+    _settle();
+  }
+
+  bool get _mayMove => !_onGames || (_header?.collapsed ?? false);
+
+  void _settle() {
+    if (!mounted || _shown == _wanted || !_mayMove) return;
+    setState(() => _shown = _wanted);
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointerMoved);
+    _header?.removeListener(_settle);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final streams = ref.watch(broadcastVideoStreamsProvider(widget.scope));
+    final known = streams.valueOrNull;
+    // Until the answer is in (another round was picked), what is on the page
+    // stays as it is.
+    if (known != null) {
+      _wanted = known.streams.any(
+        (stream) => broadcastStreamSupportsPlatform(stream, widget.platform),
+      );
+    } else if (streams.hasError && !streams.isLoading) {
+      _wanted = false;
+    }
+    if (_mayMove) _shown = _wanted;
+    // Streams that ended under the pointer leave their room until it moves on.
+    return Offstage(
+      offstage: !_shown,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: _shown ? EventVideoRow.height : 0,
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: 1,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 class _EventCoveragePending extends ConsumerWidget {
-  const _EventCoveragePending({required this.tour});
+  const _EventCoveragePending({required this.tour, required this.games});
   final String tour;
+  final bool games;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2117,7 +3133,7 @@ class _EventCoveragePending extends ConsumerWidget {
                     .refreshTourDetails(),
       );
     }
-    return const _EventsLoading();
+    return _EventsLoading(games: games);
   }
 }
 
@@ -2182,17 +3198,26 @@ class _EventBoardPrizes extends HookWidget {
   }
 }
 
-class _EventEntries extends StatelessWidget {
+class _EventEntries extends ConsumerWidget {
   const _EventEntries({
     required this.entries,
     required this.section,
     required this.onRound,
+    this.plannedTour,
+    this.pastWinners,
     this.related = const [],
     this.nextEditionLabel,
     this.nextEditionHref,
     this.latestSeriesWinner,
     this.selectedEditionLabel,
   });
+
+  /// The broadcast tour of an event still ahead, for its countdown (About)
+  /// and its days of play (Schedule).
+  final String? plannedTour;
+
+  /// Who won this event before (About).
+  final Widget? pastWinners;
   final List<Widget> related;
   final String? nextEditionLabel;
   final String? nextEditionHref;
@@ -2208,20 +3233,79 @@ class _EventEntries extends StatelessWidget {
     final uri = Uri.https('chessever.com').resolveUri(link);
     if (uri.scheme != 'https' && uri.scheme != 'http') return;
     final container = ProviderScope.containerOf(context, listen: false);
-    if (uri.host == 'chessever.com' &&
+    if (const {'chessever.com', 'www.chessever.com'}.contains(uri.host) &&
         await openDesktopAttachment(uri, container)) {
+      return;
+    }
+    if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) {
+      if (context.mounted) showStoreEditionNoPage(context);
       return;
     }
     await launchUrl(uri);
   }
 
+  /// What to show above the entries, and whether it already lists the rounds.
+  (Widget?, bool) _plan(WidgetRef ref) {
+    final selected = plannedTour;
+    if (selected == null) return (null, false);
+    // Rows the website already sent stay until the days of play are read.
+    final waiting =
+        section == EventSection.schedule &&
+                entries.any((entry) => entry['round'] != null)
+            ? (null, false)
+            : (const EventStartPlaceholder(), false);
+    final group = ref.watch(eventBroadcastProvider(selected));
+    final broadcast = group.valueOrNull;
+    if (broadcast == null) return group.isLoading ? waiting : (null, false);
+    final members = ref.watch(initialGroupToursProvider(broadcast.id));
+    final tours = members.valueOrNull;
+    if (tours == null) return members.isLoading ? waiting : (null, false);
+    final event = watchEventBeforeStart(
+      ref,
+      tours: [
+        for (final tour in tours)
+          TourModel(tour: tour, roundStatus: RoundStatus.upcoming),
+      ],
+      selectedTourId: selected,
+      liveTourIds: ref.watch(liveTourIdProvider).valueOrNull ?? const [],
+    );
+    if (event == null) return (null, false);
+    if (section == EventSection.about) {
+      return (EventStartStrip(event: event, broadcast: broadcast), false);
+    }
+    final lanes = watchEventSchedule(ref, event, broadcast);
+    if (lanes.isLoading) return waiting;
+    if (lanes.valueOrNull?.firstOrNull?.days.isEmpty ?? true) {
+      return (null, false);
+    }
+    // A round without a time has no day to stand in: the rows keep it.
+    if (entries.any((entry) => entry['round'] != null) &&
+        !scheduleListsEveryRound(ref, event)) {
+      return (null, false);
+    }
+    return (EventScheduleList(event: event, broadcast: broadcast), true);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (leading, listsRounds) = _plan(ref);
+    // The list of winners already says who won last.
+    final latestSeriesWinner =
+        pastWinners == null ? this.latestSeriesWinner : null;
+    // The website's own round rows are one section in one order; the days of
+    // play say the same and more. An organizer's program stays: it also has
+    // the ceremonies and rest days.
+    final entries = [
+      for (final entry in this.entries)
+        if (!listsRounds || entry['round'] == null) entry,
+    ];
     final hasHighlights =
         section == EventSection.about &&
         (nextEditionLabel != null || latestSeriesWinner != null);
     if (entries.isEmpty &&
+        leading == null &&
         related.isEmpty &&
+        pastWinners == null &&
         !hasHighlights &&
         selectedEditionLabel == null) {
       return _EventsMessage(switch (section) {
@@ -2246,14 +3330,14 @@ class _EventEntries extends StatelessWidget {
               : 'other');
       groups.putIfAbsent(group, () => []).add(entry);
     }
-    const headings = {
+    final headings = {
       'overview': 'Event overview',
       'facts': 'Tournament details',
       'stages': 'Event stages',
       'roster': 'Players',
       'standings': 'Standings',
       'awards': 'Documented results and prizes',
-      'schedule': 'Schedule',
+      'schedule': listsRounds ? 'Organizer’s program' : 'Schedule',
       'links': 'Event links',
     };
     const tableHeaders = {
@@ -2265,132 +3349,355 @@ class _EventEntries extends StatelessWidget {
       'schedule': ['Date', 'Time', 'Round / activity'],
     };
 
+    if (!isCompactWebLayout(context)) {
+      return _desktopPage(
+        context,
+        leading: leading,
+        groups: groups,
+        headings: headings,
+        tableHeaders: tableHeaders,
+      );
+    }
+    // The overview comes first, then the winners.
+    final ordered = groups.entries.toList();
+    final afterOverview =
+        pastWinners == null
+            ? null
+            : ordered
+                .map((group) => group.key)
+                .where((key) => key != 'overview')
+                .firstOrNull;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 40),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: section == EventSection.about ? double.infinity : 1152,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (related.isNotEmpty) Wrap(spacing: 8, children: related),
-              if (hasHighlights) ...[
-                Wrap(
-                  spacing: 32,
-                  runSpacing: 12,
-                  children: [
-                    if (nextEditionLabel case final label?)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Next confirmed edition',
-                            style: _eventMetaStyle,
-                          ),
-                          _highlightLink(context, label, nextEditionHref),
-                        ],
-                      ),
-                    if (latestSeriesWinner case final winner?)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Latest documented winner',
-                            style: _eventMetaStyle,
-                          ),
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text('${winner['name']} · '),
-                              _highlightLink(
-                                context,
-                                'Results for ${winner['date']}',
-                                winner['href'] as String?,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-              ],
-              for (final group in groups.entries) ...[
-                if (headings[group.key] case final heading?) ...[
-                  Text(
-                    heading,
-                    style: const TextStyle(
-                      color: kWhiteColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+      padding: PageGrid.sides(context, top: 18, bottom: 40),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (leading != null) ...[leading, const SizedBox(height: 22)],
+            if (related.isNotEmpty) Wrap(spacing: 8, children: related),
+            if (hasHighlights) ...[
+              Wrap(
+                spacing: 32,
+                runSpacing: 12,
+                children: [
+                  if (nextEditionLabel case final label?)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Next confirmed edition',
+                          style: _eventMetaStyle(context),
+                        ),
+                        _highlightLink(context, label, nextEditionHref),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 10),
+                  if (latestSeriesWinner case final winner?)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Latest documented winner',
+                          style: _eventMetaStyle(context),
+                        ),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text('${winner['name']} · '),
+                            _highlightLink(
+                              context,
+                              'Results for ${winner['date']}',
+                              winner['href'] as String?,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                 ],
-                if (tableHeaders[group.key] case final headers?)
-                  _eventTable(context, group.key, headers, group.value)
-                else
-                  for (final item in group.value)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child:
-                          group.key == 'overview'
-                              ? Align(
-                                alignment: Alignment.centerLeft,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 680,
-                                  ),
-                                  child: _eventText(
-                                    item['description'] as String? ?? '',
-                                    muted: true,
-                                  ),
-                                ),
-                              )
-                              : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _eventCell(
-                                    context,
-                                    item,
-                                    item['title'] as String? ?? '',
-                                  ),
-                                  if (item['description']
-                                      case final String value
-                                      when value.isNotEmpty)
-                                    _eventText(value, muted: true),
-                                ],
-                              ),
-                    ),
-                const SizedBox(height: 18),
-              ],
-              if (selectedEditionLabel case final label?
-                  when section == EventSection.about)
-                _eventText(label),
+              ),
+              const SizedBox(height: 20),
             ],
-          ),
+            for (final group in ordered) ...[
+              if (group.key == afterOverview) ...[
+                pastWinners!,
+                const SizedBox(height: 24),
+              ],
+              if (headings[group.key] case final heading?) ...[
+                Text(
+                  heading,
+                  style: TextStyle(
+                    color: context.chessColors.foreground,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (tableHeaders[group.key] case final headers?)
+                _eventTable(context, group.key, headers, group.value)
+              else
+                for (final item in group.value)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child:
+                        group.key == 'overview'
+                            ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 680,
+                                ),
+                                child: _eventText(
+                                  context,
+                                  item['description'] as String? ?? '',
+                                  muted: true,
+                                ),
+                              ),
+                            )
+                            : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _eventCell(
+                                  context,
+                                  item,
+                                  item['title'] as String? ?? '',
+                                ),
+                                if (item['description'] case final String value
+                                    when value.isNotEmpty)
+                                  _eventText(context, value, muted: true),
+                              ],
+                            ),
+                  ),
+              const SizedBox(height: 18),
+            ],
+            if (pastWinners case final winners? when afterOverview == null)
+              winners,
+            if (selectedEditionLabel case final label?
+                when section == EventSection.about)
+              _eventText(context, label),
+          ],
         ),
       ),
     );
   }
 
-  Widget _eventText(String text, {bool muted = false}) => SelectableText(
+  /// The desktop page: text at a readable width, short facts beside it, and
+  /// the schedule by day.
+  Widget _desktopPage(
+    BuildContext context, {
+    required Widget? leading,
+    required Map<String, List<Map<String, dynamic>>> groups,
+    required Map<String, String> headings,
+    required Map<String, List<String>> tableHeaders,
+  }) {
+    String description(Map<String, dynamic> entry) =>
+        entry['description'] as String? ?? '';
+    final facts = <Map<String, dynamic>>[];
+    final passages = <Map<String, dynamic>>[];
+    for (final fact in groups['facts'] ?? const <Map<String, dynamic>>[]) {
+      final short =
+          description(fact).length <= EventReadingFact.maxLength ||
+          fact['href'] != null;
+      (short ? facts : passages).add(fact);
+    }
+    final overview = groups['overview'] ?? const <Map<String, dynamic>>[];
+    final links = groups['links'] ?? const <Map<String, dynamic>>[];
+    final edition = section == EventSection.about ? selectedEditionLabel : null;
+    const paragraphGap = SizedBox(height: 12);
+    const sectionGap = SizedBox(height: 32);
+    final lead = [
+      if (overview.isNotEmpty) ...[
+        EventReadingHeading(headings['overview']!),
+        const SizedBox(height: 10),
+        for (final item in overview) ...[
+          _passage(context, description(item)),
+          paragraphGap,
+        ],
+        const SizedBox(height: 20),
+      ],
+    ];
+    final beside = [
+      if (facts.isNotEmpty) ...[
+        EventReadingHeading(headings['facts']!),
+        const SizedBox(height: 14),
+        for (final fact in facts)
+          fact['href'] == null
+              ? EventReadingFact(
+                label: fact['title'] as String? ?? '',
+                value: description(fact),
+              )
+              : _readingLink(context, fact),
+        const SizedBox(height: 16),
+      ],
+      if (section == EventSection.about)
+        if (nextEditionLabel case final label?) ...[
+          const EventReadingHeading('Next confirmed edition'),
+          const SizedBox(height: 6),
+          _editionLink(context, label, nextEditionHref),
+          const SizedBox(height: 20),
+        ],
+      if (section == EventSection.about)
+        if (latestSeriesWinner case final winner? when pastWinners == null) ...[
+          const EventReadingHeading('Latest documented winner'),
+          const SizedBox(height: 10),
+          Text(
+            '${winner['name']}',
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          _editionLink(
+            context,
+            'Results for ${winner['date']}',
+            winner['href'] as String?,
+          ),
+          const SizedBox(height: 20),
+        ],
+      if (pastWinners case final winners?) ...[
+        winners,
+        const SizedBox(height: 24),
+      ],
+      if (links.isNotEmpty) ...[
+        EventReadingHeading(headings['links']!),
+        const SizedBox(height: 6),
+        for (final link in links) _readingLink(context, link),
+        const SizedBox(height: 20),
+      ],
+      ...related,
+    ];
+    final more = [
+      for (final passage in passages) ...[
+        EventReadingHeading(passage['title'] as String? ?? ''),
+        const SizedBox(height: 10),
+        _passage(context, description(passage)),
+        sectionGap,
+      ],
+      for (final MapEntry(:key, :value) in groups.entries)
+        if (!const {'overview', 'facts', 'links'}.contains(key)) ...[
+          // The tab above already says Schedule.
+          if (headings[key] case final heading?
+              when key != 'schedule' || heading != 'Schedule') ...[
+            EventReadingHeading(heading),
+            const SizedBox(height: 10),
+          ],
+          if (key == 'schedule')
+            _program(context, value)
+          else if (tableHeaders[key] case final headers?)
+            _eventTable(context, key, headers, value)
+          else
+            for (final item in value) ...[
+              item['href'] == null
+                  ? _eventText(context, item['title'] as String? ?? '')
+                  : _readingLink(context, item),
+              if (description(item).isNotEmpty)
+                _eventText(context, description(item), muted: true),
+              paragraphGap,
+            ],
+          sectionGap,
+        ],
+      if (edition case final label?) _eventText(context, label),
+    ];
+    return SingleChildScrollView(
+      padding: PageGrid.sides(context, top: 24, bottom: 40),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (leading != null) ...[leading, const SizedBox(height: 28)],
+          EventReadingColumns(lead: lead, facts: beside, more: more),
+        ],
+      ),
+    );
+  }
+
+  Widget _passage(BuildContext context, String text) => SelectableText(
     text,
     style: TextStyle(
-      fontSize: 14,
-      height: 1.45,
-      color: muted ? kWhiteColor70 : kWhiteColor,
+      color: context.chessColors.foreground,
+      fontSize: 16,
+      height: 1.6,
     ),
   );
 
+  Widget _readingLink(BuildContext context, Map<String, dynamic> entry) {
+    final href = entry['href'] as String? ?? '';
+    return EventReadingLink(
+      label: entry['title'] as String? ?? '',
+      external: !_opensHere(href),
+      onPress: () => unawaited(_open(context, href)),
+    );
+  }
+
+  Widget _editionLink(BuildContext context, String label, String? href) =>
+      href == null
+          ? Text(
+            label,
+            style: TextStyle(
+              color: context.chessColors.foreground,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          )
+          : EventReadingLink(
+            label: label,
+            external: !_opensHere(href),
+            onPress: () => unawaited(_open(context, href)),
+          );
+
+  static bool _opensHere(String href) {
+    final host = Uri.tryParse(href)?.host;
+    return host != null &&
+        const {'', 'chessever.com', 'www.chessever.com'}.contains(host);
+  }
+
+  Widget _program(BuildContext context, List<Map<String, dynamic>> entries) =>
+      EventProgram(
+        rows: [
+          for (final entry in entries)
+            () {
+              final cells = localScheduleCells(
+                (entry['cells'] as List?)?.cast<String>() ??
+                    ['', '', entry['title'] as String? ?? ''],
+              );
+              String cell(int index) =>
+                  index < cells.length ? cells[index] : '';
+              final round = entry['round'] as String?;
+              final href = entry['href'] as String? ?? '';
+              return EventProgramRow(
+                day: cell(0),
+                time: cell(1),
+                title: cell(2),
+                open:
+                    round != null
+                        ? () => onRound(round)
+                        : href.isNotEmpty
+                        ? () => unawaited(_open(context, href))
+                        : null,
+              );
+            }(),
+        ],
+      );
+
+  Widget _eventText(BuildContext context, String text, {bool muted = false}) =>
+      SelectableText(
+        text,
+        style: TextStyle(
+          fontSize: 14,
+          height: 1.45,
+          color:
+              muted
+                  ? context.chessColors.secondary
+                  : context.chessColors.foreground,
+        ),
+      );
+
   Widget _highlightLink(BuildContext context, String label, String? href) {
-    const style = TextStyle(color: kActiveCalendarColor, fontSize: 15);
+    final style = TextStyle(color: context.chessColors.active, fontSize: 15);
     return href == null
         ? Text(label, style: style)
         : FButton.raw(
-          style: _eventButtonStyle(),
+          style: _eventButtonStyle(context),
           onPress: () => unawaited(_open(context, href)),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
@@ -2407,7 +3714,7 @@ class _EventEntries extends StatelessWidget {
     final href = entry['href'] as String?;
     final round = entry['round'] as String?;
     if (round == null && (href == null || href.isEmpty)) {
-      return _eventText(label);
+      return _eventText(context, label);
     }
     return Align(
       alignment: Alignment.centerLeft,
@@ -2430,14 +3737,18 @@ class _EventEntries extends StatelessWidget {
     List<String> headers,
     List<Map<String, dynamic>> entries,
   ) {
-    const edge = BorderSide(color: kDividerColor);
+    final edge = BorderSide(color: context.chessColors.divider);
     final linkColumn = group == 'schedule' ? 2 : 0;
+    final boxed = isCompactWebLayout(context);
+    final side = boxed ? edge : BorderSide.none;
+    // Without a box, the first column stands on the page's own edge.
+    double inset(int column) => boxed || column > 0 ? 12 : 0;
     return Table(
-      border: const TableBorder(
-        top: edge,
+      border: TableBorder(
+        top: side,
         bottom: edge,
-        left: edge,
-        right: edge,
+        left: side,
+        right: side,
         horizontalInside: edge,
       ),
       columnWidths: switch (group) {
@@ -2462,15 +3773,13 @@ class _EventEntries extends StatelessWidget {
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
         TableRow(
-          decoration: const BoxDecoration(color: kBlack2Color),
+          decoration:
+              boxed ? BoxDecoration(color: context.chessColors.panel) : null,
           children: [
-            for (final header in headers)
+            for (final (index, header) in headers.indexed)
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: Text(header, style: _eventMetaStyle),
+                padding: EdgeInsets.fromLTRB(inset(index), 8, 12, 8),
+                child: Text(header, style: _eventMetaStyle(context)),
               ),
           ],
         ),
@@ -2486,18 +3795,25 @@ class _EventEntries extends StatelessWidget {
                           entry['title'] as String? ?? '',
                           entry['description'] as String? ?? '',
                         ];
-                    final display =
-                        group == 'schedule' ? localScheduleCells(cells) : cells;
+                    final display = switch (group) {
+                      'schedule' => localScheduleCells(cells),
+                      // Awards are recorded in US dollars.
+                      'awards' => [
+                        for (final (i, cell) in cells.indexed)
+                          switch (i == 2 ? num.tryParse(cell) : null) {
+                            final amount? => prizeMoney((amount * 100).round()),
+                            null => cell,
+                          },
+                      ],
+                      _ => cells,
+                    };
                     final label = index < display.length ? display[index] : '';
                     return Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
+                      padding: EdgeInsets.fromLTRB(inset(index), 7, 12, 7),
                       child:
                           index == linkColumn
                               ? _eventCell(context, entry, label)
-                              : _eventText(label),
+                              : _eventText(context, label),
                     );
                   },
                 ),
@@ -2534,9 +3850,10 @@ class _EventDetailLoading extends HookWidget {
         restart.cancel();
       };
     }, [attempt.value]);
-    return Center(
+    return Align(
+      alignment: Alignment.topCenter,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: PageGrid.sides(context, top: 12, bottom: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2544,11 +3861,12 @@ class _EventDetailLoading extends HookWidget {
             // reads as an empty black screen.
             const _EventDetailSkeleton(),
             const SizedBox(height: 20),
-            const SizedBox.square(
+            SizedBox.square(
               dimension: 22,
-              child: CircularProgressIndicator(
+              child: DesktopSpinner(
+                fixedArc: true,
                 semanticsLabel: 'Loading event details',
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 strokeWidth: 2.5,
               ),
             ),
@@ -2559,7 +3877,10 @@ class _EventDetailLoading extends HookWidget {
                 child: Text(
                   text,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 14),
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 14,
+                  ),
                 ),
               ),
             ],
@@ -2585,31 +3906,19 @@ class _EventDetailSkeleton extends StatelessWidget {
   const _EventDetailSkeleton();
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 520),
-    child: const ExcludeSemantics(
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: ExcludeSemantics(
       child: Skeletonizer(
         key: ValueKey('event-detail-skeleton'),
         effect: ShimmerEffect(
-          baseColor: kBlack3Color,
-          highlightColor: kDarkGreyColor,
+          baseColor: context.chessColors.hover,
+          highlightColor: context.chessColors.raised,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
           children: [
-            Bone(width: 260, height: 22, uniRadius: 6),
-            Bone(width: 160, height: 14, uniRadius: 4),
-            SizedBox(height: 4),
-            Row(
-              spacing: 8,
-              children: [
-                Bone(width: 62, height: 24, uniRadius: 6),
-                Bone(width: 70, height: 24, uniRadius: 6),
-                Bone(width: 67, height: 24, uniRadius: 6),
-              ],
-            ),
-            SizedBox(height: 4),
             Bone(width: double.infinity, height: 48, uniRadius: 8),
             Bone(width: double.infinity, height: 48, uniRadius: 8),
             Bone(width: double.infinity, height: 48, uniRadius: 8),
@@ -2648,35 +3957,38 @@ class EventLoadFailure extends StatelessWidget {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: kPrimaryColor.withValues(alpha: 0.10),
+                    color: context.chessColors.accent.withValues(alpha: 0.10),
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: kPrimaryColor.withValues(alpha: 0.35),
+                      color: context.chessColors.accent.withValues(alpha: 0.35),
                     ),
                   ),
-                  child: const Icon(
-                    FIcons.hourglass,
-                    size: 22,
-                    color: kPrimaryColor,
+                  child: DesktopFeedbackTransition(
+                    onMount: true,
+                    child: Icon(
+                      FIcons.hourglass,
+                      size: 22,
+                      color: context.chessColors.accent,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   'This event is taking a moment',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: kWhiteColor,
+                    color: context.chessColors.foreground,
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'The event details are busy right now. They usually '
-                  'come back within a few seconds, so give it another try.',
+                Text(
+                  'We couldn’t load the event details. Try again or open '
+                  'the games to keep watching.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: kWhiteColor70,
+                    color: context.chessColors.secondary,
                     fontSize: 14,
                     height: 1.4,
                   ),
@@ -2740,16 +4052,19 @@ class _EventRefreshNotice extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     child: ColoredBox(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Flexible(
+            Flexible(
               child: Text(
                 'Event details may be out of date.',
-                style: TextStyle(color: kWhiteColor70, fontSize: 13),
+                style: TextStyle(
+                  color: context.chessColors.secondary,
+                  fontSize: 13,
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -2765,17 +4080,37 @@ class _EventRefreshNotice extends StatelessWidget {
   );
 }
 
-class _EventsLoading extends StatelessWidget {
-  const _EventsLoading();
+class _EventsLoading extends ConsumerWidget {
+  const _EventsLoading({this.games = false});
+
+  /// Boards are what is loading, so the page shows where they will stand.
+  final bool games;
+
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: CircularProgressIndicator());
+  Widget build(BuildContext context, WidgetRef ref) =>
+      games && !isCompactWebLayout(context)
+          ? GameCardsPending(
+            layout: ref.watch(gamesListViewModeProvider).desktopLayout,
+          )
+          : Center(
+            child: SizedBox.square(
+              dimension: 22,
+              child: DesktopSpinner(
+                fixedArc: true,
+                semanticsLabel: 'Loading events',
+                color: context.chessColors.accent,
+                strokeWidth: 2.5,
+              ),
+            ),
+          );
 }
 
 class _EventsMessage extends StatelessWidget {
-  const _EventsMessage(this.text, {this.onRetry});
+  const _EventsMessage(this.text, {this.onRetry, this.action, this.icon});
+  final IconData? icon;
   final String text;
   final VoidCallback? onRetry;
+  final Widget? action;
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
@@ -2783,10 +4118,37 @@ class _EventsMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text, textAlign: TextAlign.center),
-          if (onRetry != null) ...[
-            const SizedBox(height: 14),
-            _EventRetryButton(onRetry: onRetry!),
+          if (icon != null) ...[
+            Icon(icon, size: 36, color: context.chessColors.accent),
+            const SizedBox(height: 12),
+          ],
+          Semantics(
+            liveRegion: true,
+            child: DesktopFeedbackTransition(
+              onMount: true,
+              change: text,
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          if (onRetry != null || action != null) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRetry != null) _EventRetryButton(onRetry: onRetry!),
+                if (action != null) action!,
+              ],
+            ),
           ],
         ],
       ),
@@ -2812,22 +4174,33 @@ class _EventCollapsedBar extends StatelessWidget {
   final DesktopSearchField? search;
 
   @override
-  Widget build(BuildContext context) => CollapsedHeaderBar(
-    title: card.title,
-    height: 60,
-    revealLabel: 'Show event details',
-    leading: ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: EventHeroArtwork(
-        image: card.image,
-        tourImage: tourImage,
-        width: 48,
-      ),
-    ),
-    navigation: navigation,
-    trailingMinWidth: 900,
-    trailing: [if (round case final round?) round],
-    searchFocus: search?.focusNode,
-    searchTooltip: search?.hintText ?? 'Search',
+  Widget build(BuildContext context) => EventTintBuilder(
+    url: card.image ?? tourImage,
+    width: _EventBanner.artworkWidth,
+    builder:
+        (context, tint) => CollapsedHeaderBar(
+          title: card.title,
+          height: 60,
+          // The title's own hover edge takes the other 4.
+          horizontalPadding: 20,
+          // The event keeps its colour while its page is read.
+          color: tint?.surface(context.chessColors),
+          revealLabel: 'Show event details',
+          leading: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: EventHeroArtwork(
+              location: card.location,
+              image: card.image,
+              tourImage: tourImage,
+              width: 64,
+              aspect: 2,
+            ),
+          ),
+          navigation: navigation,
+          trailingMinWidth: 900,
+          trailing: [if (round case final round?) round],
+          searchFocus: search?.focusNode,
+          searchTooltip: search?.hintText ?? 'Search',
+        ),
   );
 }

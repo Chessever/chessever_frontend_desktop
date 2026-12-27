@@ -38,6 +38,7 @@ import 'package:chessever/screens/chessboard/game_review/classification_style.da
 import 'package:chessever/screens/chessboard/game_review/evaluation_graph_markers.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/move_classification_icon.dart';
 import 'package:chessever/desktop/widgets/engine_settings_popover.dart';
@@ -65,6 +66,30 @@ const String desktopEngineReportSplitStorageKey =
 
 @visibleForTesting
 const double desktopEngineReportGutterThickness = 10;
+
+/// The coordinator over the signed-in account, its access and its stored
+/// reports. Everything is read lazily, on a request.
+GameReportRequestCoordinator gameReportRequestCoordinatorFor(WidgetRef ref) =>
+    GameReportRequestCoordinator(
+      accountId: () => Supabase.instance.client.auth.currentUser?.id,
+      isPremium: () => ref.read(webToolAccessProvider) == DesktopAccess.allowed,
+      accountEpoch: () => ref.read(desktopAccountIdentityProvider),
+      entitlementKnown: () {
+        final value = ref.read(webToolAccessProvider);
+        return value == DesktopAccess.allowed ||
+            value == DesktopAccess.premiumRequired;
+      },
+    );
+
+/// Whether a report the reader asked for ended with nothing to show: neither
+/// loading, nor explained by a message, nor a run with a state of its own.
+@visibleForTesting
+bool reportWentUnanswered({
+  required bool asked,
+  required bool loading,
+  required bool explained,
+  required GameReportStatus status,
+}) => asked && !loading && !explained && status == GameReportStatus.idle;
 
 /// Live engine evaluation panel for the active board position.
 ///
@@ -94,6 +119,9 @@ class EnginePanel extends ConsumerStatefulWidget {
     this.reportResetRevision = 0,
     this.reportRevealRevision = 0,
     this.reportVisible = false,
+    this.reportLooking = false,
+    this.onReportAccountChanged,
+    this.onReportUnanswered,
     this.isForegroundTab = true,
     this.autoAnalysisAllowed = true,
     this.reportSourceAccessible = true,
@@ -155,6 +183,19 @@ class EnginePanel extends ConsumerStatefulWidget {
   /// never removes the report, and vice versa. The toggle itself lives beside
   /// the explorer button in the notation panel's segment bar.
   final bool reportVisible;
+
+  /// The report's space is open, but the reader only moved to this game: its
+  /// owner is still looking for an existing report, and nothing is requested.
+  final bool reportLooking;
+
+  /// Another account took over while the report was open. The owner looks up
+  /// again what may be shown; nothing is requested here.
+  final VoidCallback? onReportAccountChanged;
+
+  /// The reader asked, and the request ended with neither a report nor a
+  /// message to show (sign-in refused, tab left). The owner closes the
+  /// report's space, so only the Report button is left.
+  final VoidCallback? onReportUnanswered;
 
   /// Only the foreground board tab may own the live Stockfish search. Board
   /// tabs stay mounted in the desktop tab stack, so this prevents hidden tabs
@@ -314,7 +355,11 @@ class EnginePanel extends ConsumerStatefulWidget {
         14 +
         math.max(
           16.0,
-          desktopTextLineSize(context, '1…Nf6', _PvTokensLine._style).height,
+          desktopTextLineSize(
+            context,
+            '1…Nf6',
+            _PvTokensLine._style(context),
+          ).height,
         );
     final stockfishHeight = 3 * rowHeight + 2 * _kLineGap + 12;
     final tobyHeight =
@@ -401,6 +446,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   /// or the next request starts.
   GameReportRequestResult? _requestNotice;
   bool _requesting = false;
+  bool _pendingAnalyze = false;
+  bool _retryScheduled = false;
   bool Function()? _reportOwnerIsCurrent;
 
   /// The Toby rating query of the report on screen, rebuilt only when the
@@ -429,20 +476,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     // Both closures are read lazily, on an explicit request only, so building
     // the panel never touches Supabase.
     _reportCoordinator =
-        widget.reportCoordinator ??
-        GameReportRequestCoordinator(
-          accountId: () => Supabase.instance.client.auth.currentUser?.id,
-          isPremium:
-              () => ref.read(webToolAccessProvider) == DesktopAccess.allowed,
-          accountEpoch: () => ref.read(desktopAccountIdentityProvider),
-          entitlementKnown: () {
-            final value = ref.read(webToolAccessProvider);
-            return value == DesktopAccess.allowed ||
-                value == DesktopAccess.premiumRequired;
-          },
-        );
+        widget.reportCoordinator ?? gameReportRequestCoordinatorFor(ref);
     _gameFingerprint = _fingerprint(widget.game);
-    if (widget.reportVisible && widget.reportRevealRevision > 0) {
+    if (_reportAsked(widget) && widget.reportRevealRevision > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_analyze());
       });
@@ -475,13 +511,20 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     if (!identical(oldWidget.reportStateSink, widget.reportStateSink)) {
       _publishReportState();
     }
-    if (widget.reportVisible &&
-        oldWidget.reportRevealRevision != widget.reportRevealRevision) {
+    // Asked for now, or asked for before access to reports was known.
+    if (_reportAsked(widget) &&
+        (oldWidget.reportRevealRevision != widget.reportRevealRevision ||
+            (!_reportAsked(oldWidget) &&
+                _requestNotice == null &&
+                _reportController.state.status == GameReportStatus.idle))) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_analyze());
       });
     }
   }
+
+  static bool _reportAsked(EnginePanel panel) =>
+      panel.reportVisible && !panel.reportLooking;
 
   String? _fingerprint(ChessGame? game) =>
       game == null ? null : gameReportFingerprint(game);
@@ -558,28 +601,48 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
   /// Analyze, Retry and every other report entry point. Only the foreground
   /// tab may ask, so a paywall or sign-in sheet opens in the initiating window.
   Future<void> _analyze() async {
-    if (!widget.isForegroundTab || _requesting) return;
-    final game = widget.game;
-    if (needsWebAccount &&
-        (!await requestWebAccount(context, 'analyze this game') ||
-            !mounted ||
-            !widget.isForegroundTab ||
-            !identical(game, widget.game))) {
+    if (_requesting) {
+      // A newer game activation asked for its report while the previous
+      // game's coordinator request was still unwinding; run it once the
+      // in-flight request finishes instead of dropping the reveal.
+      _pendingAnalyze = true;
       return;
     }
-    final account = ref.read(desktopAccountIdentityProvider);
-    bool ownsRequest() =>
+    if (!widget.isForegroundTab || !_reportAsked(widget)) {
+      _closeUnansweredReport();
+      return;
+    }
+    _pendingAnalyze = false;
+    final game = widget.game;
+    // A report belongs to the played moves. The board replaces its game object
+    // for every note, side line and refreshed PGN, so the object says nothing
+    // about whether the report on screen still fits.
+    final fingerprint = _gameFingerprint;
+    final reset = widget.reportResetRevision;
+    var account = ref.read(desktopAccountIdentityProvider);
+    bool ownsReport() =>
         mounted &&
-        widget.isForegroundTab &&
-        identical(widget.game, game) &&
+        _gameFingerprint == fingerprint &&
+        widget.reportResetRevision == reset &&
         ref.read(desktopAccountIdentityProvider) == account;
-    _reportOwnerIsCurrent = ownsRequest;
+    bool ownsRequest() => ownsReport() && widget.isForegroundTab;
+    var signedIn = false;
     setState(() {
       _requesting = true;
       _requestNotice = null;
     });
     GameReportRequestResult? result;
     try {
+      if (needsWebAccount) {
+        signedIn = await requestVisitorGate(
+          context,
+          VisitorGateAction.analyzeGame,
+        );
+        if (!mounted) return;
+        if (signedIn) account = ref.read(desktopAccountIdentityProvider);
+        if (!signedIn || !ownsRequest() || !_reportAsked(widget)) return;
+      }
+      _reportOwnerIsCurrent = ownsReport;
       result = await _reportCoordinator.request(
         controller: _reportController,
         isCurrent: ownsRequest,
@@ -592,7 +655,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         ui: GameReportRequestUi(
           requestAccount: () async {
             if (!mounted) return false;
-            return requireFullAuthGuard(context);
+            return signedIn = await requireFullAuthGuard(context);
           },
           requestUpgrade: () async {
             if (!ownsRequest()) return false;
@@ -619,16 +682,63 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       );
     } finally {
       _requesting = false;
+      if (mounted) {
+        _finishRequest(
+          result: ownsRequest() ? result : null,
+          accountChanged: ref.read(desktopAccountIdentityProvider) != account,
+          signedIn: signedIn,
+        );
+      }
     }
-    if (!mounted) return;
-    if (!ownsRequest()) {
-      setState(() {});
-      return;
-    }
-    _onReport();
-    final notice = result;
-    setState(() => _requestNotice = notice.isBlocked ? notice : null);
   }
+
+  /// Every end of a request, refused sign-in and errors included. [result] is
+  /// null when the request no longer belongs to what is on screen.
+  void _finishRequest({
+    required GameReportRequestResult? result,
+    required bool accountChanged,
+    required bool signedIn,
+  }) {
+    // Signing in for this report is part of asking for it.
+    final retry =
+        result == null &&
+        (_pendingAnalyze || (accountChanged && signedIn)) &&
+        _reportAsked(widget) &&
+        widget.isForegroundTab;
+    _pendingAnalyze = false;
+    if (result != null) _onReport();
+    setState(() {
+      _requestNotice = result?.isBlocked ?? false ? result : null;
+    });
+    if (retry) {
+      _retryScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _retryScheduled = false;
+        if (mounted) unawaited(_analyze());
+      });
+    } else if (accountChanged && !signedIn) {
+      widget.onReportAccountChanged?.call();
+    }
+    _closeUnansweredReport();
+  }
+
+  /// The report's outline may stand only while something is loading.
+  void _closeUnansweredReport() {
+    if (reportWentUnanswered(
+      asked: _reportAsked(widget),
+      loading: _requesting || _retryScheduled,
+      explained: _requestNotice != null,
+      status: _shownReportState.status,
+    )) {
+      widget.onReportUnanswered?.call();
+    }
+  }
+
+  /// The report run as this game may show it.
+  GameReportState get _shownReportState =>
+      _reportOwnerIsCurrent?.call() ?? true
+          ? _reportController.state
+          : const GameReportState();
 
   /// Toby's estimate for the completed report on screen, or null when there
   /// is none to show (no report, or a variant Toby does not read). Watching
@@ -717,7 +827,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       before,
       after,
     ) {
-      if (before != null && before != after) _reportController.invalidate();
+      if (before == null || before == after) return;
+      _reportController.invalidate();
+      _requestNotice = null;
+      if (!_requesting) widget.onReportAccountChanged?.call();
     });
     final reportAccess =
         !kIsWeb || ref.watch(webToolAccessProvider) == DesktopAccess.allowed;
@@ -741,7 +854,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
             ? prefs.stockfishAnalysis
             : engineSettings.showEngineAnalysis;
     final engineOn = !prefs.paused && stockfishOn;
-    final tobyReady = !widget.unifiedAnalysis || asyncSettings.hasValue;
+    final tobyReady =
+        !widget.unifiedAnalysis || (asyncSettings.hasValue && prefs.restored);
     final toby = prefs.paused || !tobyReady ? null : widget.toby;
     final wantsTobyArrows =
         widget.unifiedAnalysis &&
@@ -751,9 +865,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         prefs.arrows(engineSettings) == BoardAnalysisArrows.toby;
     final reportOn = widget.reportVisible;
     final reportState =
-        reportAccess && (_reportOwnerIsCurrent?.call() ?? true)
-            ? _reportController.state
-            : const GameReportState();
+        reportAccess ? _shownReportState : const GameReportState();
     final liveAnalysisPausedForReport = reportOn && reportState.isRunning;
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(
       isForeground: widget.isForegroundTab,
@@ -780,6 +892,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
       onCancel: _reportController.cancel,
       onJumpToPly: widget.onJumpToPly,
       requestNotice: _requestNotice,
+      looking: widget.reportLooking,
     );
     // Built once per panel build, outside the engine-tick builder below, so a
     // Stockfish update reuses this exact widget and never rebuilds Toby.
@@ -879,7 +992,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                         axis: Axis.vertical,
                         storageKey: desktopEngineReportSplitStorageKey,
                         gutterThickness: desktopEngineReportGutterThickness,
-                        gutterColor: kPrimaryColor,
+                        gutterColor: context.chessColors.accent,
                         children: [
                           SplitChild(
                             minSize: _kReportListMinHeight,
@@ -915,7 +1028,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               // Engine lines and the report remain independently toggled; when both
               // are visible, either can be resized without moving the notation boundary.
               return Container(
-                color: kBlack2Color,
+                color: context.chessColors.panel,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
@@ -1008,10 +1121,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                             top: 0,
                             bottom: 0,
                             left: width / 2,
-                            child: const VerticalDivider(
+                            child: VerticalDivider(
                               width: 1,
                               thickness: 1,
-                              color: kDividerColor,
+                              color: context.chessColors.divider,
                             ),
                           ),
                         // Arrow source is independent of the selected panel.
@@ -1077,10 +1190,14 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
           _headerLeadingControls(),
           if (analysisPaused && !widget.phoneLayout) ...[
             const SizedBox(width: _kHeaderNameGap),
-            const Expanded(
+            Expanded(
               child: Row(
                 children: [
-                  Icon(Icons.equalizer_rounded, color: kPrimaryColor, size: 20),
+                  Icon(
+                    Icons.equalizer_rounded,
+                    color: context.chessColors.accent,
+                    size: 20,
+                  ),
                   SizedBox(width: 8),
                   Flexible(
                     child: Text(
@@ -1088,7 +1205,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: kWhiteColor,
+                        color: context.chessColors.foreground,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1129,8 +1246,8 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                                       style: TextStyle(
                                         color:
                                             engineOn
-                                                ? kWhiteColor
-                                                : kWhiteColor70,
+                                                ? context.chessColors.foreground
+                                                : context.chessColors.secondary,
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -1233,11 +1350,13 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
                   _headerLeadingControls(),
                   const SizedBox(width: _kHeaderNameGap),
                   widget.tobyHeaderLabel ??
-                      const Text(
+                      Text(
                         kTobyFeatureLabel,
                         maxLines: 1,
                         softWrap: false,
-                        style: TobyHeaderLabel.style,
+                        style: TobyHeaderLabel.style.copyWith(
+                          color: context.chessColors.foreground,
+                        ),
                       ),
                 ],
               ),
@@ -1247,7 +1366,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
               maxLines: 1,
               softWrap: false,
               style: TobyHeaderLabel.style.copyWith(
-                color: engineOn ? kWhiteColor : kWhiteColor70,
+                color:
+                    engineOn
+                        ? context.chessColors.foreground
+                        : context.chessColors.secondary,
               ),
             ),
             Expanded(
@@ -1404,8 +1526,8 @@ class _EngineScoreDepthReadout extends StatelessWidget {
   /// tabs lets it go first.
   final bool showDepth;
 
-  static const TextStyle _scoreStyle = TextStyle(
-    color: kPrimaryColor,
+  static TextStyle _scoreStyle(BuildContext context) => TextStyle(
+    color: context.chessColors.accent,
     fontSize: 22,
     fontWeight: FontWeight.w700,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -1416,12 +1538,12 @@ class _EngineScoreDepthReadout extends StatelessWidget {
       desktopTextLineSize(
         context,
         _formatScore(snapshot.evaluation, snapshot.mate),
-        _scoreStyle,
+        _scoreStyle(context),
       );
 
   /// The score's line height, whatever the score.
   static double lineHeight(BuildContext context) =>
-      desktopTextLineSize(context, '+0.00', _scoreStyle).height;
+      desktopTextLineSize(context, '+0.00', _scoreStyle(context)).height;
 
   @override
   Widget build(BuildContext context) {
@@ -1432,7 +1554,7 @@ class _EngineScoreDepthReadout extends StatelessWidget {
           _formatScore(snapshot.evaluation, snapshot.mate),
           maxLines: 1,
           softWrap: false,
-          style: _scoreStyle,
+          style: _scoreStyle(context),
         ),
         if (showDepth) ...[
           const SizedBox(width: 8),
@@ -1537,6 +1659,7 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
     }
     return _rows[index] = _PvLine(
       phoneLayout: widget.phoneLayout,
+      lineNumber: index + 1,
       pv: pv,
       fen: widget.fen,
       onPlayUci: widget.onPlayUci == null ? null : _play,
@@ -1560,7 +1683,10 @@ class _EngineLinesSurfaceState extends State<_EngineLinesSurface> {
             snapshot.isEvaluating
                 ? 'Searching…'
                 : (snapshot.statusText ?? 'No engine line for this position.'),
-            style: const TextStyle(color: kWhiteColor70, fontSize: 12),
+            style: TextStyle(
+              color: context.chessColors.secondary,
+              fontSize: 12,
+            ),
           ),
         ),
       );
@@ -1620,9 +1746,13 @@ class GameReportView extends StatefulWidget {
     this.progressController,
     this.requestNotice,
     this.tobyPerformance,
+    this.looking = false,
   });
 
   final GameReportState state;
+
+  /// The game was only moved to, and an existing report is being looked up.
+  final bool looking;
 
   /// Toby's estimate for the completed report. Null hides the Toby rating
   /// row, as does an unavailable estimate; loading shows a placeholder.
@@ -1641,7 +1771,7 @@ class GameReportView extends StatefulWidget {
   final ValueChanged<int>? onJumpToPly;
 
   /// Why the last explicit request produced no report. Shown instead of the
-  /// start or retry message; never over a running or completed report.
+  /// retry message; never over a running or completed report.
   final GameReportRequestResult? requestNotice;
 
   @override
@@ -1654,7 +1784,7 @@ class _GameReportViewState extends State<GameReportView> {
   @override
   Widget build(BuildContext context) {
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
         child: _body(),
@@ -1664,6 +1794,9 @@ class _GameReportViewState extends State<GameReportView> {
 
   Widget _body() {
     final game = widget.game;
+    if (widget.looking && widget.state.status != GameReportStatus.completed) {
+      return const _ReportOutline();
+    }
     if (game == null || game.mainline.isEmpty) {
       return _ReportMessage(
         icon: Icons.analytics_outlined,
@@ -1682,10 +1815,7 @@ class _GameReportViewState extends State<GameReportView> {
     }
 
     return switch (widget.state.status) {
-      GameReportStatus.idle => _ReportStart(
-        moveCount: game.mainline.length,
-        onAnalyze: widget.onAnalyze,
-      ),
+      GameReportStatus.idle => const _ReportOutline(),
       GameReportStatus.running => _runningProgress(),
       GameReportStatus.cancelled => _ReportMessage(
         icon: Icons.cancel_outlined,
@@ -1780,16 +1910,16 @@ class _GameReportViewState extends State<GameReportView> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.analytics_outlined,
-                color: kPrimaryColor,
+                color: context.chessColors.accent,
                 size: 17,
               ),
               const SizedBox(width: 7),
-              const Text(
+              Text(
                 'Game report',
                 style: TextStyle(
-                  color: kWhiteColor,
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1802,7 +1932,10 @@ class _GameReportViewState extends State<GameReportView> {
               opening,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 11,
+              ),
             ),
           ],
           const SizedBox(height: 10),
@@ -1833,14 +1966,14 @@ class _GameReportViewState extends State<GameReportView> {
   ) {
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
         borderRadius: BorderRadius.circular(8),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           Container(
-            color: kBlack3Color,
+            color: context.chessColors.hover,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               children: [
@@ -1850,7 +1983,10 @@ class _GameReportViewState extends State<GameReportView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 10),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 10,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 104),
@@ -1860,7 +1996,10 @@ class _GameReportViewState extends State<GameReportView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: kWhiteColor70, fontSize: 10),
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 10,
+                    ),
                   ),
                 ),
               ],
@@ -1907,23 +2046,53 @@ class _GameReportViewState extends State<GameReportView> {
   }
 }
 
-class _ReportStart extends StatelessWidget {
-  const _ReportStart({required this.moveCount, required this.onAnalyze});
-
-  final int moveCount;
-  final Future<void> Function() onAnalyze;
+/// The finished report's shape, still and without words, for the moment before
+/// an existing report or the first progress is there.
+class _ReportOutline extends StatelessWidget {
+  const _ReportOutline();
 
   @override
   Widget build(BuildContext context) {
-    return _ReportMessage(
-      icon: Icons.query_stats_rounded,
-      title: 'Analyze this game',
-      body:
-          'Stockfish will evaluate ${moveCount + 1} positions (fast single-line '
-          'pass, then MultiPV only where praise labels need it). '
-          'Live move analysis pauses while it runs.',
-      actionLabel: 'Analyze Game',
-      onAction: onAnalyze,
+    Widget block(double height) => Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: context.chessColors.hover,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: context.chessColors.divider),
+      ),
+    );
+    return Semantics(
+      label: 'Loading report',
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(right: 4),
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.analytics_outlined,
+                color: context.chessColors.accent,
+                size: 17,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                'Game report',
+                style: TextStyle(
+                  color: context.chessColors.foreground,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          block(92),
+          const SizedBox(height: 12),
+          block(120),
+          const SizedBox(height: 12),
+          block(220),
+        ],
+      ),
     );
   }
 }
@@ -1940,28 +2109,23 @@ class _ReportProgress extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Icon(Icons.memory_rounded, color: kPrimaryColor, size: 25),
+        Icon(Icons.memory_rounded, color: context.chessColors.accent, size: 25),
         const SizedBox(height: 10),
         Text(
           state.message ?? 'Analyzing game…',
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: kWhiteColor,
+          style: TextStyle(
+            color: context.chessColors.foreground,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
         const SizedBox(height: 9),
-        // Ease between the progress values the controller streams so the bar
-        // glides rather than snapping. The node-driven updates already arrive
-        // densely, so a short ease is enough to smooth the micro-steps and the
-        // occasional whole-slice jump (cached or terminal positions). On each
-        // new target the builder animates from the current displayed value, so
-        // it never jumps backwards.
+        // Slides from what is on screen to each new value, so the steps read
+        // as one steady movement and it never jumps backwards.
         TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0, end: target),
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+          duration: const Duration(milliseconds: 200),
           builder: (context, value, _) {
             final percentage = (value * 100).clamp(0, 100).round();
             return Column(
@@ -1972,15 +2136,21 @@ class _ReportProgress extends StatelessWidget {
                     height: 6,
                     child: LinearProgressIndicator(
                       value: value,
-                      color: kPrimaryColor,
-                      backgroundColor: kBlack3Color,
+                      color: context.chessColors.accent,
+                      backgroundColor: context.chessColors.hover,
                     ),
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '$percentage% · ${state.completedPositions}/${state.totalPositions}',
-                  style: const TextStyle(color: kWhiteColor70, fontSize: 11),
+                  // Only this device's own passes count positions.
+                  state.totalPositions > 0
+                      ? '$percentage% · ${state.completedPositions}/${state.totalPositions}'
+                      : '$percentage%',
+                  style: TextStyle(
+                    color: context.chessColors.secondary,
+                    fontSize: 11,
+                  ),
                 ),
               ],
             );
@@ -2021,13 +2191,13 @@ class _ReportMessage extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: kPrimaryColor, size: 26),
+              Icon(icon, color: context.chessColors.accent, size: 26),
               const SizedBox(height: 9),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor,
+                style: TextStyle(
+                  color: context.chessColors.foreground,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
@@ -2036,8 +2206,8 @@ class _ReportMessage extends StatelessWidget {
               Text(
                 body,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: kWhiteColor70,
+                style: TextStyle(
+                  color: context.chessColors.secondary,
                   fontSize: 11,
                   height: 1.4,
                 ),
@@ -2076,21 +2246,22 @@ class _ReportMetrics extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: kBlack3Color,
+        color: context.chessColors.hover,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: kDividerColor),
+        border: Border.all(color: context.chessColors.divider),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              Expanded(child: _name(white, true)),
+              Expanded(child: _name(context, white, true)),
               const SizedBox(width: 76),
-              Expanded(child: _name(black, false)),
+              Expanded(child: _name(context, black, false)),
             ],
           ),
           const SizedBox(height: 7),
           _metric(
+            context,
             report.whiteAccuracy.toStringAsFixed(1),
             'Accuracy',
             report.blackAccuracy.toStringAsFixed(1),
@@ -2100,6 +2271,7 @@ class _ReportMetrics extends StatelessWidget {
               report.blackEstimatedRating != null) ...[
             const SizedBox(height: 5),
             _metric(
+              context,
               '${report.whiteEstimatedRating}',
               'Game rating',
               '${report.blackEstimatedRating}',
@@ -2112,6 +2284,7 @@ class _ReportMetrics extends StatelessWidget {
               label: tobyRatingSemanticsLabel(toby, white: white, black: black),
               child: ExcludeSemantics(
                 child: _metric(
+                  context,
                   cells.white,
                   kTobyPerformanceLabel,
                   cells.black,
@@ -2127,19 +2300,23 @@ class _ReportMetrics extends StatelessWidget {
     );
   }
 
-  Widget _name(String value, bool white) => Text(
+  Widget _name(BuildContext context, String value, bool white) => Text(
     value,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     textAlign: TextAlign.center,
     style: TextStyle(
-      color: white ? kWhiteColor : kWhiteColor70,
+      color:
+          white
+              ? context.chessColors.foreground
+              : context.chessColors.secondary,
       fontSize: 11,
       fontWeight: FontWeight.w600,
     ),
   );
 
   Widget _metric(
+    BuildContext context,
     String left,
     String label,
     String right, {
@@ -2148,7 +2325,10 @@ class _ReportMetrics extends StatelessWidget {
     String? labelTooltip,
   }) {
     final valueStyle = TextStyle(
-      color: muted ? kWhiteColor70 : kWhiteColor,
+      color:
+          muted
+              ? context.chessColors.secondary
+              : context.chessColors.foreground,
       fontSize: 13,
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -2156,7 +2336,7 @@ class _ReportMetrics extends StatelessWidget {
     final labelText = Text(
       label,
       textAlign: TextAlign.center,
-      style: const TextStyle(color: kWhiteColor70, fontSize: 9),
+      style: TextStyle(color: context.chessColors.secondary, fontSize: 9),
     );
     return Row(
       children: [
@@ -2242,7 +2422,7 @@ class _MetricHintState extends State<_MetricHint>
             foregroundDecoration:
                 _focused
                     ? BoxDecoration(
-                      border: Border.all(color: kWhiteColor70),
+                      border: Border.all(color: context.chessColors.secondary),
                       borderRadius: BorderRadius.circular(3),
                     )
                     : null,
@@ -2376,6 +2556,7 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
                     child: CustomPaint(
                       key: const ValueKey('game-report-evaluation-graph'),
                       painter: _ReportGraphPainter(
+                        palette: context.chessColors,
                         positions: widget.report.positions,
                         moves: widget.report.moves,
                         activePly: widget.activePly,
@@ -2401,7 +2582,9 @@ class _ReportEvaluationGraphState extends State<_ReportEvaluationGraph> {
 }
 
 class _ReportGraphPainter extends CustomPainter {
+  final ChessColors palette;
   const _ReportGraphPainter({
+    required this.palette,
     required this.positions,
     required this.moves,
     required this.activePly,
@@ -2420,14 +2603,14 @@ class _ReportGraphPainter extends CustomPainter {
     final rect = Offset.zero & size;
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(8)),
-      Paint()..color = kBlack3Color,
+      Paint()..color = palette.hover,
     );
     final mid = size.height / 2;
     canvas.drawLine(
       Offset(0, mid),
       Offset(size.width, mid),
       Paint()
-        ..color = kDividerColor
+        ..color = palette.divider
         ..strokeWidth = 1,
     );
     if (positions.isEmpty) return;
@@ -2448,11 +2631,14 @@ class _ReportGraphPainter extends CustomPainter {
           ..lineTo(size.width, size.height)
           ..lineTo(0, size.height)
           ..close();
-    canvas.drawPath(fill, Paint()..color = kWhiteColor.withValues(alpha: 0.10));
+    canvas.drawPath(
+      fill,
+      Paint()..color = palette.foreground.withValues(alpha: 0.10),
+    );
     canvas.drawPath(
       path,
       Paint()
-        ..color = kWhiteColor70
+        ..color = palette.secondary
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -2465,7 +2651,7 @@ class _ReportGraphPainter extends CustomPainter {
     );
     final outline =
         Paint()
-          ..color = kBlack3Color.withValues(alpha: 0.55)
+          ..color = palette.hover.withValues(alpha: 0.55)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1;
     for (final marker in classificationMarkers) {
@@ -2486,7 +2672,7 @@ class _ReportGraphPainter extends CustomPainter {
       Offset(markerX, 0),
       Offset(markerX, size.height),
       Paint()
-        ..color = kPrimaryColor.withValues(alpha: 0.75)
+        ..color = palette.accent.withValues(alpha: 0.75)
         ..strokeWidth = 2,
     );
     final hover = hoveredPly;
@@ -2501,7 +2687,7 @@ class _ReportGraphPainter extends CustomPainter {
         Offset(hoverX, 0),
         Offset(hoverX, size.height),
         Paint()
-          ..color = kWhiteColor.withValues(alpha: 0.28)
+          ..color = palette.foreground.withValues(alpha: 0.28)
           ..strokeWidth = 1,
       );
       canvas.drawCircle(
@@ -2512,13 +2698,14 @@ class _ReportGraphPainter extends CustomPainter {
       canvas.drawCircle(
         Offset(hoverX, hoverY),
         3,
-        Paint()..color = kWhiteColor,
+        Paint()..color = palette.foreground,
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant _ReportGraphPainter oldDelegate) =>
+      oldDelegate.palette != palette ||
       oldDelegate.activePly != activePly ||
       oldDelegate.hoveredPly != hoveredPly ||
       oldDelegate.positions != positions ||
@@ -2573,7 +2760,10 @@ class _ReportGraphHoverLabel extends StatelessWidget {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: const Color(0xFF303034),
+            color:
+                (context.chessColors.isLight
+                    ? context.chessColors.hover
+                    : const Color(0xFF303034)),
             borderRadius: BorderRadius.circular(6),
             boxShadow: const [
               BoxShadow(
@@ -2587,8 +2777,8 @@ class _ReportGraphHoverLabel extends StatelessWidget {
             description,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: kWhiteColor,
+            style: TextStyle(
+              color: context.chessColors.foreground,
               fontSize: 10,
               fontWeight: FontWeight.w600,
             ),
@@ -2619,8 +2809,8 @@ class _ReportRecapRow extends StatelessWidget {
     final color = _classificationColor(classification);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: kDividerColor)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.chessColors.divider)),
       ),
       child: Row(
         children: [
@@ -2709,6 +2899,7 @@ Widget enginePvLineForTesting({
 
 class _PvLine extends StatefulWidget {
   const _PvLine({
+    this.lineNumber = 1,
     this.interactive = true,
     this.phoneLayout = false,
     required this.pv,
@@ -2720,6 +2911,7 @@ class _PvLine extends StatefulWidget {
   });
 
   final BoardPv pv;
+  final int lineNumber;
   final bool phoneLayout;
   final bool interactive;
   final String fen;
@@ -2892,7 +3084,7 @@ class _PvLineState extends State<_PvLine> {
     final uciLine = _displayPv!.moves;
     final selected = await showMenu<_PvAction>(
       context: context,
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       position: RelativeRect.fromLTRB(
         globalPos.dx,
         globalPos.dy,
@@ -2973,12 +3165,12 @@ class _PvLineState extends State<_PvLine> {
         (displayPv?.mate ?? 0) > 0 || (displayPv?.evaluation ?? 0) > 0.05;
     final scoreColor =
         (displayPv?.mate ?? 0) != 0
-            ? kPrimaryColor
+            ? context.chessColors.accent
             : (isAdvantage
-                ? kWhiteColor
+                ? context.chessColors.foreground
                 : ((displayPv?.evaluation ?? 0) < -0.05
-                    ? kRedColor
-                    : kWhiteColor70));
+                    ? context.chessColors.error
+                    : context.chessColors.secondary));
 
     if (_cachedFen != widget.fen || _cachedMoves != widget.pv.moves) {
       _refreshCachedLine();
@@ -2993,6 +3185,19 @@ class _PvLineState extends State<_PvLine> {
             ? const <String>[]
             : _cachedTokens[_hoveredTokenIndex!].ucisUpTo;
 
+    void toggleLine() => setState(() => _expanded = !_expanded);
+    final action = _expanded ? 'Collapse engine line' : 'Expand engine line';
+    final chevron = DesktopTooltip(
+      message: action,
+      child: Icon(
+        _expanded
+            ? Icons.keyboard_arrow_down_rounded
+            : Icons.chevron_right_rounded,
+        size: widget.phoneLayout ? 20 : 16,
+        color: context.chessColors.secondary,
+      ),
+    );
+
     final body = KeyedSubtree(
       key: _lineAnchorKey,
       // Fill and border fade on the same hover spring as the row scale
@@ -3006,12 +3211,14 @@ class _PvLineState extends State<_PvLine> {
             padding:
                 widget.phoneLayout
                     ? const EdgeInsets.symmetric(horizontal: 3, vertical: 2)
-                    : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    : const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
             decoration: BoxDecoration(
-              color: kBlack3Color.withValues(alpha: kBlack3Color.a * h),
+              color: context.chessColors.hover.withValues(
+                alpha: kBlack3Color.a * h,
+              ),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(
-                color: kPrimaryColor.withValues(alpha: 0.4 * h),
+                color: context.chessColors.accent.withValues(alpha: 0.4 * h),
               ),
             ),
             child: child,
@@ -3021,7 +3228,8 @@ class _PvLineState extends State<_PvLine> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             SizedBox(
-              width: widget.phoneLayout ? 43 : 56,
+              // Grows with enlarged text, so the score stays on one line.
+              width: (widget.phoneLayout ? 43 : 56) * webTextGrowth(context),
               child: Text(
                 score,
                 style: TextStyle(
@@ -3040,8 +3248,8 @@ class _PvLineState extends State<_PvLine> {
                         displayLine,
                         maxLines: _expanded ? 4 : 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: kWhiteColor70,
+                        style: TextStyle(
+                          color: context.chessColors.secondary,
                           fontSize: 12,
                           height: 1.4,
                         ),
@@ -3053,21 +3261,22 @@ class _PvLineState extends State<_PvLine> {
                       ),
             ),
             const SizedBox(width: 4),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: DesktopTooltip(
-                message:
-                    _expanded ? 'Collapse engine line' : 'Expand engine line',
-                child: Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_down_rounded
-                      : Icons.chevron_right_rounded,
-                  size: widget.phoneLayout ? 20 : 16,
-                  color: kWhiteColor70,
+            if (widget.phoneLayout)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: toggleLine,
+                child: chevron,
+              )
+            else
+              DesktopKeyboardAction(
+                label: '$action ${widget.lineNumber}',
+                focusRingRadius: 4,
+                onPress: widget.interactive ? toggleLine : null,
+                child: SizedBox.square(
+                  dimension: 24,
+                  child: Center(child: chevron),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -3205,7 +3414,10 @@ class _DepthChip extends StatelessWidget {
         label,
         style: _style.copyWith(
           // Still a step below the score beside it.
-          color: isEvaluating ? kWhiteColor70 : kLightGreyColor,
+          color:
+              isEvaluating
+                  ? context.chessColors.secondary
+                  : context.chessColors.muted,
         ),
       ),
     );
@@ -3247,9 +3459,12 @@ class _MenuRow extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: kWhiteColor70),
+        Icon(icon, size: 14, color: context.chessColors.secondary),
         const SizedBox(width: 10),
-        Text(label, style: const TextStyle(color: kWhiteColor, fontSize: 13)),
+        Text(
+          label,
+          style: TextStyle(color: context.chessColors.foreground, fontSize: 13),
+        ),
       ],
     );
   }
@@ -3306,12 +3521,16 @@ class _EngineStatusMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kBlack2Color,
+      color: context.chessColors.panel,
       padding: const EdgeInsets.all(16),
       alignment: Alignment.topLeft,
       child: Text(
         message,
-        style: const TextStyle(color: kWhiteColor70, fontSize: 12, height: 1.4),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 12,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -3346,8 +3565,8 @@ class _PvTokensLine extends StatelessWidget {
   final ValueChanged<int> onPreviewToken;
 
   static const _spacing = 5.0;
-  static const _style = TextStyle(
-    color: kWhiteColor70,
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.chessColors.secondary,
     fontSize: 12,
     height: 1.35,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -3361,7 +3580,7 @@ class _PvTokensLine extends StatelessWidget {
           onEnter: (_) {
             if (!scrollHoverSuppressed) onPreviewToken(i);
           },
-          child: Text(tokens[i].san, style: _style),
+          child: Text(tokens[i].san, style: _style(context)),
         ),
     ];
     final line = Wrap(
@@ -3372,7 +3591,10 @@ class _PvTokensLine extends StatelessWidget {
     );
 
     if (expanded) return line;
-    return SizedBox(height: 18, child: ClipRect(child: line));
+    return SizedBox(
+      height: math.max(18, webTextLineHeight(context, 12, 1.35)),
+      child: ClipRect(child: line),
+    );
   }
 }
 

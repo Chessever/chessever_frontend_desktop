@@ -3,7 +3,10 @@ import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/desktop/repertoire/repertoire_actions.dart'
-    show addRepertoirePosition;
+    show
+        addRepertoirePosition,
+        removeRepertoirePosition,
+        savedRepertoirePosition;
 import 'package:chessever/desktop/widgets/arrow_move_eval_labels.dart';
 import 'package:chessever/desktop/widgets/on_screen_tours.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -14,14 +17,21 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
 import 'package:chessever/desktop/widgets/library/game_video_submission.dart';
+
 import 'dart:async';
+
+import 'package:chessever/desktop/auth/visitor_nudge.dart';
 import 'package:chessever/desktop/auth/web_game_view.dart';
+
 import 'dart:convert';
+
 import '../state/event_player_board_games.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:chessever/utils/awarded_points.dart';
+import 'package:chessever/utils/broadcast_game_date.dart';
 
 import 'package:chessever/desktop/services/board_report_output.dart';
 import 'package:chessever/desktop/services/board_save_boundary.dart';
@@ -62,8 +72,12 @@ import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
 import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart'
+    show openDesktopAttachment;
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
+import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart'
+    show gameReportHasFinalResult;
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_pgn_performance_log.dart';
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
@@ -101,6 +115,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/opening_explorer_seed.dart';
 import 'package:chessever/desktop/state/pgn_intake.dart';
+import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/state/player_hover_rounds.dart';
 import 'package:chessever/desktop/state/user_move_nags.dart';
@@ -167,6 +182,8 @@ import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/player_backfill_provider.dart';
+import 'package:chessever/desktop/services/archive_board_player.dart';
+import 'package:chessever/desktop/state/collection_game_videos.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart';
 import 'package:chessever/providers/game_video_sources_provider.dart';
 import 'package:chessever/e2e/e2e_ids.dart';
@@ -638,28 +655,105 @@ bool shouldShowDesktopBoardTobyBar(
     settings.showTobyBar &&
     tobyReadsVariant(variant);
 
+enum _ReportReveal {
+  /// Never asked for in this tab, or closed by the reader.
+  closed,
+
+  /// The reader asked for this game's report, or it was found while passing.
+  shown,
+
+  /// The reader moved here with a report open: look for an existing one.
+  looking,
+
+  /// Moved here with a report open, and this game has none.
+  absent,
+}
+
+/// Which game's report the reader sees. Pressing Report asks for it, and only
+/// that may start an analysis. Moving on to another game with a report open
+/// only looks for one that exists: found, it is shown; missing, nothing is.
 @visibleForTesting
+@immutable
 class GameReportRevealState {
-  const GameReportRevealState({this.gameFingerprint, this.isVisible = false});
+  const GameReportRevealState({this.gameFingerprint, bool isVisible = false})
+    : _reveal = isVisible ? _ReportReveal.shown : _ReportReveal.closed,
+      _keepsSpace = isVisible;
+
+  const GameReportRevealState._(
+    this.gameFingerprint,
+    this._reveal, {
+    bool keepsSpace = false,
+  }) : _keepsSpace = keepsSpace;
 
   final Object? gameFingerprint;
-  final bool isVisible;
+  final _ReportReveal _reveal;
+
+  /// Whether the report's space stays open. While looking it does only when a
+  /// report was on screen just before, so the board never jumps.
+  final bool _keepsSpace;
 
   GameReportRevealState activate(Object fingerprint) {
     if (gameFingerprint == fingerprint) return this;
-    return GameReportRevealState(gameFingerprint: fingerprint);
-  }
-
-  GameReportRevealState toggle() {
-    return GameReportRevealState(
-      gameFingerprint: gameFingerprint,
-      isVisible: !isVisible,
+    if (gameFingerprint == null || _reveal == _ReportReveal.closed) {
+      return GameReportRevealState._(
+        fingerprint,
+        _reveal,
+        keepsSpace: _keepsSpace,
+      );
+    }
+    return GameReportRevealState._(
+      fingerprint,
+      _ReportReveal.looking,
+      keepsSpace: _keepsSpace,
     );
   }
 
-  bool isVisibleFor(Object fingerprint) {
-    return isVisible && gameFingerprint == fingerprint;
+  /// The same game was opened again in this tab: the next [activate] keeps
+  /// what the reader asked for.
+  GameReportRevealState reopened() =>
+      GameReportRevealState._(null, _reveal, keepsSpace: _keepsSpace);
+
+  /// Another account is reading: what it may see has to be looked up again.
+  GameReportRevealState lookAgain() =>
+      _reveal == _ReportReveal.closed
+          ? this
+          : GameReportRevealState._(
+            gameFingerprint,
+            _ReportReveal.looking,
+            keepsSpace: _keepsSpace,
+          );
+
+  /// The answer to [isLookingFor]. Ignored once the reader moved on or asked.
+  GameReportRevealState settle(Object fingerprint, {required bool exists}) {
+    if (!isLookingFor(fingerprint)) return this;
+    return GameReportRevealState._(
+      fingerprint,
+      exists ? _ReportReveal.shown : _ReportReveal.absent,
+      keepsSpace: exists,
+    );
   }
+
+  GameReportRevealState show() => GameReportRevealState._(
+    gameFingerprint,
+    _ReportReveal.shown,
+    keepsSpace: true,
+  );
+
+  /// The Report button: closes an open report, else asks for this game's.
+  GameReportRevealState toggle() => _keepsSpace ? close() : show();
+
+  /// Nothing came of asking: only the Report button is left.
+  GameReportRevealState close() =>
+      GameReportRevealState(gameFingerprint: gameFingerprint);
+
+  bool isVisibleFor(Object fingerprint) =>
+      _reveal == _ReportReveal.shown && gameFingerprint == fingerprint;
+
+  bool isLookingFor(Object fingerprint) =>
+      _reveal == _ReportReveal.looking && gameFingerprint == fingerprint;
+
+  bool keepsSpaceFor(Object fingerprint) =>
+      _keepsSpace && gameFingerprint == fingerprint;
 }
 
 /// Whether the board notation ladder should paint the active-move highlight.
@@ -710,41 +804,21 @@ ActiveBoardEvalTarget activeBoardEvalTarget({
   );
 }
 
-/// Captures the rendered board surface that is currently visible to the user.
-///
-/// The [captureKey] belongs to the Board pane's [RepaintBoundary], so this
-/// retains its theme, orientation, annotations, player bars, and whichever
-/// evaluation-gauge state is on screen.
-@visibleForTesting
-/// [trimRight] logical pixels are cut off the image's right edge: the room
-/// the Toby bar holds beside the board, which the export leaves out (its
-/// numbers never travel without Toby's attribution).
+/// The board behind [captureKey] as PNG bytes, exactly as it stands on screen:
+/// theme, orientation, arrows and marks. The player rows, the evaluation bar
+/// and the Toby bar are outside its boundary. A board smaller than its place on
+/// the share picture is drawn finer, so it never comes out blurred.
 Future<Uint8List?> captureDesktopBoardShareImage(
   GlobalKey captureKey, {
   required double pixelRatio,
-  double trimRight = 0,
 }) async {
   final renderObject = captureKey.currentContext?.findRenderObject();
   if (renderObject is! RenderRepaintBoundary) return null;
 
-  var image = await renderObject.toImage(pixelRatio: pixelRatio);
+  final image = await renderObject.toImage(
+    pixelRatio: math.max(pixelRatio, 960 / renderObject.size.width),
+  );
   try {
-    final trim = (trimRight * pixelRatio).round();
-    if (trim > 0 && trim < image.width) {
-      final width = image.width - trim;
-      final height = image.height;
-      final recorder = ui.PictureRecorder();
-      final rect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
-      Canvas(recorder).drawImageRect(image, rect, rect, Paint());
-      final picture = recorder.endRecording();
-      try {
-        final cropped = await picture.toImage(width, height);
-        image.dispose();
-        image = cropped;
-      } finally {
-        picture.dispose();
-      }
-    }
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     return byteData?.buffer.asUint8List();
   } finally {
@@ -897,9 +971,9 @@ computeBoardAreaChromeMetrics({
 /// state without breaking shell navigation.
 ///
 /// Why not reuse the mobile screen directly: that screen is 14k lines and
-/// hard-codes `PieceShiftMethod.tapTwoSquares` plus PageView swipes. Per
-/// `CLAUDE.md`, desktop wraps and replaces, it does not edit mobile
-/// widgets in place.
+/// hard-codes `PieceShiftMethod.tapTwoSquares` plus PageView swipes, and
+/// the phone app still uses it, so desktop wraps and replaces rather than
+/// editing mobile widgets in place.
 class BoardPane extends ConsumerWidget {
   const BoardPane({super.key, this.tabId});
 
@@ -934,9 +1008,12 @@ class BoardPane extends ConsumerWidget {
         tabId: activeTabId,
         child:
             kIsWeb
-                ? WebGameView(
+                ? VisitorNudgeHost(
                   tabId: activeTabId,
-                  child: _BoardPaneContent(tabId: activeTabId),
+                  child: WebGameView(
+                    tabId: activeTabId,
+                    child: _BoardPaneContent(tabId: activeTabId),
+                  ),
                 )
                 : _BoardPaneContent(tabId: activeTabId),
       ),
@@ -1052,7 +1129,10 @@ class _BoardPaneSplitView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stack = shouldStackBoardPane(constraints.maxWidth);
+        final besideGames =
+            children.first.label == 'Games' &&
+            shouldStackAnalysisBesideGames(constraints.biggest);
+        final stack = besideGames || shouldStackBoardPane(constraints.maxWidth);
         Widget dock(Widget content) => BroadcastVideoDock(
           inGamesRail:
               canDockBroadcastVideo &&
@@ -1064,7 +1144,7 @@ class _BoardPaneSplitView extends StatelessWidget {
           config: broadcastVideoConfig,
           child: content,
         );
-        if (inRoundWall) {
+        if (inRoundWall || besideGames) {
           stackedFlag?.value = true;
           final main = [
             for (final child in children)
@@ -1075,22 +1155,35 @@ class _BoardPaneSplitView extends StatelessWidget {
                   ? main.single.child
                   : Column(
                     children: [
-                      Expanded(flex: 71, child: main.first.child),
+                      Expanded(
+                        flex: inRoundWall ? 71 : 60,
+                        child: main.first.child,
+                      ),
                       const SizedBox(height: 8),
-                      Expanded(flex: 29, child: main.last.child),
+                      Expanded(
+                        flex: inRoundWall ? 29 : 40,
+                        child: main.last.child,
+                      ),
                     ],
                   );
           if (children.first.label != 'Games') return dock(stage);
           return dock(
             ResizableSplitView(
-              key: const ValueKey('round-wall-main'),
+              key: ValueKey(
+                inRoundWall ? 'round-wall-main' : 'board-beside-games',
+              ),
               axis: Axis.horizontal,
               controller: controller,
-              storageKey: storageKey == null ? null : '$storageKey.round-wall',
+              storageKey:
+                  storageKey == null
+                      ? null
+                      : inRoundWall
+                      ? '$storageKey.round-wall'
+                      : '$storageKey.beside-games',
               children: [
                 children.first,
                 SplitChild(
-                  minSize: 180,
+                  minSize: inRoundWall ? 180 : 380,
                   initialWeight: .76,
                   label: 'Board',
                   dismissible: false,
@@ -1172,6 +1265,13 @@ class _StackedFlag {
 /// Whether a standalone board is too narrow for side-by-side notation.
 @visibleForTesting
 bool shouldStackBoardPane(double width) => width < _kBoardPaneStackedWidth;
+
+/// On a tall tablet there is room for a games rail and the board, but not
+/// the three side-by-side minima (220 + 380 + 280) and their dividers.
+/// Phone layouts return before the desktop split is measured.
+@visibleForTesting
+bool shouldStackAnalysisBesideGames(Size size) =>
+    size.width >= 600 && size.width < 900 && size.height >= 620;
 
 class _BoardPaneContent extends HookConsumerWidget {
   const _BoardPaneContent({this.tabId});
@@ -1444,7 +1544,14 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasCommittedSave.value = false;
         lastSavedAnalysisPgn.value = null;
         lastBroadcastPgn.value = null;
-        reportRevealState.value = const GameReportRevealState();
+        // The same game opened again keeps its report; another game only
+        // looks for an existing one (see GameReportRevealState.activate).
+        if (previous is BoardTabGameArgs &&
+            next is BoardTabGameArgs &&
+            previous.gameId != null &&
+            previous.gameId == next.gameId) {
+          reportRevealState.value = reportRevealState.value.reopened();
+        }
       },
     );
     if (activeTabId == null) {
@@ -1494,42 +1601,100 @@ class _BoardPaneContent extends HookConsumerWidget {
     final gameReportVisible =
         allowGameAnalysis &&
         reportAccessAllowed &&
-        activeReportReveal.isVisibleFor(currentReportRevealKey);
+        activeReportReveal.keepsSpaceFor(currentReportRevealKey);
+    final reportLooking = activeReportReveal.isLookingFor(
+      currentReportRevealKey,
+    );
     // Opened from Discovery › Reports: the reader chose a report, so it shows
     // once the game's moves have loaded, as pressing Report would. The open
-    // path already passed the report gate. Once per game activation.
+    // path already passed the report gate. Once per game activation, and only
+    // after this game's own PGN has replaced any previous game in the tab.
     final revealOnOpen = boardArgs?.revealReportOnOpen == true;
     final revealedOnOpenFor = useRef<Object?>(null);
     final gameLoaded = chessGame.value.mainline.isNotEmpty;
+    final activeGameLoadedForReportReveal =
+        gameLoaded &&
+        (boardArgs?.gameId == null ||
+            (lastAppliedGameId.value == boardArgs!.gameId &&
+                lastAppliedPgn.value != null));
     useEffect(
       () {
-        if (!revealOnOpen || !gameLoaded) return null;
+        if (!revealOnOpen || !activeGameLoadedForReportReveal) return null;
         if (!allowGameAnalysis || !reportAccessAllowed) return null;
         final activation = reportActivation.value;
+        final expectedGameId = boardArgs?.gameId;
         if (identical(revealedOnOpenFor.value, activation)) return null;
-        revealedOnOpenFor.value = activation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!context.mounted ||
-              !identical(reportActivation.value, activation)) {
+              !identical(reportActivation.value, activation) ||
+              identical(revealedOnOpenFor.value, activation)) {
             return;
           }
+          if (chessGame.value.mainline.isEmpty ||
+              (expectedGameId != null &&
+                  (lastAppliedGameId.value != expectedGameId ||
+                      lastAppliedPgn.value == null))) {
+            return;
+          }
+          revealedOnOpenFor.value = activation;
           final next = reportRevealState.value.activate((
             activation,
             gameReportFingerprint(chessGame.value),
           ));
-          reportRevealState.value = next.isVisible ? next : next.toggle();
+          reportRevealState.value = next.show();
           reportRevealRevision.value++;
         });
         return null;
       },
       [
         revealOnOpen,
-        gameLoaded,
+        activeGameLoadedForReportReveal,
         allowGameAnalysis,
         reportAccessAllowed,
         reportActivation.value,
+        boardArgs?.gameId,
+        lastAppliedGameId.value,
+        lastAppliedPgn.value,
       ],
     );
+    // Moved here with a report open. A report this reader may open is shown at
+    // once; without one only the Report button remains, and nothing starts.
+    final canLookForReport =
+        reportLooking &&
+        allowGameAnalysis &&
+        reportAccessAllowed &&
+        activeGameLoadedForReportReveal;
+    useEffect(() {
+      if (!reportLooking) return null;
+      final key = currentReportRevealKey;
+      void settle(bool exists) {
+        if (!context.mounted || !reportRevealState.value.isLookingFor(key)) {
+          return;
+        }
+        reportRevealState.value = reportRevealState.value.settle(
+          key,
+          exists: exists,
+        );
+        reportRevealRevision.value++;
+      }
+
+      // A game slow to load must not hold the report's space. Its moves are a
+      // new fingerprint, so a report they bring is still found and shown.
+      final giveUp = Timer(const Duration(seconds: 1), () => settle(false));
+      if (canLookForReport) {
+        final game = chessGame.value;
+        final headers = pgnHeaders.value;
+        unawaited(
+          gameReportRequestCoordinatorFor(ref)
+              .hasOpenableReport(
+                game: game,
+                gameFinished: gameReportHasFinalResult(game, headers),
+              )
+              .then(settle, onError: (Object _) => settle(false)),
+        );
+      }
+      return giveUp.cancel;
+    }, [reportLooking, canLookForReport, currentReportRevealKey]);
     final runLiveBoardAnalysis = shouldRunLiveBoardAnalysis(
       isForeground: isForegroundTab,
       reportVisible: gameReportVisible,
@@ -1725,6 +1890,25 @@ class _BoardPaneContent extends HookConsumerWidget {
     final notationRawPgnMode = ref.watch(
       boardSettingsProviderNew.select((s) => s.valueOrNull?.rawPgnMode ?? true),
     );
+    // Turning raw PGN mode on while the cursor sits in a side line moves it
+    // to the mainline move the line branches from, so the board never shows
+    // a position the notation hides. The game itself is not touched.
+    final rawPgnDrawings = useRef(RawPgnDrawings());
+    final previousRawPgnMode = useRef<bool?>(null);
+    useEffect(() {
+      final wasOn = previousRawPgnMode.value;
+      previousRawPgnMode.value = notationRawPgnMode;
+      if (wasOn != false || !notationRawPgnMode) return null;
+      final from = pointer.value;
+      final branch = rawPgnModeMainlinePointer(chessGame.value, from);
+      if (branch == null) return null;
+      // After this frame: the cursor is not moved while the board builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !identical(pointer.value, from)) return;
+        pointer.value = branch;
+      });
+      return null;
+    }, [notationRawPgnMode]);
     final notationPieceAssets = ref.watch(
       boardSettingsProviderNew.select(
         (s) =>
@@ -2082,6 +2266,23 @@ class _BoardPaneContent extends HookConsumerWidget {
       });
     }
 
+    final liveSound = useMemoized(LiveMoveSound.new, [
+      activeTabId,
+      activeGameId,
+    ]);
+    final boardFrame = useRef(0);
+    void recordTip(ChessGame game, int previousLength, bool followedTip) {
+      if (game.mainline.isEmpty) return;
+      final move = game.mainline.last;
+      liveSound.recordTip(
+        previousLength: previousLength,
+        length: game.mainline.length,
+        uci: move.uci,
+        fen: move.fen,
+        followedTip: followedTip && isForegroundSurface,
+      );
+    }
+
     void applyPgn(
       String pgn, {
       required String origin,
@@ -2111,7 +2312,6 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasCommittedSave.value = false;
         lastSavedAnalysisPgn.value = null;
         lastBroadcastPgn.value = null;
-        reportRevealState.value = const GameReportRevealState();
         reportRevealRevision.value++;
       }
       final previousInitialFenKey = lastAppliedInitialFenKey.value;
@@ -2206,6 +2406,14 @@ class _BoardPaneContent extends HookConsumerWidget {
             timeControlText: tabArgs.timeControlText,
             category: tabArgs.sourceGame?.timeControl,
           );
+          if (tabArgs.sourceGame case final source?
+              when source.source == GameSource.supabase) {
+            correctBroadcastPgnDate(
+              updatedMetadata,
+              roundStartsAt: tabArgs.roundStartsAt,
+              lastMoveTime: source.lastMoveTime,
+            );
+          }
         }
         putIfMissing('White', tabArgs.whiteName);
         putIfMissing('Black', tabArgs.blackName);
@@ -2454,17 +2662,7 @@ class _BoardPaneContent extends HookConsumerWidget {
 
       pointer.value = newPointer;
 
-      // SFX for the new move landed at the live tip — only fires when
-      // the mainline grew so identical PGN echoes don't double-trigger.
-      // Skip the very first apply (oldMainlineLen == 0) so opening a board
-      // with an existing PGN doesn't blast a move sound.
       final mainlineGrew = game.mainline.length > oldMainlineLen;
-      if (mainlineGrew && oldMainlineLen > 0) {
-        final landed = game.mainline.last.san;
-        if (_shouldPlaySounds(ref, activeTabId)) {
-          AudioPlayerService.instance.playSfxForSan(landed);
-        }
-      }
 
       // New-move indicator. If the live mainline grew and the user is not
       // sitting on the brand-new tip, raise the flag so the floating
@@ -2474,6 +2672,11 @@ class _BoardPaneContent extends HookConsumerWidget {
           newPointer.length == 1 &&
           game.mainline.isNotEmpty &&
           newPointer.first == game.mainline.length - 1;
+      recordTip(
+        game,
+        oldMainlineLen,
+        isCanonicalBroadcastSource && wasAtMainlineTip && landedOnTip,
+      );
       if (mainlineGrew && isLive && !landedOnTip) {
         hasUnseenMoves.value = true;
       } else if (landedOnTip) {
@@ -2645,13 +2848,10 @@ class _BoardPaneContent extends HookConsumerWidget {
                 : <int>[updatedGame.mainline.length - 1];
       }
 
-      if (_shouldPlaySounds(ref, activeTabId)) {
-        AudioPlayerService.instance.playSfxForSan(nextMove.san);
-      }
-
       final landedOnTip =
           pointer.value.length == 1 &&
           pointer.value.first == updatedGame.mainline.length - 1;
+      recordTip(updatedGame, oldMainlineLen, wasAtMainlineTip && landedOnTip);
       if (isLive && !landedOnTip) {
         hasUnseenMoves.value = true;
       } else if (landedOnTip) {
@@ -3277,7 +3477,6 @@ class _BoardPaneContent extends HookConsumerWidget {
           hasCommittedSave.value = false;
           lastSavedAnalysisPgn.value = null;
           lastBroadcastPgn.value = null;
-          reportRevealState.value = const GameReportRevealState();
         }
         lastAppliedGameId.value = activeGameId;
         if (activeGameId != null) {
@@ -3532,6 +3731,15 @@ class _BoardPaneContent extends HookConsumerWidget {
     final videoSourceGame = boardArgs?.sourceGame;
     final videoAccess = boardArgs?.accessContext;
     final videoIsCollection = videoAccess?.isCollectionContent ?? false;
+    // The video the collection itself attached to this game, while this
+    // reader may watch it. It came with the PGN: nothing is looked up.
+    final collectionVideo =
+        videoIsCollection
+            ? boardArgs?.collectionVideos?.videoFor(
+              boardArgs.gameListSelectedId,
+              ref.watch(collectionVideoViewerProvider),
+            )
+            : null;
     final videoIsPrivate = isPrivateDesktopVideoContext(
       accessContext: videoAccess,
       hasLibrarySaveOrigin: boardArgs?.librarySaveOrigin != null,
@@ -3606,7 +3814,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       final original = chessGame.value;
       final from = pointer.value;
       unawaited(
-        requestWebAccount(context, 'continue your study').then((ok) {
+        requestVisitorGate(context, VisitorGateAction.continueStudy).then((ok) {
           if (ok &&
               context.mounted &&
               identical(original, chessGame.value) &&
@@ -3741,7 +3949,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         current: currentPointer,
         next: next,
       );
-      if (options == null) {
+      // Raw PGN mode shows no side lines, so a step follows the mainline
+      // without asking, as the phone hides its next-move picker.
+      if (options == null || notationRawPgnMode) {
         goNext();
         return;
       }
@@ -3801,6 +4011,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                 game: chessGame.value,
                 activePointer: pointer.value,
                 direction: direction,
+                mainlineOnly: notationRawPgnMode,
               );
       if (target == null) return;
       setPointerFromNavigation(target);
@@ -3830,7 +4041,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     // switch between variations. When no sibling exists at this column
     // we fall back to stepping one move so the keys never feel dead.
     void goPrevVariation() {
-      final swap = _siblingCycle(chessGame.value, pointer.value, -1);
+      // Raw PGN mode hides the sibling lines, so this steps instead.
+      final swap =
+          notationRawPgnMode
+              ? null
+              : _siblingCycle(chessGame.value, pointer.value, -1);
       if (swap != null) {
         pointer.value = swap;
         if (_shouldPlaySounds(ref, activeTabId)) {
@@ -3843,7 +4058,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void goNextVariation() {
-      final swap = _siblingCycle(chessGame.value, pointer.value, 1);
+      // Raw PGN mode hides the sibling lines, so this steps instead.
+      final swap =
+          notationRawPgnMode
+              ? null
+              : _siblingCycle(chessGame.value, pointer.value, 1);
       if (swap != null) {
         pointer.value = swap;
         if (_shouldPlaySounds(ref, activeTabId)) {
@@ -3855,8 +4074,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       goNext();
     }
 
+    // Replay waits while nobody can see the board, and goes on from the same
+    // move: each step behind a tab still asked the server for an evaluation.
     useEffect(() {
-      if (!autoReplay.value) return null;
+      if (!autoReplay.value || !isOnScreenSurface) return null;
       final timer = Timer.periodic(const Duration(milliseconds: 700), (_) {
         if (!context.mounted) return;
         if (_nextPointer(chessGame.value, pointer.value) == null) {
@@ -3866,7 +4087,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         goNext();
       });
       return timer.cancel;
-    }, [autoReplay.value, chessGame.value, pointer.value]);
+    }, [autoReplay.value, isOnScreenSurface, chessGame.value, pointer.value]);
 
     void pushUndoSnapshot({Map<int, List<int>>? userNags}) {
       final stack = undoStack.value;
@@ -5493,14 +5714,6 @@ class _BoardPaneContent extends HookConsumerWidget {
           liveBoardPngBytes = await captureDesktopBoardShareImage(
             boardShareCaptureKey,
             pixelRatio: pixelRatio,
-            trimRight:
-                shouldShowDesktopBoardTobyBar(
-                      shareSettings,
-                      pgnHeaders.value['Variant'],
-                      analysisPrefs,
-                    )
-                    ? _BoardArea.tobyBarReservation
-                    : 0,
           );
         } finally {
           if (capture.mounted) capture.state = false;
@@ -6108,7 +6321,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     final reportMatchesGame =
         completedReport != null &&
         completedReport.fingerprint == currentReportFingerprint;
-    final reportOutputVisible = gameReportVisible;
+    final reportOutputVisible = gameReportVisible && !reportLooking;
     final moveAnnotations = useMemoized(
       () {
         final reportAnalyzedPlies = <int>{
@@ -6170,7 +6383,9 @@ class _BoardPaneContent extends HookConsumerWidget {
     // `cursor - 1` (history[0] is the start position).
     LichessMoveAnnotation? boardAnnotation;
     NagDisplay? boardAnnotationGlyph;
-    if (cursor > 0) {
+    // Raw PGN mode draws no move badge on the board either, as on the
+    // phone: no symbol, report verdict or glyph, the reader's own included.
+    if (cursor > 0 && !notationRawPgnMode) {
       final userNagsForTab =
           ref.watch(
             userMoveNagsProvider.select((m) => m[activeTabId ?? '__none__']),
@@ -6198,7 +6413,12 @@ class _BoardPaneContent extends HookConsumerWidget {
       boardAnnotationGlyph = resolved.glyph;
     }
     final boardAnnotationSquare = currentPly.lastMoveSquare;
-    final pgnShapes = _shapesFromPgnComments(currentPly.comments).toList();
+    // The move's `[%cal]` / `[%csl]` graphic commentary. Raw PGN mode hides
+    // it, as on the phone; it stays in the game and comes back with the
+    // annotations.
+    final storedPgnShapes =
+        _shapesFromPgnComments(currentPly.comments).toList();
+    final pgnShapes = notationRawPgnMode ? const <cg.Shape>[] : storedPgnShapes;
 
     // End-of-game effect: only fires on the PGN's original decided ply. The
     // overlay is IgnorePointer, so the result animation remains visible without
@@ -6471,6 +6691,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                 .read(boardSettingsProviderNew.notifier)
                 .toggleNotationInline(nextInline),
           );
+          return true;
+        case BoardActionKey.toggleRawPgn:
+          toggleRawPgnMode(ref);
           return true;
         case BoardActionKey.rightRailPreviousTab:
           switchRightRailPage(-1);
@@ -6862,6 +7085,18 @@ class _BoardPaneContent extends HookConsumerWidget {
           if (railSummary?.roundLabel != railSummary?.roundId)
             railSummary?.roundLabel,
         ]),
+        onOpenEvent: switch (Uri.tryParse(
+          pgnHeaders.value[chessEverEventUrlPgnTag] ?? '',
+        )) {
+          final uri? when uri.hasAuthority =>
+            () => unawaited(
+              openDesktopAttachment(
+                uri,
+                ProviderScope.containerOf(context, listen: false),
+              ),
+            ),
+          _ => null,
+        },
         onSwitchLayout:
             () => invokeBoardAction(BoardActionKey.switchNotationView),
         phoneLayout: compactWeb && !pictureInPictureMode,
@@ -6932,6 +7167,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         ),
         useFigurine: notationUseFigurine,
         rawPgnMode: notationRawPgnMode,
+        onToggleRawPgnMode:
+            () => invokeBoardAction(BoardActionKey.toggleRawPgn),
+        rawPgnModeShortcutLabel: shortcutLabelFor(BoardActionKey.toggleRawPgn),
         pieceAssets: notationPieceAssets,
         layoutModeController: layoutModeController,
         variationCollapseController: notationVariationCollapseController,
@@ -7052,28 +7290,42 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     void openBoardContextMenu(Offset position) {
       final menuActivation = reportActivation.value;
+      // Repertoire syncs from the main window only, so a detached board
+      // window offers no Repertoire edit.
+      final repertoire =
+          ref.read(desktopWindowRoleProvider) == DesktopWindowRole.main;
+      final savedPosition =
+          repertoire
+              ? savedRepertoirePosition(ref, currentPly.position.fen)
+              : null;
+      void addToRepertoire({required bool name}) => unawaited(
+        addRepertoirePosition(
+          context,
+          ref,
+          name: name,
+          fen: currentPly.position.fen,
+          // The moves to it count only from the standard start; a set-up
+          // position is saved as the position alone.
+          moves:
+              _fenPositionKey(chessGame.value.startingFen) ==
+                      _fenPositionKey(Chess.initial.fen)
+                  ? [for (final move in path) move.san]
+                  : const <String>[],
+        ),
+      );
       showBoardContextMenu(
         ref,
         context,
         position: position,
-        // Repertoire syncs from the main window only, so a detached board
-        // window offers no Repertoire edit.
-        onSaveToRepertoire:
-            ref.read(desktopWindowRoleProvider) != DesktopWindowRole.main
+        onAddToRepertoire:
+            repertoire ? () => addToRepertoire(name: false) : null,
+        onNameForRepertoire:
+            repertoire ? () => addToRepertoire(name: true) : null,
+        onRemoveFromRepertoire:
+            savedPosition == null
                 ? null
                 : () => unawaited(
-                  addRepertoirePosition(
-                    context,
-                    ref,
-                    fen: currentPly.position.fen,
-                    // The moves to it count only from the standard start; a
-                    // set-up position is saved as the position alone.
-                    moves:
-                        _fenPositionKey(chessGame.value.startingFen) ==
-                                _fenPositionKey(Chess.initial.fen)
-                            ? [for (final move in path) move.san]
-                            : const <String>[],
-                  ),
+                  removeRepertoirePosition(context, ref, savedPosition),
                 ),
         onShareGame: shareGameAction,
         onFlipBoard: () => flipped.value = !flipped.value,
@@ -7095,6 +7347,9 @@ class _BoardPaneContent extends HookConsumerWidget {
 
         onOpenBoardSettings: openBoardSettingsTab,
         onOpenPositionSetup: openPositionSetup,
+        rawPgnMode: notationRawPgnMode,
+        onToggleRawPgnMode:
+            () => invokeBoardAction(BoardActionKey.toggleRawPgn),
         restoreAnalysis: hasAnalysisRecovery,
         onClearAnalysis:
             hasAnalysisRecovery ||
@@ -7198,6 +7453,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       storageId: videoStorageId,
       active: isForegroundSurface,
       analysisLookup: analysisVideoLookup,
+      collectionVideo: collectionVideo,
       localVideoKey: localVideoKey,
       localVideoPgn: videoKeyPgn,
       localVideosSendForReview: videoSendsForReview,
@@ -7225,6 +7481,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       onAvailabilityChanged: onAvailabilityChanged,
       onAddVideo: attachVideoAction,
       analysisLookup: analysisVideoLookup,
+      collectionVideo: collectionVideo,
       localVideoKey: localVideoKey,
       localVideoPgn: videoKeyPgn,
       localVideosSendForReview: videoSendsForReview,
@@ -7251,7 +7508,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     Future<void> toggleGameReport() async {
       if (!allowGameAnalysis) return;
       if (needsWebAccount &&
-          (!await requestWebAccount(context, 'analyze this game') ||
+          (!await requestVisitorGate(context, VisitorGateAction.analyzeGame) ||
               !context.mounted)) {
         return;
       }
@@ -7553,11 +7810,33 @@ class _BoardPaneContent extends HookConsumerWidget {
                     builder: (context, previewStep, _) {
                       final view = boardViewAt(previewStep);
                       final boardPosition = view.position;
+                      final boardFen = boardPosition.fen;
+                      // Observe the board itself, including silent navigation
+                      // and previews. Feed arrivals only queue a possible cue.
+                      final frame = ++boardFrame.value;
+                      if (liveSound.needsFrame(boardFen)) {
+                        final move =
+                            isAtMainlineTip &&
+                                    identical(boardPosition, position)
+                                ? path.lastOrNull
+                                : null;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!context.mounted ||
+                              boardFrame.value != frame ||
+                              !liveSound.displayed(boardFen) ||
+                              move == null ||
+                              !isForegroundSurface ||
+                              !_shouldPlaySounds(ref, activeTabId)) {
+                            return;
+                          }
+                          AudioPlayerService.instance.playSfxForSan(move.san);
+                        });
+                      }
                       return _BoardArea(
                         tabId: activeTabId ?? 'board-default',
                         boardRenderKey: boardRenderKey,
                         shareCaptureKey: boardShareCaptureKey,
-                        fen: boardPosition.fen,
+                        fen: boardFen,
                         analysisFen: view.evalTarget.fen,
                         tobyPanel: tobyPanel,
                         tobyTarget: tobyTargetAt(previewStep),
@@ -7580,9 +7859,18 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 : const <cg.Shape>[],
                         onGraphicCommentaryChanged:
                             showBoardMoveDecorations
-                                ? (shapes) => setMoveGraphicCommentary(
+                                ? (shapes, before) => setMoveGraphicCommentary(
                                   pointer.value,
-                                  shapes,
+                                  notationRawPgnMode
+                                      ? rawPgnDrawings.value.merge(
+                                        move:
+                                            '${chessGame.value.gameId}:'
+                                            '${pointer.value.join('.')}',
+                                        stored: storedPgnShapes,
+                                        shapes: shapes,
+                                        before: before,
+                                      )
+                                      : shapes,
                                 )
                                 : null,
                         whiteClock: whiteClockRaw,
@@ -7808,9 +8096,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 phoneLayout: phoneLayout,
                                 phoneExplorer:
                                     phoneLayout ? phoneExplorer : null,
+                                inFront: isForegroundTab,
                                 explorerOpenByDefault:
                                     boardExplorerScope == null &&
-                                    isForegroundTab &&
                                     !inRoundWall &&
                                     !boardFocusMode &&
                                     !boardPaneStacked.value &&
@@ -8013,6 +8301,24 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     }
                                   },
                                   reportVisible: gameReportVisible,
+                                  reportLooking: reportLooking,
+                                  onReportAccountChanged: () {
+                                    if (!context.mounted) return;
+                                    reportRevealState.value =
+                                        reportRevealState.value.lookAgain();
+                                    reportRevealRevision.value++;
+                                  },
+                                  onReportUnanswered: () {
+                                    if (!context.mounted ||
+                                        !reportRevealState.value.isVisibleFor(
+                                          currentReportRevealKey,
+                                        )) {
+                                      return;
+                                    }
+                                    reportRevealState.value =
+                                        reportRevealState.value.close();
+                                    reportRevealRevision.value++;
+                                  },
                                   reportStateSink: notationReportState,
                                   reportDatabaseGameId:
                                       boardReportDatabaseGameId(boardArgs),
@@ -10064,7 +10370,45 @@ String _pgnAnnotationColorCode(Color color) {
   if (color == AnnotationColor.red.color) return 'R';
   if (color == AnnotationColor.blue.color) return 'B';
   if (color == AnnotationColor.yellow.color) return 'Y';
+  // A shape read from the PGN is written back with its own letter.
+  for (final code in const ['R', 'B', 'Y', 'O']) {
+    if (color == _pgnAnnotationColor(code)) return code;
+  }
   return 'G';
+}
+
+/// What a move's graphic commentary becomes when the reader draws or erases
+/// in raw PGN mode, which hides the shapes stored in the game. Those cannot
+/// be seen, so they are never erased; the reader's own drawings are.
+@visibleForTesting
+class RawPgnDrawings {
+  /// Hidden shapes the reader drew over, by move: erasing the drawing leaves
+  /// the hidden one.
+  final Map<String, Set<String>> _drawnOver = <String, Set<String>>{};
+
+  Set<cg.Shape> merge({
+    required String move,
+    required Iterable<cg.Shape> stored,
+    required Set<cg.Shape> shapes,
+    required Set<cg.Shape> before,
+  }) {
+    // Compared as PGN writes them: a drawn shape and the same one read back
+    // from the game differ in shade.
+    Set<String> codes(Iterable<cg.Shape> of) => {
+      for (final shape in of) ..._pgnGraphicDirectivesFromShapes({shape}),
+    };
+    final shown = codes(before);
+    final now = codes(shapes);
+    final drawnOver = _drawnOver.putIfAbsent(move, () => <String>{});
+    drawnOver.addAll(now.difference(shown).intersection(codes(stored)));
+    final erased = shown.difference(now).difference(drawnOver);
+    drawnOver.removeAll(shown.difference(now));
+    final merged = <String, cg.Shape>{
+      for (final shape in stored.followedBy(shapes))
+        for (final code in codes([shape])) code: shape,
+    }..removeWhere((code, _) => erased.contains(code));
+    return merged.values.toSet();
+  }
 }
 
 String? _insertedLineSourceComment(String? sourceLabel) {
@@ -10239,6 +10583,32 @@ List<(String, List<String>)> boardPlyReplayForTesting(
 
 @visibleForTesting
 void clearBoardPlyReplaysForTesting() => _recentPlyReplays.clear();
+
+/// Where the cursor goes when raw PGN mode hides the side line it is in: the
+/// mainline position the line branches from. A line stored on mainline move
+/// `i` either replaces it (its first move has the same turn, see
+/// `notationVariationsAfterMove`) and branches from `[i - 1]`, or the start
+/// for `i == 0`, or continues after it and branches from `[i]`. Null when the
+/// cursor is already on the mainline or the pointer does not resolve.
+@visibleForTesting
+ChessMovePointer? rawPgnModeMainlinePointer(
+  ChessGame game,
+  ChessMovePointer pointer,
+) {
+  if (pointer.length <= 1) return null;
+  final owner = pointer[0];
+  final mainline = game.mainline;
+  if (owner < 0 || owner >= mainline.length) return null;
+  final ownerMove = mainline[owner];
+  final variations = ownerMove.variations ?? const <ChessLine>[];
+  final index = pointer[1];
+  if (index < 0 || index >= variations.length) return null;
+  final branch = variations[index];
+  final replacesOwner =
+      branch.isNotEmpty && branch.first.turn == ownerMove.turn;
+  if (!replacesOwner) return <int>[owner];
+  return owner > 0 ? <int>[owner - 1] : const <int>[];
+}
 
 /// Exercises the same tree replay used by the visible Board badge.
 @visibleForTesting
@@ -10702,6 +11072,7 @@ Intent? _intentFor(BoardActionKey action) {
     case BoardActionKey.enterNullMove:
     case BoardActionKey.deleteVariation:
     case BoardActionKey.switchNotationView:
+    case BoardActionKey.toggleRawPgn:
     case BoardActionKey.rightRailPreviousTab:
     case BoardActionKey.rightRailNextTab:
     case BoardActionKey.rightRailPreviousTable:
@@ -10997,7 +11368,7 @@ class _PictureInPictureBoardOverlayState
                           child: ColoredBox(
                             color: Colors.black.withValues(alpha: 0.52),
                             child: FTheme(
-                              data: FThemes.zinc.dark,
+                              data: context.chessColors.forui,
                               child: Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceEvenly,
@@ -11052,9 +11423,11 @@ class _PictureInPictureTopController extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: kBlack2Color,
-        border: Border(bottom: BorderSide(color: kDividerColor, width: 1)),
+      decoration: BoxDecoration(
+        color: context.chessColors.panel,
+        border: Border(
+          bottom: BorderSide(color: context.chessColors.divider, width: 1),
+        ),
       ),
       child: Row(
         children: [
@@ -11070,10 +11443,12 @@ class _PictureInPictureTopController extends StatelessWidget {
               // window_manager has no window to drag there.
               child:
                   kIsWeb
-                      ? _pictureInPictureTitle
+                      ? _pictureInPictureTitle(context)
                       : Semantics(
                         label: 'Drag picture in picture window',
-                        child: DragToMoveArea(child: _pictureInPictureTitle),
+                        child: DragToMoveArea(
+                          child: _pictureInPictureTitle(context),
+                        ),
                       ),
             ),
           ),
@@ -11093,7 +11468,7 @@ class _PictureInPictureTopController extends StatelessWidget {
 const String _pictureInPictureReturnLabel =
     kIsWeb ? 'Return to the ChessEver tab' : 'Return to main window';
 
-const Widget _pictureInPictureTitle = Padding(
+Widget _pictureInPictureTitle(BuildContext context) => Padding(
   padding: EdgeInsets.symmetric(horizontal: 8),
   child: Align(
     alignment: Alignment.centerLeft,
@@ -11102,7 +11477,7 @@ const Widget _pictureInPictureTitle = Padding(
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: kWhiteColor,
+        color: context.chessColors.foreground,
         fontSize: 12,
         fontWeight: FontWeight.w600,
       ),
@@ -11129,7 +11504,7 @@ class _PictureInPictureTopBarButton extends StatelessWidget {
         button: true,
         label: tooltip,
         child: FTheme(
-          data: FThemes.zinc.dark,
+          data: context.chessColors.forui,
           child: SizedBox.square(
             dimension: 32,
             child: FButton.icon(
@@ -11149,7 +11524,11 @@ class _PictureInPictureTopBarButton extends StatelessWidget {
                 ),
               ),
               onPress: onPress,
-              child: Icon(icon, size: 18, color: kWhiteColor),
+              child: Icon(
+                icon,
+                size: 18,
+                color: context.chessColors.foreground,
+              ),
             ),
           ),
         ),
@@ -11223,9 +11602,10 @@ class _RailIconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = primary ? kPrimaryColor : kWhiteColor70;
+    final color =
+        primary ? context.chessColors.accent : context.chessColors.secondary;
     return FTheme(
-      data: FThemes.zinc.dark,
+      data: context.chessColors.forui,
       child: DesktopTooltip(
         message: tooltip,
         child: SizedBox.square(
@@ -11238,7 +11618,7 @@ class _RailIconAction extends StatelessWidget {
               ),
             ),
             onPress: onPress,
-            child: Icon(icon, size: 21, color: color),
+            child: Icon(icon, size: 21, color: color, semanticLabel: tooltip),
           ),
         ),
       ),
@@ -11619,7 +11999,7 @@ class _BoardArea extends ConsumerWidget {
   final ValueChanged<double> onBoardSizeChanged;
   final VoidCallback onBoardSizeReset;
   final VoidCallback onBoardSizeChangeEnd;
-  final ValueChanged<Set<cg.Shape>>? onGraphicCommentaryChanged;
+  final GraphicCommentaryChanged? onGraphicCommentaryChanged;
 
   /// Reports [desktopBoardColumnFitWidth] for the current height and board
   /// size, so the pane can lend the board column's dead space to the
@@ -11630,6 +12010,9 @@ class _BoardArea extends ConsumerWidget {
   static const double _evalBarGap = 12.0;
   static const double headerHeight = 48.0;
   static const double headerGap = 4.0;
+
+  /// What each player row grows by where the board leaves height over.
+  static const double _roomyRowGrowth = 14.0;
   static const double evalBarReservation = _evalBarWidth + _evalBarGap;
 
   /// The Toby bar on the board's right: the eval bar's width and gap.
@@ -11756,8 +12139,6 @@ class _BoardArea extends ConsumerWidget {
     );
     final whiteName = whiteHeader.name;
     final blackName = blackHeader.name;
-    final whiteFed = whiteHeader.federation;
-    final blackFed = blackHeader.federation;
     final whiteTitle = whiteHeader.title;
     final blackTitle = blackHeader.title;
     // When an archive game's tags decided the titles, an empty one means
@@ -11767,8 +12148,6 @@ class _BoardArea extends ConsumerWidget {
         ChessTitleUtils.carriesTitles(pgnHeaders);
     final whiteRating = whiteHeader.rating;
     final blackRating = blackHeader.rating;
-    final whiteFideId = whiteHeader.fideId;
-    final blackFideId = blackHeader.fideId;
     final gameStatus = _resolveHeaderGameStatus(
       pgnResult: pgn('Result'),
       sourceGameStatus: sourceGame?.gameStatus,
@@ -11784,6 +12163,56 @@ class _BoardArea extends ConsumerWidget {
     );
     final whitePair = headerPairs.lookup(whiteName);
     final blackPair = headerPairs.lookup(blackName);
+    final archiveIds = boardArgs?.archivePlayerIds;
+    final isArchive =
+        sourceGame == null
+            ? archiveIds != null ||
+                boardArgs?.accessContext?.origin ==
+                    DesktopDiscoveryOrigin.gamebase
+            : sourceGame?.source == GameSource.gamebase ||
+                sourceGame?.source == GameSource.twic;
+    final allowLookup =
+        isArchive &&
+        !isPrivateDesktopVideoContext(
+          accessContext: boardArgs?.accessContext,
+          hasLibrarySaveOrigin: boardArgs?.librarySaveOrigin != null,
+          hasLocalOpeningTree: boardArgs?.localOpeningTreeIndex != null,
+        );
+    ({int? id, String fed}) identity(
+      BoardPlayerHeaderMetadata header,
+      String? linkedId,
+      bool isPair,
+    ) {
+      if (!allowLookup || isPair || (header.fideId ?? 0) > 0) {
+        return (id: header.fideId, fed: header.federation);
+      }
+      final player =
+          ref
+              .watch(
+                archiveBoardPlayerProvider((
+                  name: header.name,
+                  playerId: linkedId,
+                )),
+              )
+              .valueOrNull;
+      final id = int.tryParse(player?.fideId ?? '');
+      final fed = header.federation;
+      return (
+        id: (id ?? 0) > 0 ? id : null,
+        fed: fed.isEmpty || fed == '?' ? player?.fed ?? fed : fed,
+      );
+    }
+
+    final (id: whiteFideId, fed: whiteFed) = identity(
+      whiteHeader,
+      sourceWhite?.gamebasePlayerId ?? archiveIds?.white,
+      whitePair != null,
+    );
+    final (id: blackFideId, fed: blackFed) = identity(
+      blackHeader,
+      sourceBlack?.gamebasePlayerId ?? archiveIds?.black,
+      blackPair != null,
+    );
     final whiteClockDisplay = _firstClockDisplay(
       whiteClock,
       pgn('WhiteTimeDisplay'),
@@ -11846,6 +12275,7 @@ class _BoardArea extends ConsumerWidget {
         hasHeaders
             ? DesktopBoardPlayerHeader(
               name: topName,
+              allowNameFlagLookup: !allowLookup,
               federation: topFed,
               title: topTitle,
               rating: topRating,
@@ -11875,6 +12305,7 @@ class _BoardArea extends ConsumerWidget {
         hasHeaders
             ? DesktopBoardPlayerHeader(
               name: bottomName,
+              allowNameFlagLookup: !allowLookup,
               federation: bottomFed,
               title: bottomTitle,
               rating: bottomRating,
@@ -11938,7 +12369,7 @@ class _BoardArea extends ConsumerWidget {
     Object? boardStackKey;
 
     final boardSurface = Container(
-      color: kBackgroundColor,
+      color: context.chessColors.background,
       padding: EdgeInsets.all(chromeMetrics.outerPadding),
       child: ValueListenableBuilder<double?>(
         valueListenable: boardSizePreference,
@@ -11956,6 +12387,18 @@ class _BoardArea extends ConsumerWidget {
                 constraints.biggest.height - extraVertical,
               );
               final maxBoardSize = math.min(hLimit, vLimit);
+              // A board bound by the column's width leaves height over; the
+              // player rows use some of it. They never cost the board a pixel,
+              // and a narrow board keeps the smaller rows, where a long name
+              // stays whole.
+              final rowGrowth =
+                  hasHeaders &&
+                          !compact &&
+                          !pictureInPicture &&
+                          hLimit >= 540 &&
+                          vLimit - hLimit >= 2 * _roomyRowGrowth
+                      ? _roomyRowGrowth
+                      : 0.0;
               final defaultSize = math.min(
                 maxBoardSize,
                 _defaultDesktopBoardSize,
@@ -12000,12 +12443,13 @@ class _BoardArea extends ConsumerWidget {
                 );
               }
 
-              // Everything inside the stack depends on these three values
-              // only; the pointer listener below reads live constraints.
-              final stackKey = (boardSize, maxBoardSize, vLimit);
+              // Everything inside the stack depends on these values only; the
+              // pointer listener below reads live constraints.
+              final stackKey = (boardSize, maxBoardSize, vLimit, rowGrowth);
               if (boardStack == null || stackKey != boardStackKey) {
                 boardStackKey = stackKey;
                 boardStack = _buildBoardStack(
+                  context,
                   boardSize: boardSize,
                   boardWithBar: boardWithBar,
                   maxBoardSize: maxBoardSize,
@@ -12023,8 +12467,8 @@ class _BoardArea extends ConsumerWidget {
                   threatActive: threatActive,
                   engineArrowFen: engineArrowFen,
                   hasHeaders: hasHeaders,
-                  topRowHeight: topRowHeight,
-                  bottomRowHeight: bottomRowHeight,
+                  topRowHeight: topRowHeight + rowGrowth,
+                  bottomRowHeight: bottomRowHeight + rowGrowth,
                   topHeader: topHeader,
                   presentationPlayers: presentationPlayers,
                   bottomHeader: bottomHeader,
@@ -12033,17 +12477,14 @@ class _BoardArea extends ConsumerWidget {
 
               void clearGraphicCommentaryForCurrentPosition() {
                 final positionKey = _fenPositionKey(fen);
-                final hasShapes =
-                    ref
-                        .read(boardAnnotationsProvider(tabId))
-                        .shapesForPosition(positionKey)
-                        .isNotEmpty ||
-                    pgnShapes.isNotEmpty;
-                if (!hasShapes) return;
+                final before = ref
+                    .read(boardAnnotationsProvider(tabId))
+                    .shapesForPosition(positionKey);
+                if (before.isEmpty && pgnShapes.isEmpty) return;
                 ref
                     .read(boardAnnotationsProvider(tabId).notifier)
                     .clear(positionKey: positionKey);
-                onGraphicCommentaryChanged?.call(const <cg.Shape>{});
+                onGraphicCommentaryChanged?.call(const <cg.Shape>{}, before);
               }
 
               return Listener(
@@ -12064,8 +12505,13 @@ class _BoardArea extends ConsumerWidget {
                       (constraints.maxWidth + boardWithBar) / 2 -
                       tobyBarReservation;
                   final cornerBottom =
-                      (constraints.maxHeight + boardSize + extraVertical) / 2 -
+                      (constraints.maxHeight +
+                              boardSize +
+                              extraVertical +
+                              2 * rowGrowth) /
+                          2 -
                       bottomRowHeight -
+                      rowGrowth -
                       _playerGap;
                   if (hasHeaders &&
                       !focusMode &&
@@ -12090,8 +12536,8 @@ class _BoardArea extends ConsumerWidget {
                                 : constraints.biggest,
                         boardSize: boardSize,
                         boardWithBar: boardWithBar,
-                        topRowHeight: topRowHeight,
-                        bottomRowHeight: bottomRowHeight,
+                        topRowHeight: topRowHeight + rowGrowth,
+                        bottomRowHeight: bottomRowHeight + rowGrowth,
                         headerGap: _playerGap,
                       );
                   if (shouldClear) clearGraphicCommentaryForCurrentPosition();
@@ -12116,7 +12562,8 @@ class _BoardArea extends ConsumerWidget {
   /// The board, its eval bar, the two player rows and the resize grip at one
   /// resolved board size. Kept free of live constraints so [build] can reuse
   /// the result across layout passes that leave the board size unchanged.
-  Widget _buildBoardStack({
+  Widget _buildBoardStack(
+    BuildContext context, {
     required double boardSize,
     required double boardWithBar,
     required double maxBoardSize,
@@ -12160,48 +12607,53 @@ class _BoardArea extends ConsumerWidget {
           SizedBox(
             width: boardSize,
             height: boardSize,
-            child: _BoardWithAnnotations(
-              tabId: tabId,
-              boardRenderKey: boardRenderKey,
-              // A floating board uses the flat renderer without a view menu.
-              presentationWorkspace: pictureInPicture ? null : 'board:$tabId',
-              presentationPlayers: presentationPlayers,
-              pictureInPictureControl: pictureInPictureControl,
-              tapToMove: compact,
-              liveClockGameId: isOnScreen && isLiveAtTip ? activeGameId : null,
-              boardSize: boardSize,
-              fen: fen,
-              threatMode: threatActive,
-              flipped: flipped,
-              playerSide: playerSide,
-              sideToMove: sideToMove,
-              validMoves: validMoves,
-              isCheck: isCheck,
-              lastMove: lastMove,
-              onMove: onMove,
-              promotionMove: promotionMove,
-              onPromotionSelection: onPromotionSelection,
-              pgnShapes: pgnShapes,
-              onGraphicCommentaryChanged: onGraphicCommentaryChanged,
-              boardAnnotation: boardAnnotation,
-              boardAnnotationGlyph: boardAnnotationGlyph,
-              boardAnnotationSquare: boardAnnotationSquare,
-              gameEnding: gameEnding,
-              onWheelStep: onWheelStep,
-              onPresentationJump: onPresentationJump,
-              onPreviousBoard: onPreviousGame,
-              onNextBoard: onNextGame,
-              onPresentationFlip: onPresentationFlip,
-              onPresentationPlayPause: onPresentationPlayPause,
-              engineArrowFen: engineArrowFen,
-              moveEvalFen: showEngineAnalysis ? analysisFen : null,
-              tobyArrows: tobyPanel.boardArrows,
-              drawTobyArrows: drawTobyArrows,
+            // The share picture takes the board alone, as the reader left it.
+            child: RepaintBoundary(
+              key: shareCaptureKey,
+              child: _BoardWithAnnotations(
+                tabId: tabId,
+                boardRenderKey: boardRenderKey,
+                // A floating board uses the flat renderer without a view menu.
+                presentationWorkspace: pictureInPicture ? null : 'board:$tabId',
+                presentationPlayers: presentationPlayers,
+                pictureInPictureControl: pictureInPictureControl,
+                tapToMove: compact,
+                liveClockGameId:
+                    isOnScreen && isLiveAtTip ? activeGameId : null,
+                boardSize: boardSize,
+                fen: fen,
+                threatMode: threatActive,
+                flipped: flipped,
+                playerSide: playerSide,
+                sideToMove: sideToMove,
+                validMoves: validMoves,
+                isCheck: isCheck,
+                lastMove: lastMove,
+                onMove: onMove,
+                promotionMove: promotionMove,
+                onPromotionSelection: onPromotionSelection,
+                pgnShapes: pgnShapes,
+                onGraphicCommentaryChanged: onGraphicCommentaryChanged,
+                boardAnnotation: boardAnnotation,
+                boardAnnotationGlyph: boardAnnotationGlyph,
+                boardAnnotationSquare: boardAnnotationSquare,
+                gameEnding: gameEnding,
+                onWheelStep: onWheelStep,
+                onPresentationJump: onPresentationJump,
+                onPreviousBoard: onPreviousGame,
+                onNextBoard: onNextGame,
+                onPresentationFlip: onPresentationFlip,
+                onPresentationPlayPause: onPresentationPlayPause,
+                engineArrowFen: engineArrowFen,
+                moveEvalFen: showEngineAnalysis ? analysisFen : null,
+                tobyArrows: tobyPanel.boardArrows,
+                drawTobyArrows: drawTobyArrows,
+              ),
             ),
           ),
-          // The Toby bar's room. The bar itself is drawn over it from
-          // outside the share export (see the Stack below): a shared image
-          // carries Toby's numbers nowhere without Toby's attribution.
+          // The Toby bar's room. The bar itself is drawn over it (see the
+          // Stack below), and never reaches a share picture: Toby's numbers
+          // go nowhere without Toby's attribution.
           if (showTobyBar) SizedBox(width: _boardTobyReservation),
         ],
       ),
@@ -12261,21 +12713,15 @@ class _BoardArea extends ConsumerWidget {
           Stack(
             clipBehavior: Clip.none,
             children: [
-              RepaintBoundary(
-                key: shareCaptureKey,
-                child: ColoredBox(
-                  color: kBackgroundColor,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      chromeRow(height: topRowHeight, header: topHeader),
-                      SizedBox(height: _playerGap),
-                      boardRow,
-                      SizedBox(height: _playerGap),
-                      chromeRow(height: bottomRowHeight, header: bottomHeader),
-                    ],
-                  ),
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  chromeRow(height: topRowHeight, header: topHeader),
+                  SizedBox(height: _playerGap),
+                  boardRow,
+                  SizedBox(height: _playerGap),
+                  chromeRow(height: bottomRowHeight, header: bottomHeader),
+                ],
               ),
               if (showTobyBar)
                 Positioned(
@@ -12469,7 +12915,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
   final NormalMove? promotionMove;
   final void Function(Role? role) onPromotionSelection;
   final List<cg.Shape> pgnShapes;
-  final ValueChanged<Set<cg.Shape>>? onGraphicCommentaryChanged;
+  final GraphicCommentaryChanged? onGraphicCommentaryChanged;
   final LichessMoveAnnotation? boardAnnotation;
   final NagDisplay? boardAnnotationGlyph;
   final Square? boardAnnotationSquare;
@@ -12551,6 +12997,9 @@ class _BoardWithAnnotations extends ConsumerWidget {
 
     void projectAnnotation(Square from, Square to, AnnotationColor color) {
       final notifier = ref.read(boardAnnotationsProvider(tabId).notifier);
+      final before = ref
+          .read(boardAnnotationsProvider(tabId))
+          .shapesForPosition(positionKey);
       if (from == to) {
         notifier.toggleCircle(from, color, positionKey: positionKey);
       } else {
@@ -12560,6 +13009,7 @@ class _BoardWithAnnotations extends ConsumerWidget {
         ref
             .read(boardAnnotationsProvider(tabId))
             .shapesForPosition(positionKey),
+        before,
       );
     }
 
@@ -12763,17 +13213,17 @@ class _BoardWithAnnotations extends ConsumerWidget {
                     pictureInPictureControl: pictureInPictureControl,
                     onProjectedAnnotation: projectAnnotation,
                     onPresentationPrimaryInput: () {
-                      final hasShapes =
-                          ref
-                              .read(boardAnnotationsProvider(tabId))
-                              .shapesForPosition(positionKey)
-                              .isNotEmpty ||
-                          pgnShapes.isNotEmpty;
-                      if (!hasShapes) return;
+                      final before = ref
+                          .read(boardAnnotationsProvider(tabId))
+                          .shapesForPosition(positionKey);
+                      if (before.isEmpty && pgnShapes.isEmpty) return;
                       ref
                           .read(boardAnnotationsProvider(tabId).notifier)
                           .clear(positionKey: positionKey);
-                      onGraphicCommentaryChanged?.call(const <cg.Shape>{});
+                      onGraphicCommentaryChanged?.call(
+                        const <cg.Shape>{},
+                        before,
+                      );
                     },
                     onPresentationStep: onWheelStep,
                     onPresentationJump: onPresentationJump,
@@ -13007,6 +13457,7 @@ double? boardPlayerAwardedPoints({
 
 class DesktopBoardPlayerHeader extends HookConsumerWidget {
   const DesktopBoardPlayerHeader({
+    this.allowNameFlagLookup = true,
     super.key,
     required this.name,
     required this.federation,
@@ -13042,6 +13493,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
   /// [name]. [name] and [fideId] stay the side's identity, so every tap
   /// still opens the pair's score card. Null renders the bar as always.
   final ConsultationPair? consultationPair;
+  final bool allowNameFlagLookup;
   final DesktopBoardPlayerResult? result;
   final bool isWhite;
   final bool isToMove;
@@ -13209,17 +13661,20 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         boardArgs?.gameId ??
         sourceGame?.gameId ??
         '';
-    const wideIdentity = TextStyle(fontSize: 14, height: 1.15);
-    const narrowIdentity = TextStyle(fontSize: 13, height: 1.15);
-    final hoverPreview = useMemoized<Widget Function(bool)>(
+    TextStyle identity(double size) => TextStyle(
+      fontSize: size,
+      height: 1.15,
+      letterSpacing: size > 16 ? -.2 : 0,
+    );
+    final hoverPreview = useMemoized<Widget Function(double)>(
       () {
         if (!hasName) {
-          return (wide) => Text(
+          return (size) => Text(
             '—',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: (wide ? wideIdentity : narrowIdentity).copyWith(
-              color: kWhiteColor,
+            style: identity(size).copyWith(
+              color: context.chessColors.foreground,
               fontWeight: FontWeight.w600,
             ),
           );
@@ -13249,11 +13704,11 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     pair: pair,
                     full: true,
                     style: style.copyWith(
-                      color: kWhiteColor,
+                      color: context.chessColors.foreground,
                       fontWeight: FontWeight.w600,
                     ),
                     titleStyle: style.copyWith(
-                      color: kPrimaryColor,
+                      color: context.chessColors.accent,
                       fontWeight: FontWeight.w600,
                     ),
                     flag:
@@ -13290,7 +13745,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                     }
                   },
           textStyle: style.copyWith(
-            color: kWhiteColor,
+            color: context.chessColors.foreground,
             fontWeight: FontWeight.w600,
           ),
           onOpenPlayerInNewTab: (player) => _openProfileInNewTab(ref, player),
@@ -13303,9 +13758,8 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         );
         // Reuse the same hover target during board resizes, including the
         // narrower picture-in-picture layout.
-        late final wide = preview(wideIdentity);
-        late final narrow = preview(narrowIdentity);
-        return (isWide) => isWide ? wide : narrow;
+        final previews = <double, Widget>{};
+        return (size) => previews[size] ??= preview(identity(size));
       },
       [
         hasName,
@@ -13339,153 +13793,198 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
       // the name matters more, so the photo steps aside. The desktop app's
       // picture-in-picture window opens at 356 px and keeps its photos.
       child: LayoutBuilder(
-        builder:
-            (context, header) => Row(
-              children: [
-                // A phone shows the result as the phone app does: the
-                // side's score at the far left, in the win, loss or draw
-                // colour, rather than a chip beside the clock.
-                if (compact && result != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: PhoneBoardResultMark(
-                      result: result!,
-                      customPoints: boardPlayerAwardedPoints(
-                        isWhite: isWhite,
-                        sourceGame: sourceGame,
-                        args: boardArgs,
-                      ),
-                    ),
-                  ),
-                if (!compact && header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
-                  Container(
-                    key: const ValueKey<String>('desktop-board-player-avatar'),
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: kBlack3Color,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: kWhiteColor.withValues(alpha: 0.10),
-                      ),
-                    ),
-                    child:
-                        hasPhoto
-                            ? PlayerInitialsAvatarCompact(
-                              photoUrl: photoUrl,
-                              initials: avatarInitials,
-                              size: 36,
-                              borderRadius: 7,
-                            )
-                            : Container(
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF2A2B2F),
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                avatarInitials,
-                                style: TextStyle(
-                                  color: kWhiteColor.withValues(alpha: 0.78),
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                            ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                // A pair's flags and titles sit with each member's name.
-                if (pair == null) ...[
-                  BackfilledFederationFlag(
-                    federation: federation,
-                    fideId: fideId,
-                    playerName: name,
-                    width: compact ? 20 : 22,
-                    height: compact ? 14 : 15,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  SizedBox(width: compact ? 5 : 7),
-                ],
-                Expanded(
-                  // With limited space let the rating give way before the name.
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      // Keep both names the same size regardless of clock width.
-                      final wide = !compact && header.maxWidth >= 530;
-                      final detailStyle = TextStyle(
-                        fontSize: wide ? 13 : 12,
-                        height: 1.15,
-                      );
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          if (pair == null &&
-                              resolvedTitle.isNotEmpty &&
-                              constraints.maxWidth >= 60) ...[
-                            Text(
-                              resolvedTitle,
-                              style: detailStyle.copyWith(
-                                color: kPrimaryColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          Flexible(child: hoverPreview(wide)),
-                          if (rating > 0 &&
-                              constraints.maxWidth >=
-                                  (compact ? 118 : 176)) ...[
-                            const SizedBox(width: 5),
-                            Text(
-                              '$rating',
-                              style: detailStyle.copyWith(
-                                color: kWhiteColor70,
-                                fontWeight: FontWeight.w500,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                if (useLiveClock && activeGameId != null)
-                  _LiveBoardPlayerClock(
-                    gameId: activeGameId!,
-                    sourceGame: sourceGame,
-                    isWhite: isWhite,
-                    isToMove: isToMove,
-                    result: compact ? null : result,
-                    fallbackText: clockText ?? '',
-                    compact: compact,
-                  )
-                else if (hasUsableClockDisplay(clockText) ||
-                    (!compact && result != null)) ...[
-                  SizedBox(width: compact ? 6 : 10),
-                  _PlayerClock(
-                    text: clockText ?? '',
-                    isToMove: isToMove,
-                    result: compact ? null : result,
-                    compact: compact,
+        builder: (context, header) {
+          // A row given height to spare names its player across the board.
+          final large =
+              !compact && header.maxHeight >= 56 && header.maxWidth >= 460;
+          final avatar = large ? 50.0 : 38.0;
+          return Row(
+            children: [
+              // A phone shows the result as the phone app does: the
+              // side's score at the far left, in the win, loss or draw
+              // colour, rather than a chip beside the clock.
+              if (compact && result != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: PhoneBoardResultMark(
+                    result: result!,
                     customPoints: boardPlayerAwardedPoints(
                       isWhite: isWhite,
                       sourceGame: sourceGame,
                       args: boardArgs,
                     ),
                   ),
-                ],
-                if (trailingControl != null) ...[
-                  const SizedBox(width: 8),
-                  trailingControl!,
-                ],
+                ),
+              if (!compact && header.maxWidth >= (kIsWeb ? 360 : 320)) ...[
+                Container(
+                  key: const ValueKey<String>('desktop-board-player-avatar'),
+                  width: avatar,
+                  height: avatar,
+                  decoration: BoxDecoration(
+                    color: context.chessColors.hover,
+                    borderRadius: BorderRadius.circular(large ? 10 : 8),
+                    border: Border.all(
+                      color: context.chessColors.foreground.withValues(
+                        alpha: 0.10,
+                      ),
+                    ),
+                  ),
+                  child:
+                      hasPhoto
+                          ? PlayerInitialsAvatarCompact(
+                            photoUrl: photoUrl,
+                            initials: avatarInitials,
+                            size: avatar - 2,
+                            borderRadius: large ? 9 : 7,
+                          )
+                          : Container(
+                            decoration: BoxDecoration(
+                              color:
+                                  context.chessColors.isLight
+                                      ? context.chessColors.hover
+                                      : const Color(0xFF2A2B2F),
+                              borderRadius: BorderRadius.circular(
+                                large ? 9 : 7,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              avatarInitials,
+                              style: TextStyle(
+                                color: context.chessColors.foreground
+                                    .withValues(alpha: 0.78),
+                                fontSize: large ? 17 : 14,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                ),
+                const SizedBox(width: 12),
               ],
-            ),
+              // A pair's flags and titles sit with each member's name.
+              if (pair == null) ...[
+                BackfilledFederationFlag(
+                  federation: federation,
+                  fideId: fideId,
+                  playerName:
+                      allowNameFlagLookup && (fideId ?? 0) <= 0 ? name : null,
+                  width:
+                      compact
+                          ? 20
+                          : large
+                          ? 27
+                          : 22,
+                  height:
+                      compact
+                          ? 14
+                          : large
+                          ? 18
+                          : 15,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+                SizedBox(
+                  width:
+                      compact
+                          ? 5
+                          : large
+                          ? 10
+                          : 7,
+                ),
+              ],
+              Expanded(
+                // With limited space let the rating give way before the name.
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Keep both names the same size regardless of clock width.
+                    final wide = !compact && header.maxWidth >= 530;
+                    final detailStyle = TextStyle(
+                      fontSize:
+                          large
+                              ? 15
+                              : wide
+                              ? 13
+                              : 12,
+                      height: 1.15,
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        if (pair == null &&
+                            resolvedTitle.isNotEmpty &&
+                            constraints.maxWidth >= 60) ...[
+                          Text(
+                            resolvedTitle,
+                            style: detailStyle.copyWith(
+                              color: context.chessColors.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(width: large ? 6 : 4),
+                        ],
+                        Flexible(
+                          child: hoverPreview(
+                            large
+                                ? 17
+                                : wide
+                                ? 14
+                                : 13,
+                          ),
+                        ),
+                        if (rating > 0 &&
+                            constraints.maxWidth >= (compact ? 118 : 176)) ...[
+                          SizedBox(width: large ? 8 : 5),
+                          Text(
+                            '$rating',
+                            style: detailStyle.copyWith(
+                              color: context.chessColors.secondary,
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
+              if (useLiveClock && activeGameId != null)
+                _LiveBoardPlayerClock(
+                  gameId: activeGameId!,
+                  sourceGame: sourceGame,
+                  isWhite: isWhite,
+                  isToMove: isToMove,
+                  result: compact ? null : result,
+                  fallbackText: clockText ?? '',
+                  compact: compact,
+                  large: large,
+                )
+              else if (hasUsableClockDisplay(clockText) ||
+                  (!compact && result != null)) ...[
+                SizedBox(width: compact ? 6 : 10),
+                _PlayerClock(
+                  text: clockText ?? '',
+                  isToMove: isToMove,
+                  result: compact ? null : result,
+                  compact: compact,
+                  large: large,
+                  customPoints: boardPlayerAwardedPoints(
+                    isWhite: isWhite,
+                    sourceGame: sourceGame,
+                    args: boardArgs,
+                  ),
+                ),
+              ],
+              if (trailingControl != null) ...[
+                const SizedBox(width: 8),
+                trailingControl!,
+              ],
+            ],
+          );
+        },
       ),
     );
 
@@ -13729,6 +14228,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           allowGameCopy: args.allowGameCopy,
           allowGameSave: args.allowGameSave,
           gameCopyLevels: args.gameCopyLevels,
+          collectionVideos: args.collectionVideos,
         ),
         focus: true,
         reuseExisting: false,
@@ -14260,6 +14760,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
     required this.result,
     required this.fallbackText,
     required this.compact,
+    required this.large,
   });
 
   final String gameId;
@@ -14269,6 +14770,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
   final DesktopBoardPlayerResult? result;
   final String fallbackText;
   final bool compact;
+  final bool large;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -14297,6 +14799,7 @@ class _LiveBoardPlayerClock extends ConsumerWidget {
           isToMove: isToMove,
           result: result,
           compact: compact,
+          large: large,
           liveClockSeconds: hasRecordedLiveClock ? liveClockSeconds : null,
           liveLastMoveTime: hasRecordedLiveClock ? liveLastMoveTime : null,
           liveCountdownActive:
@@ -14367,9 +14870,9 @@ class PhoneBoardResultMark extends StatelessWidget {
         key: const ValueKey('phone-board-result-mark'),
         style: TextStyle(
           color: switch (result) {
-            DesktopBoardPlayerResult.won => kPrimaryColor,
-            DesktopBoardPlayerResult.lost => kRedColor,
-            DesktopBoardPlayerResult.draw => kWhiteColor70,
+            DesktopBoardPlayerResult.won => context.chessColors.accent,
+            DesktopBoardPlayerResult.lost => context.chessColors.error,
+            DesktopBoardPlayerResult.draw => context.chessColors.secondary,
           },
           fontSize: 15,
           fontWeight: FontWeight.w600,
@@ -14381,27 +14884,33 @@ class PhoneBoardResultMark extends StatelessWidget {
   }
 }
 
-String _desktopBoardResultLabel(DesktopBoardPlayerResult result) {
-  return switch (result) {
-    DesktopBoardPlayerResult.won => 'WON',
-    DesktopBoardPlayerResult.lost => 'LOST',
-    DesktopBoardPlayerResult.draw => 'DRAW',
-  };
-}
-
 /// A finished game's result segment as the watching board's clock capsule
-/// draws it (WON / LOST / DRAW). The play board shows the same.
-BoardClockResult boardClockResultFor(DesktopBoardPlayerResult result) => (
-  label: _desktopBoardResultLabel(result),
-  color: _desktopBoardResultColor(result),
-);
-
-Color _desktopBoardResultColor(DesktopBoardPlayerResult result) {
-  return switch (result) {
-    DesktopBoardPlayerResult.won => kPrimaryColor.withValues(alpha: 0.78),
-    DesktopBoardPlayerResult.lost => kRedColor.withValues(alpha: 0.82),
-    DesktopBoardPlayerResult.draw => kMoveStatDrawColor,
+/// draws it (WON / LOST / DRAW), or the event's own points where it scores
+/// games its own way. The play board shows the same.
+BoardClockResult boardClockResultFor(
+  BuildContext context,
+  DesktopBoardPlayerResult result, {
+  double? points,
+}) {
+  final colors = context.chessColors;
+  final (label, color) = switch (result) {
+    DesktopBoardPlayerResult.won => (
+      'WON',
+      colors.isLight ? colors.accent : colors.accent.withValues(alpha: 0.78),
+    ),
+    DesktopBoardPlayerResult.lost => (
+      'LOST',
+      colors.isLight ? colors.error : colors.error.withValues(alpha: 0.82),
+    ),
+    DesktopBoardPlayerResult.draw => ('DRAW', kMoveStatDrawColor),
   };
+  return (
+    label:
+        parseAwardedPoints(points) == null
+            ? label
+            : formatAwardedPoints(points!),
+    color: color,
+  );
 }
 
 /// The clock reserves the same width on both sides, including hour-long games.
@@ -14415,6 +14924,7 @@ class _PlayerClock extends StatelessWidget {
     this.liveLastMoveTime,
     this.liveCountdownActive = false,
     this.compact = false,
+    this.large = false,
   });
 
   /// PGN-baked clock string for this side at the active pointer
@@ -14423,6 +14933,7 @@ class _PlayerClock extends StatelessWidget {
   final String text;
   final bool isToMove;
   final bool compact;
+  final bool large;
   final DesktopBoardPlayerResult? result;
   final double? customPoints;
 
@@ -14460,16 +14971,11 @@ class _PlayerClock extends StatelessWidget {
     return BoardClockCapsule(
       isToMove: isToMove,
       compact: compact,
+      large: large,
       result:
           result == null
               ? null
-              : (
-                label:
-                    parseAwardedPoints(customPoints) == null
-                        ? _desktopBoardResultLabel(result)
-                        : formatAwardedPoints(customPoints!),
-                color: _desktopBoardResultColor(result),
-              ),
+              : boardClockResultFor(context, result, points: customPoints),
       clockBuilder:
           fallbackText.isEmpty
               ? null
