@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -202,19 +201,35 @@ class MovesOnOneLine extends StatefulWidget {
   State<MovesOnOneLine> createState() => _MovesOnOneLineState();
 }
 
-typedef _MoveToken = ({String text, ChessMovePointer? pointer, bool variation});
+typedef _MoveToken =
+    ({String text, String? key, ChessMovePointer? pointer, bool variation});
 
 class _MovesOnOneLineState extends State<MovesOnOneLine> {
   final _controller = DesktopScrollController();
-  final _current = GlobalKey();
+  late final _currentKey = ValueNotifier<String>(_key(widget.pointer));
+  final _edges = ValueNotifier<({bool before, bool after})>((
+    before: false,
+    after: true,
+  ));
+  final Map<String, BuildContext> _moveContexts = <String, BuildContext>{};
   late List<_MoveToken> _tokens = _tokensOf(
     widget.game,
     mainlineOnly: widget.mainlineOnly,
   );
+  DateTime? _lastRevealAt;
+  bool _revealScheduled = false;
+  bool _pendingAnimate = false;
+
+  // Cached moves row: stepping with arrow keys updates only [_currentKey],
+  // so Flutter skips diffing all move widgets when the game has not changed.
+  List<_MoveToken>? _cachedTokens;
+  Color? _cachedSecondary;
+  Widget? _cachedLine;
 
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_syncEdges);
     _reveal(animate: false);
   }
 
@@ -226,17 +241,58 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
         oldWidget.mainlineOnly != widget.mainlineOnly;
     if (changed) {
       _tokens = _tokensOf(widget.game, mainlineOnly: widget.mainlineOnly);
+      _cachedLine = null;
     }
-    if (changed || _key(oldWidget.pointer) != _key(widget.pointer)) _reveal();
+    final nextKey = _key(widget.pointer);
+    final moved = _currentKey.value != nextKey;
+    if (moved) _currentKey.value = nextKey;
+    if (changed || moved) {
+      final now = DateTime.now();
+      // Held arrow keys step faster than the scroll easing lasts: jump so the
+      // strip tracks the cursor immediately instead of running 120 Hz easing
+      // across every step.
+      final rapid =
+          _lastRevealAt != null &&
+          now.difference(_lastRevealAt!) < const Duration(milliseconds: 120);
+      _lastRevealAt = now;
+      _reveal(animate: !changed && !rapid);
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_syncEdges);
     _controller.dispose();
+    _currentKey.dispose();
+    _edges.dispose();
+    _moveContexts.clear();
     super.dispose();
   }
 
   static String _key(ChessMovePointer pointer) => pointer.join('.');
+
+  void _handleJump(ChessMovePointer pointer) => widget.onJump(pointer);
+
+  void _attachMove(String key, BuildContext moveContext) {
+    _moveContexts[key] = moveContext;
+  }
+
+  void _detachMove(String key, BuildContext moveContext) {
+    if (identical(_moveContexts[key], moveContext)) {
+      _moveContexts.remove(key);
+    }
+  }
+
+  void _syncEdges() {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    final known = position.hasContentDimensions;
+    final next = (
+      before: known && position.pixels > 1,
+      after: !known || position.pixels < position.maxScrollExtent - 1,
+    );
+    if (_edges.value != next) _edges.value = next;
+  }
 
   static List<_MoveToken> _tokensOf(
     ChessGame game, {
@@ -257,6 +313,7 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
         final pointer = <int>[...prefix, i];
         tokens.add((
           text: '$number${move.san}',
+          key: _key(pointer),
           pointer: pointer,
           variation: depth > 0,
         ));
@@ -265,9 +322,9 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
         if (variations == null || mainlineOnly) continue;
         for (var v = 0; v < variations.length; v++) {
           if (variations[v].isEmpty) continue;
-          tokens.add((text: '(', pointer: null, variation: true));
+          tokens.add((text: '(', key: null, pointer: null, variation: true));
           walk(variations[v], <int>[...pointer, v], depth + 1);
-          tokens.add((text: ')', pointer: null, variation: true));
+          tokens.add((text: ')', key: null, pointer: null, variation: true));
           numbered = false;
         }
       }
@@ -278,12 +335,17 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
   }
 
   void _reveal({bool animate = true}) {
+    _pendingAnimate = animate;
+    if (_revealScheduled) return;
+    _revealScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
       if (!mounted || !_controller.hasClients) return;
+      _syncEdges();
       final duration =
-          animate ? const Duration(milliseconds: 140) : Duration.zero;
-      final target = _current.currentContext;
-      if (target != null) {
+          _pendingAnimate ? const Duration(milliseconds: 140) : Duration.zero;
+      final target = _moveContexts[_currentKey.value];
+      if (target != null && target.mounted) {
         unawaited(
           Scrollable.ensureVisible(
             target,
@@ -301,6 +363,7 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
   double? _width;
 
   bool _onMetrics(ScrollMetricsNotification notification) {
+    _syncEdges();
     final width = notification.metrics.viewportDimension;
     if (_width != null && _width != width) _reveal(animate: false);
     _width = width;
@@ -323,6 +386,47 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
     });
   }
 
+  Widget _buildLine(Color secondary) {
+    if (_cachedLine != null &&
+        identical(_cachedTokens, _tokens) &&
+        _cachedSecondary == secondary) {
+      return _cachedLine!;
+    }
+    _cachedTokens = _tokens;
+    _cachedSecondary = secondary;
+    // A panel opening beside the board narrows the line: the current move
+    // stays in view then too.
+    return _cachedLine = NotificationListener<ScrollMetricsNotification>(
+      onNotification: _onMetrics,
+      child: SingleChildScrollView(
+        controller: _controller,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            for (final token in _tokens)
+              if (token.pointer case final pointer?)
+                _Move(
+                  tokenKey: token.key!,
+                  currentKey: _currentKey,
+                  text: token.text,
+                  variation: token.variation,
+                  pointer: pointer,
+                  onJump: _handleJump,
+                  onAttach: _attachMove,
+                  onDetach: _detachMove,
+                )
+              else
+                Text(
+                  token.text,
+                  style: TextStyle(color: secondary, fontSize: 13),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.chessColors;
@@ -338,64 +442,59 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
         ),
       );
     }
-    final current = _key(widget.pointer);
-    return Listener(
-      onPointerSignal: _onSignal,
-      // The line fades where it goes on, so no move is cut through a letter.
-      child: ListenableBuilder(
-        listenable: _controller,
-        builder: (context, line) {
-          final position = _controller.hasClients ? _controller.position : null;
-          final known = position != null && position.hasContentDimensions;
-          final before = known && position.pixels > 1;
-          final after =
-              !known || position.pixels < position.maxScrollExtent - 1;
-          const solid = Color(0xFF000000);
-          const clear = Color(0x00000000);
-          return ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) {
-              final edge = math.min(.5, 28 / math.max(1, bounds.width));
-              return LinearGradient(
-                stops: [0, edge, 1 - edge, 1],
-                colors: [
-                  before ? clear : solid,
-                  solid,
-                  solid,
-                  after ? clear : solid,
-                ],
-              ).createShader(bounds);
-            },
-            child: line,
-          );
-        },
-        // A panel opening beside the board narrows the line: the current move
-        // stays in view then too.
-        child: NotificationListener<ScrollMetricsNotification>(
-          onNotification: _onMetrics,
-          child: SingleChildScrollView(
-            controller: _controller,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                for (final token in _tokens)
-                  if (token.pointer case final pointer?)
-                    _Move(
-                      key: _key(pointer) == current ? _current : null,
-                      text: token.text,
-                      variation: token.variation,
-                      current: _key(pointer) == current,
-                      onPress: () => widget.onJump(pointer),
-                    )
-                  else
-                    Text(
-                      token.text,
-                      style: TextStyle(color: colors.secondary, fontSize: 13),
-                    ),
-              ],
+    final panel = colors.panel;
+    final clear = panel.withValues(alpha: 0);
+    return RepaintBoundary(
+      child: Listener(
+        onPointerSignal: _onSignal,
+        // Edge overlays fade the line into the panel colour without a
+        // ShaderMask saveLayer or dstIn shader compile on scroll.
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _buildLine(colors.secondary),
+            ValueListenableBuilder<({bool before, bool after})>(
+              valueListenable: _edges,
+              builder:
+                  (context, edges, _) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (edges.before)
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: 28,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [panel, clear],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (edges.after)
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: 28,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [clear, panel],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -404,17 +503,24 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
 
 class _Move extends StatefulWidget {
   const _Move({
-    super.key,
+    required this.tokenKey,
+    required this.currentKey,
     required this.text,
     required this.variation,
-    required this.current,
-    required this.onPress,
+    required this.pointer,
+    required this.onJump,
+    required this.onAttach,
+    required this.onDetach,
   });
 
+  final String tokenKey;
+  final ValueNotifier<String> currentKey;
   final String text;
   final bool variation;
-  final bool current;
-  final VoidCallback onPress;
+  final ChessMovePointer pointer;
+  final ValueChanged<ChessMovePointer> onJump;
+  final void Function(String key, BuildContext context) onAttach;
+  final void Function(String key, BuildContext context) onDetach;
 
   @override
   State<_Move> createState() => _MoveState();
@@ -422,6 +528,40 @@ class _Move extends StatefulWidget {
 
 class _MoveState extends State<_Move> {
   bool _hovered = false;
+  late bool _current = widget.currentKey.value == widget.tokenKey;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.currentKey.addListener(_onCurrentChanged);
+    widget.onAttach(widget.tokenKey, context);
+  }
+
+  @override
+  void didUpdateWidget(_Move oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.currentKey, widget.currentKey)) {
+      oldWidget.currentKey.removeListener(_onCurrentChanged);
+      widget.currentKey.addListener(_onCurrentChanged);
+    }
+    if (oldWidget.tokenKey != widget.tokenKey) {
+      oldWidget.onDetach(oldWidget.tokenKey, context);
+      widget.onAttach(widget.tokenKey, context);
+    }
+    _current = widget.currentKey.value == widget.tokenKey;
+  }
+
+  @override
+  void dispose() {
+    widget.currentKey.removeListener(_onCurrentChanged);
+    widget.onDetach(widget.tokenKey, context);
+    super.dispose();
+  }
+
+  void _onCurrentChanged() {
+    final next = widget.currentKey.value == widget.tokenKey;
+    if (next != _current) setState(() => _current = next);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -432,12 +572,12 @@ class _MoveState extends State<_Move> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onPress,
+        onTap: () => widget.onJump(widget.pointer),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           decoration: BoxDecoration(
             color:
-                widget.current
+                _current
                     ? colors.accent.withValues(alpha: .28)
                     : _hovered
                     ? colors.hover
@@ -449,7 +589,7 @@ class _MoveState extends State<_Move> {
             maxLines: 1,
             style: TextStyle(
               color:
-                  widget.variation && !widget.current
+                  widget.variation && !_current
                       ? colors.secondary
                       : colors.foreground,
               fontSize: 13.5,
