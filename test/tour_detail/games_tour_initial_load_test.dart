@@ -38,6 +38,7 @@ class _GamesServer {
     put(_serverGame('a2', 'r1', status: '1-0'));
     put(_serverGame('b1', 'r2'));
     put(_serverGame('b2', 'r2'));
+    put(_serverGame('s1', 'spring')); // Paired months ahead.
   }
 
   final Map<String, Games> games = {};
@@ -98,21 +99,25 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
       server.saved.add(games);
 }
 
-class _ThreeRoundRepository extends RoundRepository {
+Round _round(String id, DateTime startsAt) => Round(
+  id: id,
+  slug: id,
+  tourId: 'tour',
+  tourSlug: 'tour',
+  name: 'Round $id',
+  createdAt: DateTime.utc(2026, 12, 28),
+  startsAt: startsAt,
+  url: '',
+);
+
+final _rounds = [
+  for (var i = 1; i <= 3; i++) _round('r$i', DateTime.utc(2026, 12, 28, 9 + i)),
+  _round('spring', DateTime.utc(2027, 3, 1)),
+];
+
+class _FourRoundRepository extends RoundRepository {
   @override
-  Future<List<Round>> getRoundsByTourId(String tourId) async => [
-    for (var i = 1; i <= 3; i++)
-      Round(
-        id: 'r$i',
-        slug: 'r$i',
-        tourId: tourId,
-        tourSlug: tourId,
-        name: 'Round $i',
-        createdAt: DateTime.utc(2026, 12, 28),
-        startsAt: DateTime.utc(2026, 12, 28, 9 + i),
-        url: '',
-      ),
-  ];
+  Future<List<Round>> getRoundsByTourId(String tourId) async => _rounds;
 
   @override
   Future<Round?> getLatestRoundByLastMove(String tourId) async => null;
@@ -138,7 +143,7 @@ void main() {
       final server = _GamesServer();
       final container = ProviderContainer(
         overrides: [
-          roundRepositoryProvider.overrideWithValue(_ThreeRoundRepository()),
+          roundRepositoryProvider.overrideWithValue(_FourRoundRepository()),
           liveRoundsIdProvider.overrideWith((ref) => Stream.value(['r2'])),
           liveTourIdProvider.overrideWith((ref) => Stream.value(['tour'])),
           onScreenTourRegistryProvider.overrideWithValue(null),
@@ -159,10 +164,11 @@ void main() {
       void aMinute() => wait(60);
 
       wait(1);
-      expect(games.read().requireValue, hasLength(4));
+      expect(games.read().requireValue, hasLength(5));
       expect(server.loads, 1);
 
-      // Round 1 is over, 2 is played, 3 has no pairings yet.
+      // Round 1 is over, 2 is played, 3 has no pairings yet, the last one is
+      // paired but months away.
       wait(7);
       expect(server.asked, isNotEmpty);
       expect(server.asked.every((rounds) => rounds != null), isTrue);
@@ -201,7 +207,10 @@ void main() {
       expect(shown('a1')!.status, '0-1');
 
       // A round created meanwhile.
-      notifier.noteRounds(['r1', 'r2', 'r3', 'r4']);
+      notifier.noteRounds([
+        ..._rounds,
+        _round('r4', start.add(const Duration(hours: 1))),
+      ]);
       server.put(_serverGame('d1', 'r4'));
       wait(5);
       expect(shown('d1'), isNotNull);

@@ -803,7 +803,7 @@ class _GamesAppBarNotifier
       if (!mounted) return;
       ref
           .read(gamesTourProvider(tourId!).notifier)
-          .noteRounds(rounds.map((round) => round.id));
+          .noteRounds(rounds);
 
       _roundSortMeta.addEntries(
         rounds.map(

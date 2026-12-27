@@ -629,14 +629,19 @@ class _TourOfGames {
 
   Future<(Map<String, dynamic>?, Map<String, Map<String, dynamic>>)>
   _load() async {
-    final rounds = _readRounds()..ignore();
-    final tour =
-        await _supabase
-            .from('tours')
-            .select(_gameTourSelectColumns)
-            .eq('id', id)
-            .maybeSingle();
-    return (tour, await rounds);
+    try {
+      final rounds = _readRounds()..ignore();
+      final tour =
+          await _supabase
+              .from('tours')
+              .select(_gameTourSelectColumns)
+              .eq('id', id)
+              .maybeSingle();
+      return (tour, await rounds);
+    } catch (_) {
+      _loaded = null; // The next page asks again.
+      rethrow;
+    }
   }
 
   /// [rows] as if the event and the round had been nested into them.

@@ -317,7 +317,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       try {
         final rounds = await (initial ? initialRounds : _fetchRounds());
         if (!isCurrent()) return;
-        noteRounds(rounds.map((round) => round.id));
+        noteRounds(rounds);
         priorityRoundId = initialTourRoundId(
           rounds: rounds,
           now: DateTime.now(),
@@ -524,7 +524,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
   static final Random _random = Random();
   late final DateTime Function() _now = ref.read(tournamentGamesClockProvider);
-  Set<String> _roundIds = const <String>{};
+  Map<String, DateTime?> _roundStarts = const <String, DateTime?>{};
   final Map<String, DateTime> _followRoundUntil = <String, DateTime>{};
   DateTime? _wholeRefreshAt;
   int _wholeRefreshFailures = 0;
@@ -532,7 +532,15 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
   /// The event's rounds as the round list has them. One without games is asked
   /// for with the round being played, so its pairings show at once.
-  void noteRounds(Iterable<String> ids) => _roundIds = ids.toSet();
+  void noteRounds(Iterable<Round> rounds) =>
+      _roundStarts = {for (final round in rounds) round.id: round.startsAt};
+
+  /// A league can publish every pairing of the season, and a board can stay
+  /// without a result for good. Neither changes every few seconds.
+  bool _isPlayedAround(String roundId, DateTime now) {
+    final start = _roundStarts[roundId];
+    return start == null || now.difference(start).abs().inHours < 18;
+  }
 
   /// Plans the next look at every round: corrections in finished ones, games
   /// that moved or are gone. Spread, so that open tabs do not ask together;
@@ -555,12 +563,16 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     for (final game in games) {
       withGames.add(game.roundId);
       final status = game.status?.trim() ?? '';
-      if (status.isEmpty || smartEventGameStatusIsLive(status)) {
+      if ((status.isEmpty || smartEventGameStatusIsLive(status)) &&
+          _isPlayedAround(game.roundId, now)) {
         _followRoundUntil[game.roundId] = now.add(_followFinishedRound);
       }
     }
     _followRoundUntil.removeWhere((_, until) => !until.isAfter(now));
-    return {..._followRoundUntil.keys, ..._roundIds.difference(withGames)};
+    return {
+      ..._followRoundUntil.keys,
+      ..._roundStarts.keys.toSet().difference(withGames),
+    };
   }
 
   Future<void> _checkForNewGames({bool ignoreActivity = false}) async {
