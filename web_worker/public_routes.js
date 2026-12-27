@@ -198,15 +198,6 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     status = 307;
   }
 
-  // Standings share the Players route. Keep the selected round for
-  // navigation, but don't let an old tab override it with the roster.
-  const standings = /^\/events?\/([a-z\d_~-]{1,200})\/(?:player-)?standings$/i.exec(path);
-  if (standings && standings[1] !== 'chesscom') {
-    location = `/events/${standings[1]}/players`;
-    query = new URLSearchParams(query);
-    query.delete('tab');
-  }
-
   // Old country links included the country name in the list selector.
   // Only strip a suffix that names the country already in the path.
   const country = /^\/chess-players\/country\/([a-z0-9-]+)$/.exec(location ?? path);

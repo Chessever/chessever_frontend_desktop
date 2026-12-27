@@ -647,11 +647,20 @@ test('Settings answers at the phone link and older Settings links redirect to it
   assert.equal(isApexAppPage(new URL(apex + '/app/settings/unknown')), false);
 });
 
-test('legacy standings and country lists reach their current view in one permanent redirect', async () => {
+test('dedicated standings addresses never redirect to the Players page', async () => {
+  for (const section of ['standings', 'player-standings', 'players-standings']) {
+    const path = '/events/cup/' + section + '?edition=2025&tour=Open&round=R2';
+    for (const method of ['GET', 'HEAD']) {
+      for (const origin of [apex, app]) {
+        assert.equal(publicRedirect(request(path, { origin, method }), new URL(path, origin),
+          { apex: origin === apex }), null, path);
+      }
+    }
+  }
+});
+
+test('legacy country lists reach their current view in one permanent redirect', async () => {
   const cases = [
-    ['/events/cup/standings?tour=Open&round=R2', '/events/cup/players?tour=Open&round=R2'],
-    ['/events/team-cup/player-standings/?round=R3', '/events/team-cup/players?round=R3'],
-    ['/event/cup/standings?edition=2025&tab=roster', '/events/cup/players?edition=2025'],
     ['/chess-players/country/india?list=rapid-India', '/chess-players/country/india?list=rapid'],
     ['/chess-players/country/australia?list=blitz-Australia', '/chess-players/country/australia?list=blitz'],
     ['/chess-players/country/united-states/?list=rapid-United+States&scope=all',
@@ -669,7 +678,7 @@ test('legacy standings and country lists reach their current view in one permane
     }
   }
   for (const path of ['/chess-players/country/india?list=rapid-Australia',
-    '/chess-players/country/india/news?list=rapid-India', '/events/chesscom/standings']) {
+    '/chess-players/country/india/news?list=rapid-India']) {
     assert.equal(publicRedirect(request(path), new URL(path, apex), { apex: true }), null);
   }
 });
