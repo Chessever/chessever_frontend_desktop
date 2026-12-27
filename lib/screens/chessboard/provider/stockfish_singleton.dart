@@ -1684,16 +1684,24 @@ class StockfishSingleton {
     }
   }
 
+  Stockfish? _configuredForAnalysisEngine;
+
   Future<void> _configureEngineForAnalysis() async {
-    if (_engine == null) return;
+    final engine = _engine;
+    if (engine == null || identical(_configuredForAnalysisEngine, engine)) {
+      return;
+    }
     // Configure Stockfish for analysis (not tablebase lookup)
     // Disable tablebase probing to force actual search with depth progression
     try {
-      _engine!.stdin = 'setoption name SyzygyProbeLimit value 0';
-      _engine!.stdin = 'setoption name UCI_AnalyseMode value true';
-      debugPrint(
-        '✅ Stockfish configured: Tablebases disabled for progressive search',
-      );
+      engine.stdin = 'setoption name SyzygyProbeLimit value 0';
+      engine.stdin = 'setoption name UCI_AnalyseMode value true';
+      _configuredForAnalysisEngine = engine;
+      if (kDebugMode) {
+        debugPrint(
+          '✅ Stockfish configured: Tablebases disabled for progressive search',
+        );
+      }
     } catch (e) {
       debugPrint('⚠️ Could not configure Stockfish tablebases: $e');
     }
