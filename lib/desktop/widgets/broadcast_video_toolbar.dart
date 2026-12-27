@@ -249,7 +249,11 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   Widget _overflowControls(double maxScroll) => ListenableBuilder(
     listenable: _languageScroll,
     builder: (context, _) {
-      final pixels = _languageScroll.hasClients ? _languageScroll.offset : 0.0;
+      // While the row swaps to its version with arrows, the old and the new
+      // list are both attached for a moment.
+      final position = _languageScroll.positions.lastOrNull;
+      final pixels =
+          position != null && position.hasPixels ? position.pixels : 0.0;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [

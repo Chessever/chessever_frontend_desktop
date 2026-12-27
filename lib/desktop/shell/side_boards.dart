@@ -14,6 +14,7 @@ import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
+import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/multi_board_strip.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
@@ -78,96 +79,139 @@ double multiBoardPaneWidth(
   return rail + main + multiBoardToolsWidth;
 }
 
-typedef SideBoardsTiles = ({List<Rect> boards, Rect? video});
+/// No card gets narrower than this; the cards scroll instead.
+const double _minCard = 200;
+
+/// Where the cards and the stream stand. [boards] lie in [cards], the part of
+/// the area that scrolls when they are taller than it.
+typedef SideBoardsTiles = ({List<Rect> boards, Rect cards, Rect? video});
 
 /// Places [boards] cards, and the stream after them, in [size]: every number
-/// of columns and every width of the stream is tried, and the arrangement
+/// of columns and every width of the cards is tried, and the arrangement
 /// whose smallest picture is the largest wins.
 SideBoardsTiles packSideBoards(Size size, int boards, {required bool video}) {
   if (boards == 0 && !video || size.isEmpty) {
-    return (boards: const [], video: null);
+    return (boards: const [], cards: Rect.zero, video: null);
   }
   var best = -1.0;
-  (int, double, int, double)? chosen;
+  (int, double, double, bool)? chosen;
   final most = math.max(1, boards);
   for (var columns = 1; columns <= most; columns++) {
     final cell = (size.width - (columns - 1) * _gap) / columns;
-    if (cell < 60) break;
+    if (cell < _minCard) break;
     final rows = (boards / columns).ceil();
     final free = rows * columns - boards;
-    for (var width = cell; width >= 60; width -= 2) {
+    for (var width = cell; width >= _minCard; width -= 2) {
       final card = desktopBoardCardHeight(width);
       final used = rows * card + math.max(0, rows - 1) * _gap;
       if (used > size.height) continue;
       if (!video) {
         // Nothing larger follows for these columns.
-        if (width > best) (best, chosen) = (width, (columns, width, 0, 0));
+        if (width > best) (best, chosen) = (width, (columns, width, 0, false));
         break;
       }
-      // Beside the last row's cards, over the places they leave free.
-      if (free > 0) {
-        final room = free * width + (free - 1) * _gap;
-        final stream = _videoWidth(room, card);
-        if (stream > 0) {
-          final score = math.min(width, stream * .8);
-          if (score > best) {
-            (best, chosen) = (score, (columns, width, free, stream));
-          }
-        }
-      }
-      // On a row of its own.
-      final left = size.height - used - (rows == 0 ? 0 : _gap);
-      // As wide as the cards above it, so the two stand in one column.
-      final stream = _videoWidth(columns * width + (columns - 1) * _gap, left);
-      if (stream > 0) {
-        final score = math.min(width, stream * .8);
+      void consider(double stream, {required bool inGrid}) {
+        if (stream <= 0) return;
+        // On a row of its own it should stand clearly larger than a card.
+        final score = math.min(width, stream * (inGrid ? .8 : .6));
         if (score > best) {
-          (best, chosen) = (score, (columns, width, 0, stream));
+          (best, chosen) = (score, (columns, width, stream, inGrid));
         }
       }
+
+      // In the places the last row leaves free.
+      if (free > 0) {
+        consider(
+          _videoWidth(free * width + (free - 1) * _gap, card),
+          inGrid: true,
+        );
+      }
+      // On a row of its own, no wider than the cards above it.
+      consider(
+        _videoWidth(
+          columns * width + (columns - 1) * _gap,
+          size.height - used - (rows == 0 ? 0 : _gap),
+        ),
+        inGrid: false,
+      );
     }
   }
   final layout = chosen;
-  if (layout == null) return (boards: const [], video: null);
-  final (columns, width, span, stream) = layout;
+  if (layout == null) return _scrollingSideBoards(size, boards, video: video);
+  final (columns, width, stream, inGrid) = layout;
   final card = desktopBoardCardHeight(width);
   final rows = (boards / columns).ceil();
   final inRow = math.min(columns, math.max(1, boards));
   final gridWidth = inRow * width + (inRow - 1) * _gap;
-  final ownRow = video && span == 0;
+  final ownRow = video && !inGrid;
   final gridHeight = rows * card + math.max(0, rows - 1) * _gap;
   final total = gridHeight + (ownRow ? _gap + _videoHeight(stream) : 0);
-  final top = math.max(0.0, (size.height - total) / 2);
-  final left = (size.width - gridWidth) / 2;
-  // A last row that is not full stands in the middle, unless the stream
-  // fills it up.
-  final inLast = boards - (rows - 1) * columns;
-  final indent =
-      rows > 1 && span == 0
-          ? (gridWidth - inLast * width - (inLast - 1) * _gap) / 2
-          : 0.0;
-  Offset place(int index) => Offset(
-    left +
-        (index ~/ columns == rows - 1 ? indent : 0) +
-        index % columns * (width + _gap),
-    top + index ~/ columns * (card + _gap),
+  final origin = Offset(
+    (size.width - gridWidth) / 2,
+    math.max(0.0, (size.height - total) / 2),
   );
+  final places = _grid(origin, columns, Size(width, card));
   return (
-    boards: [
-      for (var index = 0; index < boards; index++)
-        place(index) & Size(width, card),
-    ],
+    boards: [for (var index = 0; index < boards; index++) places(index)],
+    cards: Offset.zero & size,
     video:
         !video
             ? null
-            : ownRow
-            ? Rect.fromLTWH(
-              (size.width - stream) / 2,
-              top + gridHeight + _gap,
-              stream,
-              _videoHeight(stream),
-            )
-            : place(boards) & Size(span * width + (span - 1) * _gap, card),
+            : (inGrid
+                    ? places(boards).topLeft
+                    : origin + Offset(0, boards == 0 ? 0 : gridHeight + _gap)) &
+                Size(stream, _videoHeight(stream)),
+  );
+}
+
+Rect Function(int index) _grid(Offset origin, int columns, Size card) =>
+    (index) =>
+        origin +
+            Offset(
+              index % columns * (card.width + _gap),
+              index ~/ columns * (card.height + _gap),
+            ) &
+        card;
+
+/// More boards than fit at a readable size: as many columns as [_minCard]
+/// allows, and the cards scroll. The stream stays in sight below them.
+SideBoardsTiles _scrollingSideBoards(
+  Size size,
+  int boards, {
+  required bool video,
+}) {
+  final columns = math.max(
+    1,
+    ((size.width + _gap) / (_minCard + _gap)).floor(),
+  );
+  final width = (size.width - (columns - 1) * _gap) / columns;
+  final card = desktopBoardCardHeight(width);
+  var stream = 0.0;
+  if (video) {
+    // Two whole rows and the start of a third, where the stream allows it.
+    final wanted = math.max(
+      _videoMinHeight + sideVideoBarHeight,
+      size.height - (2 * card + 3 * _gap + 24),
+    );
+    stream = _videoWidth(size.width, wanted);
+  }
+  final cards = Rect.fromLTWH(
+    0,
+    0,
+    size.width,
+    stream <= 0
+        ? size.height
+        : math.max(0, size.height - _videoHeight(stream) - _gap),
+  );
+  final places = _grid(Offset.zero, columns, Size(width, card));
+  return (
+    boards: [for (var index = 0; index < boards; index++) places(index)],
+    cards: cards,
+    video:
+        stream <= 0
+            ? null
+            : Offset(0, cards.bottom + _gap) &
+                Size(stream, _videoHeight(stream)),
   );
 }
 
@@ -182,7 +226,6 @@ class SideBoards extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tabIds = group?.watchedTabIds.toList(growable: false) ?? const [];
-    final drop = this.drop;
     final main = group?.mainTabId;
     final source = ref.watch(
       sideVideoSourceProvider.select(
@@ -203,30 +246,26 @@ class SideBoards extends ConsumerWidget {
                     tabIds.length + (drop == null ? 0 : 1),
                     video: shown,
                   );
-                  Widget at(Rect rect, Key key, Widget child) =>
-                      Positioned.fromRect(key: key, rect: rect, child: child);
                   return Stack(
                     children: [
-                      for (var i = 0; i < tiles.boards.length; i++)
-                        if (i < tabIds.length)
-                          at(
-                            tiles.boards[i],
-                            ValueKey(tabIds[i]),
-                            _SideBoardCard(tabId: tabIds[i]),
-                          )
-                        else
-                          at(
-                            tiles.boards[i],
-                            const ValueKey('side-boards-drop'),
-                            _DropSlot(drop: drop!),
-                          ),
+                      Positioned.fromRect(
+                        key: const ValueKey('side-boards-cards'),
+                        rect: tiles.cards,
+                        child: _Cards(
+                          tabIds: tabIds,
+                          drop: drop,
+                          places: tiles.boards,
+                        ),
+                      ),
                       if (video != null)
-                        at(
-                          tiles.video ?? const Rect.fromLTWH(0, 0, 320, 240),
-                          const ValueKey('side-boards-video'),
+                        Positioned.fromRect(
+                          key: const ValueKey('side-boards-video'),
+                          rect:
+                              tiles.video ??
+                              const Rect.fromLTWH(0, 0, 320, 240),
                           // Out of sight it stays in place: a player that
                           // leaves the page starts over.
-                          Offstage(
+                          child: Offstage(
                             offstage: tiles.video == null,
                             child: video(tiles.video?.height),
                           ),
@@ -235,6 +274,73 @@ class SideBoards extends ConsumerWidget {
                   );
                 },
               ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Cards extends StatefulWidget {
+  const _Cards({
+    required this.tabIds,
+    required this.drop,
+    required this.places,
+  });
+
+  final List<String> tabIds;
+  final BoardDropPreview? drop;
+  final List<Rect> places;
+
+  @override
+  State<_Cards> createState() => _CardsState();
+}
+
+class _CardsState extends State<_Cards> {
+  final _controller = DesktopScrollController();
+
+  @override
+  void didUpdateWidget(_Cards oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A new card lands after the last one: show that place, then the card.
+    final appeared = oldWidget.drop == null && widget.drop != null;
+    if (appeared || widget.tabIds.length > oldWidget.tabIds.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.hasClients) return;
+        _controller.jumpTo(_controller.position.maxScrollExtent);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final places = widget.places;
+    final tabIds = widget.tabIds;
+    return SingleChildScrollView(
+      controller: _controller,
+      child: SizedBox(
+        height: places.isEmpty ? 0 : places.last.bottom,
+        child: Stack(
+          children: [
+            for (var i = 0; i < places.length; i++)
+              if (i < tabIds.length)
+                Positioned.fromRect(
+                  key: ValueKey(tabIds[i]),
+                  rect: places[i],
+                  child: _SideBoardCard(tabId: tabIds[i]),
+                )
+              else if (widget.drop case final drop?)
+                Positioned.fromRect(
+                  key: const ValueKey('side-boards-drop'),
+                  rect: places[i],
+                  child: _DropSlot(drop: drop),
+                ),
+          ],
         ),
       ),
     );
@@ -311,7 +417,8 @@ class _SideVideoScopeState extends ConsumerState<_SideVideoScope> {
         borderRadius: BorderRadius.circular(shown ? 12 : 0),
         child: ColoredBox(
           color: context.chessColors.panel,
-          child: Center(
+          child: Align(
+            alignment: Alignment.topCenter,
             child: source.build(
               maxPlayerHeight:
                   height == null ? null : height - sideVideoBarHeight,

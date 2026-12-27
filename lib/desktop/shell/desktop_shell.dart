@@ -363,6 +363,13 @@ class DesktopShell extends HookConsumerWidget {
             : null;
     final sidebarExpandedPreference = useState<bool>(true);
     final compactSidebarExpanded = useState<bool>(false);
+    // While boards share the screen the sidebar starts as the icon strip and
+    // then stays as the reader left it. The preference for every other page
+    // is untouched, so leaving those boards brings it back.
+    final boardsShareScreen = ref.watch(
+      visibleBoardSplitProvider.select((group) => group != null),
+    );
+    final sharedScreenSidebarExpanded = useState<bool>(false);
     final sidebarPreferenceTouched = useRef<bool>(false);
     final tabPageStorageBucket = useMemoized(PageStorageBucket.new);
     final feedbackScreenshotKey = useMemoized(GlobalKey.new);
@@ -605,11 +612,17 @@ class DesktopShell extends HookConsumerWidget {
           final compactKeyboardVisible =
               compactWeb && MediaQuery.viewInsetsOf(context).bottom > 0;
           final sidebarExpanded =
-              autoCollapsed
+              boardsShareScreen
+                  ? sharedScreenSidebarExpanded.value
+                  : autoCollapsed
                   ? compactSidebarExpanded.value
                   : sidebarExpandedPreference.value;
 
           void setSidebarExpanded(bool expanded) {
+            if (boardsShareScreen) {
+              sharedScreenSidebarExpanded.value = expanded;
+              return;
+            }
             if (autoCollapsed) {
               compactSidebarExpanded.value = expanded;
               return;

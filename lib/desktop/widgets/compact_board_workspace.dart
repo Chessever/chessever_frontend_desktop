@@ -325,9 +325,14 @@ class BoardSurfaceLayout extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // A board as wide as the column, with its two player rows.
-              SizedBox(
-                height: math.max(0, math.min(room, constraints.maxWidth + 16)),
-                child: board,
+              Flexible(
+                child: SizedBox(
+                  height: math.max(
+                    0,
+                    math.min(room, constraints.maxWidth + 16),
+                  ),
+                  child: board,
+                ),
               ),
               controls,
             ],

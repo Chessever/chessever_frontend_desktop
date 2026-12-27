@@ -1,5 +1,4 @@
 import 'package:chessever/web/web_analytics.dart';
-
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -55,7 +54,6 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/utils/host_platform.dart';
-
 import '../widgets/motion_translate.dart';
 
 /// Chrome-style tab bar that sits between the top bar and the content area.

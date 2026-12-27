@@ -112,6 +112,52 @@ void main() {
     });
   });
 
+  group('several boards on one screen', () {
+    test('the picked board becomes the main one and takes its place', () {
+      final s = _setUp(_member());
+      final tabs = s.container.read(desktopTabsProvider.notifier);
+      final c = tabs.open(TabKind.board, reuseExisting: false);
+      tabs.activate(s.a);
+      expect(_split(s.container, s.a, s.b), isTrue);
+      expect(_split(s.container, s.a, c), isTrue);
+
+      tabs.pick(c);
+
+      final group = s.container.read(visibleBoardSplitProvider)!;
+      expect(group.mainTabId, c);
+      expect(group.watchedTabIds, [s.b, s.a]);
+    });
+
+    test('closing the main board leaves the others on screen', () async {
+      final s = _setUp(_member());
+      final tabs = s.container.read(desktopTabsProvider.notifier);
+      final c = tabs.open(TabKind.board, reuseExisting: false);
+      tabs.activate(s.a);
+      _split(s.container, s.a, s.b);
+      _split(s.container, s.a, c);
+
+      tabs.close(s.a);
+      await _settle();
+
+      final group = s.container.read(visibleBoardSplitProvider)!;
+      expect(group.tabIds, unorderedEquals([s.b, c]));
+      expect(group.mainTabId, tabs.currentState.activeId);
+    });
+
+    test('separating them keeps every board open on its own', () {
+      final s = _setUp(_member());
+      final tabs = s.container.read(desktopTabsProvider.notifier);
+      tabs.activate(s.a);
+      _split(s.container, s.a, s.b);
+
+      s.container.read(boardSplitProvider.notifier).separate(s.a);
+
+      expect(s.container.read(visibleBoardSplitProvider), isNull);
+      expect(tabs.currentState.activeId, s.a);
+      expect(tabs.currentState.tabs.map((t) => t.id), containsAll([s.a, s.b]));
+    });
+  });
+
   group('splitting', () {
     test('is refused without Premium, and asks for it', () {
       final f = _setUp(SubscriptionState());

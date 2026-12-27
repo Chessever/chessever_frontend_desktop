@@ -7989,6 +7989,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                         onNextGame: navigateNextGameManually,
 
                         // Beside other boards the board takes all its room.
+                        resizable: !sharesScreen,
                         boardSizePreference:
                             sharesScreen
                                 ? const AlwaysStoppedAnimation<double?>(null)
@@ -8041,24 +8042,30 @@ class _BoardPaneContent extends HookConsumerWidget {
                   // The phone layout's bottom bar holds the move arrows.
                   navigation:
                       sharesScreen
-                          ? MultiBoardStrip(
-                            game: chessGame.value,
-                            pointer: pointer.value,
-                            onJump: jumpToPointer,
-                            fen: position.fen,
-                            engineAllowed: runLiveBoardAnalysis,
-                            onFirst: canBack ? goFirstManually : null,
-                            onPrevious: canBack ? goPrevManually : null,
-                            onNext:
-                                canStepForward
-                                    ? () => unawaited(goNextManually())
-                                    : null,
-                            onLast: canForward ? goLastManually : null,
-                            onFlip: () => flipped.value = !flipped.value,
-                            hasUnseenLiveMove: hasUnseenMoves.value,
-                            more: _BoardMoreActionsButton(
-                              onPressed: openBoardContextMenu,
-                            ),
+                          ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              MultiBoardStrip(
+                                game: chessGame.value,
+                                pointer: pointer.value,
+                                onJump: jumpToPointer,
+                                fen: position.fen,
+                                engineAllowed: runLiveBoardAnalysis,
+                                onFirst: canBack ? goFirstManually : null,
+                                onPrevious: canBack ? goPrevManually : null,
+                                onNext:
+                                    canStepForward
+                                        ? () => unawaited(goNextManually())
+                                        : null,
+                                onLast: canForward ? goLastManually : null,
+                                onFlip: () => flipped.value = !flipped.value,
+                                hasUnseenLiveMove: hasUnseenMoves.value,
+                                more: _BoardMoreActionsButton(
+                                  onPressed: openBoardContextMenu,
+                                ),
+                              ),
+                              ChessconnectSlot(owner: chessconnectOwner),
+                            ],
                           )
                           : !phoneLayout &&
                               !boardFocusMode &&
@@ -11965,6 +11972,7 @@ class _BoardArea extends ConsumerWidget {
     required this.suppressEngineAnalysis,
     this.onGraphicCommentaryChanged,
     this.onColumnFitWidthChanged,
+    this.resizable = true,
     this.activeGameId,
     this.boardArgs,
     this.whiteClock,
@@ -12100,6 +12108,9 @@ class _BoardArea extends ConsumerWidget {
   /// size, so the pane can lend the board column's dead space to the
   /// Analysis rail.
   final ValueChanged<double>? onColumnFitWidthChanged;
+
+  /// Whether the reader can drag the board to another size.
+  final bool resizable;
 
   static const double _evalBarWidth = 24.0;
   static const double _evalBarGap = 12.0;
@@ -12521,7 +12532,7 @@ class _BoardArea extends ConsumerWidget {
               final boardWithBar =
                   boardSize + evalBarReservation + tobyBarReservation;
               final hasResizeHandle =
-                  !compact && !pictureInPicture && boardSize >= 16;
+                  resizable && !compact && !pictureInPicture && boardSize >= 16;
               final reportColumnFit = onColumnFitWidthChanged;
               if (reportColumnFit != null && !compact && !pictureInPicture) {
                 final columnFit = desktopBoardColumnFitWidth(
