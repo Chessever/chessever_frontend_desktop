@@ -2410,7 +2410,7 @@ class _BoardPaneContent extends HookConsumerWidget {
               when source.source == GameSource.supabase) {
             correctBroadcastPgnDate(
               updatedMetadata,
-              roundStartsAt: source.roundStartsAt,
+              roundStartsAt: tabArgs.roundStartsAt,
               lastMoveTime: source.lastMoveTime,
             );
           }
