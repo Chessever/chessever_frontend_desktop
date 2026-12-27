@@ -7,15 +7,13 @@ import 'package:chessever/repository/library/models/library_folder.dart';
 
 /// Columns that are never copied from a guest row into the destination.
 ///
-/// Identity and ownership are re-derived for the destination, timestamps are
-/// the database's, and `share_token` is unique per shared folder so a copy
+/// Identity and ownership are re-derived for the destination, and `share_token` is unique per shared folder so a copy
 /// must never claim the guest's public link. `primary_tag` is computed by the
 /// database, which refuses every row that names it.
 const Set<String> kGuestMergeNeverCopiedColumns = {
   'id',
   'user_id',
   'subscriber_id',
-  'created_at',
   'updated_at',
   'share_token',
   'primary_tag',
@@ -106,11 +104,17 @@ class GuestAccountSnapshot {
   const GuestAccountSnapshot({
     required this.guestUserId,
     required this.capturedAt,
-    required this.rows,
+    this.rows = const GuestAccountRows(),
     this.targetUserId,
+    this.signInStarted = false,
+    this.ruledOut = const {},
+    this.rest,
+    this.refusals = 0,
   });
 
   factory GuestAccountSnapshot.fromJson(Map<String, dynamic> json) {
+    final rest = json['rest'];
+    final ruledOut = json['ruled_out'];
     return GuestAccountSnapshot(
       guestUserId: _text(json['guest_user_id']),
       capturedAt:
@@ -120,27 +124,113 @@ class GuestAccountSnapshot {
         (json['rows'] as Map?)?.cast<String, dynamic>() ?? const {},
       ),
       targetUserId: json['target_user_id'] as String?,
+      signInStarted: json['sign_in_started'] == true,
+      ruledOut: {if (ruledOut is List) ...ruledOut.whereType<String>()},
+      rest:
+          rest is Map
+              ? GuestMergePlan.fromTables({
+                for (final entry in rest.entries)
+                  entry.key.toString(): _rowsFromJson(entry.value),
+              })
+              : null,
+      refusals: json['refusals'] is int ? json['refusals'] as int : 0,
     );
   }
 
   final String guestUserId;
   final DateTime capturedAt;
+
+  /// What has no place in the account yet.
   final GuestAccountRows rows;
 
   /// The account the guest signed in to, once known. The rows are never
   /// offered to anyone else who signs in on this device.
   final String? targetUserId;
 
-  GuestAccountSnapshot claimedBy(String userId) => GuestAccountSnapshot(
+  /// This guest was signing in when the snapshot was taken, and nobody has
+  /// signed out here since: the next account is theirs. Carries the claim over
+  /// the website's sign-in, which leaves the page.
+  final bool signInStarted;
+
+  /// Accounts that signed in here and are not the guest's.
+  final Set<String> ruledOut;
+
+  /// The rows still to write, once every folder is there. From then on nothing
+  /// is compared again: what reached the account and was removed there since
+  /// must not come back.
+  final GuestMergePlan? rest;
+
+  /// How often the server refused all that is left.
+  final int refusals;
+
+  GuestAccountSnapshot _copy({
+    GuestAccountRows? rows,
+    String? targetUserId,
+    bool? signInStarted,
+    Set<String>? ruledOut,
+    GuestMergePlan? rest,
+    int? refusals,
+  }) => GuestAccountSnapshot(
     guestUserId: guestUserId,
     capturedAt: capturedAt,
-    rows: rows,
-    targetUserId: userId,
+    rows: rows ?? this.rows,
+    targetUserId: targetUserId ?? this.targetUserId,
+    signInStarted: signInStarted ?? this.signInStarted,
+    ruledOut: ruledOut ?? this.ruledOut,
+    rest: rest ?? this.rest,
+    refusals: refusals ?? this.refusals,
   );
+
+  GuestAccountSnapshot claimedBy(String userId) => _copy(targetUserId: userId);
+
+  GuestAccountSnapshot withheldFrom(String userId) =>
+      _copy(ruledOut: {...ruledOut, userId});
+
+  GuestAccountSnapshot signInOver() => _copy(signInStarted: false);
+
+  /// What still waits after [plan] was written as far as [write] says, or null
+  /// when nothing does.
+  GuestAccountSnapshot? after(GuestMergePlan plan, GuestMergeWrite write) {
+    final left = write.left;
+    if (left.isEmpty) return null;
+    final refused = refusals + (write.refusedOnly ? 1 : 0);
+    if (refused >= 3) return null;
+    if (rest != null || !write.foldersOpen) {
+      return _copy(
+        rows: const GuestAccountRows(),
+        rest: left,
+        refusals: refused,
+      );
+    }
+    List<GuestMergeRow> open(
+      List<GuestMergeRow> left,
+      List<GuestMergeRow> rows,
+    ) => left.isEmpty ? const [] : rows;
+    return _copy(
+      rows: GuestAccountRows(
+        favoritePlayers: open(left.favoritePlayers, rows.favoritePlayers),
+        favoriteEvents: open(left.favoriteEvents, rows.favoriteEvents),
+        folders: rows.folders,
+        savedAnalyses: rows.savedAnalyses,
+        bookSubscriptions: open(left.bookSubscriptions, rows.bookSubscriptions),
+        engineSettings:
+            left.engineSettings == null ? null : rows.engineSettings,
+        notificationPreferences:
+            left.notificationPreferences == null
+                ? null
+                : rows.notificationPreferences,
+      ),
+      refusals: refused,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'guest_user_id': guestUserId,
     'target_user_id': targetUserId,
+    'sign_in_started': signInStarted,
+    'ruled_out': ruledOut.toList(),
+    'rest': rest?.tables,
+    'refusals': refusals,
     'captured_at': capturedAt.toUtc().toIso8601String(),
     'rows': rows.toJson(),
   };
@@ -192,6 +282,33 @@ class GuestMergePlan {
   final GuestMergeRow? engineSettings;
   final GuestMergeRow? notificationPreferences;
 
+  factory GuestMergePlan.fromTables(Map<String, List<GuestMergeRow>> tables) {
+    List<GuestMergeRow> of(String table) => tables[table] ?? const [];
+    return GuestMergePlan(
+      favoritePlayers: of('user_favorite_players'),
+      favoriteEvents: of('user_favorite_events'),
+      bookSubscriptions: of('book_subscriptions'),
+      engineSettings: of('user_engine_settings').firstOrNull,
+      notificationPreferences: of('user_notification_preferences').firstOrNull,
+      folders: of('user_folders'),
+      savedAnalyses: of('user_saved_analyses'),
+    );
+  }
+
+  /// The rows by table, in the order they are written: a game needs its
+  /// folder.
+  Map<String, List<GuestMergeRow>> get tables => {
+    'user_favorite_players': favoritePlayers,
+    'user_favorite_events': favoriteEvents,
+    'book_subscriptions': bookSubscriptions,
+    'user_engine_settings': [if (engineSettings case final row?) row],
+    'user_notification_preferences': [
+      if (notificationPreferences case final row?) row,
+    ],
+    'user_folders': folders,
+    'user_saved_analyses': savedAnalyses,
+  };
+
   int get writeCount =>
       favoritePlayers.length +
       favoriteEvents.length +
@@ -202,6 +319,34 @@ class GuestMergePlan {
       (notificationPreferences == null ? 0 : 1);
 
   bool get isEmpty => writeCount == 0;
+}
+
+/// How far a plan was written.
+@immutable
+class GuestMergeWrite {
+  const GuestMergeWrite({
+    required this.left,
+    this.error,
+    this.stopped = false,
+    this.replan = false,
+  });
+
+  final GuestMergePlan left;
+
+  /// The first thing that went wrong.
+  final Object? error;
+
+  /// The writing ended before its end: no connection, a busy server.
+  final bool stopped;
+
+  /// The account got a folder of the same name, or its Likes, meanwhile.
+  final bool replan;
+
+  /// Folders are missing that can still be written.
+  bool get foldersOpen => replan || (stopped && left.folders.isNotEmpty);
+
+  /// All that is left was refused, not missed.
+  bool get refusedOnly => !stopped && !replan && !left.isEmpty;
 }
 
 /// Deterministic, RFC 4122 shaped (name-based, v5 style) id for the copy of a
@@ -224,15 +369,23 @@ String deriveGuestMergeRowId({
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
-/// How long after its capture a sign-in can still be the one a snapshot was
-/// taken for (the sign-in runs in a browser).
-const kGuestMergeSignInWindow = Duration(minutes: 15);
+/// How soon after its capture the sign-in a snapshot was taken for must have
+/// happened, for snapshots that do not say whose they are. Short: someone who
+/// does not get a copy has lost it already, and nobody may get another
+/// person's.
+const kGuestMergeSignInWindow = Duration(minutes: 3);
+
+bool _isSignInTime(GuestAccountSnapshot snapshot, DateTime? time) {
+  if (time == null) return false;
+  final after = time.difference(snapshot.capturedAt);
+  return after > const Duration(minutes: -1) && after < kGuestMergeSignInWindow;
+}
 
 /// Whether [snapshot] was taken for the sign-in to [targetUserId], or null
-/// when only [guestMergeLeftCopies] can tell.
+/// when only [guestMergeCopiedAtSignIn] can tell.
 ///
 /// Snapshots of older builds do not say who they are for, and one that could
-/// not be merged stayed on the device while others signed in there.
+/// not be merged was offered to every account that signed in there later.
 bool? guestSnapshotIsFor(
   GuestAccountSnapshot snapshot, {
   required String targetUserId,
@@ -241,37 +394,50 @@ bool? guestSnapshotIsFor(
 }) {
   final claimed = snapshot.targetUserId;
   if (claimed != null) return claimed == targetUserId;
-  if (signedInFromGuestId == snapshot.guestUserId) return true;
-  if (signedInAt != null) {
-    final after = signedInAt.difference(snapshot.capturedAt);
-    if (after > const Duration(minutes: -2) &&
-        after < kGuestMergeSignInWindow) {
-      return true;
-    }
+  if (signedInFromGuestId != null) {
+    return signedInFromGuestId == snapshot.guestUserId;
   }
-  return null;
+  if (snapshot.ruledOut.contains(targetUserId)) return false;
+  if (snapshot.signInStarted) return true;
+  return _isSignInTime(snapshot, signedInAt) ? true : null;
 }
 
-/// Whether an earlier attempt already copied one of [snapshot]'s folders or
-/// games into [targetUserId]'s account. The copies' ids are derived from both,
-/// so this cannot match for anyone else.
-bool guestMergeLeftCopies(
-  GuestAccountSnapshot snapshot, {
-  required GuestAccountRows destination,
-  required String targetUserId,
-}) {
-  final held = {
-    for (final row in [...destination.folders, ...destination.savedAnalyses])
-      _text(row['id']),
-  };
-  return [...snapshot.rows.folders, ...snapshot.rows.savedAnalyses].any(
-    (row) => held.contains(
-      deriveGuestMergeRowId(
-        targetUserId: targetUserId,
-        guestRowId: _text(row['id']),
-      ),
+/// The ids [snapshot]'s folders have as copies in [targetUserId]'s account.
+Set<String> guestMergeFolderCopyIds(
+  GuestAccountSnapshot snapshot,
+  String targetUserId,
+) => {
+  for (final row in snapshot.rows.folders)
+    deriveGuestMergeRowId(
+      targetUserId: targetUserId,
+      guestRowId: _text(row['id']),
     ),
-  );
+};
+
+/// Whether one of the account's [copies] (`id`, `created_at`) was made by the
+/// sign-in the snapshot was taken for. A copy alone proves nothing: older
+/// builds left folders in the account of everyone who signed in there later.
+bool guestMergeCopiedAtSignIn(
+  GuestAccountSnapshot snapshot,
+  Iterable<GuestMergeRow> copies,
+) => copies.any(
+  (row) => _isSignInTime(snapshot, DateTime.tryParse(_text(row['created_at']))),
+);
+
+/// Whether the guest worked on [game] beyond keeping it.
+bool _hasOwnWork(GuestMergeRow game) {
+  bool filled(Object? value) => switch (value) {
+    final String text => text.trim().isNotEmpty,
+    final Map map => map.isNotEmpty,
+    final List list => list.isNotEmpty,
+    _ => false,
+  };
+  final chess = game['chess_game'];
+  final moves = chess is Map ? chess['m'] : null;
+  return filled(game['notes']) ||
+      filled(game['variation_comments']) ||
+      filled(game['move_nags']) ||
+      (moves is List && moves.any((m) => m is Map && filled(m['v'])));
 }
 
 bool _isLikedGamesFolder(GuestMergeRow row) => row['is_liked_games'] == true;
@@ -457,6 +623,18 @@ GuestMergePlan planGuestAccountMerge({
     if (isLike && sourceGameId.isNotEmpty) {
       final mappedToDestLikes = folderIdMap[guestFolder] == destLikedId;
       if (mappedToDestLikes && !destLikedGameIds.add(sourceGameId)) continue;
+    }
+    if (!isLike && sourceGameId.isNotEmpty && !_hasOwnWork(row)) {
+      // Saved again by hand since, in the same place.
+      final folder = folderIdMap[guestFolder];
+      if (destination.savedAnalyses.any(
+        (own) =>
+            folder != null &&
+            _text(own['folder_id']) == folder &&
+            _text(own['source_game_id']) == sourceGameId,
+      )) {
+        continue;
+      }
     }
     final derived = deriveGuestMergeRowId(
       targetUserId: target,

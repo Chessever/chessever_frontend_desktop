@@ -15,9 +15,12 @@ import 'package:chessever/utils/host_platform.dart';
 abstract interface class GuestAccountMergeGateway {
   Future<GuestAccountRows> readAccountRows(String userId);
 
-  /// Applies [plan]. Every write must be idempotent: it runs again verbatim
-  /// when a previous attempt failed partway.
-  Future<void> applyPlan(GuestMergePlan plan);
+  /// `id` and `created_at` of the account's folders among [ids].
+  Future<List<GuestMergeRow>> readFolders(String userId, Set<String> ids);
+
+  /// Applies [plan] as far as the server takes it. Every write must be
+  /// idempotent: it runs again when a previous attempt failed partway.
+  Future<GuestMergeWrite> applyPlan(GuestMergePlan plan);
 }
 
 /// Durable home of the snapshot between capture and a confirmed replay.
@@ -78,6 +81,9 @@ enum GuestMergeStatus {
 
   /// A snapshot waits here for another account.
   someoneElses,
+
+  /// The same, found out just now.
+  withheld,
   merged,
   failed,
 }
@@ -165,11 +171,21 @@ class DesktopGuestAccountMerger {
         guestUserId: guestUserId,
         capturedAt: now ?? DateTime.now(),
         rows: rows,
+        signInStarted: true,
       );
       await pendingStore.write(snapshot);
       return snapshot;
     });
   }
+
+  /// The sign-in a snapshot was taken for did not happen, or the device was
+  /// signed out: whoever signs in next is not known to be that guest.
+  Future<void> signInOver() => _queued(() async {
+    final snapshot = await pendingStore.read();
+    if (snapshot == null || !snapshot.signInStarted) return;
+    if (snapshot.targetUserId != null) return;
+    await pendingStore.write(snapshot.signInOver());
+  });
 
   Future<GuestMergeOutcome> replayPending({
     required String targetUserId,
@@ -178,7 +194,7 @@ class DesktopGuestAccountMerger {
     DateTime? signedInAt,
   }) {
     return _queued(() async {
-      final GuestAccountSnapshot? snapshot;
+      GuestAccountSnapshot? snapshot;
       try {
         snapshot = await pendingStore.read();
       } catch (e) {
@@ -192,7 +208,6 @@ class DesktopGuestAccountMerger {
         await pendingStore.clear();
         return const GuestMergeOutcome(GuestMergeStatus.sameAccount);
       }
-      GuestAccountRows? destination;
       try {
         var theirs = guestSnapshotIsFor(
           snapshot,
@@ -201,18 +216,24 @@ class DesktopGuestAccountMerger {
           signedInAt: signedInAt,
         );
         if (theirs == null) {
-          destination = await gateway.readAccountRows(targetUserId);
-          theirs = guestMergeLeftCopies(
+          final ids = guestMergeFolderCopyIds(snapshot, targetUserId);
+          theirs = guestMergeCopiedAtSignIn(
             snapshot,
-            destination: destination,
-            targetUserId: targetUserId,
+            ids.isEmpty
+                ? const []
+                : await gateway.readFolders(targetUserId, ids),
           );
+          if (!theirs) {
+            await pendingStore.write(snapshot.withheldFrom(targetUserId));
+            return const GuestMergeOutcome(GuestMergeStatus.withheld);
+          }
         }
         if (!theirs) {
           return const GuestMergeOutcome(GuestMergeStatus.someoneElses);
         }
         if (snapshot.targetUserId == null) {
-          await pendingStore.write(snapshot.claimedBy(targetUserId));
+          snapshot = snapshot.claimedBy(targetUserId);
+          await pendingStore.write(snapshot);
         }
       } catch (e) {
         return GuestMergeOutcome(GuestMergeStatus.failed, error: e);
@@ -230,23 +251,44 @@ class DesktopGuestAccountMerger {
       }
       try {
         var writes = 0;
+        Object? error;
         if (targetIsExistingAccount && serverMerge.isAvailable) {
           await serverMerge.mergeInto(
             snapshot: snapshot,
             targetUserId: targetUserId,
           );
         } else {
-          destination ??= await gateway.readAccountRows(targetUserId);
-          final plan = planGuestAccountMerge(
-            snapshot: snapshot,
-            destination: destination,
-            targetUserId: targetUserId,
-          );
-          if (!plan.isEmpty) await gateway.applyPlan(plan);
-          writes = plan.writeCount;
+          for (var attempt = 1; ; attempt++) {
+            final plan =
+                snapshot!.rest ??
+                planGuestAccountMerge(
+                  snapshot: snapshot,
+                  destination: await gateway.readAccountRows(targetUserId),
+                  targetUserId: targetUserId,
+                );
+            if (plan.isEmpty) break;
+            final write = await gateway.applyPlan(plan);
+            writes += plan.writeCount - write.left.writeCount;
+            error = write.error;
+            final next = snapshot.after(plan, write);
+            if (next == null) break;
+            // Kept at once, so that a stop here repeats nothing already done.
+            await pendingStore.write(snapshot = next);
+            if (write.replan && attempt < 3) continue;
+            debugPrint('[GuestMerge] not all written, rest kept: $error');
+            return GuestMergeOutcome(
+              GuestMergeStatus.failed,
+              writeCount: writes,
+              error: error,
+            );
+          }
         }
         await pendingStore.clear();
-        return GuestMergeOutcome(GuestMergeStatus.merged, writeCount: writes);
+        return GuestMergeOutcome(
+          GuestMergeStatus.merged,
+          writeCount: writes,
+          error: error,
+        );
       } catch (e) {
         debugPrint('[GuestMerge] replay failed, kept: $e');
         return GuestMergeOutcome(GuestMergeStatus.failed, error: e);
@@ -336,104 +378,127 @@ class SupabaseGuestAccountMergeGateway implements GuestAccountMergeGateway {
     );
   }
 
-  Future<void> _upsertIgnoringDuplicates(
-    String table,
-    List<GuestMergeRow> rows, {
-    required String onConflict,
-    int chunk = _writeChunk,
-  }) async {
-    for (var i = 0; i < rows.length; i += chunk) {
-      final end = i + chunk < rows.length ? i + chunk : rows.length;
-      var batch = rows.sublist(i, end);
-      while (true) {
-        try {
-          await _client
-              .from(table)
-              .upsert(batch, onConflict: onConflict, ignoreDuplicates: true);
-          break;
-        } on PostgrestException catch (e) {
-          // A column the database has begun to compute itself: leave it out.
-          final column =
-              e.code == '428C9'
-                  ? RegExp('column "([^"]+)"').firstMatch(e.message)?.group(1)
-                  : null;
-          if (column == null || !batch.any((row) => row.containsKey(column))) {
-            rethrow;
-          }
-          batch = [
-            for (final row in batch) {...row}..remove(column),
-          ];
+  @override
+  Future<List<GuestMergeRow>> readFolders(
+    String userId,
+    Set<String> ids,
+  ) async => [
+    for (final row in await _client
+        .from('user_folders')
+        .select('id,created_at')
+        .eq('user_id', userId)
+        .inFilter('id', ids.toList()))
+      Map<String, dynamic>.from(row),
+  ];
+
+  static const _conflictKeys = {
+    'user_favorite_players': 'user_id,player_name',
+    'user_favorite_events': 'user_id,event_id',
+    'book_subscriptions': 'folder_id,subscriber_id',
+    'user_engine_settings': 'user_id',
+    'user_notification_preferences': 'user_id',
+    'user_folders': 'id',
+    'user_saved_analyses': 'id',
+  };
+
+  /// Writes [rows], leaving out a column the database has begun to compute
+  /// itself or no longer has. Answers with the error, if any.
+  Future<Object?> _errorOf(String table, List<GuestMergeRow> rows) async {
+    var batch = rows;
+    while (batch.isNotEmpty) {
+      try {
+        await _client
+            .from(table)
+            .upsert(
+              batch,
+              onConflict: _conflictKeys[table],
+              ignoreDuplicates: true,
+            );
+        return null;
+      } on PostgrestException catch (e) {
+        final named =
+            const {'428C9', 'PGRST204'}.contains(e.code)
+                ? RegExp(
+                  '''["']([^"']+)["'] column|column "([^"]+)"''',
+                ).firstMatch(e.message)
+                : null;
+        final column = named?.group(1) ?? named?.group(2);
+        if (column == null || !batch.any((row) => row.containsKey(column))) {
+          return e;
         }
+        batch = [
+          for (final row in batch) {...row}..remove(column),
+        ];
+      } catch (e) {
+        return e;
       }
     }
+    return null;
   }
 
-  /// Each part is written on its own: one the database refuses must not keep
-  /// the others from the account. The first error is thrown at the end, so the
-  /// snapshot stays and what is missing is tried again.
-  @override
-  Future<void> applyPlan(GuestMergePlan plan) async {
-    Object? error;
-    StackTrace? trace;
-    Future<void> part(Future<void> Function() write) async {
-      try {
-        await write();
-      } catch (e, st) {
-        error ??= e;
-        trace ??= st;
-      }
-    }
+  /// Whether asking again gives the same answer: bad data, a broken rule, no
+  /// right to it. Anything else can pass.
+  static bool _isRefusal(Object error) =>
+      error is PostgrestException &&
+      RegExp(r'^(22|23|42)...$').hasMatch(error.code ?? '');
 
-    await part(
-      () => _upsertIgnoringDuplicates(
-        'user_favorite_players',
-        plan.favoritePlayers,
-        onConflict: 'user_id,player_name',
-      ),
-    );
-    await part(
-      () => _upsertIgnoringDuplicates(
-        'user_favorite_events',
-        plan.favoriteEvents,
-        onConflict: 'user_id,event_id',
-      ),
-    );
-    await part(() async {
-      // Folders one at a time, parents first, so every parent_id and every
-      // game's folder already exists.
-      await _upsertIgnoringDuplicates(
-        'user_folders',
-        plan.folders,
-        onConflict: 'id',
-        chunk: 1,
-      );
-      await _upsertIgnoringDuplicates(
-        'user_saved_analyses',
-        plan.savedAnalyses,
-        onConflict: 'id',
-      );
-    });
-    for (final row in plan.bookSubscriptions) {
-      await part(() async {
-        try {
-          await _client.from('book_subscriptions').insert(row);
-        } on PostgrestException catch (e) {
-          if (e.code != '23505') rethrow; // already subscribed: merged
+  @override
+  Future<GuestMergeWrite> applyPlan(GuestMergePlan plan) async {
+    final left = {...plan.tables};
+    Object? firstError;
+    for (final MapEntry(key: table, value: rows) in plan.tables.entries) {
+      final isFolders = table == 'user_folders';
+      final refused = <GuestMergeRow>[];
+      // A folder without its parent and a game without its folder would only
+      // be refused too.
+      final missing = <Object?>{
+        if (table == 'user_saved_analyses')
+          for (final folder in left['user_folders']!) folder['id'],
+      };
+      final needs = isFolders ? 'parent_id' : 'folder_id';
+
+      // Folders one at a time, parents first.
+      final chunk = isFolders ? 1 : _writeChunk;
+      for (var i = 0; i < rows.length; i += chunk) {
+        final open = <GuestMergeRow>[];
+        for (final row in rows.skip(i).take(chunk)) {
+          if (missing.contains(row[needs])) {
+            refused.add(row);
+            if (isFolders) missing.add(row['id']);
+          } else {
+            open.add(row);
+          }
         }
-      });
+        final error = await _errorOf(table, open);
+        if (error == null) continue;
+        // One bad row refuses all it came with: find it.
+        for (final row in open) {
+          final why = open.length == 1 ? error : await _errorOf(table, [row]);
+          if (why == null) continue;
+          // A followed book that is gone, or no longer shared by its owner.
+          if (table == 'book_subscriptions' && _isRefusal(why)) continue;
+          firstError ??= why;
+          final replan =
+              isFolders && why is PostgrestException && why.code == '23505';
+          if (replan || !_isRefusal(why)) {
+            left[table] = [...refused, ...rows.skip(i)];
+            return GuestMergeWrite(
+              left: GuestMergePlan.fromTables(left),
+              error: firstError,
+              stopped: !replan,
+              replan: replan,
+            );
+          }
+          refused.add(row);
+          if (isFolders) missing.add(row['id']);
+        }
+      }
+      left[table] = refused;
     }
-    for (final (table, row) in [
-      ('user_engine_settings', plan.engineSettings),
-      ('user_notification_preferences', plan.notificationPreferences),
-    ]) {
-      if (row == null) continue;
-      await part(
-        () => _upsertIgnoringDuplicates(table, [row], onConflict: 'user_id'),
-      );
-    }
-    if (error case final failed?) {
-      Error.throwWithStackTrace(failed, trace ?? StackTrace.current);
-    }
+    return GuestMergeWrite(
+      left: GuestMergePlan.fromTables(left),
+      error: firstError,
+    );
   }
 }
 

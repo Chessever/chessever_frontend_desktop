@@ -24,8 +24,13 @@ purchase):
      `book_subscriptions`;
    - settings rows are written only when the destination has none;
    - no quota is applied, nothing is trimmed, nothing of the guest is deleted.
-3. The snapshot is deleted only after every write succeeded. A failure keeps
-   it and the next sign-in replays it.
+3. The snapshot belongs to one account: the one the guest signed in to. Anyone
+   else who signs in on the device gets nothing, and when it is not clear whose
+   it is, nobody does.
+4. A refused row keeps nothing else away. What could not be written is kept and
+   tried again on the next start, those rows alone, so nothing the person has
+   removed since comes back. Rows the server refuses for good end after three
+   tries; a followed book that is gone ends at once.
 
 This covers both a brand-new identity and an existing account, for everything
 the guest could read before signing in.

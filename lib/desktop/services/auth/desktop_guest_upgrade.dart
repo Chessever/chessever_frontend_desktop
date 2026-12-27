@@ -82,12 +82,18 @@ Future<bool> signInDesktopPermanentAccount(
       throw DesktopGuestDataCaptureException(e);
     }
   }
-  final session = switch (provider) {
-    DesktopAccountProvider.google =>
-      await DesktopAuthService.instance.signInWithGoogle(),
-    DesktopAccountProvider.apple =>
-      await DesktopAuthService.instance.signInWithApple(),
-  };
+  final Session? session;
+  try {
+    session = switch (provider) {
+      DesktopAccountProvider.google =>
+        await DesktopAuthService.instance.signInWithGoogle(),
+      DesktopAccountProvider.apple =>
+        await DesktopAuthService.instance.signInWithApple(),
+    };
+  } catch (_) {
+    if (guestUserId != null) await merger.signInOver();
+    rethrow;
+  }
   final user = session?.user ?? Supabase.instance.client.auth.currentUser;
   if (user == null || user.isAnonymous == true) return false;
 
@@ -111,7 +117,11 @@ Future<bool> signInDesktopPermanentAccount(
 
 /// Retries a guest merge left pending by an earlier failed attempt. Safe to
 /// call on every permanent sign-in: with nothing pending it does nothing.
-Future<void> retryPendingDesktopGuestMerge(WidgetRef ref) async {
+/// [guestUserId] is the guest this window acted for until now, if any.
+Future<void> retryPendingDesktopGuestMerge(
+  WidgetRef ref, {
+  String? guestUserId,
+}) async {
   if (!DesktopSupabaseInit.isInitialized) return;
   final user = Supabase.instance.client.auth.currentUser;
   if (user == null || user.isAnonymous == true) return;
@@ -119,7 +129,19 @@ Future<void> retryPendingDesktopGuestMerge(WidgetRef ref) async {
     ref.read(desktopGuestAccountMergerProvider),
     user,
     surface: 'retry',
+    guestUserId: guestUserId,
   );
+}
+
+/// This device was signed out: a guest's waiting data is not for whoever signs
+/// in next.
+Future<void> endDesktopGuestSignIn(WidgetRef ref) async {
+  if (!DesktopSupabaseInit.isInitialized) return;
+  try {
+    await ref.read(desktopGuestAccountMergerProvider).signInOver();
+  } catch (e) {
+    if (kDebugMode) debugPrint('[GuestMerge] sign-in not ended: $e');
+  }
 }
 
 Future<void> _replayPendingGuestMerge(

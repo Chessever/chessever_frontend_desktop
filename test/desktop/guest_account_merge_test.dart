@@ -58,14 +58,31 @@ class _FakeGateway implements GuestAccountMergeGateway {
   }
 
   @override
-  Future<void> applyPlan(GuestMergePlan plan) async {
+  Future<List<GuestMergeRow>> readFolders(
+    String userId,
+    Set<String> ids,
+  ) async => [
+    for (final row in account(userId).folders)
+      if (ids.contains(row['id'])) row,
+  ];
+
+  @override
+  Future<GuestMergeWrite> applyPlan(GuestMergePlan plan) async {
     applyCalls++;
     String owner(GuestMergeRow row) =>
         (row['user_id'] ?? row['subscriber_id']).toString();
     for (final row in plan.folders) {
       _insert(account(owner(row)).folders, row, (r) => '${r['id']}');
     }
-    if (failAfterFolders) throw const SocketException('dropped');
+    if (failAfterFolders) {
+      return GuestMergeWrite(
+        left: GuestMergePlan.fromTables(
+          {...plan.tables}..remove('user_folders'),
+        ),
+        error: const SocketException('dropped'),
+        stopped: true,
+      );
+    }
     for (final row in plan.savedAnalyses) {
       _insert(account(owner(row)).analyses, row, (r) => '${r['id']}');
     }
@@ -84,6 +101,7 @@ class _FakeGateway implements GuestAccountMergeGateway {
     if (notifications != null) {
       account(owner(notifications)).notifications ??= notifications;
     }
+    return const GuestMergeWrite(left: GuestMergePlan());
   }
 }
 
@@ -228,7 +246,7 @@ void main() {
       );
       expect(child['user_id'], _member);
       expect(child.containsKey('share_token'), isFalse);
-      expect(child.containsKey('created_at'), isFalse);
+      expect(child['created_at'], '2026-09-01T00:00:00Z');
     });
 
     test('an over-quota result is preserved, never trimmed', () async {
@@ -334,6 +352,7 @@ void main() {
     /// answers every read with no rows.
     ({SupabaseClient client, Map<String, List<Map>> tables}) server({
       Set<String> computed = const {'primary_tag'},
+      Set<String> refused = const {},
     }) {
       final tables = <String, List<Map>>{};
       final client = SupabaseClient(
@@ -358,8 +377,10 @@ void main() {
               }, 400);
             }
           }
-          if (rows.any((row) => row['title'] == 'refused')) {
-            return answer({'code': '23514', 'message': 'refused'}, 400);
+          if (rows.any(
+            (row) => refused.contains(row['title'] ?? row['folder_id']),
+          )) {
+            return answer({'code': '42501', 'message': 'refused'}, 403);
           }
           (tables[request.url.pathSegments.last] ??= []).addAll(rows);
           return answer(const [], 201);
@@ -369,28 +390,33 @@ void main() {
       return (client: client, tables: tables);
     }
 
-    GuestAccountSnapshot guest({String title = 'Liked'}) =>
-        GuestAccountSnapshot(
-          guestUserId: _guest,
-          capturedAt: DateTime.utc(2026, 12, 27),
-          rows: GuestAccountRows(
-            folders: [_folder('likes', 'My Likes', liked: true)],
-            savedAnalyses: [
-              {
-                ..._analysis('like', 'likes', gameId: 'game-1'),
-                'title': title,
-                'tags': ['tactics'],
-                'primary_tag': 'tactics',
-              },
-            ],
-            favoritePlayers: const [
-              {'player_name': 'Carlsen, Magnus', 'fide_id': '1503014'},
-            ],
-            favoriteEvents: const [
-              {'event_id': 'ev-1', 'event_name': 'World Blitz'},
-            ],
-          ),
-        );
+    GuestMergeRow game(String title, String folder) => {
+      ..._analysis(title, folder, gameId: 'game-$title'),
+      'title': title,
+      'tags': ['tactics'],
+      'primary_tag': 'tactics',
+    };
+
+    GuestAccountSnapshot guest() => GuestAccountSnapshot(
+      guestUserId: _guest,
+      capturedAt: DateTime.utc(2026, 12, 27),
+      rows: GuestAccountRows(
+        folders: [
+          _folder('likes', 'My Likes', liked: true),
+          _folder('prep', 'Prep'),
+        ],
+        savedAnalyses: [game('liked', 'likes'), game('saved', 'prep')],
+        favoritePlayers: const [
+          {'player_name': 'Carlsen, Magnus', 'fide_id': '1503014'},
+        ],
+        favoriteEvents: const [
+          {'event_id': 'ev-1', 'event_name': 'World Blitz'},
+        ],
+        bookSubscriptions: const [
+          {'folder_id': 'gone-book', 'subscriber_id': _guest},
+        ],
+      ),
+    );
 
     Future<GuestMergeOutcome> join(SupabaseClient client, _MemoryStore store) =>
         DesktopGuestAccountMerger(
@@ -403,26 +429,56 @@ void main() {
           signedInFromGuestId: _guest,
         );
 
+    List<Object?> titles(Map<String, List<Map>> tables) => [
+      for (final row in tables['user_saved_analyses'] ?? const <Map>[])
+        row['title'],
+    ];
+
     test('a liked game arrives, without the computed column', () async {
       final (:client, :tables) = server(computed: {'primary_tag', 'color'});
       final store = _MemoryStore()..snapshot = guest();
 
       expect((await join(client, store)).status, GuestMergeStatus.merged);
-      expect(tables['user_saved_analyses']!.single['source_game_id'], 'game-1');
-      expect(tables['user_folders'], hasLength(1));
+      expect(titles(tables), ['liked', 'saved']);
+      expect(tables['user_folders'], hasLength(2));
       expect(tables['user_favorite_players'], hasLength(1));
       expect(tables['user_favorite_events'], hasLength(1));
       expect(store.snapshot, isNull);
     });
 
-    test('a refused game does not keep players and stars away', () async {
-      final (:client, :tables) = server();
-      final store = _MemoryStore()..snapshot = guest(title: 'refused');
+    test('a followed book that is gone ends there: a like removed since does '
+        'not come back', () async {
+      final (:client, :tables) = server(refused: {'gone-book'});
+      final store = _MemoryStore()..snapshot = guest();
+
+      expect((await join(client, store)).status, GuestMergeStatus.merged);
+      expect(titles(tables), ['liked', 'saved']);
+
+      tables.clear(); // The person removes everything that was copied.
+      await join(client, store);
+      expect(tables, isEmpty);
+    });
+
+    test('a refused folder or game keeps nothing else away, is tried twice '
+        'more, and brings nothing back', () async {
+      final refused = {'liked'};
+      final (:client, :tables) = server(refused: refused);
+      final store = _MemoryStore()..snapshot = guest();
 
       expect((await join(client, store)).status, GuestMergeStatus.failed);
+      expect(titles(tables), ['saved']);
       expect(tables['user_favorite_players'], hasLength(1));
       expect(tables['user_favorite_events'], hasLength(1));
-      expect(store.snapshot, isNotNull);
+
+      tables.clear();
+      expect((await join(client, store)).status, GuestMergeStatus.failed);
+      expect(tables, isEmpty);
+      // The server takes it after all: that one game, and no more.
+      refused.clear();
+      expect((await join(client, store)).status, GuestMergeStatus.merged);
+      expect(tables.keys, ['user_saved_analyses']);
+      expect(titles(tables), ['liked']);
+      expect(store.snapshot, isNull);
     });
   });
 
@@ -452,56 +508,98 @@ void main() {
           signedInAt: signedInAt,
         )).status;
 
-    test('the next person on the device never gets it', () async {
-      final device = waiting();
+    /// The folders an older build copied into [user]'s account at [time].
+    void copiedFolders(_FakeGateway gateway, String user, DateTime time) {
+      for (final id in ['g-root', 'g-child']) {
+        gateway.account(user).folders.add({
+          ..._folder(
+            deriveGuestMergeRowId(targetUserId: user, guestRowId: id),
+            id,
+          ),
+          'created_at': time.toIso8601String(),
+        });
+      }
+    }
+
+    test('someone else on the device gets nothing, with an older build\'s '
+        'folders in their account too', () async {
+      const someone = 'someone-else';
       final later = captured.add(const Duration(days: 3));
+      final device = waiting();
+      copiedFolders(
+        device.$1,
+        _member,
+        captured.add(const Duration(minutes: 1)),
+      );
+      copiedFolders(device.$1, someone, later);
+
+      expect(await start(device, someone, later), GuestMergeStatus.withheld);
       expect(
-        await start(device, 'someone-else', later),
+        await start(device, someone, later),
         GuestMergeStatus.someoneElses,
       );
-      expect(device.$1.account('someone-else').events, isEmpty);
-      expect(device.$2.snapshot, isNotNull);
+      final theirs = device.$1.account(someone);
+      expect([
+        ...theirs.events,
+        ...theirs.players,
+        ...theirs.analyses,
+      ], isEmpty);
+
+      // It still waits for the person it was taken for.
+      expect(await start(device, _member, later), GuestMergeStatus.merged);
+      expect(device.$1.account(_member).events, hasLength(1));
 
       final claimed = waiting(claimedBy: _member);
       expect(
-        await start(claimed, 'someone-else', captured),
+        await start(claimed, someone, captured),
         GuestMergeStatus.someoneElses,
       );
-      expect(await start(claimed, _member, later), GuestMergeStatus.merged);
     });
 
-    test('an older build\'s failed merge is finished on the next start, by '
-        'the sign-in it was for', () async {
-      final signedIn = waiting();
+    test('an older build\'s failed merge is finished for the sign-in it was '
+        'for', () async {
       expect(
         await start(
-          signedIn,
+          waiting(),
           _member,
           captured.add(const Duration(minutes: 1)),
         ),
         GuestMergeStatus.merged,
       );
+    });
 
-      // Signed out and in again since: the folder the first attempt copied
-      // still names the account.
-      final again = waiting();
-      again.$1
-          .account(_member)
-          .folders
-          .add(
-            _folder(
-              deriveGuestMergeRowId(
-                targetUserId: _member,
-                guestRowId: 'g-root',
-              ),
-              'Openings',
-            ),
-          );
-      expect(
-        await start(again, _member, captured.add(const Duration(days: 9))),
-        GuestMergeStatus.merged,
+    test('an account that came from another guest gets nothing', () async {
+      final gateway = _FakeGateway();
+      final store = _MemoryStore();
+      _seedGuest(gateway);
+      final merger = _merger(gateway, store);
+      await merger.captureGuest(_guest, now: captured);
+
+      final outcome = await merger.replayPending(
+        targetUserId: 'someone-else',
+        targetIsExistingAccount: true,
+        signedInFromGuestId: 'guest-2',
+        signedInAt: captured,
       );
-      expect(again.$1.account(_member).events, hasLength(1));
+      expect(outcome.status, GuestMergeStatus.someoneElses);
+      expect(store.snapshot, isNotNull);
+    });
+
+    test('a sign-in that leaves the page needs no clock, and ends when it '
+        'fails or the device is signed out', () async {
+      final years = captured.add(const Duration(days: 900));
+      for (final over in [false, true]) {
+        final gateway = _FakeGateway();
+        final store = _MemoryStore();
+        _seedGuest(gateway);
+        final before = _merger(gateway, store);
+        await before.captureGuest(_guest, now: captured);
+        if (over) await before.signInOver();
+        expect(
+          await start((gateway, store), _member, years),
+          over ? GuestMergeStatus.withheld : GuestMergeStatus.merged,
+        );
+      }
     });
   });
 
