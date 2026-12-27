@@ -6,7 +6,8 @@ import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPlayerPath;
 import 'package:chessever/desktop/share/player_profile_card.dart';
 import 'package:chessever/desktop/share/share_picture.dart';
-import 'package:chessever/desktop/share/share_poster.dart' show loadSharePhoto;
+import 'package:chessever/desktop/share/share_poster.dart'
+    show loadSharePhoto, sharePosterName;
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/utils/unfinished_work.dart';
@@ -334,7 +335,8 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     );
     const initialFen =
         'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    final label = '${_Header._formatDisplayName(name)} · Opening Tree';
+    final label =
+        '${_Header._formatDisplayName(name, federation)} · Opening Tree';
     final tabId = openBoardGameTab(
       ref,
       BoardTabGameArgs(
@@ -394,7 +396,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
         .read(desktopTabsProvider.notifier)
         .open(
           TabKind.openingExplorer,
-          title: '${_Header._formatDisplayName(name)} tree',
+          title: '${_Header._formatDisplayName(name, federation)} tree',
           reuseExisting: false,
         );
   }
@@ -964,7 +966,7 @@ class _Header extends StatelessWidget {
                 ],
                 Flexible(
                   child: Text(
-                    _formatDisplayName(name),
+                    _formatDisplayName(name, federation),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1014,7 +1016,7 @@ class _Header extends StatelessWidget {
                           ),
                       if (canShowLinks)
                         PlayerLinksButton(
-                          name: _formatDisplayName(name),
+                          name: _formatDisplayName(name, federation),
                           fideId: fideId!,
                         ),
                     ],
@@ -1115,9 +1117,12 @@ class _Header extends StatelessWidget {
     );
   }
 
-  static String _formatDisplayName(String name) {
+  static String _formatDisplayName(String name, [String? federation]) {
     if (!name.contains(',')) return name;
     final parts = name.split(',');
+    if (parts.length == 2) {
+      return sharePosterName(name, federation: federation ?? '');
+    }
     return [
       parts[1],
       parts[0],
@@ -2760,7 +2765,7 @@ class _ProfileCollapsedBar extends StatelessWidget {
     final flag = _Header._federationMark(context, profile.federation);
     final title = profile.title?.trim() ?? '';
     return CollapsedHeaderBar(
-      title: _Header._formatDisplayName(profile.name),
+      title: _Header._formatDisplayName(profile.name, profile.federation),
       revealLabel: 'Show player details',
       titleMaxWidth: 300,
       leading:

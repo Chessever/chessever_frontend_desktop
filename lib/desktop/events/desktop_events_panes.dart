@@ -1895,7 +1895,7 @@ class _EventPage extends HookConsumerWidget {
                   in eventSectionLabels([
                     for (final item in details.tours)
                       item['title'] as String? ?? '',
-                  ]).indexed)
+                  ], eventName: card.title).indexed)
                 {'id': details.tours[index]['id'], 'title': label},
             ],
             selection: normalized.combined ? combinedOption : tour,

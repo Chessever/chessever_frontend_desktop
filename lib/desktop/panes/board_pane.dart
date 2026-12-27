@@ -31,6 +31,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:chessever/utils/awarded_points.dart';
+import 'package:chessever/utils/broadcast_game_date.dart';
 
 import 'package:chessever/desktop/services/board_report_output.dart';
 import 'package:chessever/desktop/services/board_save_boundary.dart';
@@ -71,6 +72,8 @@ import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_picture_in_picture_channel.dart';
 import 'package:chessever/desktop/services/web_picture_in_picture.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/desktop/services/desktop_web_navigation.dart'
+    show openDesktopAttachment;
 import 'package:chessever/desktop/services/desktop_window.dart';
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/desktop/services/engine/game_report_request_coordinator.dart'
@@ -2403,6 +2406,14 @@ class _BoardPaneContent extends HookConsumerWidget {
             timeControlText: tabArgs.timeControlText,
             category: tabArgs.sourceGame?.timeControl,
           );
+          if (tabArgs.sourceGame case final source?
+              when source.source == GameSource.supabase) {
+            correctBroadcastPgnDate(
+              updatedMetadata,
+              roundStartsAt: source.roundStartsAt,
+              lastMoveTime: source.lastMoveTime,
+            );
+          }
         }
         putIfMissing('White', tabArgs.whiteName);
         putIfMissing('Black', tabArgs.blackName);
@@ -7074,6 +7085,18 @@ class _BoardPaneContent extends HookConsumerWidget {
           if (railSummary?.roundLabel != railSummary?.roundId)
             railSummary?.roundLabel,
         ]),
+        onOpenEvent: switch (Uri.tryParse(
+          pgnHeaders.value[chessEverEventUrlPgnTag] ?? '',
+        )) {
+          final uri? when uri.hasAuthority =>
+            () => unawaited(
+              openDesktopAttachment(
+                uri,
+                ProviderScope.containerOf(context, listen: false),
+              ),
+            ),
+          _ => null,
+        },
         onSwitchLayout:
             () => invokeBoardAction(BoardActionKey.switchNotationView),
         phoneLayout: compactWeb && !pictureInPictureMode,

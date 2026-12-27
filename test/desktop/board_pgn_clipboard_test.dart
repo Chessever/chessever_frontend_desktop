@@ -36,6 +36,23 @@ void main() {
     },
   );
 
+  test('clipboard PGN carries the date the board shows', () {
+    const sourcePgn = '[Event "Open"]\n[Date "2026.12.17"]\n\n1. e4 e5 *';
+    final parsed = ChessGame.fromPgn('dated', sourcePgn);
+    final game = parsed.copyWith(
+      metadata: {...parsed.metadata, 'Date': '2026.12.24'},
+    );
+
+    expect(
+      boardClipboardPgn(
+        game: game,
+        dirtySinceLoad: false,
+        lastAppliedPgn: sourcePgn,
+      ),
+      '[Event "Open"]\n[Date "2026.12.24"]\n\n1. e4 e5 *',
+    );
+  });
+
   test('chessGameHasVariations detects nested branches', () {
     final game = _sampleGameWithVariation();
     final nested = game.copyWith(

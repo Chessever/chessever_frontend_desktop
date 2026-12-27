@@ -27,7 +27,7 @@ class _CountryRankingDetails extends StatelessWidget {
       if (!useSummary && topName != null && topRating != null)
         (
           'Who is the highest-rated chess player representing $countryName?',
-          '${_presentPlayerName(topName)} leads the ${list.name} list at $topRating.',
+          '${_presentPlayerName(topName, leader?.federation)} leads the ${list.name} list at $topRating.',
         ),
       if (overview?.ratedPlayers case final count?)
         (

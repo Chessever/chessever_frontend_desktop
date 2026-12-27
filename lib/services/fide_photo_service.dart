@@ -63,9 +63,13 @@ class FidePhotoService {
   /// Returns null if no valid photo exists for the player.
   /// Only returns a URL when the edge function confirms a photo exists
   /// AND the image file size is above the minimum threshold.
+  ///
+  /// [checkSize] false trusts the edge function and saves the extra request
+  /// behind that threshold, for pictures that are only decoration.
   static Future<String?> getPhotoUrl(
     String fideId, {
     bool forceRefresh = false,
+    bool checkSize = true,
   }) async {
     if (fideId.isEmpty) return null;
 
@@ -105,6 +109,7 @@ class FidePhotoService {
         return null;
       }
 
+      if (!checkSize) return url;
       final validity = await _checkPhotoValidity(url);
       switch (validity) {
         case _PhotoValidity.valid:
@@ -172,9 +177,14 @@ class FidePhotoService {
   static Future<String?> getPhotoUrlOrNull(
     String? fideId, {
     bool forceRefresh = false,
+    bool checkSize = true,
   }) async {
     if (fideId == null || fideId.isEmpty) return null;
-    return getPhotoUrl(fideId, forceRefresh: forceRefresh);
+    return getPhotoUrl(
+      fideId,
+      forceRefresh: forceRefresh,
+      checkSize: checkSize,
+    );
   }
 
   /// Clears all cached photo URLs. Useful when debugging or after updates.

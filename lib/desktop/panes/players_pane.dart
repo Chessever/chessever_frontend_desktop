@@ -8,6 +8,7 @@ import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
+import 'package:chessever/desktop/share/share_poster.dart' show sharePosterName;
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
 import 'package:chessever/desktop/services/desktop_player_favorite_actions.dart';
@@ -1763,7 +1764,7 @@ class _PlayerRow extends ConsumerWidget {
       );
     }
 
-    final displayName = _presentPlayerName(name);
+    final displayName = _presentPlayerName(name, player.federation);
     final peak = player.peak(list);
     late final born = player.birthYear?.toString() ?? '–';
     late final peakRating = peak.rating?.toString() ?? '–';
@@ -2115,12 +2116,8 @@ class _Row extends StatelessWidget {
   );
 }
 
-String _presentPlayerName(String name) {
-  final comma = name.indexOf(',');
-  if (comma < 0) return name;
-  return '${name.substring(comma + 1).trim()} ${name.substring(0, comma).trim()}'
-      .trim();
-}
+String _presentPlayerName(String name, [String? federation]) =>
+    sharePosterName(name, federation: federation ?? '');
 
 class _Message extends StatelessWidget {
   const _Message(this.label, {this.action});

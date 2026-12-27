@@ -15,7 +15,7 @@ enum _MemorialSort {
   Comparable<dynamic>? value(MemorialEntry player) => switch (this) {
     peak => player.peakRating,
     rank => player.rank,
-    name => _presentPlayerName(player.name).toLowerCase(),
+    name => _presentPlayerName(player.name, player.federation).toLowerCase(),
     born => _memorialYear(player.born),
     died => _memorialYear(player.died),
     peakYear => _memorialYear(player.peakDate),
@@ -67,7 +67,7 @@ class _MemorialPage extends HookConsumerWidget {
             final fields =
                 [
                   player.name,
-                  _presentPlayerName(player.name),
+                  _presentPlayerName(player.name, player.federation),
                   player.title,
                   player.federation,
                   player.federationName ?? '',
@@ -339,7 +339,7 @@ class _MemorialRow extends StatelessWidget {
     final federation = player.federationName ?? player.federation;
     final row = _Row(
       rank: player.rank.toString(),
-      label: _presentPlayerName(player.name),
+      label: _presentPlayerName(player.name, player.federation),
       title: player.title,
       flag: player.federation,
       subtitle:

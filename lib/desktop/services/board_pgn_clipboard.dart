@@ -17,10 +17,26 @@ String boardClipboardPgn({
   if (pristinePgn != null &&
       pristinePgn.isNotEmpty &&
       !chessGameHasVariations(game)) {
-    return pristinePgn;
+    return _withBoardDate(pristinePgn, game);
   }
   return exportGameToPgn(game);
 }
+
+/// The board corrects a broadcast's date (see `correctBroadcastPgnDate`); the
+/// untouched source text still carries the feed's.
+String _withBoardDate(String pgn, ChessGame game) {
+  for (final tag in const ['Date', 'UTCDate']) {
+    final value = game.metadata[tag]?.toString().trim() ?? '';
+    if (!_fullDate.hasMatch(value)) continue;
+    pgn = pgn.replaceFirst(
+      RegExp('^\\[$tag "[^"]*"\\]', multiLine: true),
+      '[$tag "$value"]',
+    );
+  }
+  return pgn;
+}
+
+final _fullDate = RegExp(r'^\d{4}\.\d{2}\.\d{2}$');
 
 bool chessGameHasVariations(ChessGame game) =>
     _lineHasVariations(game.mainline);
