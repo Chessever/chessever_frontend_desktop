@@ -426,7 +426,7 @@ async function serveAppDocument(request, url, env, ctx) {
             ? cachedPageHead('document', new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
-  const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
+  const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx) : null;
   if (publicPage || player) {
     const result = await document;
     let { canonical: target, robots } = result;
