@@ -371,6 +371,19 @@ void main() {
     );
   });
 
+  test('a board opened from its event knows when the round started', () {
+    final start = DateTime.utc(2026, 12, 24, 9);
+    final game = _game('g', 'a');
+    expect(game.roundStartsAt, isNull);
+    final args = buildTournamentBoardTabArgs(
+      game,
+      'Festival',
+      eventGames: [_game('other', 'a'), game],
+      roundStartsAtById: {game.roundId: start},
+    );
+    expect(args.roundStartsAt, start);
+  });
+
   test(
     'opening a Combined board preserves all sources, order and its browser URL',
     () {
