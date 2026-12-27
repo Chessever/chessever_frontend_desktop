@@ -44,7 +44,7 @@ void _openRankingAttachment(BuildContext context, String path) {
 void _openMemorialSource(String url) {
   final uri = Uri.tryParse(url);
   if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return;
-  unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+  unawaited(launchContentUrl(uri));
 }
 
 class _MemorialPage extends HookConsumerWidget {

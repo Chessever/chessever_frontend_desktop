@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -13,6 +14,8 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart'
     show tournamentDetailAboutScrollByTabIdProvider;
 import 'package:chessever/desktop/services/collections_reader.dart';
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/collections/collection_reading_views.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -23,7 +26,6 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/past_winners.dart';
-import 'package:chessever/utils/url_launcher_provider.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/logo_pattern_fallback.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -61,7 +63,6 @@ class TournamentAboutView extends ConsumerWidget {
 
     final detail = ref.watch(desktopTournamentAboutModelProvider);
     final locationService = ref.read(locationServiceProvider);
-    final urlLauncher = ref.read(urlLauncherProvider);
     final winners = watchPastWinners(
       ref,
       query: (event: tournament.id, title: tournament.title),
@@ -88,7 +89,6 @@ class TournamentAboutView extends ConsumerWidget {
           eventId: tournamentId,
           about: about,
           winners: winners,
-          urlLauncher: urlLauncher,
         );
       },
       loading:
@@ -97,7 +97,6 @@ class TournamentAboutView extends ConsumerWidget {
             eventId: tournamentId,
             about: _EventAboutData.fromEvent(tournament, locationService),
             winners: winners,
-            urlLauncher: urlLauncher,
             loading: true,
           ),
       error:
@@ -106,7 +105,6 @@ class TournamentAboutView extends ConsumerWidget {
             eventId: tournamentId,
             about: _EventAboutData.fromEvent(tournament, locationService),
             winners: winners,
-            urlLauncher: urlLauncher,
           ),
     );
   }
@@ -204,9 +202,31 @@ class _EventAboutData {
   bool get hasTimeControl => timeControl.isNotEmpty;
   bool get hasDate => date.isNotEmpty;
   bool get hasLocation => locationDescription.isNotEmpty;
-  bool get hasWebsite => websiteUrl.isNotEmpty;
-  bool get hasStandings => standingsUrl.isNotEmpty;
-  bool get hasTourUrl => tourUrl.isNotEmpty;
+
+  Uri? get tourLink => eventAboutLink(tourUrl);
+  Uri? get websiteLink => eventAboutLink(websiteUrl);
+  Uri? get standingsLink => eventAboutLink(standingsUrl);
+}
+
+/// The address behind one of an event's links; null when there is none, or
+/// when the Mac App Store edition would not open it.
+@visibleForTesting
+Uri? eventAboutLink(String url) {
+  url = url.trim();
+  if (url.isEmpty) return null;
+  final uri = Uri.tryParse(url.contains('://') ? url : 'https://$url');
+  if (uri == null || uri.host.isEmpty) return null;
+  if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) return null;
+  return uri;
+}
+
+/// Who broadcasts the event, read from the address of its broadcast.
+@visibleForTesting
+String eventBroadcasterName(Uri uri) {
+  final host = uri.host.toLowerCase();
+  if (host == 'lichess.org' || host.endsWith('.lichess.org')) return 'Lichess';
+  if (isChesseverHost(host)) return 'ChessEver';
+  return host.startsWith('www.') ? host.substring(4) : host;
 }
 
 class _LocationDisplay {
@@ -261,7 +281,6 @@ class _AboutContent extends ConsumerStatefulWidget {
     required this.eventId,
     required this.about,
     required this.winners,
-    required this.urlLauncher,
     this.loading = false,
   });
 
@@ -271,7 +290,6 @@ class _AboutContent extends ConsumerStatefulWidget {
   final String eventId;
   final _EventAboutData about;
   final ({PastWinnersHistory history, String? section})? winners;
-  final UrlLauncherService urlLauncher;
   final bool loading;
 
   @override
@@ -353,13 +371,12 @@ class _AboutContentState extends ConsumerState<_AboutContent> {
                   const SizedBox(height: 20),
                 ],
                 _DetailsPanel(about: about),
-                if (about.hasTourUrl || about.hasWebsite || about.hasStandings)
+                if (about.tourLink != null ||
+                    about.websiteLink != null ||
+                    about.standingsLink != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 18),
-                    child: _EventLinks(
-                      about: about,
-                      urlLauncher: widget.urlLauncher,
-                    ),
+                    child: _EventLinks(about: about),
                   ),
                 if (widget.winners case final winners?)
                   Padding(
@@ -578,10 +595,9 @@ class _DetailRow extends StatelessWidget {
 }
 
 class _EventLinks extends StatelessWidget {
-  const _EventLinks({required this.about, required this.urlLauncher});
+  const _EventLinks({required this.about});
 
   final _EventAboutData about;
-  final UrlLauncherService urlLauncher;
 
   @override
   Widget build(BuildContext context) {
@@ -590,26 +606,26 @@ class _EventLinks extends StatelessWidget {
       spacing: 22,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (about.hasTourUrl)
+        if (about.tourLink case final link?)
           _InlineLinkRow(
             prefix: 'Powered by:',
-            label: 'Lichess',
-            onTap: () => urlLauncher.launchCustomUrl(about.tourUrl),
+            label: eventBroadcasterName(link),
+            onTap: () => unawaited(launchContentUrl(link)),
           ),
-        if (about.hasWebsite)
+        if (about.websiteLink case final link?)
           _InlineLink(
             label:
                 about.websiteDomain.isEmpty
                     ? 'Official website'
                     : about.websiteDomain,
             semanticsLabel: 'Open official website',
-            onTap: () => urlLauncher.launchCustomUrl(about.websiteUrl),
+            onTap: () => unawaited(launchContentUrl(link)),
           ),
-        if (about.hasStandings)
+        if (about.standingsLink case final link?)
           _InlineLink(
             label: 'Official Standings',
             semanticsLabel: 'Open official standings',
-            onTap: () => urlLauncher.launchCustomUrl(about.standingsUrl),
+            onTap: () => unawaited(launchContentUrl(link)),
           ),
       ],
     );

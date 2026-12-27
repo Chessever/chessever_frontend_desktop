@@ -21,7 +21,11 @@ the direct downloads, and never send the store edition down a website path.
 | Files | Unsandboxed | App Sandbox; user-picked files kept via `MacSandboxFilePicker` bookmarks |
 | Other downloads | Settings, About and the marketing pages link every edition and phone store | None: `storeEditionHiddenPages`, `storeEditionDocument` and `isBlockedInStoreEdition` leave them out (guidelines 2.3.10, 2.4.5) |
 | chessever.com links | Open in the browser | Never open: any page of ours can carry a sale. The app shows its own copy (`showLegalPage`, site-page tabs) or leaves the link out, and the Inbox drops messages that sell (`hiddenInStoreEdition`) |
+| Wrong-chip check | A package for the other chip offers the right download | Off: one package holds both (`detectMacOsChipMismatch`) |
 | 3D board camera | Depth View follows the reader's head | Off (`board3DUsesCamera`); no camera entitlement or usage text |
+| Terms of Use | The website's text, word for word | `_terms` in `store_edition_pages.dart`: Apple billing only, no trial, Lifetime or affiliate section. Change both when the website's billing terms change |
+| Guests | Sign-in required after 28 days | Reminded once a week, never required (guideline 5.1.1(v)) |
+| Referrals, points, gifts | In Settings, Profile and `/gift` | Left out |
 | Signing | `Release.entitlements`, Developer ID | `AppStore.entitlements` (+ `AppStoreHelper.entitlements`), store profile |
 | Feedback, analytics | Screenshot on by default | Screenshot off, feedback needs a session, ad consent denied |
 

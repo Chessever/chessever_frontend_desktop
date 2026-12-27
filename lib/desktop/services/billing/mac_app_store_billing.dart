@@ -238,20 +238,28 @@ class MacAppStoreBilling {
   }
 
   /// Online access shares the web/mobile authority, including Stripe and
-  /// promotional grants. The SDK remains available during a backend outage.
+  /// promotional grants. During a backend outage the receipt can only confirm
+  /// Premium: one without it knows nothing of a membership bought elsewhere,
+  /// so the failure stands and the plan is not offered for sale again.
   static Future<EntitlementSnapshot?> resolveEntitlement({
     required Future<EntitlementSnapshot?> Function() backend,
     required Future<EntitlementSnapshot?> Function() receipt,
   }) async {
+    Object? failure;
+    StackTrace? stack;
     try {
       final current = await backend();
       if (current != null) return current;
     } on DesktopBillingAuthException {
       rethrow;
-    } catch (_) {
-      // A failed lookup is unknown, so retain the verified store fallback.
+    } catch (error, trace) {
+      failure = error;
+      stack = trace;
     }
-    return receipt();
+    final stored = await receipt();
+    if (stored?.isActive == true) return stored;
+    if (failure != null) Error.throwWithStackTrace(failure, stack!);
+    return null;
   }
 
   static EntitlementSnapshot snapshotFrom(CustomerInfo info) {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/editorial/inbox_repository.dart';
@@ -32,9 +33,9 @@ class _FileDatabase implements AppDatabase {
     final path = file(key, userId);
     return await path.exists()
         ? CacheEntry(
-            value: await path.readAsString(),
-            cachedAt: DateTime.utc(2026),
-          )
+          value: await path.readAsString(),
+          cachedAt: DateTime.utc(2026),
+        )
         : null;
   }
 
@@ -135,11 +136,12 @@ void main() {
     expect(copy.withReadAt(inboxReadTime).isMarkdown, true);
     expect(copy.withReadAt(inboxReadTime).imageUrl, rich.imageUrl);
 
-    final legacy = inboxFixture(inboxIdA).toJson()
-      ..remove('body_format')
-      ..remove('image_url')
-      ..remove('action_label')
-      ..remove('action_url');
+    final legacy =
+        inboxFixture(inboxIdA).toJson()
+          ..remove('body_format')
+          ..remove('image_url')
+          ..remove('action_label')
+          ..remove('action_url');
     final plain = InboxMessage.fromJson(legacy);
     expect(plain.isMarkdown, false);
     expect(plain.imageUrl, isNull);
@@ -188,9 +190,10 @@ void main() {
             404,
           );
         }
-        final row = inboxFixture(inboxIdA).toJson()
-          ..remove('body_format')
-          ..remove('image_url');
+        final row =
+            inboxFixture(inboxIdA).toJson()
+              ..remove('body_format')
+              ..remove('image_url');
         return http.Response(jsonEncode([row]), 200);
       });
       addTearDown(client.dispose);
@@ -391,10 +394,23 @@ void main() {
       final restarted = SqliteInboxCache(_FileDatabase(directory));
       expect((await restarted.load(inboxOwnerA))!.single.readAt, inboxReadTime);
       expect((await restarted.load(inboxOwnerB))!.single.isUnread, true);
-      final files = await directory
-          .list()
-          .where((f) => f.path.endsWith('$inboxOwnerA.json'))
-          .toList();
+      // A list another edition saved can hold a sale of the website.
+      final sale = InboxMessage(
+        id: inboxIdA,
+        title: 'Sale',
+        body: '[See](https://chessever.com/premium)',
+        publishedAt: inboxReadTime,
+      );
+      await cache.save(inboxOwnerB, [sale, inboxFixture(inboxIdB)]);
+      debugIsMacAppStoreOverride = true;
+      addTearDown(() => debugIsMacAppStoreOverride = null);
+      expect((await cache.load(inboxOwnerB))!.single.id, inboxIdB);
+      debugIsMacAppStoreOverride = null;
+      final files =
+          await directory
+              .list()
+              .where((f) => f.path.endsWith('$inboxOwnerA.json'))
+              .toList();
       final file = files.single as File;
       final json =
           jsonDecode(await file.readAsString()) as Map<String, dynamic>;

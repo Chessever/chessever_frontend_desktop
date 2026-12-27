@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_gate.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/providers/guest_session_provider.dart';
@@ -228,6 +229,23 @@ void main() {
         ),
         DesktopGuestGateAction.startClock,
       );
+    });
+
+    test('the Mac App Store edition reminds weekly and never locks', () {
+      debugIsMacAppStoreOverride = true;
+      addTearDown(() => debugIsMacAppStoreOverride = null);
+      DesktopGuestGateAction at(int now, {int? prompted}) =>
+          resolveDesktopGuestGateAction(
+            isGuest: true,
+            session: GuestSessionState(
+              startedAt: start,
+              lastPromptAt: prompted == null ? null : day(prompted),
+            ),
+            now: day(now),
+          );
+      expect(at(28), DesktopGuestGateAction.softPrompt);
+      expect(at(400, prompted: 395), DesktopGuestGateAction.none);
+      expect(at(400, prompted: 393), DesktopGuestGateAction.softPrompt);
     });
 
     test('maps the gate onto desktop surfaces', () {

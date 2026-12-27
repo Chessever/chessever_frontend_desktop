@@ -118,10 +118,7 @@ class SupabaseInboxSource implements InboxSource {
       if (page.length < 100) break;
       cursor = page.last;
     }
-    if (!kIsWeb && isMacAppStore) {
-      messages.removeWhere((message) => message.hiddenInStoreEdition);
-    }
-    return messages;
+    return _shownHere(messages);
   }
 
   @override
@@ -160,6 +157,16 @@ class SupabaseInboxSource implements InboxSource {
   }
 }
 
+/// [messages] without those the Mac App Store edition leaves out. A saved
+/// list needs it too: another build may have written it.
+List<InboxMessage> _shownHere(List<InboxMessage> messages) =>
+    !kIsWeb && isMacAppStore
+        ? [
+          for (final message in messages)
+            if (!message.hiddenInStoreEdition) message,
+        ]
+        : messages;
+
 abstract interface class InboxCache {
   Future<List<InboxMessage>?> load(String ownerId);
   Future<void> save(String ownerId, List<InboxMessage> messages);
@@ -182,11 +189,14 @@ class SqliteInboxCache implements InboxCache {
     if (json['owner'] != ownerId || json['version'] != 1) {
       throw const FormatException('Invalid Inbox cache owner');
     }
-    return (json['messages'] as List)
-        .map(
-          (row) => InboxMessage.fromJson(Map<String, dynamic>.from(row as Map)),
-        )
-        .toList();
+    return _shownHere(
+      (json['messages'] as List)
+          .map(
+            (row) =>
+                InboxMessage.fromJson(Map<String, dynamic>.from(row as Map)),
+          )
+          .toList(),
+    );
   }
 
   @override

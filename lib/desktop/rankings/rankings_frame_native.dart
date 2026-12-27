@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -41,7 +42,7 @@ class _RankingsFrameState extends State<RankingsFrame> {
   Future<void> _start() async {
     try {
       final controller = WebViewController();
-      _controller = controller;
+      if (mounted) setState(() => _controller = controller);
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await controller.setNavigationDelegate(
         NavigationDelegate(
@@ -69,6 +70,14 @@ class _RankingsFrameState extends State<RankingsFrame> {
     } catch (_) {
       _fallback();
     }
+  }
+
+  void _retry() {
+    setState(() {
+      _failed = false;
+      _controller = null;
+    });
+    unawaited(_start());
   }
 
   void _fallback() {
@@ -113,13 +122,19 @@ class _RankingsFrameState extends State<RankingsFrame> {
       return Center(
         child: DesktopRankingsButton(
           onPress:
-              () => launchUrl(
-                _site.resolveUri(rankingsUri(widget.location)),
-                mode: LaunchMode.externalApplication,
-              ),
-          child: const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text('Open on chessever.com'),
+              isMacAppStore
+                  ? _retry
+                  : () => launchUrl(
+                    _site.resolveUri(rankingsUri(widget.location)),
+                    mode: LaunchMode.externalApplication,
+                  ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              isMacAppStore
+                  ? 'This page could not be loaded. Try again'
+                  : 'Open on chessever.com',
+            ),
           ),
         ),
       );

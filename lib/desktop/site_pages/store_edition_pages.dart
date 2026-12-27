@@ -3,7 +3,7 @@ import 'package:chessever/desktop/site_pages/site_page_model.dart';
 
 /// Website pages the Mac App Store edition does not carry: they offer other
 /// editions, other platforms' apps or software installed outside the App
-/// Store (App Review 2.3.10 and 2.4.5).
+/// Store (App Review 2.3.10 and 2.4.5), or a gift only the website sells.
 const Set<SitePage> storeEditionHiddenPages = {
   SitePage.apps,
   SitePage.desktop,
@@ -14,6 +14,7 @@ const Set<SitePage> storeEditionHiddenPages = {
   SitePage.tui,
   SitePage.followchessAlternative,
   SitePage.chessbaseAlternative,
+  SitePage.gift,
 };
 
 /// The page shown when [page] is asked for: About stands in for a hidden one.
@@ -32,11 +33,12 @@ bool storeEditionHidesHref(String href) {
 /// One copy per page: [SitePageView] starts again when its document changes.
 final Map<SitePage, SitePageDocument> _storePages = {};
 
-/// [document] as the store edition shows it. The legal pages stay whole.
+/// [document] as the store edition shows it. The Privacy Policy stays whole.
 SitePageDocument storeEditionDocument(SitePageDocument document) =>
     _storePages[document.page] ??= switch (document.page) {
       SitePage.about || SitePage.faq => _withoutOtherEditions(document),
       SitePage.premium => _premium(document),
+      SitePage.terms => _terms(document),
       _ => document,
     };
 
@@ -131,4 +133,93 @@ SitePageDocument _premium(SitePageDocument document) {
         _ => block,
       },
   ]);
+}
+
+/// The bold words that open an entry of the Terms this edition words for
+/// itself. Null leaves the entry out: this edition has no ads and no trial.
+const Map<String, List<SiteSpan>?> _termsEntries = {
+  'Ad-Free Experience:': null,
+  'Free Trials:': null,
+  'Monthly Subscription:': [
+    SiteSpan(
+      ' Billed monthly at the price displayed in the App Store at the time of '
+      'purchase.',
+    ),
+  ],
+  'Auto-Renewal:': [
+    SiteSpan(
+      ' Subscriptions automatically renew until cancelled. Cancel at least 24 '
+      'hours before the current period ends; Apple may charge for renewal '
+      'during those final 24 hours.',
+    ),
+  ],
+  'Billing:': [
+    SiteSpan(
+      ' Purchases made in this app are charged to your Apple Account through '
+      'Apple in-app purchase.',
+    ),
+  ],
+  'Cancellation:': [
+    SiteSpan(' Manage your subscription in your '),
+    SiteSpan(
+      'Apple subscription settings',
+      href: 'https://apps.apple.com/account/subscriptions',
+    ),
+    SiteSpan(
+      '. Cancellation stops future renewals; access normally continues until '
+      "the paid period ends, subject to Apple's terms.",
+    ),
+  ],
+  'Refunds:': [
+    SiteSpan(' For Apple purchases, '),
+    SiteSpan(
+      'request a refund from Apple',
+      href: 'https://reportaproblem.apple.com/',
+    ),
+    SiteSpan(
+      ". Refund eligibility is subject to Apple's terms and your statutory "
+      'rights.',
+    ),
+  ],
+};
+
+const List<SiteSpan> _termsElsewhere = [
+  SiteSpan('Purchases Made Elsewhere:', bold: true),
+  SiteSpan(
+    ' If you bought Premium outside the Mac App Store, the terms of the '
+    'provider you bought it from apply to its billing, renewal, cancellation '
+    'and refunds.',
+  ),
+];
+
+/// The Terms beside Apple's Subscribe button: no website trial or checkout,
+/// no other store, nothing this edition does not sell. The website's own text
+/// stays as it is.
+SitePageDocument _terms(SitePageDocument document) {
+  final blocks = <SitePageBlock>[];
+  var skipping = false;
+  for (final block in document.blocks) {
+    if (block is SiteHeading) {
+      skipping =
+          block.anchor == 'lifetime' ||
+          block.text == '7a. Affiliate & Creator Program';
+    }
+    if (skipping) continue;
+    if (block is! SiteList) {
+      blocks.add(block);
+      continue;
+    }
+    final items = <List<SiteSpan>>[];
+    for (final item in block.items) {
+      final name = item.first.text;
+      if (!_termsEntries.containsKey(name)) {
+        items.add(item);
+      } else if (_termsEntries[name] case final words?) {
+        items.add([item.first, ...words]);
+      }
+      if (name == 'Refunds:') items.add(_termsElsewhere);
+    }
+    blocks.add(SiteList(items, ordered: block.ordered));
+  }
+  return _copy(document, blocks);
 }
