@@ -55,7 +55,7 @@
      near the viewport rather than all at once while the app boots. */
   & .grid li, & .cards a { content-visibility: auto; contain-intrinsic-size: auto 110px; }
   & .cover { position: relative; flex: none; display: grid; place-items: center; width: 108px; aspect-ratio: 5/4; overflow: hidden; background: var(--hover); color: #65d7fa; border-radius: 8px; font-weight: 700; }
-  & .cover > span { position: absolute; inset: 0; background: center / cover no-repeat; }
+  & .cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   & article > .cover { width: 100%; aspect-ratio: 16 / 9; }
   & .panel + .panel { margin-top: 10px; }
   & .cards a { font-size: 14px; }

@@ -107,7 +107,7 @@ export function pageDocument(request, url) {
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
     const source = workspaceSource(path, url.searchParams);
-    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], workspace: true, source,
+    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], workspace: true, source, summaryOnly: logical.startsWith('/books/'),
       noindex: !source, canonical: source ? SITE + source.pathname : null };
   }
 
@@ -140,7 +140,7 @@ export function pageDocument(request, url) {
     watchEmbed: WATCH_PLAYBACK.test(logical)
       ? SITE + logical.replace('/watch/', '/embed/video/') + '?autoplay=0' : null,
     canonical: canonical.href,
-    summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
+    summaryOnly: logical.startsWith('/games/'),
   };
 }
 
@@ -216,7 +216,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
       text(chunk) {
         const current = stack.at(-1);
-        if (!current || current.text.length >= maxSize) return;
+        if (!current || current.text.length >= maxSize || (excluded && !script && selector !== 'h1')) return;
         current.text += chunk.text.slice(0, maxSize - current.text.length);
         if (!script && selector !== 'title' && chunk.lastInTextNode) current.text += ' ';
       },
@@ -236,8 +236,11 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
         const src = element.getAttribute('src');
         if (excluded || !src || content.images.size >= 120) return;
         const target = anchor && URL.parse(anchor, source);
-        if (target?.origin === SITE) content.images.set(target.pathname, src);
-        else if (!anchor && !content.hero && Number(element.getAttribute('width')) >= 300) content.hero = src;
+        if (target?.origin === SITE) content.images.set(target.pathname, decodeEntities(src));
+        else if (!anchor && !content.hero && Number(element.getAttribute('width')) >= 300) {
+          content.hero = decodeEntities(src);
+          content.heroAlt = normalized(element.getAttribute('alt') ?? '').slice(0, 500);
+        }
       },
     });
     rewriter.on('main table, article table', {
@@ -260,9 +263,13 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
     collect('main td, main th, article td, article th', 400, (text, tag) => {
       if (row?.length < 32) row.push([tag, normalized(text)]);
     });
+  }
+  if (!metadataOnly) {
+    // Game pages keep a public summary. Related players and events are
+    // still discoverable, including links in standings and results tables.
     collect('main a, article a', 300, (text, _, href) => {
-      if (!href || href.startsWith('#') || row) return;
-      const target = URL.parse(href, source);
+      if (!href || href.startsWith('#')) return;
+      const target = URL.parse(decodeEntities(href), source);
       const label = normalized(text);
       if (!label || target?.origin !== SITE || target.pathname === source.pathname) return;
       const eco = target.searchParams.get('eco');
@@ -285,7 +292,10 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (content.links.size >= 120 || content.links.has(path)) return;
       const request = new Request(SITE + path);
       const url = new URL(request.url);
-      if (pageDocument(request, url)?.source || eventDocument(request, url)) content.links.set(path, label);
+      const page = pageDocument(request, url);
+      if ((page?.source && !page.noindex) || page?.period || eventDocument(request, url)) {
+        content.links.set(path, label);
+      }
     });
   }
   collect('script[type="application/ld+json"]', 128_000, onSchema ??
@@ -344,8 +354,9 @@ function workspace(page) {
 
 function preview(page, upstream, listing = '') {
   const heading = upstream?.heading || page.title;
-  const description = upstream?.description || page.description;
-  if (page.workspace) return appShell(page.path, heading, workspace(page));
+  const book = page.workspace && page.path.startsWith('/books/') && upstream?.heading;
+  const description = upstream?.description ? normalized(upstream.description) : book ? '' : page.description;
+  if (page.workspace && !book) return appShell(page.path, heading, workspace(page));
   const player = /^\/player\/[^/]+\/([^/]+)\/(about|games|events|news)$/.exec(page.path);
   let header;
   if (player && upstream) {
@@ -365,11 +376,11 @@ function preview(page, upstream, listing = '') {
       'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'
     : '';
   const content = publicContent(upstream, [heading, description]);
-  const reading = /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
+  const reading = book || /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
   const tag = reading ? 'article' : 'section';
   return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
     video + (description ? `<p>${escape(description)}</p>` : '') +
-    listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`);
+    listing + (reading ? cover(upstream?.hero, '', upstream?.heroAlt) : '') + content + `</${tag}>`);
 }
 
 async function homeCards(site, page) {

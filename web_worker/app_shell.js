@@ -38,14 +38,14 @@ export function sized(src, width, height = Math.round(width * 0.8)) {
   return url.href;
 }
 
-export function cover(src, initials = '') {
+export function cover(src, initials = '', alt = '') {
   const url = typeof src === 'string' && src ? URL.parse(src, 'https://chessever.com') : null;
   const safe = url?.protocol === 'https:' && !url.username && !url.password &&
     ['chessever.com', 'image.lichess.org', 'image.lichess1.org', 'oelbsuggrzyqwzmvidju.supabase.co',
       'images.chesscomfiles.com', 'i.ytimg.com', 'marketing.chess.com'].includes(url.hostname);
   if (!safe && !initials) return '';
-  const image = safe ? `<span style="background-image:url(&quot;${escape(url.href)}&quot;)"></span>` : '';
-  return `<span class="cover">${escape(initials)}${image}</span>`;
+  const image = safe ? `<img src="${escape(url.href)}" alt="${escape(alt)}" decoding="async"${alt ? '' : ' loading="lazy"'}>` : escape(initials);
+  return `<span class="cover">${image}</span>`;
 }
 
 export function appShell(path, title, body) {

@@ -271,3 +271,49 @@ test('Home keeps crawlable links when the catalog fails and does not leak tags t
     assert.doesNotMatch(html, /data-home-seo|property="og:site_name"/);
   }
 });
+
+test('public previews retain article images, table destinations and public summaries', async t => {
+  const previous = globalThis.HTMLRewriter;
+  t.after(() => { globalThis.HTMLRewriter = previous; });
+  globalThis.HTMLRewriter = class {
+    handlers = new Map();
+    on(selector, handler) { this.handlers.set(selector, handler); return this; }
+    transform(response) {
+      const emit = (selector, tagName, attrs = {}, text = '') => {
+        const handler = this.handlers.get(selector);
+        let end = () => {};
+        handler?.element({ tagName, getAttribute: key => attrs[key], onEndTag: fn => { end = fn; } });
+        if (text) handler?.text({ text });
+        return end;
+      };
+      emit('h1', 'h1', {}, 'Chess final')();
+      emit('meta[name="description"]', 'meta', { content: 'A &amp; B' })();
+      emit('main img, article img', 'img', {
+        src: '/cover.webp?w=600&amp;h=400', width: '600', alt: 'A &amp; B &quot;final&quot;',
+      })();
+      const table = emit('main table, article table', 'table');
+      const row = emit('main tr, article tr', 'tr');
+      for (const href of ['/events/cup?token=private', '/app/inbox/secret', 'https://example.org/foreign']) {
+        emit('main a, article a', 'a', { href }, 'Cup')();
+      }
+      emit('main td, main th, article td, article th', 'td', {}, 'Score')();
+      row();
+      table();
+      return response;
+    }
+  };
+  const env = {
+    ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+    RANKINGS_SITE: { fetch: () => new Response('public', { headers: { 'Content-Type': 'text/html' } }) },
+  };
+  for (const path of ['/news/42/final', '/games/123', '/books/shared', '/broadcast/cup/abcdefgh']) {
+    const html = await (await worker.fetch(request(path, { headers: { 'User-Agent': 'Googlebot' } }), env)).text();
+    assert.match(html, /<h1>Chess final<\/h1><p>A &amp; B<\/p>/, path);
+    assert.match(html, /href="events\/cup">Cup<\/a>/, path);
+    assert.doesNotMatch(html, /token=private|inbox\/secret|example.org\/foreign/);
+    assert.equal(html.includes('<td>Score</td>'), path.startsWith('/news/') || path.startsWith('/broadcast/'));
+    if (path.startsWith('/news/')) {
+      assert.ok(html.includes('<img src="https://chessever.com/cover.webp?w=600&amp;h=400" alt="A &amp; B &quot;final&quot;"'));
+    }
+  }
+});
