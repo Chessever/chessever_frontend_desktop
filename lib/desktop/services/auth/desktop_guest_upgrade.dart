@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_account_merger.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
@@ -77,7 +78,7 @@ Future<bool> signInDesktopPermanentAccount(
       wasGuest ? ref.read(guestSessionProvider.notifier) : null;
   if (guestUserId != null) {
     try {
-      await merger.captureGuest(guestUserId);
+      await merger.captureGuest(guestUserId, leavesPage: kIsWeb);
     } catch (e) {
       throw DesktopGuestDataCaptureException(e);
     }
@@ -90,8 +91,8 @@ Future<bool> signInDesktopPermanentAccount(
       DesktopAccountProvider.apple =>
         await DesktopAuthService.instance.signInWithApple(),
     };
-  } catch (_) {
-    if (guestUserId != null) await merger.signInOver();
+  } on DesktopSignInCancelled {
+    if (guestUserId != null) await merger.signInCancelled(guestUserId);
     rethrow;
   }
   final user = session?.user ?? Supabase.instance.client.auth.currentUser;
@@ -133,17 +134,6 @@ Future<void> retryPendingDesktopGuestMerge(
   );
 }
 
-/// This device was signed out: a guest's waiting data is not for whoever signs
-/// in next.
-Future<void> endDesktopGuestSignIn(WidgetRef ref) async {
-  if (!DesktopSupabaseInit.isInitialized) return;
-  try {
-    await ref.read(desktopGuestAccountMergerProvider).signInOver();
-  } catch (e) {
-    if (kDebugMode) debugPrint('[GuestMerge] sign-in not ended: $e');
-  }
-}
-
 Future<void> _replayPendingGuestMerge(
   DesktopGuestAccountMerger merger,
   User user, {
@@ -152,17 +142,9 @@ Future<void> _replayPendingGuestMerge(
 }) async {
   final outcome = await merger.replayPending(
     targetUserId: user.id,
-    targetIsExistingAccount: isLikelyExistingDesktopAccount(
-      createdAt: user.createdAt,
-      now: DateTime.now(),
-    ),
     signedInFromGuestId: guestUserId,
-    signedInAt: DateTime.tryParse(user.lastSignInAt ?? ''),
   );
-  if (outcome.status == GuestMergeStatus.nothingPending ||
-      outcome.status == GuestMergeStatus.someoneElses) {
-    return;
-  }
+  if (outcome.status == GuestMergeStatus.nothingPending) return;
   if (outcome.error != null) {
     ErrorReporter.report(outcome.error!, tag: 'auth.guest_merge');
   }

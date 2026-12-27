@@ -178,6 +178,13 @@ class DesktopShell extends HookConsumerWidget {
       // Public tabs survive a session change. Drop account-owned content and
       // invalidate long-lived lists even when the next user signs in directly.
       ref.listen(desktopAccountIdentityProvider, (old, account) {
+        // The session of a sign-in that left the page can arrive after the
+        // guest's was restored.
+        if (old?.isGuest == true && account.isPermanent) {
+          unawaited(
+            retryPendingDesktopGuestMerge(ref, guestUserId: old!.userId),
+          );
+        }
         if (old?.userId == account.userId &&
             old?.isPermanent == account.isPermanent) {
           return;

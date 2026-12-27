@@ -1,9 +1,7 @@
 # Guest to permanent account merge: backend contract
 
 Status: **proposed, not deployed.** The desktop client does not call anything
-described here. It ships a seam (`GuestAccountServerMerge` in
-`lib/desktop/services/auth/desktop_guest_account_merger.dart`) whose only
-implementation reports the server merge as unavailable.
+described here.
 
 ## What the client does today
 
@@ -14,7 +12,8 @@ purchase):
    `user_favorite_players`, `user_favorite_events`, `user_folders`,
    `user_saved_analyses`, `book_subscriptions`, `user_engine_settings` and
    `user_notification_preferences`, and writes a snapshot file to application
-   support. If that read fails the sign-in is not started.
+   support, one per guest. Without a connection the sign-in is not started; a
+   table that cannot be read is left out.
 2. After the switch it reads the destination's rows, plans the writes with
    `planGuestAccountMerge`, and applies them as the new user:
    - documents get deterministic ids (`deriveGuestMergeRowId`) and are upserted
@@ -24,13 +23,16 @@ purchase):
      `book_subscriptions`;
    - settings rows are written only when the destination has none;
    - no quota is applied, nothing is trimmed, nothing of the guest is deleted.
-3. The snapshot belongs to one account: the one the guest signed in to. Anyone
-   else who signs in on the device gets nothing, and when it is not clear whose
-   it is, nobody does.
-4. A refused row keeps nothing else away. What could not be written is kept and
-   tried again on the next start, those rows alone, so nothing the person has
-   removed since comes back. Rows the server refuses for good end after three
-   tries; a followed book that is gone ends at once.
+3. The snapshot gets one owner, once, and only when it is certain: the sign-in
+   started from that very guest, in the same run of the app. The website's
+   sign-in leaves the page; there it is the guest who left last, for 15 minutes.
+   A snapshot without an owner is never delivered, those of older builds
+   included, and is deleted after 30 days.
+4. The planned rows are stored before the first write, and each written one is
+   taken out, so nothing the person has removed since comes back. A refused row
+   keeps nothing else away and ends after three days; a followed book that is
+   gone ends at once.
+5. Deleting the guest or the account deletes its snapshot.
 
 This covers both a brand-new identity and an existing account, for everything
 the guest could read before signing in.
@@ -200,6 +202,5 @@ Before deploying, confirm against the live schema:
 
 1. Call `create_guest_merge_claim()` in `DesktopGuestAccountMerger.captureGuest`
    and keep the token inside the pending snapshot file.
-2. Implement `GuestAccountServerMerge` with `merge_guest_account(token)` and
-   pass it to the merger. It is used only when the sign-in landed on an
+2. Call `merge_guest_account(token)` when the sign-in landed on an
    existing account; the client replay stays as the fallback.

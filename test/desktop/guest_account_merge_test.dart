@@ -43,7 +43,10 @@ class _FakeGateway implements GuestAccountMergeGateway {
   _Account account(String id) => accounts.putIfAbsent(id, _Account.new);
 
   @override
-  Future<GuestAccountRows> readAccountRows(String userId) async {
+  Future<GuestAccountRows> readAccountRows(
+    String userId, {
+    bool lenient = false,
+  }) async {
     if (failReads) throw const SocketException('offline');
     return account(userId).rows();
   }
@@ -58,16 +61,10 @@ class _FakeGateway implements GuestAccountMergeGateway {
   }
 
   @override
-  Future<List<GuestMergeRow>> readFolders(
-    String userId,
-    Set<String> ids,
-  ) async => [
-    for (final row in account(userId).folders)
-      if (ids.contains(row['id'])) row,
-  ];
-
-  @override
-  Future<GuestMergeWrite> applyPlan(GuestMergePlan plan) async {
+  Future<GuestMergeWrite> applyPlan(
+    GuestMergePlan plan, {
+    required Future<void> Function(GuestMergePlan left) save,
+  }) async {
     applyCalls++;
     String owner(GuestMergeRow row) =>
         (row['user_id'] ?? row['subscriber_id']).toString();
@@ -75,13 +72,9 @@ class _FakeGateway implements GuestAccountMergeGateway {
       _insert(account(owner(row)).folders, row, (r) => '${r['id']}');
     }
     if (failAfterFolders) {
-      return GuestMergeWrite(
-        left: GuestMergePlan.fromTables(
-          {...plan.tables}..remove('user_folders'),
-        ),
-        error: const SocketException('dropped'),
-        stopped: true,
-      );
+      final left = plan.withRows('user_folders', const []);
+      await save(left);
+      return (left: left, error: const SocketException('dropped'));
     }
     for (final row in plan.savedAnalyses) {
       _insert(account(owner(row)).analyses, row, (r) => '${r['id']}');
@@ -101,24 +94,24 @@ class _FakeGateway implements GuestAccountMergeGateway {
     if (notifications != null) {
       account(owner(notifications)).notifications ??= notifications;
     }
-    return const GuestMergeWrite(left: GuestMergePlan());
+    await save(const GuestMergePlan());
+    return (left: const GuestMergePlan(), error: null);
   }
 }
 
-class _MemoryStore implements GuestMergePendingStore {
-  GuestAccountSnapshot? snapshot;
+class _MemoryStore extends GuestMergePendingStore {
+  final files = <String, String>{};
 
   @override
-  Future<void> clear() async => snapshot = null;
+  Future<String?> load(String name) async => files[name];
 
   @override
-  Future<GuestAccountSnapshot?> read() async => snapshot;
+  Future<void> save(String name, String text) async => files[name] = text;
 
   @override
-  Future<void> write(GuestAccountSnapshot value) async {
-    // Round-trip through JSON like the file store does.
-    snapshot = GuestAccountSnapshot.tryDecode(value.encode());
-  }
+  Future<void> remove(String name) async => files.remove(name);
+
+  Future<GuestAccountSnapshot?> get only async => (await read()).firstOrNull;
 }
 
 GuestMergeRow _folder(
@@ -188,20 +181,19 @@ void main() {
       _seedGuest(gateway);
       final merger = _merger(gateway, store);
 
-      final snapshot = await merger.captureGuest(_guest);
+      await merger.captureGuest(_guest);
+      final snapshot = (await store.only)!;
       final first = await merger.replayPending(
         targetUserId: _member,
-        targetIsExistingAccount: false,
         signedInFromGuestId: _guest,
       );
       expect(first.status, GuestMergeStatus.merged);
 
       // Simulate a retry of the very same snapshot (e.g. a crash before the
       // clear landed).
-      await store.write(snapshot!);
+      await store.write([snapshot]);
       final second = await merger.replayPending(
         targetUserId: _member,
-        targetIsExistingAccount: false,
         signedInFromGuestId: _guest,
       );
       expect(second.status, GuestMergeStatus.merged);
@@ -214,7 +206,7 @@ void main() {
       expect(member.events, hasLength(1));
       expect(member.books, hasLength(1));
       expect(member.engine?['selected_country_code'], 'NO');
-      expect(store.snapshot, isNull);
+      expect(await store.only, isNull);
 
       final replan = planGuestAccountMerge(
         snapshot: snapshot,
@@ -232,7 +224,6 @@ void main() {
       await merger.captureGuest(_guest);
       await merger.replayPending(
         targetUserId: _member,
-        targetIsExistingAccount: false,
         signedInFromGuestId: _guest,
       );
 
@@ -273,7 +264,6 @@ void main() {
       await merger.captureGuest(_guest);
       final outcome = await merger.replayPending(
         targetUserId: _member,
-        targetIsExistingAccount: true,
         signedInFromGuestId: _guest,
       );
 
@@ -291,24 +281,22 @@ void main() {
 
       final failed = await merger.replayPending(
         targetUserId: _member,
-        targetIsExistingAccount: false,
         signedInFromGuestId: _guest,
       );
       expect(failed.status, GuestMergeStatus.failed);
       expect(failed.retryPending, isTrue);
-      expect(store.snapshot?.guestUserId, _guest);
+      expect((await store.only)?.guestUserId, _guest);
       expect(gateway.account(_guest).analyses, hasLength(2));
 
       gateway.failAfterFolders = false;
       final retried = await merger.replayPending(
         targetUserId: _member,
-        targetIsExistingAccount: false,
         signedInFromGuestId: _guest,
       );
       expect(retried.status, GuestMergeStatus.merged);
       expect(gateway.account(_member).folders, hasLength(2));
       expect(gateway.account(_member).analyses, hasLength(2));
-      expect(store.snapshot, isNull);
+      expect(await store.only, isNull);
     });
 
     test(
@@ -325,7 +313,7 @@ void main() {
           merger.captureGuest(_guest),
           throwsA(isA<SocketException>()),
         );
-        expect(store.snapshot?.rows.folders, hasLength(2));
+        expect((await store.only)?.rows.folders, hasLength(2));
       },
     );
 
@@ -338,58 +326,15 @@ void main() {
 
       final outcome = await merger.replayPending(
         targetUserId: _guest,
-        targetIsExistingAccount: false,
         signedInFromGuestId: _guest,
       );
-      expect(outcome.status, GuestMergeStatus.sameAccount);
+      expect(outcome.status, GuestMergeStatus.nothingPending);
       expect(gateway.applyCalls, 0);
-      expect(store.snapshot, isNull);
+      expect(await store.only, isNull);
     });
   });
 
   group('the server the copy is written to', () {
-    /// Refuses [computed] as the database does with a column it computes, and
-    /// answers every read with no rows.
-    ({SupabaseClient client, Map<String, List<Map>> tables}) server({
-      Set<String> computed = const {'primary_tag'},
-      Set<String> refused = const {},
-    }) {
-      final tables = <String, List<Map>>{};
-      final client = SupabaseClient(
-        'http://local.test',
-        'anon',
-        httpClient: MockClient((request) async {
-          http.Response answer(Object body, int status) => http.Response(
-            jsonEncode(body),
-            status,
-            headers: {'content-type': 'application/json'},
-            request: request,
-          );
-          if (request.method == 'GET') return answer(const [], 200);
-          final body = jsonDecode(request.body);
-          final rows = (body is List ? body : [body]).cast<Map>();
-          for (final column in computed) {
-            if (rows.any((row) => row.containsKey(column))) {
-              return answer({
-                'code': '428C9',
-                'message':
-                    'cannot insert a non-DEFAULT value into column "$column"',
-              }, 400);
-            }
-          }
-          if (rows.any(
-            (row) => refused.contains(row['title'] ?? row['folder_id']),
-          )) {
-            return answer({'code': '42501', 'message': 'refused'}, 403);
-          }
-          (tables[request.url.pathSegments.last] ??= []).addAll(rows);
-          return answer(const [], 201);
-        }),
-      );
-      addTearDown(client.dispose);
-      return (client: client, tables: tables);
-    }
-
     GuestMergeRow game(String title, String folder) => {
       ..._analysis(title, folder, gameId: 'game-$title'),
       'title': title,
@@ -418,16 +363,79 @@ void main() {
       ),
     );
 
-    Future<GuestMergeOutcome> join(SupabaseClient client, _MemoryStore store) =>
-        DesktopGuestAccountMerger(
-          gateway: SupabaseGuestAccountMergeGateway(client),
-          pendingStore: store,
-          adoptPlayData: null,
-        ).replayPending(
-          targetUserId: _member,
-          targetIsExistingAccount: true,
-          signedInFromGuestId: _guest,
-        );
+    /// Refuses [computed] as the database does with a column it computes, and
+    /// answers every read with no rows.
+    ({SupabaseClient client, Map<String, List<Map>> tables}) server({
+      Set<String> computed = const {'primary_tag'},
+      Map<String, String> refused = const {},
+      Set<String> broken = const {},
+    }) {
+      final tables = <String, List<Map>>{};
+      final client = SupabaseClient(
+        'http://local.test',
+        'anon',
+        httpClient: MockClient((request) async {
+          http.Response answer(Object body, int status) => http.Response(
+            jsonEncode(body),
+            status,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+          final table = request.url.pathSegments.last;
+          if (request.method == 'GET') {
+            return broken.contains(table)
+                ? answer({'code': '57014', 'message': 'timeout'}, 500)
+                : answer(
+                  table == 'user_favorite_events' &&
+                          request.url.query.contains(_guest)
+                      ? guest().rows.favoriteEvents
+                      : const [],
+                  200,
+                );
+          }
+          final body = jsonDecode(request.body);
+          final rows = (body is List ? body : [body]).cast<Map>();
+          for (final column in computed) {
+            if (rows.any((row) => row.containsKey(column))) {
+              return answer({
+                'code': '428C9',
+                'message':
+                    'cannot insert a non-DEFAULT value into column "$column"',
+              }, 400);
+            }
+          }
+          for (final row in rows) {
+            if (refused[row['title'] ?? row['name'] ?? row['folder_id']]
+                case final code?) {
+              return answer({'code': code, 'message': 'refused'}, 403);
+            }
+          }
+          (tables[request.url.pathSegments.last] ??= []).addAll(rows);
+          return answer(const [], 201);
+        }),
+      );
+      addTearDown(client.dispose);
+      return (client: client, tables: tables);
+    }
+
+    Future<GuestMergeOutcome> join(
+      SupabaseClient client,
+      _MemoryStore store, {
+      int day = 0,
+    }) => DesktopGuestAccountMerger(
+      gateway: SupabaseGuestAccountMergeGateway(
+        client,
+        now: () => DateTime.utc(2026, 12, 27 + day),
+      ),
+      pendingStore: store,
+      adoptPlayData: null,
+    ).replayPending(targetUserId: _member, signedInFromGuestId: _guest);
+
+    Future<_MemoryStore> waiting() async {
+      final store = _MemoryStore();
+      await store.write([guest()]);
+      return store;
+    }
 
     List<Object?> titles(Map<String, List<Map>> tables) => [
       for (final row in tables['user_saved_analyses'] ?? const <Map>[])
@@ -436,20 +444,20 @@ void main() {
 
     test('a liked game arrives, without the computed column', () async {
       final (:client, :tables) = server(computed: {'primary_tag', 'color'});
-      final store = _MemoryStore()..snapshot = guest();
+      final store = await waiting();
 
       expect((await join(client, store)).status, GuestMergeStatus.merged);
       expect(titles(tables), ['liked', 'saved']);
       expect(tables['user_folders'], hasLength(2));
       expect(tables['user_favorite_players'], hasLength(1));
       expect(tables['user_favorite_events'], hasLength(1));
-      expect(store.snapshot, isNull);
+      expect(await store.only, isNull);
     });
 
     test('a followed book that is gone ends there: a like removed since does '
         'not come back', () async {
-      final (:client, :tables) = server(refused: {'gone-book'});
-      final store = _MemoryStore()..snapshot = guest();
+      final (:client, :tables) = server(refused: {'gone-book': '42501'});
+      final store = await waiting();
 
       expect((await join(client, store)).status, GuestMergeStatus.merged);
       expect(titles(tables), ['liked', 'saved']);
@@ -459,147 +467,189 @@ void main() {
       expect(tables, isEmpty);
     });
 
-    test('a refused folder or game keeps nothing else away, is tried twice '
-        'more, and brings nothing back', () async {
-      final refused = {'liked'};
+    test('a refused game keeps nothing else away, is given three days, and '
+        'brings nothing back', () async {
+      final refused = {'liked': '23514'};
       final (:client, :tables) = server(refused: refused);
-      final store = _MemoryStore()..snapshot = guest();
+      final store = await waiting();
 
       expect((await join(client, store)).status, GuestMergeStatus.failed);
       expect(titles(tables), ['saved']);
       expect(tables['user_favorite_players'], hasLength(1));
       expect(tables['user_favorite_events'], hasLength(1));
 
+      // One sign-in asks several times: that is one day.
       tables.clear();
-      expect((await join(client, store)).status, GuestMergeStatus.failed);
+      for (var i = 0; i < 5; i++) {
+        await join(client, store);
+      }
       expect(tables, isEmpty);
+      expect(await store.only, isNotNull);
+      await join(client, store, day: 1);
+      expect(await store.only, isNotNull);
+
       // The server takes it after all: that one game, and no more.
+      final kept = Map.of(store.files);
       refused.clear();
-      expect((await join(client, store)).status, GuestMergeStatus.merged);
+      await join(client, store, day: 2);
       expect(tables.keys, ['user_saved_analyses']);
       expect(titles(tables), ['liked']);
-      expect(store.snapshot, isNull);
+
+      store.files.addAll(kept);
+      refused['liked'] = '23514';
+      await join(client, store, day: 2);
+      expect(await store.only, isNull);
     });
+
+    test('a fault on our side is no refusal', () async {
+      final refused = {'saved': '42P01'};
+      final (:client, :tables) = server(refused: refused);
+      final store = await waiting();
+      for (var day = 0; day < 9; day++) {
+        await join(client, store, day: day);
+      }
+      expect(tables['user_favorite_events'], hasLength(1));
+      refused.clear();
+      expect((await join(client, store)).status, GuestMergeStatus.merged);
+      expect(titles(tables), ['liked', 'saved']);
+    });
+
+    test('a refused folder takes only its own games along', () async {
+      final (:client, :tables) = server(refused: {'Prep': '23514'});
+      final store = await waiting();
+      expect((await join(client, store)).status, GuestMergeStatus.failed);
+      expect(titles(tables), ['liked']);
+      expect(tables['user_folders'], hasLength(1));
+    });
+
+    test(
+      'a table that cannot be read keeps the guest out of nothing',
+      () async {
+        final (:client, tables: _) = server(broken: {'user_saved_analyses'});
+        final gateway = SupabaseGuestAccountMergeGateway(client);
+        final rows = await gateway.readAccountRows(_guest, lenient: true);
+        expect(rows.favoriteEvents, hasLength(1));
+        await expectLater(gateway.readAccountRows(_guest), throwsA(anything));
+      },
+    );
   });
 
-  group('who a waiting snapshot is for', () {
-    final captured = DateTime.utc(2026, 12, 1, 12);
+  group('who a waiting copy is for', () {
+    const someone = 'someone-else';
+    final noon = DateTime.utc(2026, 12, 1, 12);
+    late _FakeGateway gateway;
+    late _MemoryStore store;
 
-    (_FakeGateway, _MemoryStore) waiting({String? claimedBy}) {
-      final gateway = _FakeGateway();
+    setUp(() {
+      gateway = _FakeGateway();
+      store = _MemoryStore();
       _seedGuest(gateway);
-      final snapshot = GuestAccountSnapshot(
-        guestUserId: _guest,
-        capturedAt: captured,
-        rows: gateway.account(_guest).rows(),
-        targetUserId: claimedBy,
-      );
-      return (gateway, _MemoryStore()..snapshot = snapshot);
-    }
+    });
 
-    Future<GuestMergeStatus> start(
-      (_FakeGateway, _MemoryStore) device,
-      String user,
-      DateTime signedInAt,
-    ) async =>
-        (await _merger(device.$1, device.$2).replayPending(
+    /// A start of the app, with nothing left in memory.
+    DesktopGuestAccountMerger app() => _merger(gateway, store);
+
+    Future<void> signIn(String user, {String? from, required Duration after}) =>
+        app().replayPending(
           targetUserId: user,
-          targetIsExistingAccount: true,
-          signedInAt: signedInAt,
-        )).status;
+          signedInFromGuestId: from,
+          now: noon.add(after),
+        );
 
-    /// The folders an older build copied into [user]'s account at [time].
-    void copiedFolders(_FakeGateway gateway, String user, DateTime time) {
-      for (final id in ['g-root', 'g-child']) {
-        gateway.account(user).folders.add({
-          ..._folder(
-            deriveGuestMergeRowId(targetUserId: user, guestRowId: id),
-            id,
-          ),
-          'created_at': time.toIso8601String(),
-        });
-      }
+    int things(String user) {
+      final account = gateway.account(user);
+      return account.players.length +
+          account.events.length +
+          account.folders.length +
+          account.analyses.length;
     }
 
-    test('someone else on the device gets nothing, with an older build\'s '
-        'folders in their account too', () async {
-      const someone = 'someone-else';
-      final later = captured.add(const Duration(days: 3));
-      final device = waiting();
-      copiedFolders(
-        device.$1,
-        _member,
-        captured.add(const Duration(minutes: 1)),
-      );
-      copiedFolders(device.$1, someone, later);
-
-      expect(await start(device, someone, later), GuestMergeStatus.withheld);
-      expect(
-        await start(device, someone, later),
-        GuestMergeStatus.someoneElses,
-      );
-      final theirs = device.$1.account(someone);
-      expect([
-        ...theirs.events,
-        ...theirs.players,
-        ...theirs.analyses,
-      ], isEmpty);
-
-      // It still waits for the person it was taken for.
-      expect(await start(device, _member, later), GuestMergeStatus.merged);
-      expect(device.$1.account(_member).events, hasLength(1));
-
-      final claimed = waiting(claimedBy: _member);
-      expect(
-        await start(claimed, someone, captured),
-        GuestMergeStatus.someoneElses,
-      );
+    test('website: given up, and someone signs in much later', () async {
+      await app().captureGuest(_guest, leavesPage: true, now: noon);
+      await signIn(someone, after: const Duration(minutes: 15));
+      await signIn(someone, after: const Duration(days: 365));
+      expect(things(someone), 0);
+      expect(await store.only, isNull);
     });
 
-    test('an older build\'s failed merge is finished for the sign-in it was '
-        'for', () async {
-      expect(
-        await start(
-          waiting(),
-          _member,
-          captured.add(const Duration(minutes: 1)),
-        ),
-        GuestMergeStatus.merged,
-      );
+    test('website: the page that comes back knows whose it is', () async {
+      await app().captureGuest(_guest, leavesPage: true, now: noon);
+      gateway.failAfterFolders = true;
+      await signIn(_member, after: const Duration(minutes: 14));
+      gateway.failAfterFolders = false;
+      // From here on it has its owner, whoever signs in and whenever.
+      await signIn(someone, after: const Duration(minutes: 14));
+      expect(things(someone), 0);
+      await signIn(_member, after: const Duration(days: 40));
+      expect(things(_member), 6);
+      expect(await store.only, isNull);
     });
 
-    test('an account that came from another guest gets nothing', () async {
-      final gateway = _FakeGateway();
-      final store = _MemoryStore();
-      _seedGuest(gateway);
-      final merger = _merger(gateway, store);
-      await merger.captureGuest(_guest, now: captured);
-
-      final outcome = await merger.replayPending(
-        targetUserId: 'someone-else',
-        targetIsExistingAccount: true,
-        signedInFromGuestId: 'guest-2',
-        signedInAt: captured,
-      );
-      expect(outcome.status, GuestMergeStatus.someoneElses);
-      expect(store.snapshot, isNotNull);
+    test('app: quit during the sign-in, and another guest signs in', () async {
+      gateway.account('guest-2').events.add({
+        'event_id': 'ev-2',
+        'event_name': 'Tata Steel',
+      });
+      await app().captureGuest(_guest, now: noon);
+      await app().captureGuest('guest-2', now: noon);
+      await signIn(someone, from: 'guest-2', after: Duration.zero);
+      await signIn(someone, after: const Duration(minutes: 1));
+      expect(things(someone), 1);
+      expect(gateway.account(someone).events.single['event_id'], 'ev-2');
     });
 
-    test('a sign-in that leaves the page needs no clock, and ends when it '
-        'fails or the device is signed out', () async {
-      final years = captured.add(const Duration(days: 900));
-      for (final over in [false, true]) {
-        final gateway = _FakeGateway();
-        final store = _MemoryStore();
-        _seedGuest(gateway);
-        final before = _merger(gateway, store);
-        await before.captureGuest(_guest, now: captured);
-        if (over) await before.signInOver();
-        expect(
-          await start((gateway, store), _member, years),
-          over ? GuestMergeStatus.withheld : GuestMergeStatus.merged,
-        );
-      }
+    test('a cancelled sign-in, a deleted guest or account, and a guest '
+        'without anything leave no copy', () async {
+      await app().captureGuest(_guest, leavesPage: true, now: noon);
+      await app().signInCancelled(_guest);
+      expect(await store.only, isNull);
+
+      await app().captureGuest(_guest, now: noon);
+      await app().forgetUser(_guest);
+      expect(await store.only, isNull);
+
+      await app().captureGuest(_guest, now: noon);
+      gateway.failAfterFolders = true;
+      await signIn(_member, from: _guest, after: Duration.zero);
+      await app().captureGuest(_guest, now: noon);
+      await app().signInCancelled(_guest);
+      expect((await store.only)?.targetUserId, _member);
+      await app().forgetUser(_member);
+      expect(await store.only, isNull);
+
+      await app().captureGuest(_guest, now: noon);
+      gateway.accounts.remove(_guest);
+      await app().captureGuest(_guest, now: noon);
+      expect(await store.only, isNull);
+    });
+
+    test('a copy of an older build goes to nobody, and ends', () async {
+      store.files['guest_merge_pending_v1'] =
+          GuestAccountSnapshot(
+            guestUserId: _guest,
+            capturedAt: noon,
+            leavesPage: true,
+            rows: gateway.account(_guest).rows(),
+          ).encode();
+      await signIn(_member, after: const Duration(minutes: 1));
+      expect(things(_member), 0);
+      expect(await store.only, isNotNull);
+      await signIn(_member, after: const Duration(days: 31));
+      expect(things(_member), 0);
+      expect(await store.only, isNull);
+      expect(store.files.keys, ['guest_merge_pending_v2']);
+    });
+
+    test('the likes go into the Likes the app made meanwhile', () {
+      final plan = GuestMergePlan(
+        folders: [_folder('likes', 'My Likes', liked: true)],
+        savedAnalyses: [_analysis('like', 'likes')],
+      );
+      final resolved = resolveGuestFolderClash(plan, plan.folders.single, [
+        _folder('own', 'My Likes', liked: true),
+      ]);
+      expect(resolved.folders, isEmpty);
+      expect(resolved.savedAnalyses.single['folder_id'], 'own');
     });
   });
 
@@ -806,37 +856,19 @@ void main() {
       addTearDown(() => dir.delete(recursive: true));
       final store = FileGuestMergePendingStore(directory: () async => dir);
 
-      expect(await store.read(), isNull);
-      await store.write(
+      expect(await store.read(), isEmpty);
+      await store.write([
         GuestAccountSnapshot(
           guestUserId: _guest,
           capturedAt: DateTime.utc(2026, 9, 1),
           rows: GuestAccountRows(folders: [_folder('g', 'Prep')]),
         ),
-      );
+      ]);
       final read = await store.read();
-      expect(read?.guestUserId, _guest);
-      expect(read?.rows.folders.single['name'], 'Prep');
-      await store.clear();
-      expect(await store.read(), isNull);
-    });
-
-    test('new identity window classification', () {
-      final now = DateTime.utc(2026, 9, 12, 12);
-      expect(
-        isLikelyExistingDesktopAccount(
-          createdAt: now.subtract(const Duration(minutes: 2)).toIso8601String(),
-          now: now,
-        ),
-        isFalse,
-      );
-      expect(
-        isLikelyExistingDesktopAccount(
-          createdAt: now.subtract(const Duration(days: 40)).toIso8601String(),
-          now: now,
-        ),
-        isTrue,
-      );
+      expect(read.single.guestUserId, _guest);
+      expect(read.single.rows.folders.single['name'], 'Prep');
+      await store.write(const []);
+      expect(await store.read(), isEmpty);
     });
   });
 }

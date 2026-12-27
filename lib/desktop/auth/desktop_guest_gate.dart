@@ -294,9 +294,6 @@ class _DesktopGuestGateListenerState
       );
       return;
     }
-    if (previous?.userId != null && next.userId == null) {
-      unawaited(endDesktopGuestSignIn(ref));
-    }
     if (previous?.userId != next.userId ||
         previous?.isAnonymous != next.isAnonymous) {
       _entryCheckArmed = true;
