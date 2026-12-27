@@ -158,5 +158,44 @@ void main() {
       expect(merged.single.score, 5);
       expect(merged.single.site, 'Chicago USA');
     });
+
+    // Carlsen's page showed 34/46 for the 2026 championships after 5 rounds.
+    test('keeps two years of one tournament apart', () {
+      PlayerEventData event(
+        String title,
+        int games,
+        double score,
+        DateTime start,
+        DateTime end,
+      ) => PlayerEventData(
+        tourId: title,
+        tourName: title,
+        gamesPlayed: games,
+        score: score,
+        startDate: start,
+        endDate: end,
+      );
+      final day = DateTime(2026, 12, 26);
+      final merged = mergeTwicPlayerEvents([
+        event('FIDE World Rapid & Blitz Championships 2026', 4, 3.5, day, day),
+        event(
+          'FIDE World Rapid & Blitz Championships 2025',
+          41,
+          30,
+          DateTime(2025, 12, 26),
+          DateTime(2025, 12, 30),
+        ),
+        // The same broadcast under a title without the year.
+        event('FIDE World Rapid Blitz Championships', 1, 0.5, day, day),
+      ]);
+
+      expect(
+        {for (final e in merged) e.tourName: (e.gamesPlayed, e.score)},
+        {
+          'FIDE World Rapid & Blitz Championships 2026': (5, 4.0),
+          'FIDE World Rapid & Blitz Championships 2025': (41, 30.0),
+        },
+      );
+    });
   });
 }

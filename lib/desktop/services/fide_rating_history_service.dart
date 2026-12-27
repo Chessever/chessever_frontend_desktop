@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum FideRatingHistoryType {
   classical('standard'),
@@ -116,6 +118,7 @@ class FideRatingHistoryService {
   }
 
   static Future<FideRatingHistory> _fetch(int fideId) async {
+    final archived = _archivedHistory(fideId);
     final entries = await Future.wait(
       FideRatingHistoryType.values.map((type) async {
         try {
@@ -145,15 +148,72 @@ class FideRatingHistoryService {
         }
       }),
     );
-    final result =
-        Map<FideRatingHistoryType, List<FideRatingHistoryPoint>>.fromEntries(
-          entries,
-        );
+    final earlier = await archived;
+    final result = {
+      for (final MapEntry(key: type, value: recent) in entries)
+        type: withEarlierRatings(recent, earlier[type] ?? const []),
+    };
     if (result.values.every((series) => series.isEmpty)) {
       throw StateError('FIDE rating history is unavailable.');
     }
     return FideRatingHistory(result);
   }
+
+  /// Every published list, from the archive. The chart still shows the recent
+  /// years without it.
+  static Future<Map<FideRatingHistoryType, List<FideRatingHistoryPoint>>>
+  _archivedHistory(int fideId) async {
+    try {
+      final rows = await Supabase.instance.client
+          .rpc('player_rating_history', params: {'p_fide_id': fideId})
+          .timeout(_timeout);
+      return parseArchivedRatingHistory(rows, now: DateTime.now().toUtc());
+    } catch (_) {
+      return const {};
+    }
+  }
+}
+
+/// [recent] with the months [archived] knows from before it.
+@visibleForTesting
+List<FideRatingHistoryPoint> withEarlierRatings(
+  List<FideRatingHistoryPoint> recent,
+  List<FideRatingHistoryPoint> archived,
+) {
+  if (recent.isEmpty) return archived;
+  final first = recent.first.month;
+  return [...archived.where((point) => point.month.isBefore(first)), ...recent];
+}
+
+/// One point a month from the archive's runs of equal ratings. A run ends
+/// where the next list begins; the newest is still open.
+@visibleForTesting
+Map<FideRatingHistoryType, List<FideRatingHistoryPoint>>
+parseArchivedRatingHistory(Object? rows, {required DateTime now}) {
+  final result = <FideRatingHistoryType, List<FideRatingHistoryPoint>>{};
+  if (rows is! List) return result;
+  for (final row in rows.whereType<Map>()) {
+    final type =
+        FideRatingHistoryType.values
+            .where((type) => type.apiValue == row['time_control'])
+            .firstOrNull;
+    final from = DateTime.tryParse('${row['valid_from']}');
+    final until = DateTime.tryParse('${row['valid_until']}');
+    final rating = (row['rating'] as num?)?.toInt() ?? 0;
+    if (type == null || from == null || rating <= 0) continue;
+    final last = until == null ? _monthIndex(now) : _monthIndex(until) - 1;
+    for (var month = _monthIndex(from); month <= last; month++) {
+      (result[type] ??= []).add(
+        FideRatingHistoryPoint(
+          month: DateTime.utc(month ~/ 12, month % 12 + 1),
+          rating: rating,
+          games:
+              month == _monthIndex(from) ? (row['games'] as num?)?.toInt() : 0,
+        ),
+      );
+    }
+  }
+  return result;
 }
 
 List<FideRatingHistoryPoint> parseFideRatingHistoryResponse(String raw) {

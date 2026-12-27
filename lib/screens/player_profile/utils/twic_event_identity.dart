@@ -53,6 +53,14 @@ String _titleWord(String raw) {
   return word[0].toUpperCase() + word.substring(1).toLowerCase();
 }
 
+/// The edition an event title names itself ("... Championships 2026"), or null.
+int? twicEventTitleYear(String title) {
+  final year = _yearPattern.firstMatch(title)?.group(0);
+  return year == null ? null : int.parse(year);
+}
+
+/// The event without its edition: two years of one tournament share this key.
+/// Compare [twicEventTitleYear] too before treating them as the same event.
 String twicCanonicalEventKey(String title) {
   final withoutYear = title.toLowerCase().replaceAll(_yearPattern, ' ');
   final withoutNoise = withoutYear
