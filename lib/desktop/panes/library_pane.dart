@@ -1934,6 +1934,9 @@ class _SortConfig {
   }
 }
 
+/// How a cloud database opens: `#` counting up.
+const _databaseOrder = _SortConfig(_SortKey.number, _SortDir.asc);
+
 enum LibraryDatabaseCatalogSource { cloud, local }
 
 enum LibraryDatabaseCatalogSourceFilter { all, cloud, local }
@@ -6015,7 +6018,7 @@ class _CloudDatabaseMiniPreview extends HookConsumerWidget {
     final selectionAnchor = useState<int?>(null);
     final selectionExtent = useState<int?>(null);
     final plyIndex = useState<int>(0);
-    final sort = useState(const _SortConfig(_SortKey.saved, _SortDir.desc));
+    final sort = useState(_databaseOrder);
     final scrollController = useDesktopScrollController();
     final activeFolder = folder;
     if (activeFolder == null) {
@@ -7534,7 +7537,7 @@ class _FolderContentView extends HookConsumerWidget {
     final searchController = useTextEditingController();
     final query = useState<String>('');
     final viewMode = useState(_GamesViewMode.table);
-    final sort = useState(const _SortConfig(_SortKey.saved, _SortDir.desc));
+    final sort = useState(_databaseOrder);
     final selectedIds = useState<Set<String>>(<String>{});
     final selectionAnchor = useState<int?>(null);
     final selectionExtent = useState<int?>(null);
@@ -9559,10 +9562,17 @@ void _sortAnalyses(List<SavedAnalysis> rows, _SortConfig c) {
   String s(SavedAnalysis x, String key) =>
       (x.chessGame.metadata[key]?.toString() ?? '').trim().toLowerCase();
   int rating(SavedAnalysis x, String key) => int.tryParse(s(x, key)) ?? -1;
+  // The database's own order: the latest save first, a file's games in the
+  // order of the file (SavedGameFileOrder). The phone lists it the same way.
+  int inDatabase(SavedAnalysis a, SavedAnalysis b) {
+    final byTime = b.createdAt.compareTo(a.createdAt);
+    return byTime != 0 ? byTime : b.id.compareTo(a.id);
+  }
+
   int cmp(SavedAnalysis a, SavedAnalysis b) {
     switch (c.key) {
       case _SortKey.number:
-        return a.createdAt.compareTo(b.createdAt);
+        return inDatabase(a, b);
       case _SortKey.white:
         return s(a, 'White').compareTo(s(b, 'White'));
       case _SortKey.whiteElo:
@@ -9584,7 +9594,11 @@ void _sortAnalyses(List<SavedAnalysis> rows, _SortConfig c) {
     }
   }
 
-  rows.sort(c.dir == _SortDir.asc ? cmp : (a, b) => cmp(b, a));
+  // List.sort shuffles equal rows, so they fall back to the database's order.
+  rows.sort((a, b) {
+    final order = c.dir == _SortDir.asc ? cmp(a, b) : cmp(b, a);
+    return order != 0 ? order : inDatabase(a, b);
+  });
 }
 
 String _displayGameDate(String raw) {
@@ -11053,16 +11067,16 @@ class _TwicContentView extends HookConsumerWidget {
   }
 }
 
-/// Cloud databases and shared books: the default order is free; any other
-/// sort is Premium even on owned data. A denied sort leaves the list as it
-/// is and replays once after a verified purchase.
+/// Cloud databases and shared books: their own order and the latest changes
+/// first are free; any other sort is Premium even on owned data. A denied sort
+/// leaves the list as it is and replays once after a verified purchase.
 void _gateCloudSort(
   BuildContext context,
   _SortConfig next,
-  VoidCallback apply, {
-  _SortConfig free = const _SortConfig(_SortKey.saved, _SortDir.desc),
-}) {
-  if (next.key == free.key && next.dir == free.dir) {
+  VoidCallback apply,
+) {
+  if ((next.key == _SortKey.number && next.dir == _SortDir.asc) ||
+      (next.key == _SortKey.saved && next.dir == _SortDir.desc)) {
     apply();
     return;
   }
@@ -13167,7 +13181,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
         .firstWhereOrNull((folder) => folder.id == args.folderId);
     final searchController = useTextEditingController();
     final query = useState<String>('');
-    final sort = useState(const _SortConfig(_SortKey.saved, _SortDir.desc));
+    final sort = useState(_databaseOrder);
     final selectedId = useState<String?>(null);
     final selectedIds = useState<Set<String>>(<String>{});
     final selectionAnchor = useState<int?>(null);
@@ -16228,8 +16242,6 @@ const _readOnlyGamesTableColumns = <_GamesTableColumn>[
   _GamesTableColumn.date,
 ];
 
-const _readOnlyGamesSort = _SortConfig(_SortKey.number, _SortDir.asc);
-
 /// The Library's games table beside its board-and-notation preview, over
 /// [rows] that are already loaded and that the reader cannot change.
 ///
@@ -16260,7 +16272,7 @@ class LibraryReadOnlyGamesPreview extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedId = useState<String?>(null);
     final plyIndex = useState<int>(0);
-    final sort = useState(_readOnlyGamesSort);
+    final sort = useState(_databaseOrder);
     final scrollController = useDesktopScrollController();
     final shortcutsFocusNode = useFocusNode(
       debugLabel: 'library-readonly-games-$scopeId',
@@ -16404,12 +16416,8 @@ class LibraryReadOnlyGamesPreview extends HookConsumerWidget {
               columns: _readOnlyGamesTableColumns,
               fitToWidth: true,
               onSortChange:
-                  (next) => _gateCloudSort(
-                    context,
-                    next,
-                    () => sort.value = next,
-                    free: _readOnlyGamesSort,
-                  ),
+                  (next) =>
+                      _gateCloudSort(context, next, () => sort.value = next),
               onSelect: (row) {
                 final index = sorted.indexWhere((r) => r.id == row.id);
                 if (index >= 0) selectRow(index);

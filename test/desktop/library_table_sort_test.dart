@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -124,7 +126,40 @@ void main() {
     expect(rows.map((row) => row.id), ['low-white', 'high-white']);
 
     debugSortLibraryAnalysesForTest(rows, key: 'number', ascending: true);
-    expect(rows.map((row) => row.id), ['high-white', 'low-white']);
+    // `#` counts the database's own order: the latest save first.
+    expect(rows.map((row) => row.id), ['low-white', 'high-white']);
+  });
+
+  test('a file keeps its order when a game is opened or a column ties', () {
+    final start = DateTime.utc(2026, 1, 2);
+    final names = [for (var i = 1; i <= 300; i++) 'game $i'];
+    final rows = [
+      for (var i = 0; i < 300; i++)
+        _analysis(
+          id: names[i],
+          white: 'Player ${i % 2}',
+          black: 'Opponent',
+          whiteElo: '2500',
+          blackElo: '2500',
+          result: '1-0',
+          event: 'One event',
+          eco: 'C50',
+          date: '2026.01.01',
+          createdAt: start.subtract(Duration(microseconds: i)),
+          // Opening a game on the phone changes its row.
+          updatedAt: i == 41 ? DateTime.utc(2026, 2) : start,
+        ),
+    ]..shuffle(Random(7));
+
+    debugSortLibraryAnalysesForTest(rows, key: 'number', ascending: true);
+    expect(rows.map((row) => row.id), names);
+
+    rows.shuffle(Random(8));
+    debugSortLibraryAnalysesForTest(rows, key: 'event', ascending: false);
+    expect(rows.map((row) => row.id), names);
+
+    debugSortLibraryAnalysesForTest(rows, key: 'number', ascending: false);
+    expect(rows.map((row) => row.id), names.reversed);
   });
 }
 
