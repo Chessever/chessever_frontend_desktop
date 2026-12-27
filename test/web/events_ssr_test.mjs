@@ -995,32 +995,34 @@ test('unavailable rankings and news do not trigger a new noindex decision', asyn
   }
 });
 
-test('browser and HEAD reuse the latest tab verdict without loading event data', async t => {
-  const previous = globalThis.caches;
-  const store = new Map();
-  globalThis.caches = { default: {
-    async put(key, response) { store.set(key, response.clone()); },
-    async match(key) { return store.get(key)?.clone(); },
-  } };
-  t.after(() => { globalThis.caches = previous; });
-  const pending = [];
-  const context = { waitUntil(task) { pending.push(task); } };
-  let entries = [];
-  const { env, calls } = fixture(() => Response.json({ ...publishedEvent, entries }), true);
-  for (const published of [false, true]) {
-    if (published) entries = [{ title: 'Team A', group: 'standings', cells: ['1', 'Team A', '6'] }];
-    const bot = await readTab(env, 'results', 'Googlebot', context);
-    await Promise.all(pending);
-    const reads = calls.api.length;
-    const browser = await readTab(env, 'results', 'Mozilla/5.0', context);
-    const head = await worker.fetch(new Request(championship + '/results', { method: 'HEAD' }), env, context);
-    assert.equal(calls.api.length, reads);
-    assert.equal(bot.robots, published ? null : 'noindex, follow');
-    assert.equal(bot.canonical, '<' + championship + (published ? '/standings' : '/results') + '>; rel="canonical"');
-    assert.equal(browser.robots, bot.robots);
-    assert.equal(browser.canonical, bot.canonical);
-    assert.equal(head.headers.get('Link'), bot.canonical);
-    assert.equal(head.headers.get('X-Robots-Tag'), bot.robots);
-    assert.equal(browser.main, undefined);
-  }
-});
+for (const selection of ['', '?edition=2026&tour=Open']) {
+  test('browser and HEAD reuse the latest tab verdict without loading event data' + selection, async t => {
+    const previous = globalThis.caches;
+    const store = new Map();
+    globalThis.caches = { default: {
+      async put(key, response) { store.set(key, response.clone()); },
+      async match(key) { return store.get(key)?.clone(); },
+    } };
+    t.after(() => { globalThis.caches = previous; });
+    const pending = [];
+    const context = { waitUntil(task) { pending.push(task); } };
+    let entries = [];
+    const { env, calls } = fixture(() => Response.json({ ...publishedEvent, entries }), true);
+    for (const published of [false, true]) {
+      if (published) entries = [{ title: 'Team A', group: 'standings', cells: ['1', 'Team A', '6'] }];
+      const bot = await readTab(env, 'results' + selection, 'Googlebot', context);
+      await Promise.all(pending);
+      const reads = calls.api.length;
+      const browser = await readTab(env, 'results' + selection, 'Mozilla/5.0', context);
+      const head = await worker.fetch(new Request(championship + '/results' + selection, { method: 'HEAD' }), env, context);
+      assert.equal(calls.api.length, reads);
+      assert.equal(bot.robots, published ? null : 'noindex, follow');
+      assert.equal(bot.canonical, '<' + championship + (published ? '/standings' : '/results') + selection + '>; rel="canonical"');
+      assert.equal(browser.robots, bot.robots);
+      assert.equal(browser.canonical, bot.canonical);
+      assert.equal(head.headers.get('Link'), bot.canonical);
+      assert.equal(head.headers.get('X-Robots-Tag'), bot.robots);
+      assert.equal(browser.main, undefined);
+    }
+  });
+}

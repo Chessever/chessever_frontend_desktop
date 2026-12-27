@@ -72,7 +72,8 @@ test('unknown authors return 404 and catalog failures are retryable', async t =>
 
 test('Miniatures, private app shells and OAuth callbacks stay excluded', async t => {
   const api = t.mock.method(globalThis, 'fetch', async () => catalog([]));
-  for (const path of ['/app/miniatures', '/app/miniatures/games', '/app/profile',
+  for (const path of ['/app/miniatures', '/app/miniatures/games', '/miniatures/games',
+    '/miniatures/players', '/miniatures/about', '/app/profile',
     '/app/collection-authors/account:' + id + '?code=private']) {
     const response = await request(path);
     assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, follow', path);

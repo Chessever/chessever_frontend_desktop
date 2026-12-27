@@ -137,7 +137,8 @@ export function pageDocument(request, url) {
     const date = url.searchParams.get('date');
     if (path.startsWith('/miniatures/') && /^\d{4}-\d{2}-\d{2}$/.test(date)) source.searchParams.set('date', date);
     const shareUrl = SITE + path + source.search;
-    return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl };
+    // Miniatures links still have share cards, but browser navigation opens Home.
+    return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl, noindex: path.startsWith('/miniatures/') };
   }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
   // One player in Prepare. The name in the address is not looked up, so it is
