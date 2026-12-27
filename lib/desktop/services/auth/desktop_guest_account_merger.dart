@@ -72,7 +72,15 @@ bool isLikelyExistingDesktopAccount({
   return now.toUtc().difference(created.toUtc()) > kGuestMergeNewIdentityWindow;
 }
 
-enum GuestMergeStatus { nothingPending, sameAccount, merged, failed }
+enum GuestMergeStatus {
+  nothingPending,
+  sameAccount,
+
+  /// A snapshot waits here for another account.
+  someoneElses,
+  merged,
+  failed,
+}
 
 /// Hands this device's Play documents (games, ratings, rewards) from the
 /// guest to the account it signed in to. Their upload happens in the Play
@@ -166,6 +174,8 @@ class DesktopGuestAccountMerger {
   Future<GuestMergeOutcome> replayPending({
     required String targetUserId,
     required bool targetIsExistingAccount,
+    String? signedInFromGuestId,
+    DateTime? signedInAt,
   }) {
     return _queued(() async {
       final GuestAccountSnapshot? snapshot;
@@ -181,6 +191,31 @@ class DesktopGuestAccountMerger {
         // The identity was linked in place: the rows already belong here.
         await pendingStore.clear();
         return const GuestMergeOutcome(GuestMergeStatus.sameAccount);
+      }
+      GuestAccountRows? destination;
+      try {
+        var theirs = guestSnapshotIsFor(
+          snapshot,
+          targetUserId: targetUserId,
+          signedInFromGuestId: signedInFromGuestId,
+          signedInAt: signedInAt,
+        );
+        if (theirs == null) {
+          destination = await gateway.readAccountRows(targetUserId);
+          theirs = guestMergeLeftCopies(
+            snapshot,
+            destination: destination,
+            targetUserId: targetUserId,
+          );
+        }
+        if (!theirs) {
+          return const GuestMergeOutcome(GuestMergeStatus.someoneElses);
+        }
+        if (snapshot.targetUserId == null) {
+          await pendingStore.write(snapshot.claimedBy(targetUserId));
+        }
+      } catch (e) {
+        return GuestMergeOutcome(GuestMergeStatus.failed, error: e);
       }
       final adopt = adoptPlayData;
       if (adopt != null) {
@@ -201,7 +236,7 @@ class DesktopGuestAccountMerger {
             targetUserId: targetUserId,
           );
         } else {
-          final destination = await gateway.readAccountRows(targetUserId);
+          destination ??= await gateway.readAccountRows(targetUserId);
           final plan = planGuestAccountMerge(
             snapshot: snapshot,
             destination: destination,
@@ -309,58 +344,95 @@ class SupabaseGuestAccountMergeGateway implements GuestAccountMergeGateway {
   }) async {
     for (var i = 0; i < rows.length; i += chunk) {
       final end = i + chunk < rows.length ? i + chunk : rows.length;
-      await _client
-          .from(table)
-          .upsert(
-            rows.sublist(i, end),
-            onConflict: onConflict,
-            ignoreDuplicates: true,
-          );
+      var batch = rows.sublist(i, end);
+      while (true) {
+        try {
+          await _client
+              .from(table)
+              .upsert(batch, onConflict: onConflict, ignoreDuplicates: true);
+          break;
+        } on PostgrestException catch (e) {
+          // A column the database has begun to compute itself: leave it out.
+          final column =
+              e.code == '428C9'
+                  ? RegExp('column "([^"]+)"').firstMatch(e.message)?.group(1)
+                  : null;
+          if (column == null || !batch.any((row) => row.containsKey(column))) {
+            rethrow;
+          }
+          batch = [
+            for (final row in batch) {...row}..remove(column),
+          ];
+        }
+      }
     }
   }
 
+  /// Each part is written on its own: one the database refuses must not keep
+  /// the others from the account. The first error is thrown at the end, so the
+  /// snapshot stays and what is missing is tried again.
   @override
   Future<void> applyPlan(GuestMergePlan plan) async {
-    // Folders one at a time, parents first, so every parent_id already exists.
-    await _upsertIgnoringDuplicates(
-      'user_folders',
-      plan.folders,
-      onConflict: 'id',
-      chunk: 1,
-    );
-    await _upsertIgnoringDuplicates(
-      'user_saved_analyses',
-      plan.savedAnalyses,
-      onConflict: 'id',
-    );
-    await _upsertIgnoringDuplicates(
-      'user_favorite_players',
-      plan.favoritePlayers,
-      onConflict: 'user_id,player_name',
-    );
-    await _upsertIgnoringDuplicates(
-      'user_favorite_events',
-      plan.favoriteEvents,
-      onConflict: 'user_id,event_id',
-    );
-    for (final row in plan.bookSubscriptions) {
+    Object? error;
+    StackTrace? trace;
+    Future<void> part(Future<void> Function() write) async {
       try {
-        await _client.from('book_subscriptions').insert(row);
-      } on PostgrestException catch (e) {
-        if (e.code != '23505') rethrow; // already subscribed: merged
+        await write();
+      } catch (e, st) {
+        error ??= e;
+        trace ??= st;
       }
     }
-    final engine = plan.engineSettings;
-    if (engine != null) {
-      await _upsertIgnoringDuplicates('user_engine_settings', [
-        engine,
-      ], onConflict: 'user_id');
+
+    await part(
+      () => _upsertIgnoringDuplicates(
+        'user_favorite_players',
+        plan.favoritePlayers,
+        onConflict: 'user_id,player_name',
+      ),
+    );
+    await part(
+      () => _upsertIgnoringDuplicates(
+        'user_favorite_events',
+        plan.favoriteEvents,
+        onConflict: 'user_id,event_id',
+      ),
+    );
+    await part(() async {
+      // Folders one at a time, parents first, so every parent_id and every
+      // game's folder already exists.
+      await _upsertIgnoringDuplicates(
+        'user_folders',
+        plan.folders,
+        onConflict: 'id',
+        chunk: 1,
+      );
+      await _upsertIgnoringDuplicates(
+        'user_saved_analyses',
+        plan.savedAnalyses,
+        onConflict: 'id',
+      );
+    });
+    for (final row in plan.bookSubscriptions) {
+      await part(() async {
+        try {
+          await _client.from('book_subscriptions').insert(row);
+        } on PostgrestException catch (e) {
+          if (e.code != '23505') rethrow; // already subscribed: merged
+        }
+      });
     }
-    final notifications = plan.notificationPreferences;
-    if (notifications != null) {
-      await _upsertIgnoringDuplicates('user_notification_preferences', [
-        notifications,
-      ], onConflict: 'user_id');
+    for (final (table, row) in [
+      ('user_engine_settings', plan.engineSettings),
+      ('user_notification_preferences', plan.notificationPreferences),
+    ]) {
+      if (row == null) continue;
+      await part(
+        () => _upsertIgnoringDuplicates(table, [row], onConflict: 'user_id'),
+      );
+    }
+    if (error case final failed?) {
+      Error.throwWithStackTrace(failed, trace ?? StackTrace.current);
     }
   }
 }

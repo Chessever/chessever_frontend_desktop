@@ -68,19 +68,18 @@ Future<bool> signInDesktopPermanentAccount(
   required String surface,
 }) async {
   final wasGuest = desktopCurrentUserIsGuest();
+  final guestUserId =
+      wasGuest ? Supabase.instance.client.auth.currentUser?.id : null;
   final merger = ref.read(desktopGuestAccountMergerProvider);
   // Read before the browser round trip: the widget that started sign-in can
   // be closed meanwhile, and its ref cannot be used after that.
   final guestSession =
       wasGuest ? ref.read(guestSessionProvider.notifier) : null;
-  if (wasGuest) {
-    final guestUserId = Supabase.instance.client.auth.currentUser?.id;
-    if (guestUserId != null) {
-      try {
-        await merger.captureGuest(guestUserId);
-      } catch (e) {
-        throw DesktopGuestDataCaptureException(e);
-      }
+  if (guestUserId != null) {
+    try {
+      await merger.captureGuest(guestUserId);
+    } catch (e) {
+      throw DesktopGuestDataCaptureException(e);
     }
   }
   final session = switch (provider) {
@@ -92,7 +91,12 @@ Future<bool> signInDesktopPermanentAccount(
   final user = session?.user ?? Supabase.instance.client.auth.currentUser;
   if (user == null || user.isAnonymous == true) return false;
 
-  await _replayPendingGuestMerge(merger, user, surface: surface);
+  await _replayPendingGuestMerge(
+    merger,
+    user,
+    surface: surface,
+    guestUserId: guestUserId,
+  );
   await guestSession?.clearGuestSession();
   AnalyticsService.instance.trackEventDetached(
     'Guest Upgrade Completed',
@@ -122,6 +126,7 @@ Future<void> _replayPendingGuestMerge(
   DesktopGuestAccountMerger merger,
   User user, {
   required String surface,
+  String? guestUserId,
 }) async {
   final outcome = await merger.replayPending(
     targetUserId: user.id,
@@ -129,8 +134,13 @@ Future<void> _replayPendingGuestMerge(
       createdAt: user.createdAt,
       now: DateTime.now(),
     ),
+    signedInFromGuestId: guestUserId,
+    signedInAt: DateTime.tryParse(user.lastSignInAt ?? ''),
   );
-  if (outcome.status == GuestMergeStatus.nothingPending) return;
+  if (outcome.status == GuestMergeStatus.nothingPending ||
+      outcome.status == GuestMergeStatus.someoneElses) {
+    return;
+  }
   if (outcome.error != null) {
     ErrorReporter.report(outcome.error!, tag: 'auth.guest_merge');
   }

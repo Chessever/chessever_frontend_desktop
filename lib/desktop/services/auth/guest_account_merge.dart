@@ -9,7 +9,8 @@ import 'package:chessever/repository/library/models/library_folder.dart';
 ///
 /// Identity and ownership are re-derived for the destination, timestamps are
 /// the database's, and `share_token` is unique per shared folder so a copy
-/// must never claim the guest's public link.
+/// must never claim the guest's public link. `primary_tag` is computed by the
+/// database, which refuses every row that names it.
 const Set<String> kGuestMergeNeverCopiedColumns = {
   'id',
   'user_id',
@@ -17,6 +18,7 @@ const Set<String> kGuestMergeNeverCopiedColumns = {
   'created_at',
   'updated_at',
   'share_token',
+  'primary_tag',
 };
 
 typedef GuestMergeRow = Map<String, dynamic>;
@@ -105,6 +107,7 @@ class GuestAccountSnapshot {
     required this.guestUserId,
     required this.capturedAt,
     required this.rows,
+    this.targetUserId,
   });
 
   factory GuestAccountSnapshot.fromJson(Map<String, dynamic> json) {
@@ -116,6 +119,7 @@ class GuestAccountSnapshot {
       rows: GuestAccountRows.fromJson(
         (json['rows'] as Map?)?.cast<String, dynamic>() ?? const {},
       ),
+      targetUserId: json['target_user_id'] as String?,
     );
   }
 
@@ -123,8 +127,20 @@ class GuestAccountSnapshot {
   final DateTime capturedAt;
   final GuestAccountRows rows;
 
+  /// The account the guest signed in to, once known. The rows are never
+  /// offered to anyone else who signs in on this device.
+  final String? targetUserId;
+
+  GuestAccountSnapshot claimedBy(String userId) => GuestAccountSnapshot(
+    guestUserId: guestUserId,
+    capturedAt: capturedAt,
+    rows: rows,
+    targetUserId: userId,
+  );
+
   Map<String, dynamic> toJson() => {
     'guest_user_id': guestUserId,
+    'target_user_id': targetUserId,
     'captured_at': capturedAt.toUtc().toIso8601String(),
     'rows': rows.toJson(),
   };
@@ -206,6 +222,56 @@ String deriveGuestMergeRowId({
   final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+/// How long after its capture a sign-in can still be the one a snapshot was
+/// taken for (the sign-in runs in a browser).
+const kGuestMergeSignInWindow = Duration(minutes: 15);
+
+/// Whether [snapshot] was taken for the sign-in to [targetUserId], or null
+/// when only [guestMergeLeftCopies] can tell.
+///
+/// Snapshots of older builds do not say who they are for, and one that could
+/// not be merged stayed on the device while others signed in there.
+bool? guestSnapshotIsFor(
+  GuestAccountSnapshot snapshot, {
+  required String targetUserId,
+  String? signedInFromGuestId,
+  DateTime? signedInAt,
+}) {
+  final claimed = snapshot.targetUserId;
+  if (claimed != null) return claimed == targetUserId;
+  if (signedInFromGuestId == snapshot.guestUserId) return true;
+  if (signedInAt != null) {
+    final after = signedInAt.difference(snapshot.capturedAt);
+    if (after > const Duration(minutes: -2) &&
+        after < kGuestMergeSignInWindow) {
+      return true;
+    }
+  }
+  return null;
+}
+
+/// Whether an earlier attempt already copied one of [snapshot]'s folders or
+/// games into [targetUserId]'s account. The copies' ids are derived from both,
+/// so this cannot match for anyone else.
+bool guestMergeLeftCopies(
+  GuestAccountSnapshot snapshot, {
+  required GuestAccountRows destination,
+  required String targetUserId,
+}) {
+  final held = {
+    for (final row in [...destination.folders, ...destination.savedAnalyses])
+      _text(row['id']),
+  };
+  return [...snapshot.rows.folders, ...snapshot.rows.savedAnalyses].any(
+    (row) => held.contains(
+      deriveGuestMergeRowId(
+        targetUserId: targetUserId,
+        guestRowId: _text(row['id']),
+      ),
+    ),
+  );
 }
 
 bool _isLikedGamesFolder(GuestMergeRow row) => row['is_liked_games'] == true;
