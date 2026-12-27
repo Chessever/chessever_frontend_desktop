@@ -16,6 +16,13 @@ import 'package:chessever/repository/supabase/round/round_repository.dart';
 /// chunk while still covering substantially more rows than fit on screen.
 const int kEventRailGamesPageSize = 64;
 
+/// A page of an open round. Its rows carry no moves.
+const int _roundReadingPageSize = 250;
+const Duration _roundReadingTimeout = Duration(seconds: 15);
+
+/// At the live pace of the safety refresh about every 30 seconds.
+const int _refreshesPerReading = 6;
+
 /// Whole-round read for a match-play knockout round (one pairing with several
 /// games in the round, e.g. Speed Chess Championship's ~200-board stage). A
 /// match's score, its side A and focus-follow need every game of the match,
@@ -264,8 +271,22 @@ class EventRailGamesNotifier
   bool _selectedRoundRepeatsPairing = false;
   Games? _selectedGameSeed;
   bool _selectedRoundBaselineInitialized = false;
-  final Set<String> _requestedRoundIds = <String>{};
-  final Set<String> _inFlightRoundLoads = <String>{};
+  Set<String> _openRoundIds = const <String>{};
+  final Set<String> _readingRoundIds = <String>{};
+
+  /// The last reading of a round to its end: how many games the event had,
+  /// and with which safety refresh the round has its next turn.
+  final Map<String, ({int? total, int next})> _lastReading = {};
+
+  /// A round that could not be read is not asked for before this refresh.
+  final Map<String, int> _pausedUntil = {};
+  int _refreshes = 0;
+  static final _random = math.Random();
+
+  /// Every question to the server has a number, and a game remembers which
+  /// one its row came from: an answer that arrives late cannot replace it.
+  int _question = 0;
+  final Map<String, int> _answeredQuestion = <String, int>{};
 
   bool get _isActive => _tabForeground && _lifecycleAllowsStreaming;
 
@@ -294,8 +315,11 @@ class EventRailGamesNotifier
     _selectedGameSeed = null;
     _selectedRoundBaselineInitialized = false;
     _selectedContextHydratedSelectionEpoch = null;
-    _requestedRoundIds.clear();
-    _inFlightRoundLoads.clear();
+    _openRoundIds = const <String>{};
+    _readingRoundIds.clear();
+    _lastReading.clear();
+    _pausedUntil.clear();
+    _answeredQuestion.clear();
     ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
       _setLifecycleAllowsStreaming(next);
     });
@@ -795,6 +819,7 @@ class EventRailGamesNotifier
       }
 
       final currentStage = stages[currentIndex];
+      var question = ++_question;
       final currentRows = await _loadNavigationStage(
         repository,
         currentStage,
@@ -805,7 +830,7 @@ class EventRailGamesNotifier
         boundaryDelta: currentStage.roundIds.length > 1 ? null : -delta,
       );
       if (_disposed || !_isActive) return false;
-      _mergeNavigationMetadata(currentRows);
+      _mergeNavigationMetadata(question, currentRows);
       if (_rowsContainDirectionalNeighbor(
         currentRows,
         selectedId: _eventKey.selectedGameId,
@@ -816,13 +841,14 @@ class EventRailGamesNotifier
 
       var targetIndex = currentIndex + (delta < 0 ? -1 : 1);
       while (targetIndex >= 0 && targetIndex < stages.length) {
+        question = ++_question;
         final rows = await _loadNavigationStage(
           repository,
           stages[targetIndex],
           boundaryDelta: delta,
         );
         if (_disposed || !_isActive) return false;
-        _mergeNavigationMetadata(rows);
+        _mergeNavigationMetadata(question, rows);
         if (_containsRepresentableGame(rows)) return true;
         targetIndex += delta < 0 ? -1 : 1;
       }
@@ -874,11 +900,14 @@ class EventRailGamesNotifier
     return rows;
   }
 
-  void _mergeNavigationMetadata(List<Games> rows) {
+  void _mergeNavigationMetadata(int question, List<Games> rows) {
     if (rows.isEmpty) return;
     final current = state.valueOrNull;
     if (current == null || current.isLoadingMore) return;
-    final games = _mergeSelectedContextMetadata(current.games, rows);
+    final games = _mergeSelectedContextMetadata(
+      current.games,
+      _onlyNewer(question, rows),
+    );
     if (!_eventRailGameListsEqual(current.games, games)) {
       state = AsyncData(current.copyWith(games: games));
     }
@@ -941,6 +970,7 @@ class EventRailGamesNotifier
     }
 
     _selectionRefreshInFlight = true;
+    final question = ++_question;
     final completion = Completer<void>();
     _selectionRefreshCompletion = completion;
     final eventKey = _eventKey;
@@ -970,10 +1000,10 @@ class EventRailGamesNotifier
         _selectedRoundBaselineInitialized = true;
         _selectedContextHydratedSelectionEpoch = selectionEpoch;
       }
-      final games = _mergeSelectedContextMetadata(latest.games, <Games>[
-        ...selectedPage,
-        ...roundPage,
-      ]);
+      final games = _mergeSelectedContextMetadata(
+        latest.games,
+        _onlyNewer(question, <Games>[...selectedPage, ...roundPage]),
+      );
       final selectedId = eventKey.selectedGameId.trim();
       _selectionRefreshNeeded =
           selectedId.isNotEmpty && !games.any((game) => game.id == selectedId);
@@ -1007,6 +1037,7 @@ class EventRailGamesNotifier
       return false;
     }
 
+    final question = ++_question;
     final completion = Completer<bool>();
     _loadMoreCompletion = completion;
     var result = false;
@@ -1035,7 +1066,7 @@ class EventRailGamesNotifier
           (current.totalCount == null || nextOffset < current.totalCount!);
       var games = _mergeMetadataPages(
         const <Games>[],
-        page,
+        _onlyNewer(question, page),
         existing: latest.games,
       );
       _rememberSelectedGameSeed(page);
@@ -1088,170 +1119,195 @@ class EventRailGamesNotifier
     }
   }
 
-  /// Loads games for a catalog round the user expanded in the rail.
+  /// The rounds that are open in the list, told after every build of it.
   ///
-  /// If the round has no published games yet, it stays tracked in
-  /// [EventRailGamesState.watchedEmptyRoundIds] so the safety refresh polls it
-  /// automatically until pairings arrive.
-  Future<bool> loadRoundGames(Iterable<String> roundIds) async {
-    if (_disposed) return false;
-    final normalized = <String>[
-      for (final raw in roundIds)
-        if (raw.trim().isNotEmpty) raw.trim(),
-    ];
-    final pendingIds = <String>[
-      for (final id in normalized)
-        if (!_inFlightRoundLoads.contains(id)) id,
-    ];
-    if (pendingIds.isEmpty) return false;
-
-    final buildEpoch = _buildEpoch;
-    bool gone() => _disposed || buildEpoch != _buildEpoch;
-    _requestedRoundIds.addAll(pendingIds);
-    _inFlightRoundLoads.addAll(pendingIds);
-    if (state.valueOrNull == null) {
-      try {
-        // Asked before the rail itself has loaded.
-        await future;
-      } catch (_) {
-        // The rail says itself that it could not load.
+  /// An open round is read to its last board. Until its games are over it is
+  /// read again with about every sixth safety refresh, and at once when
+  /// the event has another number of games than at its last reading.
+  void setOpenRounds(Set<String> roundIds) {
+    final current = _disposed ? null : state.valueOrNull;
+    if (current == null) return;
+    final opened = roundIds.difference(_openRoundIds);
+    final total = current.totalCount;
+    for (final id in opened) {
+      _pausedUntil.remove(id);
+      // A finished round can have got a late game as well.
+      if (total == null || _lastReading[id]?.total != total) {
+        _lastReading.remove(id);
       }
     }
-    if (gone()) return false;
-    final current = state.valueOrNull;
-    if (current == null) {
-      _inFlightRoundLoads.removeAll(pendingIds);
-      return false;
+    _openRoundIds = roundIds;
+    final waiting = _waitingRounds(current);
+    final failed = current.failedRoundIds.difference(opened);
+    if (!setEquals(waiting, current.watchedEmptyRoundIds) ||
+        !setEquals(failed, current.failedRoundIds)) {
+      state = AsyncData(
+        current.copyWith(watchedEmptyRoundIds: waiting, failedRoundIds: failed),
+      );
     }
+    unawaited(_readOpenRounds());
+  }
+
+  /// The open rounds the server has no games for, which are watched at the
+  /// live pace. Not a tiebreak nobody needed, under a heading with games.
+  Set<String> _waitingRounds(EventRailGamesState state) {
+    final here = {for (final game in state.games) game.roundId.trim()};
+    return {
+      for (final stage in _orderedNavigationStages(state.roundCatalog))
+        if (!stage.roundIds.any(here.contains))
+          for (final id in stage.roundIds)
+            if (_openRoundIds.contains(id) && _lastReading.containsKey(id)) id,
+    };
+  }
+
+  /// Retry or Refresh was pressed for a round without games.
+  Future<void> rereadRounds(Iterable<String> roundIds) async {
+    final current = _disposed ? null : state.valueOrNull;
+    if (current == null) return;
+    roundIds.forEach(_lastReading.remove);
+    roundIds.forEach(_pausedUntil.remove);
     state = AsyncData(
       current.copyWith(
-        loadingRoundIds: Set<String>.unmodifiable(<String>{
-          ...current.loadingRoundIds,
-          ...pendingIds,
-        }),
-        failedRoundIds: Set<String>.unmodifiable(
-          current.failedRoundIds.difference(pendingIds.toSet()),
-        ),
+        failedRoundIds: current.failedRoundIds.difference(roundIds.toSet()),
       ),
     );
+    await _readOpenRounds();
+  }
 
+  Future<void> _readOpenRounds() async {
+    if (_disposed) return;
+    final before = state.valueOrNull;
+    if (before == null) return;
+    final here = <String>{};
+    final unfinished = <String>{};
+    for (final game in before.games) {
+      here.add(game.roundId.trim());
+      if (!game.status.isFinished) unfinished.add(game.roundId.trim());
+    }
+    bool isTime(String id) =>
+        _refreshes >= (_lastReading[id]?.next ?? _refreshes + 1);
+    bool isDue(String id) {
+      if (_readingRoundIds.contains(id)) return false;
+      if (_refreshes < (_pausedUntil[id] ?? 0)) return false;
+      final isOpen = _openRoundIds.contains(id);
+      final last = _lastReading[id];
+      if (last == null) return isOpen && (!here.contains(id) || before.hasMore);
+      final hasGrown = isOpen && last.total != before.totalCount;
+      // Also when it is closed by now: the rail would refresh at the live pace
+      // for good, waiting for results that nobody asks for.
+      if (unfinished.contains(id)) return isTime(id) || hasGrown;
+      return isOpen && !here.contains(id) && (isTime(id) || hasGrown);
+    }
+
+    final ids = {..._openRoundIds, ..._lastReading.keys}.where(isDue).toSet();
+    if (ids.isEmpty) return;
+    final buildEpoch = _buildEpoch;
+    bool gone() => _disposed || buildEpoch != _buildEpoch;
+    final question = ++_question;
+    // New pairings make all readers of an event ask in the same few seconds.
+    // Their next turns are spread over half a minute, and stay apart.
+    final turn = _refreshes + _refreshesPerReading;
+    final next =
+        ids.every(isTime)
+            ? turn - 1 + _random.nextInt(3)
+            : turn + _random.nextInt(6);
+    // The count as it is now: more games can come before the reading ends.
+    final reading = (total: before.totalCount, next: next);
+    _readingRoundIds.addAll(ids);
+    // One that says "no games" or "Retry" keeps saying so meanwhile.
+    final unknown = {
+      for (final id in ids)
+        if (!here.contains(id) &&
+            !_lastReading.containsKey(id) &&
+            !before.failedRoundIds.contains(id))
+          id,
+    };
+    if (unknown.isNotEmpty) {
+      state = AsyncData(
+        before.copyWith(loadingRoundIds: before.loadingRoundIds.union(unknown)),
+      );
+    }
     try {
       final repository = ref.read(gameRepositoryProvider);
-      final rows = await _loadRoundPages(repository, pendingIds);
-      if (gone()) return false;
+      final rows = <Games>[];
+      while (true) {
+        final page = await repository
+            .getEventRailGamesByRoundIds(
+              ids.toList(),
+              limit: _roundReadingPageSize,
+              offset: rows.length,
+            )
+            .timeout(_roundReadingTimeout);
+        if (gone()) return;
+        rows.addAll(page);
+        if (page.length < _roundReadingPageSize) break;
+      }
       final latest = state.valueOrNull;
-      if (latest == null) return false;
-
-      final mergedGames =
-          rows.isEmpty
-              ? latest.games
-              : _mergeMetadataPages(
-                rows,
-                const <Games>[],
-                existing: latest.games,
-              );
-      final loadedRoundIds = <String>{
-        for (final game in mergedGames)
-          if (game.roundId.trim().isNotEmpty) game.roundId.trim(),
-      };
-      final stillEmpty = <String>{
-        for (final id in pendingIds)
-          if (!loadedRoundIds.contains(id)) id,
-      };
-      final nextWatched = <String>{
-        ...latest.watchedEmptyRoundIds,
-        ...stillEmpty,
-      }..removeAll(loadedRoundIds);
-      final nextLoading = <String>{...latest.loadingRoundIds}
-        ..removeAll(pendingIds);
-      final nextFailed = <String>{...latest.failedRoundIds}
-        ..removeAll(pendingIds);
-
-      state = AsyncData(
-        latest.copyWith(
-          games: mergedGames,
-          loadingRoundIds: Set<String>.unmodifiable(nextLoading),
-          failedRoundIds: Set<String>.unmodifiable(nextFailed),
-          watchedEmptyRoundIds: Set<String>.unmodifiable(nextWatched),
+      if (latest == null) return;
+      final answered = _gameIds(rows).toSet();
+      // One answer holds all the games of the round: any other one is gone.
+      // Between two pages a game can move, and be missed.
+      bool isGone(TournamentGameSummary game) =>
+          rows.length < _roundReadingPageSize &&
+          ids.contains(game.roundId.trim()) &&
+          !answered.contains(game.id.trim()) &&
+          (_answeredQuestion[game.id.trim()] ?? 0) <= question &&
+          game.id.trim() != _eventKey.selectedGameId.trim();
+      for (final id in ids) {
+        _lastReading[id] = reading;
+        _pausedUntil.remove(id);
+      }
+      final read = latest.copyWith(
+        games: _mergeMetadataPages(
+          _onlyNewer(question, rows),
+          const <Games>[],
+          existing: [
+            for (final game in latest.games)
+              if (!isGone(game)) game,
+          ],
         ),
+        loadingRoundIds: latest.loadingRoundIds.difference(ids),
+        failedRoundIds: latest.failedRoundIds.difference(ids),
       );
-      if (stillEmpty.isNotEmpty && _isActive) {
+      final waiting = _waitingRounds(read);
+      state = AsyncData(read.copyWith(watchedEmptyRoundIds: waiting));
+      // A round just found empty is watched at the live pace from now on.
+      if (!latest.watchedEmptyRoundIds.containsAll(waiting) && _isActive) {
         _startSafetyRefresh();
       }
-      return rows.isNotEmpty;
     } catch (_) {
-      if (gone()) return false;
-      final latest = state.valueOrNull;
+      final latest = gone() ? null : state.valueOrNull;
       if (latest != null) {
-        final nextLoading = <String>{...latest.loadingRoundIds}
-          ..removeAll(pendingIds);
-        final nextFailed = <String>{...latest.failedRoundIds, ...pendingIds};
+        for (final id in ids) {
+          _pausedUntil[id] = next;
+        }
         state = AsyncData(
           latest.copyWith(
-            loadingRoundIds: Set<String>.unmodifiable(nextLoading),
-            failedRoundIds: Set<String>.unmodifiable(nextFailed),
+            loadingRoundIds: latest.loadingRoundIds.difference(ids),
+            failedRoundIds: latest.failedRoundIds.union(ids),
           ),
         );
       }
-      return false;
     } finally {
-      if (!gone()) _inFlightRoundLoads.removeAll(pendingIds);
+      if (!gone()) _readingRoundIds.removeAll(ids);
     }
   }
 
-  /// The first page of each round, in one request when it holds them all.
-  /// A full answer ends inside a round, and those after it look empty: these
-  /// are asked for on their own.
-  Future<List<Games>> _loadRoundPages(
-    GameRepository repository,
-    List<String> roundIds,
-  ) async {
-    Future<List<Games>> page(List<String> ids) =>
-        repository.getEventRailGamesByRoundIds(
-          ids,
-          limit: kEventRailGamesPageSize,
-          offset: 0,
-        );
-    final rows = await page(roundIds);
-    if (roundIds.length == 1 || rows.length < kEventRailGamesPageSize) {
-      return rows;
-    }
-    final cutOff = rows.last.roundId.trim();
-    final whole = {for (final game in rows) game.roundId.trim()};
-    // Alone in the answer it has its full page already.
-    if (whole.length > 1) whole.remove(cutOff);
-    final pages = await Future.wait([
-      for (final id in roundIds)
-        if (!whole.contains(id)) page([id]),
-    ]);
-    return [
-      for (final game in rows)
-        if (whole.contains(game.roundId.trim())) game,
-      for (final page in pages) ...page,
-    ];
-  }
+  /// Its games did not come with the pages of the event, so those cannot say
+  /// that one is gone.
+  bool _isReadByItself(String roundId) =>
+      _readingRoundIds.contains(roundId) || _lastReading.containsKey(roundId);
 
-  Future<List<Games>> _loadRequestedEmptyRoundPages(
-    GameRepository repository,
-    List<TournamentGameSummary> loadedGames,
-  ) async {
-    if (_requestedRoundIds.isEmpty) return const <Games>[];
-    final loadedRoundIds = <String>{
-      for (final game in loadedGames)
-        if (game.roundId.trim().isNotEmpty) game.roundId.trim(),
-    };
-    final emptyRequested = <String>[
-      for (final id in _requestedRoundIds)
-        // One being opened right now is on its way.
-        if (!loadedRoundIds.contains(id) && !_inFlightRoundLoads.contains(id))
-          id,
-    ];
-    if (emptyRequested.isEmpty) return const <Games>[];
-    try {
-      return await _loadRoundPages(repository, emptyRequested);
-    } catch (_) {
-      return const <Games>[];
+  /// [rows] without the games that a later question has answered already.
+  List<Games> _onlyNewer(int question, List<Games> rows) {
+    final newer = <Games>[];
+    for (final row in rows) {
+      final id = row.id.trim();
+      if ((_answeredQuestion[id] ?? 0) > question) continue;
+      _answeredQuestion[id] = question;
+      newer.add(row);
     }
+    return newer;
   }
 
   /// Refreshes the first lightweight canonical page, one rotating loaded
@@ -1282,6 +1338,7 @@ class EventRailGamesNotifier
     if (tourId.isEmpty) return false;
 
     _refreshInFlight = true;
+    final question = ++_question;
     final completion = Completer<bool>();
     _refreshCompletion = completion;
     var result = false;
@@ -1295,10 +1352,6 @@ class EventRailGamesNotifier
       final newestStartedRoundFuture = roundCatalogFuture.then(
         (catalog) =>
             _loadNewestStartedRoundPage(repository, catalog, before.games),
-      );
-      final requestedEmptyRoundsFuture = _loadRequestedEmptyRoundPages(
-        repository,
-        before.games,
       );
       final canonicalFuture = repository.getEventRailGamesByTourId(
         tourId,
@@ -1325,7 +1378,6 @@ class EventRailGamesNotifier
       final selectedRoundGames = pages[1];
       final sampledPageGames = pages[2];
       final newestStartedRoundGames = await newestStartedRoundFuture;
-      final requestedEmptyRoundGames = await requestedEmptyRoundsFuture;
       final roundCatalog = await roundCatalogFuture;
       final fetchedTotalCount = await totalCountFuture;
       if (_disposed ||
@@ -1342,7 +1394,6 @@ class EventRailGamesNotifier
       final selectedRoundPageIds = _gameIds(selectedRoundGames);
       final sampledPageIds = _gameIds(sampledPageGames);
       final newestStartedRoundIds = _gameIds(newestStartedRoundGames);
-      final requestedRoundGameIds = _gameIds(requestedEmptyRoundGames);
       final gameSetChanged =
           !listEquals(
             canonicalFirstPageIds,
@@ -1371,7 +1422,6 @@ class EventRailGamesNotifier
         ...selectedRoundGames,
         ...sampledPageGames,
         ...newestStartedRoundGames,
-        ...requestedEmptyRoundGames,
       ]);
       final resetHasMore =
           pageCanContinue && (totalCount == null || nextOffset < totalCount);
@@ -1380,30 +1430,32 @@ class EventRailGamesNotifier
               ? _resetCursorMetadataPreservingLoaded(
                 existing: current.games,
                 selectedRoundPage: <Games>[
-                  if (_selectedGameSeed != null) _selectedGameSeed!,
-                  ...selectedRoundGames,
+                  // Only when it is missing: it can be older than its row.
+                  if (_selectedGameSeed case final seed?
+                      when !current.games.any((game) => game.id == seed.id))
+                    seed,
+                  ..._onlyNewer(question, selectedRoundGames),
                 ],
-                canonicalPage: canonicalGames,
+                canonicalPage: _onlyNewer(question, canonicalGames),
               )
               : _overlayRefreshedMetadata(
                 existing: current.games,
-                selectedRoundPage: selectedRoundGames,
-                refreshedTourPages: <Games>[
+                selectedRoundPage: _onlyNewer(question, selectedRoundGames),
+                refreshedTourPages: _onlyNewer(question, <Games>[
                   ...canonicalGames,
                   ...sampledPageGames,
-                ],
+                ]),
               );
       refreshedGames = _mergeMetadataPages(
-        <Games>[...newestStartedRoundGames, ...requestedEmptyRoundGames],
+        _onlyNewer(question, newestStartedRoundGames),
         const <Games>[],
         existing: refreshedGames,
       );
       if (gameSetChanged && !resetHasMore) {
         final preservedRequestedIds = <String>{
           ...newestStartedRoundIds,
-          ...requestedRoundGameIds,
           for (final game in refreshedGames)
-            if (_requestedRoundIds.contains(game.roundId.trim()) &&
+            if (_isReadByItself(game.roundId.trim()) &&
                 game.id.trim().isNotEmpty)
               game.id.trim(),
         };
@@ -1464,6 +1516,8 @@ class EventRailGamesNotifier
       if (!_eventRailStatesEqual(current, refreshed)) {
         state = AsyncData(refreshed);
       }
+      _refreshes++;
+      unawaited(_readOpenRounds());
       result = true;
       return result;
     } catch (_) {
@@ -1610,7 +1664,7 @@ class EventRailGamesNotifier
       // A round published after these pages were counted.
       preservedIds: {
         for (final game in games)
-          if (_requestedRoundIds.contains(game.roundId.trim())) game.id.trim(),
+          if (_isReadByItself(game.roundId.trim())) game.id.trim(),
       },
     );
   }
