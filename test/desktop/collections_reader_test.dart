@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/state/collections_catalog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_text.dart';
@@ -86,10 +87,13 @@ void main() {
     });
 
     test('rows keep the collection order under the table\'s # column', () {
-      final first = collectionGameFromCard(sampleCard(0), 0)!;
-      final second = collectionGameFromCard(sampleCard(1), 1)!;
+      final first = collectionGameFromCard(sampleCard(0), 0)!.row;
+      final second = collectionGameFromCard(sampleCard(1), 1)!.row;
+      final rows = [second, first];
 
-      expect(first.row.createdAt.isBefore(second.row.createdAt), isTrue);
+      debugSortLibraryAnalysesForTest(rows, key: 'number', ascending: true);
+
+      expect(rows, [first, second]);
     });
 
     test('a card without a readable PGN is left out, not thrown', () {
@@ -108,7 +112,6 @@ void main() {
   });
 
   group('who reads a collection', () {
-
     test(
       'the paywall and a server that predates collections are told apart',
       () {
@@ -315,7 +318,6 @@ void main() {
   });
 
   group('the words for a collection', () {
-
     test('the credit is the author, else the annotator', () {
       expect(collectionCredit(freeBook), 'Bobby Fischer');
       expect(

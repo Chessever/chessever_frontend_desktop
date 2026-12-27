@@ -290,6 +290,7 @@ Future<int> _bulkSave({
   }
 
   final now = DateTime.now();
+  final order = await repo.startFileOrder();
   final rows = <SavedAnalysis>[
     for (final game in games)
       SavedAnalysis(
@@ -303,7 +304,7 @@ Future<int> _bulkSave({
         lastViewedPosition: -1,
         tags: const [],
         isFavorite: false,
-        createdAt: now,
+        createdAt: order.next(),
         updatedAt: now,
       ),
   ];
