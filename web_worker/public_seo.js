@@ -35,10 +35,13 @@ function publicCanonical(source, fallback, upstream) {
   const path = route.pathname;
   const player = /^\/player\/(?:[^/]+\/)?([^/]+)\/games$/.exec(path);
   const managed = player || /^\/events(?:\/|$)/.test(path) ||
-    /^\/chess-players\/country\/[a-z0-9-]+\/news$/.test(path);
+    /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/.test(path);
   if (!managed) return upstream;
   const target = new URL(upstream);
   if (target.pathname === path || target.pathname === source.pathname) return route.href;
+  // A legacy standings canonical would send crawlers back to a redirect.
+  if (/^\/events\/[^/]+\/players$/.test(path) &&
+      target.pathname.replace(/\/(?:player-)?standings\/?$/, '/players') === path) return route.href;
   // The backend can supply a corrected player slug for the same identity.
   if (player && target.pathname.startsWith('/player/') &&
       target.pathname.endsWith('/' + player[1] + '/games')) return target.origin + target.pathname + route.search;

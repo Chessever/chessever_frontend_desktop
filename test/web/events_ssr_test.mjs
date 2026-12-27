@@ -585,3 +585,15 @@ test('directory pagination and event selections agree across HTML, GET and HEAD'
     }
   }
 });
+
+test('standings metadata cannot canonicalize the Players tab back to a legacy redirect', async t => {
+  const root = 'https://chessever.com/events/cup';
+  for (const legacy of ['standings', 'player-standings']) {
+    modelMetadata(t, root + '/' + legacy, []);
+    const { env } = fixture(() => Response.json({ groups: [] }), true, publicHtml);
+    const response = await worker.fetch(new Request(root + '/players?tour=Open&round=R2'), env, ctx);
+    const expected = root + '/players?tour=Open';
+    assert.equal(response.headers.get('Link'), '<' + expected + '>; rel="canonical"');
+    assert.ok((await response.text()).includes('<link rel="canonical" href="' + expected + '">'));
+  }
+});
