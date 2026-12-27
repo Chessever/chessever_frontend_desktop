@@ -1,11 +1,23 @@
 -- OPERATOR ONLY, after 20261227200000_deleted_accounts_leave_mailing_list.sql.
--- Takes people off the mailing list whose account was deleted earlier. Touches
--- nothing but admin_portal.email_contacts and calls no provider. It ends in
--- ROLLBACK: run it as it is, compare the counts, then change the last line.
--- Safe to repeat.
+-- Takes people off the mailing list whose account was deleted earlier: the
+-- deleted accounts we can prove, because the sign-in log knows them. Touches
+-- nothing but admin_portal.email_contacts and calls no provider.
+--
+-- It ends in ROLLBACK and prints one line. Run it as it is, compare the line with
+-- the numbers below, then change the last line to COMMIT. If the list no longer
+-- matches these numbers it stops with the real ones and changes nothing.
+--
+-- REPEAT RUN: the trigger skips a person if the list is locked or broken, so a
+-- deletion never fails because of it. Run this again before a mailing or once a
+-- month, as it is. It has work to do when taken_off is above 0: it then stops and
+-- names the real numbers. Look at them, enter them below, run it again, commit.
+-- The database log has "mailing list not cleaned after an account deletion".
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
+
+CREATE TEMP TABLE expected ON COMMIT DROP AS
+SELECT 22 AS deleted_accounts_we_can_prove, 18 AS taken_off, 4 AS said_no_before, 0 AS joined_later;
 
 CREATE TEMP TABLE forget ON COMMIT DROP AS
 WITH signed_in AS (
@@ -20,20 +32,32 @@ WITH signed_in AS (
   WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id::text = s.uid)
   GROUP BY 1
 )
-SELECT c.id, c.email, c.marketing_opt_in AND NOT c.suppressed AS mailed,
-  -- Joined the list after the account ended: a new decision, not a leftover.
-  -- The OneSignal import only copied old addresses; its dates are import dates.
-  (c.created_at > g.ended OR c.consent_at > g.ended OR c.email_choice_at > g.ended)
-    AND c.consent_source NOT LIKE 'OneSignal export%' AS joined_later
+SELECT c.email,
+  NOT c.suppressed AND (c.marketing_opt_in OR coalesce(c.email_weekly, false)) AS mailed,
+  -- Joined or answered after the account ended: a new decision, not a leftover.
+  -- The OneSignal import only copied old addresses, so its own dates say nothing;
+  -- an answer the person gave later still counts.
+  coalesce(c.email_choice_at > g.ended, false)
+    OR (coalesce(c.created_at > g.ended OR c.consent_at > g.ended, false)
+      AND c.consent_source NOT LIKE 'OneSignal export%') AS joined_later
 FROM gone g JOIN admin_portal.email_contacts c ON c.email = g.email
 WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE lower(u.email) = g.email);
 
-SELECT 'contacts without an account' AS step, count(*) AS contacts,
-  count(*) FILTER (WHERE mailed) AS still_mailed,
-  count(*) FILTER (WHERE joined_later) AS left_alone_joined_later,
-  count(*) FILTER (WHERE NOT mailed) AS said_no_before
+CREATE TEMP TABLE found ON COMMIT DROP AS
+SELECT count(*)::integer AS deleted_accounts_we_can_prove,
+  coalesce(sum(CASE WHEN joined_later THEN 0 ELSE private.forget_email_contact(email) END), 0)::integer AS taken_off,
+  count(*) FILTER (WHERE NOT mailed)::integer AS said_no_before,
+  count(*) FILTER (WHERE joined_later)::integer AS joined_later
 FROM forget;
-SELECT 'taken off the list' AS step, coalesce(sum(private.forget_email_contact(email)), 0) AS contacts
-FROM forget WHERE NOT coalesce(joined_later, false);
+
+DO $$ BEGIN
+  IF EXISTS (SELECT * FROM found EXCEPT SELECT * FROM expected) THEN
+    RAISE EXCEPTION 'Nothing changed, the numbers differ. Found: %, expected: %',
+      (SELECT to_jsonb(f) FROM found f), (SELECT to_jsonb(e) FROM expected e);
+  END IF;
+END $$;
+
+-- The only result: some tools show nothing but the last one.
+SELECT * FROM found;
 
 ROLLBACK;
