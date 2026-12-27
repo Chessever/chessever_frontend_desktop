@@ -236,8 +236,58 @@ bool cloudEvalSkipsBoardStockfish(CloudEval eval) {
   return _isMatePv(eval.pvs.first) || eval.depth >= boardEvalSufficientDepth;
 }
 
+/// The server lookups of cards and explorer rows, which show many positions
+/// and come back to them while a reader scrolls: one request per position at
+/// a time, and "nothing there" stands for [missMemory]. The open board never
+/// asks through this, because its live ladder waits for a row to appear.
+class ServerEvalLookups {
+  static const Duration missMemory = Duration(minutes: 1);
+  static const int _maxMisses = 2000;
+
+  final Map<String, Future<CloudEval?>> _pending = {};
+  final Map<String, DateTime> _missedAt = {};
+
+  Future<CloudEval?> ask(
+    String fen,
+    Future<CloudEval?> Function(String fen) fetch,
+  ) {
+    // The server keys a position by the first four FEN fields.
+    final key = fen.trim().split(RegExp(r'\s+')).take(4).join(' ');
+    final missedAt = _missedAt[key];
+    if (missedAt != null &&
+        DateTime.now().difference(missedAt) < missMemory) {
+      return Future.value();
+    }
+    return _pending[key] ??= _fetch(key, fen, fetch);
+  }
+
+  Future<CloudEval?> _fetch(
+    String key,
+    String fen,
+    Future<CloudEval?> Function(String fen) fetch,
+  ) async {
+    try {
+      final eval = await fetch(fen);
+      _missedAt.remove(key);
+      if (eval == null) {
+        if (_missedAt.length >= _maxMisses) _missedAt.clear();
+        _missedAt[key] = DateTime.now();
+      }
+      return eval;
+    } finally {
+      _pending.remove(key);
+    }
+  }
+}
+
+final serverEvalLookupsProvider = Provider<ServerEvalLookups>(
+  (ref) => ServerEvalLookups(),
+);
+
+/// [lookups] is null for the open board's own position, which always asks.
 Future<CloudEval?> _readGamebaseEvalFast({
   required GamebaseRepository gamebase,
+  required ServerEvalLookups? lookups,
   required LocalEvalCache local,
   required PersistCloudEval persist,
   required String fen,
@@ -245,9 +295,12 @@ Future<CloudEval?> _readGamebaseEvalFast({
   bool acceptCpOnly = false,
 }) async {
   try {
-    final gamebaseEval = await gamebase
-        .getEvalByFen(fen)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
+    final request =
+        lookups?.ask(fen, gamebase.getEvalByFen) ?? gamebase.getEvalByFen(fen);
+    final gamebaseEval = await request.timeout(
+      const Duration(milliseconds: 600),
+      onTimeout: () => null,
+    );
 
     if (gamebaseEval != null &&
         _isValidEvaluation(gamebaseEval, acceptCpOnly: acceptCpOnly)) {
@@ -329,6 +382,10 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups:
+        params.isCurrentPosition
+            ? null
+            : ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
@@ -481,6 +538,10 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups:
+        params.isCurrentPosition
+            ? null
+            : ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
@@ -546,6 +607,7 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups: ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
@@ -713,6 +775,7 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   }
   return _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups: ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
