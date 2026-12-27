@@ -1917,6 +1917,7 @@ bool _eventRailSummariesEqual(
       current.hasPgn == incoming.hasPgn &&
       current.tourId == incoming.tourId &&
       current.tourSlug == incoming.tourSlug &&
+      current.broadcastSlug == incoming.broadcastSlug &&
       current.whiteFederation == incoming.whiteFederation &&
       current.blackFederation == incoming.blackFederation &&
       current.whiteTitle == incoming.whiteTitle &&
@@ -1939,6 +1940,7 @@ bool _eventRailSummariesEqual(
       current.openingName == incoming.openingName &&
       current.lastMoveTime == incoming.lastMoveTime &&
       current.startsAt == incoming.startsAt &&
+      current.gameDay == incoming.gameDay &&
       current.roundStartsAt == incoming.roundStartsAt &&
       current.hasStarted == incoming.hasStarted &&
       current.pgn == incoming.pgn &&

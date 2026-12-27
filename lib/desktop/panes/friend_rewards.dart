@@ -17,6 +17,7 @@ import 'package:chessever/desktop/auth/visitor_gate.dart'
     show VisitorGateAction;
 import 'package:chessever/desktop/panes/contest_street.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
@@ -90,10 +91,11 @@ Widget _data(
 /// section in place the second time.
 final _withRewards = <String>{};
 
-/// Whether this account has rewards. False until the server says so.
+/// Whether this account has rewards. False until the server says so, and
+/// always in the Mac App Store edition: referrals earn Premium on the website.
 bool useRewardsAvailable(WidgetRef ref) {
   final owner = _useOwner();
-  if (owner == null) return false;
+  if (owner == null || !kIsWeb && isMacAppStore) return false;
   final data =
       ref
           .watch(_dashboard((owner: owner, view: 'summary', offset: 0)))
@@ -114,7 +116,9 @@ class RewardSummary extends HookConsumerWidget {
     final owner = _useOwner();
     void open(TabKind kind) =>
         ref.read(desktopTabsProvider.notifier).open(kind, reuseExisting: true);
-    if (owner == null) return const SizedBox.shrink();
+    if (owner == null || !kIsWeb && isMacAppStore) {
+      return const SizedBox.shrink();
+    }
     return _data(
       ref,
       (owner: owner, view: 'summary', offset: 0),

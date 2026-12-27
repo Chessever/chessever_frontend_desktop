@@ -6,7 +6,8 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
 import 'package:chessever/utils/event_liveness.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show PostgrestException, SupabaseClient;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -78,7 +79,8 @@ DateTime? _tryParseRepositoryDateTime(Object? value) {
 /// with its own rounds and games.
 const String kGameIsMirrorColumn = 'is_mirror';
 
-const String _gameSummarySelectColumns = '''
+/// A game's own columns, without its round and its event.
+const String _gameRowSelectColumns = '''
           id,
           round_id,
           round_slug,
@@ -95,7 +97,6 @@ const String _gameSummarySelectColumns = '''
           player_white,
           player_black,
           date_start,
-          round_schedule:rounds!games_round_id_fkey(name,starts_at),
           time_start,
           board_nr,
           last_move_time,
@@ -103,8 +104,11 @@ const String _gameSummarySelectColumns = '''
           last_clock_white,
           last_clock_black,
           eco,
-          opening_name,
-          tours!games_tour_id_fkey(
+          opening_name
+        ''';
+
+/// What a game shows of its event.
+const String _gameTourSelectColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
@@ -116,8 +120,21 @@ const String _gameSummarySelectColumns = '''
               max_avg_elo,
               time_control
             )
-          )
+          ''';
+
+/// A game with its round and event nested into every row. For lists that mix
+/// events; one event's whole catalog reads both once (`_getTourGameRows`).
+const String _gameSummarySelectColumns = '''
+          $_gameRowSelectColumns,
+          round_schedule:rounds!games_round_id_fkey(name,starts_at),
+          tours!games_tour_id_fkey($_gameTourSelectColumns)
         ''';
+
+/// What the refresh of a loaded event compares (`GamesTourNotifier`).
+/// Positions, players and clocks arrive per visible board instead.
+const String _gameUpdateSelectColumns =
+    'id,round_id,round_slug,tour_id,tour_slug,name,search,board_nr,'
+    'date_start,status';
 
 const String _gameListSelectColumns = '''
           $_gameSummarySelectColumns,
@@ -252,7 +269,6 @@ const int _smartEventInFilterChunkSize = 40;
 /// lets `ongoing` / `live` through as finished games.
 const List<String> smartEventLiveGameStatuses = ['*', 'ongoing', 'live'];
 
-@visibleForTesting
 bool smartEventGameStatusIsLive(String? status) {
   final value = status?.trim().toLowerCase();
   return value == '*' || value == 'ongoing' || value == 'live';
@@ -588,6 +604,63 @@ Future<List<T>> loadAllTournamentGamePages<T>({
   }
 }
 
+/// Rows per read of an event's whole catalog. Under load 1,000 took a third
+/// of the three seconds the database gives a visitor.
+const int _tourGamesPageSize = 500;
+
+/// The event of a page of games, read once instead of nested into each row.
+class _TourOfGames {
+  _TourOfGames(this._supabase, this.id);
+
+  final SupabaseClient _supabase;
+  final String id;
+  Future<(Map<String, dynamic>?, Map<String, Map<String, dynamic>>)>? _loaded;
+
+  Future<Map<String, Map<String, dynamic>>> _readRounds() async => {
+    for (final round in await _supabase
+        .from('rounds')
+        .select('id,name,starts_at')
+        .eq('tour_id', id))
+      round['id'] as String: round,
+  };
+
+  Future<(Map<String, dynamic>?, Map<String, Map<String, dynamic>>)> load() =>
+      _loaded ??= _load();
+
+  Future<(Map<String, dynamic>?, Map<String, Map<String, dynamic>>)>
+  _load() async {
+    try {
+      final rounds = _readRounds()..ignore();
+      final tour =
+          await _supabase
+              .from('tours')
+              .select(_gameTourSelectColumns)
+              .eq('id', id)
+              .maybeSingle();
+      return (tour, await rounds);
+    } catch (_) {
+      _loaded = null; // The next page asks again.
+      rethrow;
+    }
+  }
+
+  /// [rows] as if the event and the round had been nested into them.
+  Future<List<Map<String, dynamic>>> addTo(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    var (tour, rounds) = await load();
+    // A round can be created between the two reads.
+    if (rows.any((row) => !rounds.containsKey(row['round_id']))) {
+      rounds = await _readRounds();
+      _loaded = Future.value((tour, rounds));
+    }
+    return [
+      for (final row in rows)
+        {...row, 'tours': tour, 'round_schedule': rounds[row['round_id']]},
+    ];
+  }
+}
+
 class GameRepository extends BaseRepository {
   final Map<String, _CurrentSmartEventScopeCache> _currentSmartEventScopeCache =
       <String, _CurrentSmartEventScopeCache>{};
@@ -646,25 +719,21 @@ class GameRepository extends BaseRepository {
     int offset = 0,
   }) async {
     return handleApiCall(() async {
+      final tour = _TourOfGames(supabase, tourId);
+      // Tournament cards render from FEN/player/status metadata. Loading
+      // every full PGN here makes large and live events wait on a much
+      // larger payload; the selected game is hydrated on demand before
+      // the board tab opens.
       Future<List<Games>> fetchPage(
         int pageLimit, {
         int pageOffset = 0,
         String? afterId,
-      }) async {
-        var query = supabase
-            .from('games')
-            // Tournament cards render from FEN/player/status metadata. Loading
-            // every full PGN here makes large and live events wait on a much
-            // larger payload; the selected game is hydrated on demand before
-            // the board tab opens.
-            .select(_gameSummarySelectColumns)
-            .eq('tour_id', tourId);
-        if (afterId != null) query = query.gt('id', afterId);
-        final response = await query
-            .order('id', ascending: true)
-            .range(pageOffset, pageOffset + pageLimit - 1);
-        return _decodeGameRows(response as List);
-      }
+      }) => _getTourGameRows(
+        tour,
+        offset: pageOffset,
+        pageSize: pageLimit,
+        afterId: afterId,
+      );
 
       if (limit != null) return fetchPage(limit, pageOffset: offset);
       var isFirstPage = true;
@@ -675,6 +744,7 @@ class GameRepository extends BaseRepository {
           return fetchPage(pageLimit, pageOffset: pageOffset, afterId: afterId);
         },
         idOf: (game) => game.id,
+        pageSize: _tourGamesPageSize,
       );
     });
   }
@@ -691,7 +761,8 @@ class GameRepository extends BaseRepository {
     Future<void> Function()? afterPriorityRound,
   }) {
     return handleApiCall(() async {
-      const pageSize = 1000;
+      const pageSize = _tourGamesPageSize;
+      final tour = _TourOfGames(supabase, tourId);
       final games = <Games>[];
       String? loadedRoundId;
 
@@ -699,8 +770,8 @@ class GameRepository extends BaseRepository {
         try {
           var offset = 0;
           while (true) {
-            final page = await _getTourSummaryPage(
-              tourId,
+            final page = await _getTourGameRows(
+              tour,
               offset: offset,
               pageSize: pageSize,
               roundId: priorityRoundId,
@@ -724,8 +795,8 @@ class GameRepository extends BaseRepository {
 
       var offset = 0;
       while (true) {
-        final page = await _getTourSummaryPage(
-          tourId,
+        final page = await _getTourGameRows(
+          tour,
           offset: offset,
           pageSize: pageSize,
           excludingRoundId: loadedRoundId,
@@ -738,25 +809,89 @@ class GameRepository extends BaseRepository {
     });
   }
 
-  Future<List<Games>> _getTourSummaryPage(
-    String tourId, {
+  /// One page of [tour]'s games.
+  ///
+  /// The round and the event are read once and added here. Nested into every
+  /// row they made up most of the read: World Rapid's 1,022 games took over
+  /// three seconds, where the database cuts a visitor off.
+  Future<List<Games>> _getTourGameRows(
+    _TourOfGames tour, {
     required int offset,
     required int pageSize,
     String? roundId,
     String? excludingRoundId,
+    String? afterId,
+    List<String>? ids,
   }) async {
     var query = supabase
         .from('games')
-        .select(_gameSummarySelectColumns)
-        .eq('tour_id', tourId);
+        .select(_gameRowSelectColumns)
+        .eq('tour_id', tour.id);
     if (roundId != null) query = query.eq('round_id', roundId);
     if (excludingRoundId != null) {
       query = query.neq('round_id', excludingRoundId);
     }
-    final response = await query
+    if (afterId != null) query = query.gt('id', afterId);
+    if (ids != null) query = query.inFilter('id', ids);
+    tour.load().ignore(); // Beside the rows; its error surfaces in addTo.
+    final rows = await query
         .order('id', ascending: true)
         .range(offset, offset + pageSize - 1);
-    return _decodeGameRows(response as List);
+    return _decodeGameRows(await tour.addTo(rows));
+  }
+
+  /// Games of a loaded event by id, for those its refresh finds new.
+  Future<List<Games>> getTourGamesByIds(String tourId, List<String> ids) {
+    return handleApiCall(() async {
+      final tour = _TourOfGames(supabase, tourId);
+      return [
+        for (final chunk in _chunks(
+          ids.toSet().toList(growable: false),
+          kUnplayedCheckInFilterChunkSize,
+        ))
+          ...await _getTourGameRows(
+            tour,
+            offset: 0,
+            pageSize: chunk.length,
+            ids: chunk,
+          ),
+      ];
+    });
+  }
+
+  /// What can change about an event's games besides their moves: results,
+  /// rounds, boards and names. Only [roundIds] when given, else every round.
+  ///
+  /// The rows carry nothing else and must not replace a loaded game.
+  Future<List<Games>> getTourGameUpdates(
+    String tourId, {
+    Iterable<String>? roundIds,
+  }) {
+    return handleApiCall(() async {
+      // A changed time control moves games to another rating list. The whole
+      // read brings it along, as every read did before.
+      final tour = roundIds == null ? _TourOfGames(supabase, tourId) : null;
+      // Continues after the last id: with an offset, a game deleted between two
+      // pages would hide another one, and a missing game counts as removed.
+      return loadAllTournamentGamePages<Games>(
+        fetchPage: (limit, afterId) async {
+          var query = supabase
+              .from('games')
+              .select(_gameUpdateSelectColumns)
+              .eq('tour_id', tourId);
+          if (roundIds != null) {
+            query = query.inFilter(
+              'round_id',
+              roundIds.toList(growable: false),
+            );
+          }
+          if (afterId != null) query = query.gt('id', afterId);
+          final rows = await query.order('id', ascending: true).limit(limit);
+          return _decodeGameRows(tour == null ? rows : await tour.addTo(rows));
+        },
+        idOf: (game) => game.id,
+      );
+    });
   }
 
   Future<List<Games>> getEventRailGamesByTourId(
@@ -1256,12 +1391,16 @@ class GameRepository extends BaseRepository {
   /// before game 3). Only pairs that play two or more games inside one
   /// tiebreak, decider or time-control round are filled, with every game of
   /// that pair; any other row, and any event with more such rows than
-  /// [maxRows], is returned as it was.
+  /// [maxRows], is returned as it was. With [only], just those games are filled.
   Future<List<Games>> withKnockoutLegPgns(
     List<Games> games, {
     int maxRows = 240,
+    Set<String>? only,
   }) async {
-    final ids = knockoutLegGameIdsNeedingPgn(games);
+    final ids = [
+      for (final id in knockoutLegGameIdsNeedingPgn(games))
+        if (only?.contains(id) ?? true) id,
+    ];
     if (ids.isEmpty || ids.length > maxRows) return games;
     try {
       final pgns = await getGamePgnsByIds(ids);

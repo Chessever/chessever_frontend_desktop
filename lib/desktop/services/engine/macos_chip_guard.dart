@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/engine/macos_release_arch.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/host_platform.dart';
@@ -53,7 +54,8 @@ Future<MacOsChipMismatch?> detectMacOsChipMismatch({
   MacOsReleaseArch? buildFlavor,
   MacOsHostMachineResolver machineResolver = defaultMacOsHostMachine,
 }) async {
-  if (!hostIsMacOS) return null;
+  // The store package holds both chip types, and offers no download.
+  if (!hostIsMacOS || isMacAppStore) return null;
   final flavor = buildFlavor ?? macosReleaseArchFromDefine();
   final machine = await machineResolver();
   return evaluateMacOsChipMismatch(buildFlavor: flavor, hostMachine: machine);

@@ -1,6 +1,9 @@
 import { escape } from './app_shell.js';
 
 const SITE = 'https://chessever.com';
+export const publicAppPage = path =>
+  /^\/app\/(collections|events|rankings|learn|board|reports|likes|openings|smart-events)(?:\/|$)/.test(path);
+
 const names = new Set(['description', 'robots', 'googlebot', 'keywords', 'author',
   'creator', 'publisher', 'category', 'application-name', 'referrer', 'apple-itunes-app', 'news_keywords', 'theme-color']);
 
@@ -17,11 +20,32 @@ export function eventSource(url, event) {
       if (query.has(key)) source.searchParams.set(key, query.get(key));
     }
   } else {
-    for (const key of ['filter', 'status', 'q', 'page', 'date']) {
+    if (url.searchParams.has('tab') && !url.searchParams.has('status')) {
+      source.searchParams.set('status', query.get('status'));
+    }
+    for (const key of ['filter', 'status', 'q', 'page', 'date', 'month']) {
       if (url.searchParams.has(key) && query.has(key)) source.searchParams.set(key, query.get(key));
     }
   }
   return source;
+}
+
+// Use the normalized route query even when Next supplies a generic
+// canonical. Preserve deliberate moves to a different public destination.
+function publicCanonical(source, fallback, upstream) {
+  const route = URL.parse(fallback);
+  if (!route) return upstream;
+  const path = route.pathname;
+  const player = /^\/player\/(?:[^/]+\/)?([^/]+)\/games$/.exec(path);
+  const managed = player || /^\/events(?:\/|$)/.test(path) ||
+    /^\/chess-players\/country\/[a-z0-9-]+(?:\/news)?$/.test(path);
+  if (!managed) return upstream;
+  const target = new URL(upstream);
+  if (target.pathname === path || target.pathname === source.pathname) return route.href;
+  // The backend can supply a corrected player slug for the same identity.
+  if (player && target.pathname.startsWith('/player/') &&
+      target.pathname.endsWith('/' + player[1] + '/games')) return target.origin + target.pathname + route.search;
+  return upstream;
 }
 
 // Next can stream metadata after </head>. Read only SEO fields and rebuild
@@ -67,13 +91,14 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
       if (value.length <= 16384) metadata.push({ attr, key, value });
     },
   });
-  return (content = {}) => {
-    // Next can stream a not-found page with status 200 and no canonical.
-    if (robots && (!title || (!canonical && source.pathname.startsWith('/events')))) return missingPage();
+  return (content = {}, fallbackCanonical) => {
     const collection = source.pathname.startsWith('/collections/');
     const get = key => metadata.find(field => field.key === key)?.value;
     if (!title) {
       const heading = content.heading || get('og:title') || get('twitter:title');
+      // A bare noindex response can be a streamed error. A missing canonical
+      // alone says nothing about whether a named public event exists.
+      if (!heading && robots) return missingPage();
       if (!heading || (collection && !content.collectionImage)) return {};
       title = heading + ' | ChessEver';
       canonical ||= SITE + source.pathname;
@@ -82,35 +107,34 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
     // Some public routes use noindex in Next (notably shared books,
     // player game filters and game search). On the website, consolidate
     // variants via their canonical URL while keeping valid pages indexable.
-    const indexable = !source.pathname.startsWith('/app/') ||
-      /^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(source.pathname);
+    const indexable = !source.pathname.startsWith('/app/') || publicAppPage(source.pathname);
     if (robots && /not found|unavailable|^404\b|^ChessEver$|could not be found/i.test(title)) return missingPage();
     if (indexable) robots = undefined;
     // Next inherits the root canonical and brand card on pages with only
     // a title and description. Preserve intentional aliases and custom cards.
     if (canonical === SITE + '/' && !robots && source.pathname !== '/') canonical = SITE + source.pathname;
-    if (shareUrl) canonical = shareUrl;
+    canonical = shareUrl || publicCanonical(source, fallbackCanonical,
+      canonical || fallbackCanonical || SITE + source.pathname);
     const description = get('description') || decode(content.description || '');
     const generic = key => get(key) === 'ChessEver: Follow Live Chess Better';
     const socialTitle = title.replace(/ \| ChessEver$/, '');
     const completed = socialFields(metadata, source, canonical, socialTitle, description, content.collectionImage);
     const tags = completed.map(({ attr, key, value }) => {
       if (indexable && (key === 'robots' || key === 'googlebot')) {
-        value = value.replace(/\bnoindex\b/gi, 'index').replace(/\bnofollow\b/gi, 'follow');
+        value = value.replace(/(^|,)\s*none\s*(?=,|$)/gi, '$1index, follow').replace(/\bnoindex\b/gi, 'index').replace(/\bnofollow\b/gi, 'follow');
       }
       const family = key.split(':')[0];
       if ((family === 'og' || family === 'twitter') && generic(family + ':title')) {
         if (key.endsWith(':title')) value = socialTitle;
         if (key.endsWith(':description') && description) value = description;
-        if (key === 'og:url' && canonical) value = canonical;
       }
-      if (shareUrl && key === 'og:url') value = shareUrl;
+      if (key === 'og:url') value = canonical;
       return metaTag({ attr, key, value });
     });
     if (indexable && !get('robots')) tags.push('<meta name="robots" content="index, follow">');
     return {
       canonical, robots,
-      head: [`<title>${escape(title)}</title>`, canonical && `<link rel="canonical" href="${escape(canonical)}">`, ...fields, ...tags]
+      head: [`<title>${escape(title)}</title>`, `<link rel="canonical" href="${escape(canonical)}">`, ...fields, ...tags]
         .filter(Boolean).join('\n'),
     };
   };
@@ -118,12 +142,12 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
 
 // `missing` also covers a page the website could not read just now, which it
 // answers with 200 and a bare noindex head. Only its real 404 is `gone`.
-export function gonePage() {
-  return { ...missingPage(), gone: true };
+export function gonePage(status) {
+  return { ...missingPage(status), gone: true };
 }
 
-export function missingPage() {
-  return { markup: '', robots: 'noindex, nofollow', head: '<title>ChessEver</title><meta name="robots" content="noindex, nofollow">', missing: true };
+export function missingPage(status) {
+  return { status, markup: '', robots: 'noindex, nofollow', head: '<title>ChessEver</title><meta name="robots" content="noindex, nofollow">', missing: true };
 }
 
 // Use the already filtered public URL, never the visitor's query or cookies.
@@ -195,11 +219,11 @@ function metaTag({ attr, key, value }) {
 
 // Keep transient failures out of the metadata cache. Only use public route
 // labels here. A book or collection needs a successful publication lookup.
-export function fallbackHead({ source, title, canonical }) {
+export function fallbackHead({ source, title, canonical, description, type = 'website' }) {
   if (!source || /^\/(?:books|collections)\//.test(source.pathname)) return '';
   const url = canonical || SITE + source.pathname;
-  const tags = socialFields([], source, url, title);
+  const tags = socialFields([{ key: 'og:type', value: type }], source, url, title, description);
   // A route with no title of its own is labelled "ChessEver": never suffix it twice.
   const label = title === 'ChessEver' ? title : `${title} | ChessEver`;
-  return `<title>${escape(label)}</title>\n` + tags.map(metaTag).join('\n');
+  return `<title>${escape(label)}</title>\n<link rel="canonical" href="${escape(url)}">\n` + tags.map(metaTag).join('\n');
 }

@@ -1,5 +1,12 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
+import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
+import 'package:chessever/desktop/auth/desktop_player_profile_access.dart';
+import 'package:chessever/desktop/services/player_games_location.dart';
+import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/widgets/game_filter/game_filter_model.dart';
+
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models_extra.dart';
@@ -12,6 +19,16 @@ const _playerKey = PlayerProfileKey(
   playerName: 'Profile Player',
   source: PlayerProfileDataSource.twic,
 );
+
+class _Membership extends SubscriptionNotifier {
+  _Membership() : super.stub(SubscriptionState(isLoading: true));
+
+  void grant() =>
+      state = SubscriptionState(
+        isSubscribed: true,
+        expirationDate: DateTime.now().add(const Duration(days: 1)),
+      );
+}
 
 void main() {
   late _SearchRepository repository;
@@ -27,6 +44,57 @@ void main() {
     );
     addTearDown(container.dispose);
   });
+
+  test(
+    'web player links restore filters, respect admission and follow edits',
+    () async {
+      const key = PlayerProfileKey(
+        playerName: 'Profile Player',
+        source: PlayerProfileDataSource.twic,
+        webTabId: 'a',
+      );
+      final membership = _Membership();
+      final web = ProviderContainer(
+        overrides: [
+          desktopPlayerProfileGamesOverride,
+          subscriptionProvider.overrideWith((ref) => membership),
+          desktopEntitlementProvider.overrideWithValue(
+            DesktopEntitlementSnapshot.guest,
+          ),
+          gamebaseRepositoryProvider.overrideWithValue(repository),
+          twicPlayerIdProvider(key).overrideWith((ref) async => null),
+        ],
+      );
+      addTearDown(web.dispose);
+      final pages = web.read(playerGamesByTabProvider.notifier);
+      final query = parsePlayerGamesLocation(
+        Uri.parse('?eco=c65&time=Rapid&color=WHITE&result=win'),
+      );
+      pages.state = {'a': query};
+      final games = playerProfileGamesKeyProvider(key);
+      final subscription = web.listen(games, (_, _) {});
+      addTearDown(subscription.close);
+      expect(web.read(games).hasActiveFilters, isFalse);
+      membership.grant();
+      await web.pump();
+      expect(playerGamesLocation(web.read(games)), query);
+      expect(
+        playerGamesPath('/games', pages.state['a']),
+        '/games?time=rapid&result=win&color=white&eco=C65',
+      );
+      web.read(games.notifier).clearFilter();
+      expect(playerGamesPath('/games', pages.state['a']), '/games');
+      web.read(games.notifier).setColorFilter(GameColorFilter.black);
+      expect(playerGamesPath('/games', pages.state['a']), '/games?color=black');
+      pages.state = {'a': parsePlayerGamesLocation(Uri.parse('?result=loss'))};
+      await web.pump();
+      expect(web.read(games).filter.color, GameColorFilter.all);
+      expect(web.read(games).playerResultFilter, PlayerResultFilter.loss);
+      pages.state = {'a': parsePlayerGamesLocation(Uri.parse('/games'))};
+      await web.pump();
+      expect(web.read(games).hasActiveFilters, isFalse);
+    },
+  );
 
   test(
     'profile with no matching archive games loads without an error',

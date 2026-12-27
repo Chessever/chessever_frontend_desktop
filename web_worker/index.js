@@ -1,3 +1,5 @@
+import { loadAuthorDocument } from './author_ssr.js';
+import { discoveryFile } from './discovery.js';
 import { eventSource, fallbackHead } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { contestPath, homeHead } from '../web/home_seo.js';
@@ -116,6 +118,9 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
+  if (isDocumentRequest(request) && ['/sitemap.xml', '/video-sitemap.xml', '/author-sitemap.xml', '/robots.txt'].includes(path)) {
+    return discoveryFile(request, url, env);
+  }
   // Public profiles never mint a click until the visitor chooses to join.
   const profile = /^\/@([a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
   if (profile && ['GET', 'HEAD'].includes(request.method)) {
@@ -205,26 +210,6 @@ async function serveApex(request, url, env, ctx) {
     await asset.body?.cancel();
   }
 
-  // A service binding bypasses the public apex route, including for sitemap,
-  // robots, billing, embeds and older pages with no Flutter screen yet.
-  if (path === '/sitemap.xml' && request.method === 'GET') {
-    // The website owns the large dynamic inventory. Stream the two new
-    // app-only entries into its urlset without buffering the whole sitemap.
-    const headers = new Headers(request.headers);
-    headers.delete('If-None-Match');
-    headers.delete('If-Modified-Since');
-    const sitemap = await env.RANKINGS_SITE.fetch(new Request(request, { headers }));
-    if (sitemap.status !== 200 || !sitemap.headers.get('Content-Type')?.includes('xml')) return sitemap;
-    const result = new HTMLRewriter().on('urlset', {
-      element(element) {
-        element.prepend('<url><loc>https://chessever.com/</loc></url>' +
-          '<url><loc>https://chessever.com/?tab=current</loc></url>', { html: true });
-      },
-    }).transform(sitemap);
-    result.headers.delete('ETag');
-    result.headers.delete('Last-Modified');
-    return result;
-  }
   return env.RANKINGS_SITE.fetch(request);
 }
 
@@ -315,24 +300,34 @@ async function serveAppDocument(request, url, env, ctx) {
   // Resolve HEAD through the same route as GET, but never start a preview read.
   const head = request.method === 'HEAD';
   const routeRequest = head ? new Request(url, { headers: request.headers }) : request;
-  const event = env.RANKINGS_SITE && eventDocument(routeRequest, url);
-  const player = !event && env.RANKINGS_SITE && playerDocument(routeRequest, url);
+  const publicRoute = !url.searchParams.has('code') && env.RANKINGS_SITE;
+  const event = publicRoute && eventDocument(routeRequest, url);
+  const player = !event && publicRoute && playerDocument(routeRequest, url);
   const page = !event && !player && pageDocument(routeRequest, url);
-  if (!event && !player && !page) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
+  if (!event && !player && !page) {
+    const asset = await serveAsset(request, env, url.pathname.replace(/\/$/, ''));
+    // Private app links and OAuth returns can bypass the public page parser.
+    if (asset.headers.get('Content-Type')?.startsWith('text/html') &&
+        (url.searchParams.has('code') || /^\/(?:app(?:\/|$)|my-prep(?:\/|$))/.test(url.pathname))) {
+      asset.headers.set('X-Robots-Tag', 'noindex, follow');
+    }
+    return asset;
+  }
 
   const canonical = (event || player || page).canonical;
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
   // Country standings also stream a live table to browsers below.
+  const renderPreview = crawler || Boolean(page?.watchEmbed || page?.authorId);
   const publicPage = event
-    ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true,
+    ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true,
       // Keep the player list and coverage pages distinct from Games and Standings.
       ...(event.view === 'players' || (event.section === 'games' && event.view !== 'games')
-        ? { shareUrl: event.canonical, canonical: event.canonical } : {}) }
-    : page?.source ? { ...page, metadataOnly: !crawler } : null;
+        ? { shareUrl: event.canonical } : {}) }
+    : page?.source ? { ...page, metadataOnly: !renderPreview } : null;
   const contest = page?.path === contestPath;
-  if (!contest && !crawler && !publicPage && !player && !page?.period) {
+  if (!contest && !renderPreview && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);
     if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
     asset.headers.append('Vary', 'User-Agent');
@@ -358,13 +353,15 @@ async function serveAppDocument(request, url, env, ctx) {
   const offset = shell.indexOf(marker);
   if (offset < 0 && !head) return new Response(shell, asset);
 
+  // The shared shell's indexing policy must not override the public route.
+  // Missing documents receive their own robots policy after the lookup.
+  if (canonical && !page?.noindex) asset.headers.delete('X-Robots-Tag');
   if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
   if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
   asset.headers.append('Vary', 'User-Agent');
   if (head) {
     if (event?.view) {
       const seo = await tabVerdict(event);
-      if (seo?.empty) asset.headers.set('X-Robots-Tag', 'noindex, follow');
       if (seo) asset.headers.set('Link', `<${tabCanonical(event, seo)}>; rel="canonical"`);
     }
     return previewHeaders(new Response(null, asset));
@@ -401,7 +398,8 @@ async function serveAppDocument(request, url, env, ctx) {
   // header from the edge too; a cold one gets the name from the address.
   const playerHead = player && !crawler && globalThis.caches?.default
     ? { head: playerFallbackHead(player), markup: '' } : undefined;
-  const document = page?.history ? loadPageDocument(null, publicPage)
+  const document = page?.authorId ? loadAuthorDocument(env, page)
+    : page?.history || page?.local ? loadPageDocument(null, publicPage)
     : country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
@@ -423,12 +421,26 @@ async function serveAppDocument(request, url, env, ctx) {
           // query the website is asked with. A raw query would make every
           // click id from a social or ad link its own cold entry.
           : !crawler && publicPage?.metadataOnly
-            ? cachedPageHead('document', new URL(documentPath + publicPage.source.search, url.origin),
+            ? cachedPageHead('document', documentPath.startsWith('/players/')
+              ? publicPage.source : new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx) : null;
-  if (publicPage || player) {
-    const result = await document;
+  if (publicPage || player || page?.authorId) {
+    let result = await document;
+    // A 200 response with only a robots tag can be a failed metadata
+    // render. Trust a confirmed catalog page, never override a 404 or 410.
+    if (event && result.missing && !result.status) {
+      const preview = await (eventMarkup || loadEventDocument(site, event, document, ctx));
+      if (preview.markup) {
+        result = { head: fallbackHead({ ...publicPage, title: preview.seo?.name || publicPage.title }) };
+      }
+    }
+    if (result.status === 503) {
+      asset.headers.delete('Link');
+      asset.headers.set('Retry-After', '300');
+      return previewHeaders(new Response(shell, { status: 503, headers: asset.headers }));
+    }
     let { canonical: target, robots } = result;
     // The country preview streams its CollectionPage with the visible rows. There is
     // no FAQ in the app preview, so only retain the upstream breadcrumbs.
@@ -467,13 +479,21 @@ async function serveAppDocument(request, url, env, ctx) {
       shell = shell.replace('<title>ChessEver</title>', () =>
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
     }
+    if (result.missing) {
+      asset.headers.delete('Link');
+      if (country) {
+        const { markup } = await standings;
+        shell = preparePreview(shell).replace(marker, () => marker + markup);
+      }
+      return previewHeaders(new Response(shell, { status: result.status ?? asset.status, headers: asset.headers }));
+    }
     // Only plain overview URLs use the lightweight public header. Leave
     // auth callbacks and deep links with query parameters to Flutter.
     if (!crawler && player && !url.search && result.markup) {
       shell = preparePreview(shell).replace(marker, () => marker + result.markup);
     }
   }
-  if (!crawler && !country) {
+  if (!renderPreview && !country) {
     // Name this page's first Events read so index.html can start it while
     // Flutter loads, instead of after the app's first frame. The bare phone
     // link reads the default Current list, as /events does.

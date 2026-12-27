@@ -13,10 +13,11 @@
 library;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/library_book_publication.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/repository/gamebase/collections/collection_price_ladder.dart';
 import 'package:chessever/repository/gamebase/collections/collections_models.dart';
 
@@ -284,6 +285,9 @@ String collectionOfferModeLabel(CollectionMode mode) => switch (mode) {
 /// The line under each mode: who reads and who pays.
 String collectionOfferModeDetail(CollectionMode mode) => switch (mode) {
   CollectionMode.free => 'Every reader opens it, with no popup.',
+  // The Mac App Store edition has no ads.
+  CollectionMode.premium when !kIsWeb && isMacAppStore =>
+    'Premium members read it. Others can subscribe.',
   CollectionMode.premium =>
     'Premium members read it. Others can watch an ad or subscribe.',
   CollectionMode.premiumOrPaid =>

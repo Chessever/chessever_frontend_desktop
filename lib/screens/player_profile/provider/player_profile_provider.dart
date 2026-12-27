@@ -41,7 +41,11 @@ class PlayerProfileKey {
   final String? gamebasePlayerId;
   final String? memorialSourceIdentity;
 
+  // Web tabs can show different game queries for the same player.
+  final String? webTabId;
+
   const PlayerProfileKey({
+    this.webTabId,
     this.fideId,
     required this.playerName,
     this.source = PlayerProfileDataSource.supabase,
@@ -56,6 +60,7 @@ class PlayerProfileKey {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PlayerProfileKey &&
+          webTabId == other.webTabId &&
           fideId == other.fideId &&
           playerName == other.playerName &&
           source == other.source &&
@@ -64,6 +69,7 @@ class PlayerProfileKey {
 
   @override
   int get hashCode =>
+      webTabId.hashCode ^
       fideId.hashCode ^
       playerName.hashCode ^
       source.hashCode ^
@@ -741,6 +747,7 @@ Future<List<GamesTourModel>> _getTwicGamesViaDedicatedEndpoint(
                   : (timeControl ?? ''),
           tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
           tourSlug: event.isNotEmpty ? event : 'Gamebase',
+          broadcastSlug: gamebaseRowBroadcastSlug(row),
           pgn: pgn,
           lastMoveTime: date,
           eco: (eco != null && eco.trim().isNotEmpty) ? eco.trim() : null,
@@ -935,6 +942,7 @@ Future<List<GamesTourModel>> _getTwicGamesFromGamebase(
                   : (timeControl ?? ''),
           tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
           tourSlug: event.isNotEmpty ? event : 'Gamebase',
+          broadcastSlug: gamebaseRowBroadcastSlug(row),
           pgn: pgn,
           lastMoveTime: date,
           eco: (eco != null && eco.trim().isNotEmpty) ? eco.trim() : null,
@@ -2863,8 +2871,18 @@ class _TwicGamesPageResult {
 
 class PlayerProfileGamesNotifier
     extends StateNotifier<PlayerProfileGamesState> {
-  PlayerProfileGamesNotifier(this._ref, this._playerKey)
-    : super(PlayerProfileGamesState(playerKey: _playerKey)) {
+  PlayerProfileGamesNotifier(
+    this._ref,
+    this._playerKey, {
+    GameFilter? initialFilter,
+    PlayerResultFilter initialResult = PlayerResultFilter.all,
+  }) : super(
+         PlayerProfileGamesState(
+           playerKey: _playerKey,
+           filter: initialFilter,
+           playerResultFilter: initialResult,
+         ),
+       ) {
     _loadGames();
   }
 
@@ -3443,6 +3461,7 @@ class PlayerProfileGamesNotifier
       tourId: displayEvent.trim().isNotEmpty ? displayEvent.trim() : 'Gamebase',
       tourSlug:
           displayEvent.trim().isNotEmpty ? displayEvent.trim() : 'Gamebase',
+      broadcastSlug: gamebaseRowBroadcastSlug(row),
       lastMove: rowLastMove,
       fen: rowFen,
       pgn: pgn,

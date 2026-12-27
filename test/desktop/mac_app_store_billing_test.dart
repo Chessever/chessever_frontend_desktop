@@ -213,6 +213,25 @@ void main() {
     },
   );
 
+  test('a receipt without Premium settles nothing the server could not', () {
+    // A Stripe or gift member during an outage: "not Premium" here would take
+    // their access away and offer them the plan again.
+    expect(
+      MacAppStoreBilling.resolveEntitlement(
+        backend: () => throw StateError('offline'),
+        receipt: () async => const EntitlementSnapshot(isActive: false),
+      ),
+      throwsStateError,
+    );
+    expect(
+      MacAppStoreBilling.resolveEntitlement(
+        backend: () async => null,
+        receipt: () async => const EntitlementSnapshot(isActive: false),
+      ),
+      completion(isNull),
+    );
+  });
+
   test(
     'Mac receipt grants the shared entitlement through its current term',
     () {

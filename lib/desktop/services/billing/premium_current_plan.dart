@@ -312,8 +312,18 @@ PremiumPlanOffer premiumPlanOffer({
             member.store,
             storeEdition: storeEdition,
           );
-  final via = member.store.subscribedVia;
-  final manageThere = via == null || member.gift ? null : _manageThere(via);
+  // The Mac App Store edition names no other place that sells Premium.
+  final elsewhere =
+      storeEdition &&
+      member.store != PremiumStore.appStore &&
+      member.store != PremiumStore.unknown;
+  final via = elsewhere ? 'Subscribed elsewhere' : member.store.subscribedVia;
+  final manageThere =
+      via == null || member.gift
+          ? null
+          : elsewhere
+          ? 'Manage your subscription with the provider you used to subscribe.'
+          : _manageThere(via);
   final here = sameStore ?? member.store == sellingStore;
   final renewal = premiumRenewalLine(member, now: now);
 

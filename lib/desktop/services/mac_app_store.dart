@@ -51,7 +51,17 @@ bool isOtherEditionDownload(Uri uri) =>
 /// can carry a sale of Premium at the website's prices (App Review 3.1.1), so
 /// the app shows its own copy of a page or leaves the link out.
 bool isBlockedInStoreEdition(Uri uri) =>
-    isChesseverHost(uri.host) || isOtherEditionDownload(uri);
+    isChesseverHost(uri.host) ||
+    isOtherEditionDownload(uri) ||
+    _isStripePayment(uri);
+
+/// The website's payment pages; Apple sells everything in this edition. The
+/// Privacy Policy still links to Stripe's own.
+bool _isStripePayment(Uri uri) {
+  final host = uri.host.toLowerCase();
+  if (host == 'stripe.com' && uri.path == '/privacy') return false;
+  return host == 'stripe.com' || host.endsWith('.stripe.com');
+}
 
 /// Sealed files installed by the Mac App Store release lane.
 String macAppStoreBundledPath(String directory, String filename) =>

@@ -401,6 +401,33 @@ class GamesLocalStorage {
     }
   }
 
+  /// The light refresh of a loaded event ([GameRepository.getTourGameUpdates]).
+  Future<List<Games>> fetchGameUpdates(
+    String tourId, {
+    Iterable<String>? roundIds,
+  }) => ref
+      .read(gameRepositoryProvider)
+      .getTourGameUpdates(tourId, roundIds: roundIds);
+
+  /// [loaded] with the whole rows of [newIds], in the order the catalog has.
+  Future<List<Games>> addNewGames(
+    String tourId,
+    List<Games> loaded,
+    List<String> newIds,
+  ) async {
+    final repository = ref.read(gameRepositoryProvider);
+    final games = [
+      ...loaded,
+      ...await repository.getTourGamesByIds(tourId, newIds),
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    // A loaded game may still be played; its PGN of now would never be renewed.
+    return repository.withKnockoutLegPgns(games, only: newIds.toSet());
+  }
+
+  /// Keeps a refreshed event for the next visit.
+  void saveRefreshedGames(String tourId, List<Games> games) =>
+      _saveGamesToCache(tourId, games);
+
   /// Read games from cache. Falls through to network fetch on any failure.
   Future<List<Games>> getGames(String tourId) async {
     try {

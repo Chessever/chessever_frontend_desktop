@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_rich_text.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 
@@ -33,7 +34,7 @@ class SiteWatchUnavailable extends StatelessWidget {
           runSpacing: 8,
           children: [
             DesktopDialogButton(label: 'Retry', onPress: onRetry),
-            if (!kIsWeb)
+            if (!kIsWeb && !isMacAppStore)
               DesktopDialogButton(
                 label: 'Open on chessever.com',
                 onPress: onOpenWebsite,
