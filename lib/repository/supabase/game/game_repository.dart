@@ -868,26 +868,29 @@ class GameRepository extends BaseRepository {
     Iterable<String>? roundIds,
   }) {
     return handleApiCall(() async {
-      const pageSize = 1000;
       // A changed time control moves games to another rating list. The whole
       // read brings it along, as every read did before.
       final tour = roundIds == null ? _TourOfGames(supabase, tourId) : null;
-      final games = <Games>[];
-      while (true) {
-        var query = supabase
-            .from('games')
-            .select(_gameUpdateSelectColumns)
-            .eq('tour_id', tourId);
-        if (roundIds != null) {
-          query = query.inFilter('round_id', roundIds.toList(growable: false));
-        }
-        final rows = await query
-            .order('id', ascending: true)
-            .range(games.length, games.length + pageSize - 1);
-        final page = tour == null ? rows : await tour.addTo(rows);
-        games.addAll(await _decodeGameRows(page));
-        if (rows.length < pageSize) return games;
-      }
+      // Continues after the last id: with an offset, a game deleted between two
+      // pages would hide another one, and a missing game counts as removed.
+      return loadAllTournamentGamePages<Games>(
+        fetchPage: (limit, afterId) async {
+          var query = supabase
+              .from('games')
+              .select(_gameUpdateSelectColumns)
+              .eq('tour_id', tourId);
+          if (roundIds != null) {
+            query = query.inFilter(
+              'round_id',
+              roundIds.toList(growable: false),
+            );
+          }
+          if (afterId != null) query = query.gt('id', afterId);
+          final rows = await query.order('id', ascending: true).limit(limit);
+          return _decodeGameRows(tour == null ? rows : await tour.addTo(rows));
+        },
+        idOf: (game) => game.id,
+      );
     });
   }
 
@@ -1388,12 +1391,16 @@ class GameRepository extends BaseRepository {
   /// before game 3). Only pairs that play two or more games inside one
   /// tiebreak, decider or time-control round are filled, with every game of
   /// that pair; any other row, and any event with more such rows than
-  /// [maxRows], is returned as it was.
+  /// [maxRows], is returned as it was. With [only], just those games are filled.
   Future<List<Games>> withKnockoutLegPgns(
     List<Games> games, {
     int maxRows = 240,
+    Set<String>? only,
   }) async {
-    final ids = knockoutLegGameIdsNeedingPgn(games);
+    final ids = [
+      for (final id in knockoutLegGameIdsNeedingPgn(games))
+        if (only?.contains(id) ?? true) id,
+    ];
     if (ids.isEmpty || ids.length > maxRows) return games;
     try {
       final pgns = await getGamePgnsByIds(ids);

@@ -218,7 +218,11 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   bool _refreshLoopActive = false;
   bool _refreshInFlight = false;
 
-  /// Waits after failed reads of the catalog, first load and safety net.
+  /// Waits after failed loads of the whole catalog. Its own gate: the small
+  /// read below still succeeds when the database cuts this one off.
+  final LiveRetryGate _loadGate = LiveRetryGate();
+
+  /// Waits after failed reads of the rounds being played.
   final LiveRetryGate _readGate = LiveRetryGate();
   Timer? _loadRetryTimer;
   int _refreshGeneration = 0;
@@ -262,12 +266,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     _loadRetryTimer?.cancel();
     if (!mounted || catalogError == null || !_periodicRefreshAllowed) return;
     final wait =
-        _readGate.isOpen(DateTime.now())
-            ? Duration.zero
-            : const Duration(seconds: 2);
+        _loadGate.isOpen(_now()) ? Duration.zero : const Duration(seconds: 2);
     _loadRetryTimer = Timer(wait, () {
       if (!mounted || catalogError == null || !_periodicRefreshAllowed) return;
-      if (!_readGate.isOpen(DateTime.now())) return _retryLoadLater();
+      if (!_loadGate.isOpen(_now())) return _retryLoadLater();
       _loadFinished = _loadInitialGames(forceRefresh: true);
     });
   }
@@ -364,7 +366,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
       if (isCurrent()) {
         isCatalogComplete = true;
-        _readGate.reset();
+        _loadGate.reset();
         _scheduleWholeRefresh();
         state = AsyncValue.data(games);
 
@@ -393,7 +395,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         } else {
           state = AsyncValue.error(error, stackTrace);
         }
-        _readGate.failed(DateTime.now());
+        _loadGate.failed(_now());
         _retryLoadLater();
       }
     }
@@ -557,7 +559,8 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     );
   }
 
-  /// The rounds a new result, pairing or board can come to now.
+  /// The rounds a new result, pairing or board can come to now. Until the
+  /// catalog is complete only loaded ones: the rest is on its way already.
   Set<String> _changingRounds(List<Games> games, DateTime now) {
     final withGames = <String>{};
     for (final game in games) {
@@ -569,9 +572,12 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       }
     }
     _followRoundUntil.removeWhere((_, until) => !until.isAfter(now));
+    final live = ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[];
     return {
       ..._followRoundUntil.keys,
-      ..._roundStarts.keys.toSet().difference(withGames),
+      // The server knows, whatever this device's clock or a start time says.
+      ...live.where(withGames.contains),
+      if (isCatalogComplete) ..._roundStarts.keys.toSet().difference(withGames),
     };
   }
 
@@ -589,7 +595,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     final wholeAt = _wholeRefreshAt;
     final whole =
         ignoreActivity ||
-        (isCatalogComplete && wholeAt != null && !now.isBefore(wholeAt));
+        (isCatalogComplete &&
+            wholeAt != null &&
+            // Far ahead means that the clock was set back.
+            (!now.isBefore(wholeAt) || wholeAt.difference(now).inMinutes > 5));
     final rounds = whole ? null : _changingRounds(currentGames, now);
     if (rounds != null && rounds.isEmpty) return;
 
@@ -625,20 +634,23 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
           '🔥 GamesTourNotifier: ${freshById.length} new games in $tourId',
         );
         hasChanges = true;
-        mergedGames =
-            freshById.length > _maxGamesAddedById
-                ? await storage.fetchAndSaveGames(tourId, forceRefresh: true)
-                : await storage
-                    .addNewGames(
-                      tourId,
-                      mergedGames,
-                      freshById.keys.toList(growable: false),
-                    )
-                    .timeout(kLiveReadTimeout);
+        // One limit for both: a request that never answers would otherwise
+        // stop every later refresh.
+        mergedGames = await (freshById.length > _maxGamesAddedById
+                ? storage.fetchAndSaveGames(tourId, forceRefresh: true)
+                : storage.addNewGames(
+                  tourId,
+                  mergedGames,
+                  freshById.keys.toList(growable: false),
+                ))
+            .timeout(kLiveReadTimeout);
         if (!mounted) return;
       }
 
       _readGate.reset();
+      // A full load finished meanwhile. Its list is newer than this one, which
+      // knows only the rounds it asked for.
+      if (!identical(state.valueOrNull, currentGames)) return;
       if (hasChanges) {
         _changedSinceSave = true;
         state = AsyncValue.data(mergedGames);

@@ -66,6 +66,7 @@ void main() {
   test('an event reads its round and event once, not in every row', () async {
     final asked = <String>[];
     var newRound = false;
+    var firstGame = 0;
     Map<String, Object?> row(int i) => {
       'id': 'g${i.toString().padLeft(4, '0')}',
       'tour_id': 't',
@@ -97,9 +98,12 @@ void main() {
         ],
         _ =>
           [
-            for (var i = 0; i <= 1100; i++)
-              if ('gt.${row(i)['id']}'.compareTo(q['id'] ?? '') > 0) row(i),
-          ].skip(int.parse(q['offset']!)).take(int.parse(q['limit']!)).toList(),
+                for (var i = firstGame; i <= 1100; i++)
+                  if ('gt.${row(i)['id']}'.compareTo(q['id'] ?? '') > 0) row(i),
+              ]
+              .skip(int.parse(q['offset'] ?? '0'))
+              .take(int.parse(q['limit']!))
+              .toList(),
       };
       if (table == 'games') {
         expect(q['select'], isNot(contains('(')), reason: 'Nothing nested.');
@@ -123,6 +127,17 @@ void main() {
     expect(games.every((game) => game.roundStartsAt != null), isTrue);
     expect(asked.where((table) => table == 'tours'), hasLength(1));
     expect(asked.where((table) => table == 'rounds'), hasLength(2));
+
+    // A game deleted between two pages hides no other one.
+    final answer = server!;
+    server = (r) {
+      final response = answer(r);
+      if (r.url.pathSegments.last == 'games') firstGame = 1;
+      return response;
+    };
+    final whole = await GameRepository().getTourGameUpdates('t');
+    expect(whole.map((game) => game.id).toSet(), hasLength(1101));
+    expect(whole.every((game) => game.sectionName == 'Open'), isTrue);
 
     // The refresh of the rounds being played reads nothing but them.
     asked.clear();

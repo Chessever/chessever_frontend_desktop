@@ -420,7 +420,8 @@ class GamesLocalStorage {
       ...loaded,
       ...await repository.getTourGamesByIds(tourId, newIds),
     ]..sort((a, b) => a.id.compareTo(b.id));
-    return repository.withKnockoutLegPgns(games);
+    // A loaded game may still be played; its PGN of now would never be renewed.
+    return repository.withKnockoutLegPgns(games, only: newIds.toSet());
   }
 
   /// Keeps a refreshed event for the next visit.

@@ -47,6 +47,12 @@ class _GamesServer {
   int loads = 0;
   bool wholeFails = false;
 
+  List<Games> cached = const [];
+
+  /// How the whole catalog and the refresh answer, the server's games if null.
+  Future<List<Games>> Function()? load;
+  Duration refreshTakes = Duration.zero;
+
   void put(Games game) => games[game.id] = game;
 }
 
@@ -57,7 +63,7 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
   final _GamesServer server;
 
   @override
-  Future<List<Games>> getCachedGames(String tourId) async => const [];
+  Future<List<Games>> getCachedGames(String tourId) async => server.cached;
 
   @override
   Future<List<Games>> fetchAndSaveGames(
@@ -68,6 +74,7 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
     Future<void> Function()? afterPriorityRound,
   }) async {
     server.loads++;
+    if (server.load case final load?) return load();
     return server.games.values.toList();
   }
 
@@ -80,11 +87,15 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
     if (roundIds == null && server.wholeFails) {
       throw StateError('statement timeout');
     }
-    return [
+    final answer = [
       for (final game in server.games.values)
         if (roundIds == null || roundIds.contains(game.roundId))
           _gameInRound(game.id, game.roundId).copyWith(status: game.status),
     ];
+    if (server.refreshTakes > Duration.zero) {
+      await Future<void>.delayed(server.refreshTakes);
+    }
+    return answer;
   }
 
   @override
@@ -97,6 +108,37 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
   @override
   void saveRefreshedGames(String tourId, List<Games> games) =>
       server.saved.add(games);
+}
+
+({
+  ProviderContainer container,
+  ProviderSubscription<AsyncValue<List<Games>>> games,
+  GamesTourNotifier notifier,
+  DateTime start,
+})
+_openEvent(FakeAsync async, _GamesServer server, {List<String>? live}) {
+  final start = DateTime.utc(2026, 12, 28, 11);
+  final container = ProviderContainer(
+    overrides: [
+      roundRepositoryProvider.overrideWithValue(_FourRoundRepository()),
+      liveRoundsIdProvider.overrideWith((ref) => Stream.value(live ?? ['r2'])),
+      liveTourIdProvider.overrideWith((ref) => Stream.value(['tour'])),
+      onScreenTourRegistryProvider.overrideWithValue(null),
+      tournamentGamesClockProvider.overrideWithValue(
+        () => start.add(async.elapsed),
+      ),
+      gamesLocalStorage.overrideWith(
+        (ref) => _ServerGamesLocalStorage(ref, server),
+      ),
+    ],
+  );
+  container.listen(liveRoundsIdProvider, (_, __) {});
+  return (
+    container: container,
+    games: container.listen(gamesTourProvider('tour'), (_, __) {}),
+    notifier: container.read(gamesTourProvider('tour').notifier),
+    start: start,
+  );
 }
 
 Round _round(String id, DateTime startsAt) => Round(
@@ -139,24 +181,8 @@ void main() {
 
   test('a loaded event reads its finished rounds once a minute only', () {
     fakeAsync((async) {
-      final start = DateTime.utc(2026, 12, 28, 11);
       final server = _GamesServer();
-      final container = ProviderContainer(
-        overrides: [
-          roundRepositoryProvider.overrideWithValue(_FourRoundRepository()),
-          liveRoundsIdProvider.overrideWith((ref) => Stream.value(['r2'])),
-          liveTourIdProvider.overrideWith((ref) => Stream.value(['tour'])),
-          onScreenTourRegistryProvider.overrideWithValue(null),
-          tournamentGamesClockProvider.overrideWithValue(
-            () => start.add(async.elapsed),
-          ),
-          gamesLocalStorage.overrideWith(
-            (ref) => _ServerGamesLocalStorage(ref, server),
-          ),
-        ],
-      );
-      final games = container.listen(gamesTourProvider('tour'), (_, __) {});
-      final notifier = container.read(gamesTourProvider('tour').notifier);
+      final (:container, :games, :notifier, :start) = _openEvent(async, server);
       Games? shown(String id) =>
           games.read().requireValue.where((game) => game.id == id).firstOrNull;
       void wait(int seconds) => async.elapse(Duration(seconds: seconds));
@@ -235,6 +261,83 @@ void main() {
 
       games.close();
       container.dispose();
+    });
+  });
+
+  test('a refresh that never answers does not stop the later ones', () {
+    fakeAsync((async) {
+      final server = _GamesServer();
+      final event = _openEvent(async, server);
+      async.elapse(const Duration(seconds: 1));
+      // The tab slept for three rounds: too many new games to read by id.
+      for (var i = 0; i < 301; i++) {
+        server.put(_serverGame('c$i', 'r3'));
+      }
+      server.load = () => Completer<List<Games>>().future;
+      async.elapse(const Duration(seconds: 30));
+      expect(server.loads, greaterThan(1));
+      server.load = null;
+      async.elapse(const Duration(seconds: 60));
+      expect(event.games.read().requireValue, hasLength(306));
+      event.container.dispose();
+    });
+  });
+
+  test('a load that is cut off waits longer although refreshes succeed', () {
+    fakeAsync((async) {
+      final server = _GamesServer();
+      server
+        ..cached = server.games.values.toList()
+        ..load = () => Future.error(StateError('statement timeout'));
+      final event = _openEvent(async, server);
+      async.elapse(const Duration(milliseconds: 100));
+      event.notifier.setDesktopPollingConsumer(consumerId: 'tab', active: true);
+      async.elapse(const Duration(minutes: 4));
+      expect(server.asked.length, greaterThan(30), reason: 'Results go on.');
+      expect(server.loads, inInclusiveRange(4, 8));
+      // Rounds that are not loaded yet are the load's business.
+      expect(server.asked.last, {'r2'});
+      event.container.dispose();
+    });
+  });
+
+  test('a refresh never replaces a catalog that was loaded meanwhile', () {
+    fakeAsync((async) {
+      final server = _GamesServer();
+      // Kept from an earlier visit, when this round was still being played.
+      server
+        ..cached = [_serverGame('b1', 'r2'), _serverGame('s1', 'spring')]
+        ..refreshTakes = const Duration(seconds: 3)
+        ..load =
+            () => Future.delayed(
+              const Duration(seconds: 4),
+              () => server.games.values.toList(),
+            );
+      server.put(_serverGame('s1', 'spring', status: '1-0'));
+      server.put(_serverGame('b1', 'r2', status: '1-0'));
+      final event = _openEvent(async, server);
+      async.elapse(const Duration(milliseconds: 100));
+      event.notifier.setDesktopPollingConsumer(consumerId: 'tab', active: true);
+      async.elapse(const Duration(seconds: 6));
+      expect(server.asked, isNotEmpty);
+      final shown = {
+        for (final game in event.games.read().requireValue)
+          game.id: game.status,
+      };
+      expect(shown, {
+        for (final game in server.games.values) game.id: game.status,
+      });
+      event.container.dispose();
+    });
+  });
+
+  test('a round the server calls live is followed whatever its start', () {
+    fakeAsync((async) {
+      final server = _GamesServer();
+      final event = _openEvent(async, server, live: ['spring', 'elsewhere']);
+      async.elapse(const Duration(seconds: 8));
+      expect(server.asked.last, {'r2', 'r3', 'spring'});
+      event.container.dispose();
     });
   });
 
