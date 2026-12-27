@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
 import 'package:chessever/providers/guest_session_provider.dart';
@@ -101,7 +102,10 @@ DesktopGuestGateAction resolveDesktopGuestGateAction({
         ? DesktopGuestGateAction.initialPrompt
         : DesktopGuestGateAction.startClock;
   }
-  return switch (session.gateAt(now)) {
+  // App Review 5.1.1(v): the Mac App Store edition may remind a guest, but
+  // never ask for an account to keep using what needs none.
+  final mustSignUp = kIsWeb || !isMacAppStore;
+  return switch (session.gateAt(now, mustSignUp: mustSignUp)) {
     GuestGate.none => DesktopGuestGateAction.none,
     GuestGate.softPrompt => DesktopGuestGateAction.softPrompt,
     GuestGate.forcedSignUp => DesktopGuestGateAction.forcedSignIn,
@@ -115,7 +119,7 @@ DesktopGuestGateAction resolveDesktopGuestGateAction({
 /// * day 7+: a dismissible reminder, re-asked at most weekly.
 /// * day 28+: sign-in is required. The shell stays mounted underneath, so
 ///   open boards and drafts survive, and unsaved analysis can be exported
-///   before signing in.
+///   before signing in. The Mac App Store edition only keeps reminding.
 ///
 /// One check per app entry (launch or resume), never mid-navigation, never
 /// over another dialog, never during startup, and never in a detached board

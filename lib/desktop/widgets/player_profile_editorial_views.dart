@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/news/news_cover.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
@@ -18,7 +19,6 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 TextStyle _heading(BuildContext context) => TextStyle(
   color: context.chessColors.foreground,
@@ -205,7 +205,7 @@ class BiographySources extends StatelessWidget {
 
   Future<void> _openSource(BuildContext context, Uri url) async {
     try {
-      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+      if (await launchContentUrl(url)) return;
     } on Exception {
       // Also handle browsers with a blocked or missing link handler.
     }

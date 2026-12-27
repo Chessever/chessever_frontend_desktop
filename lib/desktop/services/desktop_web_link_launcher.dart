@@ -45,6 +45,13 @@ Future<bool> launchDesktopWebUrl(Uri uri) async {
   return launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
+/// Opens an address that came with content: a source, a ticket page. Returns
+/// false for one the Mac App Store edition never opens.
+Future<bool> launchContentUrl(Uri uri) async {
+  if (!kIsWeb && isMacAppStore && isBlockedInStoreEdition(uri)) return false;
+  return launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
 Uri desktopAccountWebUri({
   String source = 'desktop_app',
   String action = 'manage_subscription',

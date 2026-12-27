@@ -176,6 +176,9 @@ class DesktopBillingService {
 
   /// Opens a session created by [createCheckoutSession] in the browser.
   Future<void> launchCheckoutUrl(String url) async {
+    if (_usesAppStore) {
+      throw StateError('Use Apple in-app purchases in this edition.');
+    }
     BillingReturnWatch.instance.noteOpened(premiumCheckoutUri(url));
     final opened =
         _web
