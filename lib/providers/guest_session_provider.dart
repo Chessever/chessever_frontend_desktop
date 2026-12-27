@@ -43,14 +43,17 @@ class GuestSessionState {
   }
 
   /// Resolves the gate for [now]. Pure so it can be unit tested without
-  /// SharedPreferences or a Supabase session.
-  GuestGate gateAt(DateTime now) {
+  /// SharedPreferences or a Supabase session. Without [mustSignUp] a guest is
+  /// only ever reminded.
+  GuestGate gateAt(DateTime now, {bool mustSignUp = true}) {
     final age = ageAt(now);
     // A negative age means the stored stamp is in the future (device clock was
     // moved back). Treat it as a brand-new guest rather than locking them out.
     if (age == null || age.isNegative) return GuestGate.none;
 
-    if (age >= kGuestForcedSignUpAfter) return GuestGate.forcedSignUp;
+    if (mustSignUp && age >= kGuestForcedSignUpAfter) {
+      return GuestGate.forcedSignUp;
+    }
     if (age < kGuestSoftPromptAfter) return GuestGate.none;
 
     final lastPromptAt = this.lastPromptAt;

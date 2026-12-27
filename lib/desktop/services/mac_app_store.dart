@@ -53,11 +53,13 @@ bool isOtherEditionDownload(Uri uri) =>
 bool isBlockedInStoreEdition(Uri uri) =>
     isChesseverHost(uri.host) ||
     isOtherEditionDownload(uri) ||
-    _isStripeHost(uri.host);
+    _isStripePayment(uri);
 
-/// The website's payment pages; Apple sells everything in this edition.
-bool _isStripeHost(String host) {
-  host = host.toLowerCase();
+/// The website's payment pages; Apple sells everything in this edition. The
+/// Privacy Policy still links to Stripe's own.
+bool _isStripePayment(Uri uri) {
+  final host = uri.host.toLowerCase();
+  if (host == 'stripe.com' && uri.path == '/privacy') return false;
   return host == 'stripe.com' || host.endsWith('.stripe.com');
 }
 

@@ -12,6 +12,7 @@ import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
 import 'package:chessever/screens/library/providers/library_folders_provider.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/repertoire/repertoire_sync.dart'
     show repertoireSyncProvider;
@@ -1783,6 +1784,7 @@ Widget resolveDesktopTabContent(
       );
     case TabKind.referrals:
     case TabKind.points:
+      if (!kIsWeb && isMacAppStore) return const SitePageUnavailable();
       return WebAccountSignInPane(
         action: 'view your referrals and points',
         gate: VisitorGateAction.openProfile,

@@ -178,7 +178,7 @@ void main() {
         now: _now,
         storeEdition: true,
       );
-      expect(web.label, 'Subscribed via web');
+      expect(web.label, 'Subscribed elsewhere');
       expect(web.enabled, isFalse);
       // That edition never links to the website.
       expect(web.manage, isNull);
