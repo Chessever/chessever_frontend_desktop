@@ -48,6 +48,10 @@ html[data-theme="light"] #public-page-preview {
   & .tabbar span { padding: 6px 14px; border-radius: 7px; background: var(--hover); font: 600 13px system-ui; max-width: 250px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   & .tabbar a { font-size: 18px; padding-block: 2px; }
   & .pane { padding: 16px 24px 48px; }
+  & #watch-preview {
+    display: block; width: min(100%, 1138px); aspect-ratio: 16 / 9;
+    height: auto; max-height: 75dvh; border: 0; margin: 12px auto;
+  }
   & h1 { margin: 4px 0; font-size: 22px; line-height: 1.25; letter-spacing: -.35px; }
   & h2 { font-size: 17px; margin: 18px 0 10px; }
   & h3 { font-size: 15px; margin: 14px 0 6px; }
@@ -67,7 +71,7 @@ html[data-theme="light"] #public-page-preview {
      near the viewport rather than all at once while the app boots. */
   & .grid li, & .cards a { content-visibility: auto; contain-intrinsic-size: auto 110px; }
   & .cover { position: relative; flex: none; display: grid; place-items: center; width: 108px; aspect-ratio: 5/4; overflow: hidden; background: var(--hover); color: var(--active, #65d7fa); border-radius: 8px; font-weight: 700; }
-  & .cover > span { position: absolute; inset: 0; background: center / cover no-repeat; }
+  & .cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   & article > .cover { width: 100%; aspect-ratio: 16 / 9; }
   & .panel + .panel { margin-top: 10px; }
   & .cards a { font-size: 14px; }

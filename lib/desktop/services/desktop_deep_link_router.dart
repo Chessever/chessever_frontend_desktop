@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/player_games_location.dart';
 import 'friend_attribution.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
@@ -685,6 +686,13 @@ class DesktopDeepLinkRouter {
           final miss = await _openPlayerProfile(link.profileId!, container);
           final id = container.read(desktopTabsProvider).activeId;
           if (miss == null && id != null && link.profileSection != null) {
+            if (link.profileSection == PlayerProfileSection.games) {
+              container
+                  .read(playerGamesByTabProvider.notifier)
+                  .update(
+                    (tabs) => {...tabs, id: parsePlayerGamesLocation(uri)},
+                  );
+            }
             container
                 .read(playerProfileSectionByTabIdProvider.notifier)
                 .update((sections) => {...sections, id: link.profileSection!});

@@ -45,7 +45,18 @@ export function eventDocument(request, url) {
     if (validMonth && status !== 'current') endpoint.searchParams.set('month', month);
     const page = query.get('page') ?? '';
     endpoint.searchParams.set('page', /^\d{1,4}$/.test(page) ? String(Number(page)) : '0');
-    return { endpoint, section: null, canonical: `${PUBLIC_SITE}/events` };
+    // The timeline is zero-based. A page number only identifies a slice
+    // within its own calendar selection. Free-text searches stay consolidated.
+    const canonical = new URL('/events', PUBLIC_SITE);
+    if (!search) {
+      if (full) canonical.searchParams.set('filter', 'fide');
+      if (status !== 'current' || day) canonical.searchParams.set('status', status);
+      for (const key of ['date', 'month', 'page']) {
+        const value = endpoint.searchParams.get(key);
+        if (value && value !== '0') canonical.searchParams.set(key, value);
+      }
+    }
+    return { endpoint, section: null, canonical: canonical.href };
   }
 
   const match = /^\/events\/([^/]+)(?:\/([a-z-]+))?$/.exec(path);
@@ -63,8 +74,13 @@ export function eventDocument(request, url) {
   }
   if (GAME_PANELS.has(view)) endpoint.searchParams.set('tab', coverageTab(view));
   const suffix = view && view !== 'about' ? `/${view}` : '';
+  const canonical = new URL(`/events/${slug}${suffix}`, PUBLIC_SITE);
+  for (const key of ['edition', 'tour']) {
+    const value = endpoint.searchParams.get(key);
+    if (IDENTITY.test(value ?? '') && value !== 'current') canonical.searchParams.set(key, value);
+  }
   return { endpoint, section, view, combined: query.get('combined') === '1',
-    canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
+    canonical: canonical.href };
 }
 
 const list = (value) => Array.isArray(value) ? value : [];
@@ -90,12 +106,14 @@ function eventBreadcrumbs(data, event) {
   ];
   // Use the catalog's canonical slug, including when a broadcast alias was read.
   if (data.card) {
-    const item = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
+    const root = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
+    const selection = new URL(event.canonical).search;
+    const item = root + selection;
     trail.push({ name: data.card.title, item });
     if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
         (event.section === 'players' && hasStandings(data)))) {
       const name = GAME_PANELS.get(event.view) ?? SECTIONS[event.section];
-      trail.push({ name, item: `${item}/${event.view}` });
+      trail.push({ name, item: `${root}/${event.view}${selection}` });
     }
   }
   const schema = {
@@ -289,14 +307,11 @@ async function standingsPreview(site, event, data, render) {
   const dates = list(section('schedule')?.entries).filter(row => row?.group === 'schedule' && row.title);
   const context = render(facts) + (people.length ? '<h3>Players</h3>' + render(people) : '') +
     (dates.length ? '<h3>Schedule</h3>' + render(dates) : '');
-  const start = data.card.start || data.card.startsAt;
   return {
     html: '<section class="panel"><p>' +
       '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
       '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> ' +
       'Standings will be available after the event starts.</p></section>' + context,
-    published: Boolean(start && (people.length || dates.length)),
-    unavailable: reads.includes(null),
   };
 }
 
@@ -311,7 +326,7 @@ async function tabContent(site, event, data, selection) {
     return { html: boards + render(entries) };
   }
   if (view === 'standings' && upcoming) return standingsPreview(site, event, data, render);
-  if (!data.sections.includes(event.section) && !(view === 'players' && data.hasPlayerRoster)) return { html: '', published: false };
+  if (!data.sections.includes(event.section) && !(view === 'players' && data.hasPlayerRoster)) return { html: '' };
   let html = '';
   switch (view) {
     case 'about':
@@ -333,12 +348,12 @@ async function tabContent(site, event, data, selection) {
         (row.description || row.href || list(row.cells).length));
       const duplicate = data.tour && data.sections.includes('games') && published.length > 0 &&
         published.every(row => row.group === 'standings');
-      return { html: render(published), published: !!published.length, duplicate };
+      return { html: render(published), duplicate };
     }
     case 'standings': {
       if (event.combined || !data.tour || !data.sections.includes('results')) break;
       const results = await relatedSection(site, event, data, 'results');
-      if (!results) return { html: '', published: false, unavailable: results === null };
+      if (!results) return { html: '' };
       html = render(list(results.entries).filter(row => row?.group === 'standings' && list(row.cells).length));
       break;
     }
@@ -355,7 +370,7 @@ async function tabContent(site, event, data, selection) {
       html = await liveBoards(site, data, event) || await pairings(data, event);
       break;
   }
-  return { html: html ?? '', published: !!html, unavailable: html === null };
+  return { html: html ?? '' };
 }
 
 async function detail(data, event, site) {
@@ -440,12 +455,10 @@ async function detail(data, event, site) {
     if (coverage.includes(query.get('tab'))) next.set('tab', query.get('tab'));
     return route('games', next);
   }) : '';
-  const { html, published, unavailable, duplicate } = await content;
+  const { html, duplicate } = await content;
   const seo = {
     name: data.card.title, start: data.card.start || data.card.startsAt?.slice(0, 10),
     upcoming, duplicate, slug: data.card.slug,
-    empty: published === false && !unavailable && !data.incompleteBroadcast &&
-      !(event.view === 'news' && data.partnerNewsUnavailable),
   };
   const heading = GAME_PANELS.get(event.view) ?? SECTIONS[event.view];
   const tools = editions + tour + rounds;
@@ -522,7 +535,8 @@ export function eventTabHead(event, result, card, seo) {
     ? `${name}${start ? ' starts on ' + start : ''}. Standings will be available after the event starts.`
     : `${TAB_COPY[event.view]} for ${name}${start ? ' (' + start + ')' : ''}.`);
   const canonical = tabCanonical(event, seo);
-  const robots = result.robots || (seo?.empty ? 'noindex, follow' : undefined);
+  // Roster and score publication can lag the public tournament page.
+  const robots = result.robots;
   let head = card.replace(/<title>[^<]*<\/title>|<link rel="canonical"[^>]*>/g, '')
     .replace(/<meta (?:name|property)="(?:(?:og:|twitter:)?description|(?:og:|twitter:)title|og:url)"[^>]*>/g, '');
   if (robots) head = head.replace(/<meta name="(?:robots|googlebot)"[^>]*>/g, '') +
@@ -543,7 +557,8 @@ export function eventTabHead(event, result, card, seo) {
 export function tabCanonical(event, seo) {
   if (!seo) return event.canonical;
   const base = PUBLIC_SITE + '/events/' + seo.slug;
-  return event.view === 'about' ? base : base + '/' + (seo.duplicate ? 'standings' : event.view);
+  return (event.view === 'about' ? base : base + '/' + (seo.duplicate ? 'standings' : event.view)) +
+    new URL(event.canonical).search;
 }
 
 export async function tabVerdict(event, preview, ctx) {

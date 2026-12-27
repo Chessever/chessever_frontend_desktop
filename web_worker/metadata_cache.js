@@ -12,14 +12,14 @@
 const KEY_BASE = 'https://chessever.com/.chessever-apex-cache';
 // One key space per page family; the event one predates the others.
 const KEY_PREFIXES = {
-  event: `${KEY_BASE}/event-head/v1`,
+  event: `${KEY_BASE}/event-head/v2`,
   // Earlier ItemLists included a URL even when the profile is suppressed.
-  country: `${KEY_BASE}/country-head/v3`,
+  country: `${KEY_BASE}/country-head/v4`,
   watch: `${KEY_BASE}/watch-head/v1`,
   // The phone's Events link (isAppEventsHeadPath).
   page: `${KEY_BASE}/page-head/v1`,
   // A browser's other public pages, keyed by the document's own address.
-  document: `${KEY_BASE}/document-head/v1`,
+  document: `${KEY_BASE}/document-head/v4`,
   // A browser's player profile: its head and the preview header markup.
   player: `${KEY_BASE}/player-head/v1`,
 };

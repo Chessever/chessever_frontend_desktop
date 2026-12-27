@@ -45,10 +45,20 @@ missing_secrets() {
   done
 }
 for config in "${configs[@]}"; do
+  catalog=()
+  if [[ "$config" == wrangler.web.apex.jsonc ]]; then
+    # CI supplies the public browser settings. A manual redeploy without
+    # them keeps the project's existing Worker variables.
+    if [[ -n "${CATALOG_SUPABASE_URL:-}" && -n "${CATALOG_ANON_KEY:-}" ]]; then
+      catalog=(--var "CATALOG_SUPABASE_URL:$CATALOG_SUPABASE_URL" --var "CATALOG_ANON_KEY:$CATALOG_ANON_KEY")
+    else
+      catalog=(--keep-vars)
+    fi
+  fi
   if secrets="$("${WRANGLER[@]}" secret list -c "$config" 2>/dev/null)"; then
     missing_secrets "$config" "$secrets" || exit 1
   fi
-  "${WRANGLER[@]}" deploy -c "$config" "$@"
+  "${WRANGLER[@]}" deploy -c "$config" "${catalog[@]}" "$@"
   secrets="$("${WRANGLER[@]}" secret list -c "$config" 2>/dev/null || true)"
   missing_secrets "$config" "$secrets" || exit 1
 done

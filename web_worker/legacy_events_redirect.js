@@ -81,6 +81,22 @@ function movedRedirect({ location, permanent }) {
   return response;
 }
 
+// Sitemaps cannot do a catalog lookup per record. Only the unified
+// event inventory can certify destinations for old calendar/broadcast links.
+export function legacySitemapPath(url) {
+  const path = url.pathname;
+  if (DIRECTORY_ALIASES.has(path)) return directoryLocation(path, url.searchParams);
+  const moved = movedSection(url, broadcastTab);
+  if (moved) return moved.location;
+  if (EVENT.test(path)) {
+    const [, , page, tab] = path.split('/');
+    const renamed = RENAMED_EVENTS.get(page);
+    if (renamed) return tab ? renamed + '/' + tab : renamed;
+  }
+  if (CALENDAR.test(path) || (BROADCAST.test(path) && !path.endsWith('/teams'))) return null;
+  return path + url.search;
+}
+
 export async function legacyEventsRedirect(request, url, site, { apex = false } = {}) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const path = url.pathname.replace(/\/$/, '');

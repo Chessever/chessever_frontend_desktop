@@ -1,4 +1,4 @@
-import { gonePage } from './public_seo.js';
+import { fallbackHead, gonePage } from './public_seo.js';
 import { appShell, boundedJson, profileHeader, escape } from './app_shell.js';
 import { publicContent, readPublicPage } from './page_ssr.js';
 
@@ -99,9 +99,9 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
       if (next?.origin !== SITE || PROFILE.exec(next.pathname)?.[2] !== profile.identity) return { markup: '' };
       response = await fetchProfile(next);
     }
-    if (response.status === 404) {
+    if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
-      return gonePage();
+      return gonePage(response.status);
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
@@ -116,11 +116,19 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
         chart = historyChart(profile.identity);
       }
     }, metadataOnly);
-    if (content.seo.missing) return content.seo;
+    // A verified profile graph can arrive with an otherwise bare noindex head.
+    // HTTP 404 and 410 responses have already returned above.
+    if (content.seo.missing && data) content.seo = {};
     if (!data) return { ...content.seo, markup: '' };
     const { person, page, publisher, breadcrumb, canonical } = data;
     const name = [person.honorificPrefix, person.name].filter((value) => typeof value === 'string' && value).join(' ');
     const description = typeof page.description === 'string' ? page.description : '';
+    if (!content.seo.head) {
+      content.seo.canonical = canonical.origin + canonical.pathname;
+      content.seo.head = fallbackHead({
+        source: canonical, title: name, canonical: content.seo.canonical, description, type: 'profile',
+      });
+    }
     const schema = { '@context': 'https://schema.org', '@graph': [publisher, person, page, breadcrumb].filter(Boolean) };
     if (metadataOnly) {
       // The verified graph already has the identity and FIDE ratings. Leave
