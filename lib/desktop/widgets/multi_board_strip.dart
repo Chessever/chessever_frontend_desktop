@@ -265,6 +265,15 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
     });
   }
 
+  double? _width;
+
+  bool _onMetrics(ScrollMetricsNotification notification) {
+    final width = notification.metrics.viewportDimension;
+    if (_width != null && _width != width) _reveal(animate: false);
+    _width = width;
+    return false;
+  }
+
   /// An ordinary mouse wheel moves the line too, not only a sideways swipe.
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || !_controller.hasClients) return;
@@ -327,27 +336,32 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
             child: line,
           );
         },
-        child: SingleChildScrollView(
-          controller: _controller,
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            children: [
-              for (final token in _tokens)
-                if (token.pointer case final pointer?)
-                  _Move(
-                    key: _key(pointer) == current ? _current : null,
-                    text: token.text,
-                    variation: token.variation,
-                    current: _key(pointer) == current,
-                    onPress: () => widget.onJump(pointer),
-                  )
-                else
-                  Text(
-                    token.text,
-                    style: TextStyle(color: colors.secondary, fontSize: 13),
-                  ),
-            ],
+        // A panel opening beside the board narrows the line: the current move
+        // stays in view then too.
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: _onMetrics,
+          child: SingleChildScrollView(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                for (final token in _tokens)
+                  if (token.pointer case final pointer?)
+                    _Move(
+                      key: _key(pointer) == current ? _current : null,
+                      text: token.text,
+                      variation: token.variation,
+                      current: _key(pointer) == current,
+                      onPress: () => widget.onJump(pointer),
+                    )
+                  else
+                    Text(
+                      token.text,
+                      style: TextStyle(color: colors.secondary, fontSize: 13),
+                    ),
+              ],
+            ),
           ),
         ),
       ),
@@ -463,9 +477,7 @@ class _EngineOnOneLineState extends ConsumerState<_EngineOnOneLine> {
                   ? 'Engine is off'
                   : line != null
                   ? line.join(' ')
-                  : reading.isEvaluating
-                  ? 'Searching…'
-                  : reading.statusText ?? '';
+                  : reading.statusText ?? (active ? 'Searching…' : '');
           return Row(
             children: [
               if (on && line != null) ...[

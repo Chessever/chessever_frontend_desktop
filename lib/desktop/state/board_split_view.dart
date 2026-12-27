@@ -351,7 +351,7 @@ final visibleBoardSplitProvider = Provider<BoardSplitLayout?>((ref) {
 /// Whether [tabId] is on screen: the active tab, or a cell of the visible
 /// split group even while another cell holds keyboard focus.
 ///
-/// Live moves, clocks and rail rows follow this, because a visible board
+/// Live moves and clocks follow this, because a visible board
 /// that froze would be lying. Keyboard focus, shortcuts, sounds, the engine
 /// (there is one Stockfish process) and the stream player stay with the
 /// active tab alone.
@@ -428,6 +428,15 @@ final sideVideoSourceProvider = StateProvider<SideVideoSource?>((ref) => null);
 /// Shows the stream again after the reader closed it; null when there is
 /// nothing to bring back.
 final sideVideoShowProvider = StateProvider<VoidCallback?>((ref) => null);
+
+/// Whether [tabId] shows its whole page: the active tab, or the one a press
+/// on another tab is holding on screen. A board beside the active one is on
+/// screen too ([boardTabOnScreenProvider]), but only as a card.
+final boardTabShowsPanelsProvider = Provider.family<bool, String>(
+  (ref, tabId) =>
+      ref.watch(desktopTabsProvider.select((s) => s.activeId == tabId)) ||
+      ref.watch(boardPressHeldTabProvider.select((held) => held == tabId)),
+);
 
 /// The Board tab that was on screen when a press on another tab began, set
 /// for the length of that press by the tab strip. See
