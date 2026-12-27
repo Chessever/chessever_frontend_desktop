@@ -739,6 +739,43 @@ void main() {
   });
 
   group('merge planning rules', () {
+    test('the default folders every account has are not copied when empty, or '
+        'when the account has its own', () {
+      List<GuestMergeRow> defaults(String owner) => [
+        _folder('$owner-db', 'My Database'),
+        _folder('$owner-sub', 'My Subdatabase', parentId: '$owner-db'),
+        _folder('$owner-likes', 'My Likes', liked: true),
+      ];
+      GuestMergePlan plan({
+        List<GuestMergeRow> games = const [],
+        List<GuestMergeRow>? own,
+      }) => planGuestAccountMerge(
+        snapshot: GuestAccountSnapshot(
+          guestUserId: _guest,
+          capturedAt: DateTime.utc(2026, 12, 28),
+          rows: GuestAccountRows(
+            folders: [...defaults('g'), _folder('g-prep', 'Prep')],
+            savedAnalyses: games,
+          ),
+        ),
+        destination: GuestAccountRows(folders: own ?? defaults('m')),
+        targetUserId: _member,
+      );
+
+      expect(plan().folders.map((f) => f['name']), ['Prep']);
+      expect(plan(own: const []).folders.map((f) => f['name']), ['Prep']);
+
+      final games = [_analysis('g-a', 'g-sub', gameId: 'game-1')];
+      final joined = plan(games: games);
+      expect(joined.folders.map((f) => f['name']), ['Prep']);
+      expect(joined.savedAnalyses.single['folder_id'], 'm-sub');
+      expect(plan(games: games, own: const []).folders.map((f) => f['name']), [
+        'My Database',
+        'My Subdatabase',
+        'Prep',
+      ]);
+    });
+
     GuestAccountSnapshot snapshotOf(GuestAccountRows rows) =>
         GuestAccountSnapshot(
           guestUserId: _guest,

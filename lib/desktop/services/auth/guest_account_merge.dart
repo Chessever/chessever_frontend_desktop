@@ -396,6 +396,14 @@ String _unusedFolderName(String name, Set<String> taken) {
   }
 }
 
+/// The folders every account is given, beside its Likes.
+const _defaultFolderNames = {'my folder', 'my database', 'my subdatabase'};
+
+/// Whether [row] was given to the guest rather than made by them.
+bool _isDefaultFolder(GuestMergeRow row) =>
+    _isLikedGamesFolder(row) ||
+    _defaultFolderNames.contains(_text(row['name']).toLowerCase());
+
 /// Where games go whose own folder cannot come along: "My Database", or else
 /// any database. Never one that others follow, for they would hear of every
 /// game.
@@ -462,8 +470,9 @@ GuestMergeRow _copyColumns(GuestMergeRow row) => {
 /// * Documents (folders, saved analyses) are copied under deterministic ids,
 ///   so a retry is a no-op and two guest documents never collapse into one.
 /// * The Likes collection is matched by its `is_liked_games` flag, never by
-///   its display name. The permanent "My Folder" / "My Database" pair is
-///   matched to the destination's own so a merge never creates a second one.
+///   its display name. The folders every account is given are matched to the
+///   destination's own, and an empty one is not copied, so a merge never
+///   creates a second one.
 /// * Settings rows are written only when the destination has none: destination
 ///   preferences always win.
 /// * There is no quota here. A merge that leaves the account over a free limit
@@ -554,7 +563,8 @@ GuestMergePlan planGuestAccountMerge({
       String? existing;
       if (liked && destLiked != null) {
         existing = _text(destLiked['id']);
-      } else if (!liked && isPermanentLibraryFolderName(name)) {
+      } else if (!liked &&
+          (isPermanentLibraryFolderName(name) || _isDefaultFolder(row))) {
         existing =
             destination.folders
                 .where(
@@ -592,9 +602,21 @@ GuestMergePlan planGuestAccountMerge({
     }
   }
 
-  for (final guestId in guestFoldersById.keys) {
-    mapFolder(guestId);
+  // A default folder comes along only for what is in it.
+  final holdsSomething = <String>{};
+  void keep(String guestId) {
+    final row = guestFoldersById[guestId];
+    if (row == null || !holdsSomething.add(guestId)) return;
+    keep(_text(row['parent_id']));
   }
+
+  for (final row in rows.savedAnalyses) {
+    keep(_text(row['folder_id']));
+  }
+  for (final MapEntry(key: guestId, value: row) in guestFoldersById.entries) {
+    if (!_isDefaultFolder(row)) keep(guestId);
+  }
+  guestFoldersById.keys.where(holdsSomething.contains).forEach(mapFolder);
 
   // Saved analyses. A like the destination already has (same source game in
   // its Likes collection) is the same relationship, so it is merged.
