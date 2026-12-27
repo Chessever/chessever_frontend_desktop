@@ -153,6 +153,10 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
   final List<List<String>> readings = [];
   Map<String, int> boards = {};
   String status = '1-0';
+  bool countFails = false;
+
+  /// Rounds whose pairings were taken back and made anew.
+  Set<String> repaired = {};
   bool fail = false;
 
   List<Games> _round(String id) => [
@@ -162,7 +166,7 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
       board++
     )
       _railGame(
-        id: '$id-b$board',
+        id: repaired.contains(id) ? '$id-new-b$board' : '$id-b$board',
         roundId: id,
         boardNumber: board,
         status: status,
@@ -174,7 +178,9 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
 
   @override
   Future<int> countGamesByTourId(String tourId) async =>
-      [for (final round in rounds) ..._round(round.id)].length;
+      countFails
+          ? throw Exception('no count')
+          : [for (final round in rounds) ..._round(round.id)].length;
 
   @override
   Future<int> countEventRailGamesByRoundIds(List<String> roundIds) async =>
@@ -285,6 +291,7 @@ void main() {
       EventRailRoundLoad Function(String id) load,
       int Function(String id) games,
       String Function(String gameId) result,
+      Duration Function() pace,
     })
   >
   open([void Function(_OpenRepo repo)? prepare]) async {
@@ -316,6 +323,7 @@ void main() {
       load: (id) => state().roundLoad([id]),
       games: (id) => state().games.where((g) => g.roundId == id).length,
       result: (id) => state().games.singleWhere((g) => g.id == id).status.name,
+      pace: () => eventRailSafetyRefreshInterval(state(), now: DateTime.now()),
     );
   }
 
@@ -404,6 +412,82 @@ void main() {
       board.repo.readings.where((ids) => ids.contains('round-3')).length,
       1,
     );
+  });
+
+  test('an open round follows its games without a new count', () async {
+    const quiet = Duration(seconds: 30);
+    Future<void> refresh(EventRailGamesNotifier rail, int times) async {
+      for (var i = 0; i < times; i++) {
+        await rail.refreshLoadedMetadata();
+        await pumpEventQueue();
+      }
+    }
+
+    // All 114 boards finish, the refresh itself sees 64 of them. The rail
+    // must come to rest, also when the round was closed before its end.
+    for (final closed in [false, true]) {
+      final board = await open((repo) => repo.status = '*');
+      board.rail.setOpenRounds({'round-4'});
+      await pumpEventQueue();
+      expect(board.pace(), lessThan(quiet));
+      if (closed) board.rail.setOpenRounds({});
+      board.repo.status = '1-0';
+      await refresh(board.rail, 6);
+      expect(board.result('round-4-b114'), 'whiteWins', reason: '$closed');
+      expect(board.pace(), quiet, reason: 'closed: $closed');
+      board.repo.readings.clear();
+      await refresh(board.rail, 12);
+      expect(board.repo.readings, isEmpty);
+    }
+
+    // Pairings taken back and made anew, as many as before.
+    final swapped = await open((repo) => repo.status = '*');
+    swapped.rail.setOpenRounds({'round-3'});
+    await pumpEventQueue();
+    swapped.repo.repaired = {'round-3'};
+    await refresh(swapped.rail, 6);
+    expect(swapped.games('round-3'), 114);
+    expect(swapped.result('round-3-new-b1'), 'ongoing');
+
+    // The count cannot be read.
+    final uncounted = await open(
+      (repo) =>
+          repo
+            ..countFails = true
+            ..boards = {'round-1': 0},
+    );
+    uncounted.rail.setOpenRounds({'round-1'});
+    await pumpEventQueue();
+    expect(uncounted.load('round-1'), EventRailRoundLoad.empty);
+    uncounted.repo.boards = {};
+    await refresh(uncounted.rail, 6);
+    expect(uncounted.games('round-1'), 114);
+
+    // An empty round asks for the live pace only as long as it is open.
+    final empty = await open();
+    empty.rail.setOpenRounds({'round-5'});
+    await pumpEventQueue();
+    expect(empty.pace(), lessThan(quiet));
+    empty.rail.setOpenRounds({});
+    await pumpEventQueue();
+    expect(empty.pace(), quiet);
+
+    // Nor does a tiebreak that nobody needed, under the heading of round 4.
+    final tiebreak = await open((repo) {
+      final last = repo.rounds.removeLast();
+      repo.rounds.add(
+        EventRailRoundMetadata(
+          id: last.id,
+          name: 'round-4',
+          startsAt: last.startsAt,
+          createdAt: last.createdAt,
+        ),
+      );
+    });
+    tiebreak.rail.setOpenRounds({'round-4', 'round-5'});
+    await pumpEventQueue();
+    expect(tiebreak.games('round-4'), 114);
+    expect(tiebreak.pace(), quiet);
   });
 
   test('an older answer never replaces a newer one', () async {
