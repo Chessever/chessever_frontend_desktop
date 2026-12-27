@@ -961,7 +961,7 @@ test('unavailable rankings and news do not trigger a new noindex decision', asyn
   }
 });
 
-test('a finished round is read from the live server once in ten minutes, a running one every 30 seconds', async t => {
+test('a round is read from the live server once in ten seconds, and a lost read holds no page back', async t => {
   const previous = globalThis.caches;
   const store = new Map();
   globalThis.caches = { default: {
@@ -978,6 +978,7 @@ test('a finished round is read from the live server once in ten minutes, a runni
   t.mock.method(globalThis, 'fetch', async url => {
     asked.push(url);
     if (round.failing) return new Response(null, { status: 503 });
+    if (round.lost) return new Promise(() => {});
     return Response.json({ tour: { id: 'Open' },
       round: { id: 'R1', finished: round.finished, ongoing: !round.finished, liveCount: round.finished ? 0 : 1 },
       games: Array(round.games).fill({ players: [{ name: 'White' }, { name: 'Black' }], status: round.status }) });
@@ -989,25 +990,16 @@ test('a finished round is read from the live server once in ten minutes, a runni
   await Promise.all([page(), page(), page('bracket')]);
   await page('bracket');
   assert.equal(asked.length, 1);
-  // The round is being played: its result is there after 30 seconds.
+  // The game ends: its result is there ten seconds after the question.
   round.status = '1-0';
-  at(29);
+  round.finished = true;
+  at(9);
   assert.doesNotMatch(await page(), /1-0/);
-  at(31);
+  at(10);
   assert.match(await page(), /1-0/);
   assert.equal(asked.length, 2);
-  // Finished, it is kept for ten minutes, and no longer.
-  round.finished = true;
-  at(62);
-  await page();
-  at(62 + 599);
-  await page();
-  assert.equal(asked.length, 3);
-  at(62 + 601);
-  await page();
-  assert.equal(asked.length, 4);
   // Neither an error nor an answer without games is kept.
-  at(2000);
+  at(30);
   round.failing = true;
   await page();
   round.failing = false;
@@ -1015,7 +1007,18 @@ test('a finished round is read from the live server once in ten minutes, a runni
   await page();
   round.games = 1;
   assert.match(await page(), /1-0/);
+  assert.equal(asked.length, 5);
+  // A read whose request the runtime dropped never answers. The next page after
+  // it asks again.
+  at(60);
+  round.lost = true;
+  const lost = page();
+  while (asked.length < 6) await new Promise(resolve => setImmediate(resolve));
+  round.lost = false;
+  at(63);
+  assert.match(await page(), /1-0/);
   assert.equal(asked.length, 7);
+  await lost;
 });
 
 test('browser and HEAD reuse the latest tab verdict without loading event data', async t => {

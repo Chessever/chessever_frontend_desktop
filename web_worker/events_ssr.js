@@ -347,7 +347,7 @@ async function tabContent(site, event, data, selection, ctx) {
       break;
     case 'player-standings':
       if (!upcoming && !event.combined && list(data.coverage).includes('players')) {
-        html = await playerStandings(data.tour, data.card.state === 'past', ctx);
+        html = await playerStandings(data.tour, ctx);
       }
       break;
     case 'bracket':
