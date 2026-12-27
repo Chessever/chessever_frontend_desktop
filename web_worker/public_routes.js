@@ -54,6 +54,32 @@ export function chesscomArchivePath(path) {
 export const COLLECTION_AUTHOR = /^\/(?:app\/)?collection-authors\/(account|credit)(?::|%3A)([a-f0-9]{32})$/i;
 export const WATCH_PLAYBACK = /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/;
 
+// Seed discovery from the same fixed routes used by the apex router.
+// The sitemap applies the document's canonical and privacy rules to each.
+export function* sitemapCandidates() {
+  yield* SITE_PAGES;
+  yield* WORKSPACE_PAGES;
+  yield* ['/chess-players/countries', '/countrymen/events', '/countrymen/rankings', '/databases/twic',
+    '/?tab=current', '/?tab=past', '/?tab=upcoming'];
+  for (const filter of ['', 'filter=fide']) {
+    for (const status of ['', 'status=past', 'status=upcoming']) {
+      if (filter || status) yield '/events?' + [filter, status].filter(Boolean).join('&');
+    }
+  }
+  for (const series of ['', ...CHESSCOM_SERIES]) {
+    const root = CHESSCOM_ARCHIVE + (series ? '/' + series : '');
+    yield root;
+    for (const view of ARCHIVE_VIEWS) yield root + '/' + view;
+  }
+  for (const view of ['about', 'games', 'players', 'today', 'week', 'month', 'year']) yield '/app/likes/' + view;
+  for (const type of ['missed_chance', 'brilliant', 'upside_down', 'comeback', 'one_blunder',
+    'great_escape', 'domination', 'squeeze', 'miniature', 'marathon']) yield '/app/reports/' + type;
+  for (const group of ['super-gm', 'gm', 'im', 'fm', 'cm', 'classical', 'rapid', 'blitz']) yield '/smart-events/' + group;
+  for (const letter of 'ABCDE') {
+    for (let i = 0; i < 100; i++) yield '/openings/' + letter + String(i).padStart(2, '0');
+  }
+}
+
 const MIGRATED_DETAILS = [
   WATCH_PLAYBACK,
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,

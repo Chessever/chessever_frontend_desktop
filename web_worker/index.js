@@ -1,5 +1,5 @@
 import { loadAuthorDocument } from './author_ssr.js';
-import { videoSitemap } from './watch_thumbnail.js';
+import { discoveryFile } from './discovery.js';
 import { eventSource, fallbackHead } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { contestPath, homeHead } from '../web/home_seo.js';
@@ -118,6 +118,9 @@ async function serveApex(request, url, env, ctx) {
   if (alias) return alias;
 
   const path = url.pathname;
+  if (isDocumentRequest(request) && ['/sitemap.xml', '/video-sitemap.xml', '/author-sitemap.xml', '/robots.txt'].includes(path)) {
+    return discoveryFile(request, url, env);
+  }
   // Public profiles never mint a click until the visitor chooses to join.
   const profile = /^\/@([a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
   if (profile && ['GET', 'HEAD'].includes(request.method)) {
@@ -207,27 +210,6 @@ async function serveApex(request, url, env, ctx) {
     await asset.body?.cancel();
   }
 
-  // A service binding bypasses the public apex route, including for sitemap,
-  // robots, billing, embeds and older pages with no Flutter screen yet.
-  if ((path === '/sitemap.xml' || path === '/video-sitemap.xml') && request.method === 'GET') {
-    // The website owns the large dynamic inventory. Stream the two new
-    // app-only entries into its urlset without buffering the whole sitemap.
-    const headers = new Headers(request.headers);
-    headers.delete('If-None-Match');
-    headers.delete('If-Modified-Since');
-    const sitemap = await env.RANKINGS_SITE.fetch(new Request(request, { headers }));
-    if (path === '/video-sitemap.xml') return videoSitemap(sitemap);
-    if (sitemap.status !== 200 || !sitemap.headers.get('Content-Type')?.includes('xml')) return sitemap;
-    const result = new HTMLRewriter().on('urlset', {
-      element(element) {
-        element.prepend('<url><loc>https://chessever.com/</loc></url>' +
-          '<url><loc>https://chessever.com/?tab=current</loc></url>', { html: true });
-      },
-    }).transform(sitemap);
-    result.headers.delete('ETag');
-    result.headers.delete('Last-Modified');
-    return result;
-  }
   return env.RANKINGS_SITE.fetch(request);
 }
 

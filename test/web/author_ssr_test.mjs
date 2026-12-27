@@ -80,3 +80,23 @@ test('Miniatures, private app shells and OAuth callbacks stay excluded', async t
   }
   assert.equal(api.mock.calls.length, 0);
 });
+
+test('author sitemap uses anonymous catalog pagination and excludes invalid or unpublished identities', async t => {
+  const api = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.searchParams.has('authorId'), false);
+    assert.equal(init.headers.Cookie, undefined);
+    const items = url.searchParams.get('offset') === '0'
+      ? [{ id: 'credit:' + id, name: 'Author' }, { id: 'private', name: 'Other' }]
+      : [{ id: 'account:' + id, name: ' ' }, { id: 'credit:' + id, name: 'Author' }];
+    return Response.json({ data: { items, total: 4 } });
+  });
+  const response = await request('/author-sitemap.xml');
+  assert.equal(response.status, 200);
+  const xml = await response.text();
+  assert.equal(xml.match(/<loc>/g).length, 1);
+  assert.ok(xml.includes('<loc>' + site + '/app/collection-authors/credit:' + id + '</loc>'));
+  assert.doesNotMatch(xml, /private|account:|fixture/);
+  assert.equal(api.mock.calls.length, 2);
+  api.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  assert.equal((await request('/author-sitemap.xml')).status, 503);
+});

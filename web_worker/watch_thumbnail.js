@@ -80,7 +80,7 @@ export async function watchMetadata(page, content, head) {
 
 // The upstream serializer emits one escaped title and one player per URL.
 // Keep its inventory, session availability checks and all other fields intact.
-function rewriteEntry(entry) {
+export function rewriteVideoEntry(entry) {
   const loc = entry.match(/<loc>([^<]+)<\/loc>/)?.[1];
   const url = URL.parse(loc);
   if (url?.origin !== SITE || !WATCH_PLAYBACK.test(url.pathname)) return entry;
@@ -95,37 +95,4 @@ function rewriteEntry(entry) {
     return entry.replace('<video:video>', '<video:video>' + thumbnail);
   }
   return entry.replace(/<video:thumbnail_loc>[^<]*<\/video:thumbnail_loc>/, thumbnail);
-}
-
-export function videoSitemap(response) {
-  if (response.status !== 200 || !response.body || !response.headers.get('Content-Type')?.includes('xml')) return response;
-  const headers = new Headers(response.headers);
-  for (const key of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) headers.delete(key);
-  // Process complete entries across arbitrary UTF-8 and transport boundaries.
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-  let pending = '';
-  return new Response(new ReadableStream({
-    async pull(controller) {
-      while (true) {
-        const { done, value } = await reader.read();
-        pending += decoder.decode(value, { stream: !done });
-        const end = pending.lastIndexOf('</url>');
-        if (end >= 0) {
-          const xml = pending.slice(0, end + 6);
-          controller.enqueue(encoder.encode(xml.replace(/<url>[\s\S]*?<\/url>/g, rewriteEntry)));
-          pending = pending.slice(end + 6);
-          return;
-        }
-        if (done || pending.length > 128_000) {
-          if (pending) controller.enqueue(encoder.encode(pending));
-          pending = '';
-          if (done) controller.close();
-          return;
-        }
-      }
-    },
-    cancel(reason) { return reader.cancel(reason); },
-  }), { headers });
 }
