@@ -389,7 +389,10 @@ class _Library extends Fake implements LibraryRepository {
   }) async => _folder('made', name, type: nodeType!);
 
   @override
-  Future<SavedAnalysis> createSavedAnalysis(SavedAnalysis analysis) async {
+  Future<SavedAnalysis> createSavedAnalysis(
+    SavedAnalysis analysis, {
+    DateTime? savedAt,
+  }) async {
     if (problem case final problem?) throw problem;
     if (saved.length >= room) throw Exception(kFreemiumQuotaExceededMessage);
     saved.add((analysis.folderId, analysis.chessGame.gameId));

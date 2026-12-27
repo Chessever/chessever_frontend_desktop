@@ -143,7 +143,10 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen> {
                   createdAt: snapshot.createdAt,
                   updatedAt: now,
                 );
-                await repository.createSavedAnalysis(restored);
+                await repository.createSavedAnalysis(
+                  restored,
+                  savedAt: snapshot.createdAt,
+                );
                 if (!mounted) return;
                 ref
                     .read(bookGamesPaginatedProvider(_paginationKey).notifier)
