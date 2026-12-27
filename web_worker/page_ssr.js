@@ -43,6 +43,9 @@ const WORKSPACES = new Map([
   ['/collections', ['Collections', 'Browse chess collections and open collections shared with you.']],
   ['/books', ['Books', 'Browse chess books and open shared books.']],
   ['/folders', ['Folders', 'Open folders and organize your chess material.']],
+  ['/databases/twic', ['TWIC chess database', 'Search The Week in Chess games by player, opponent and date.']],
+  ['/countrymen/events', ['Countrymen events', 'Follow chess tournaments featuring players from your federation.']],
+  ['/countrymen/rankings', ['Countrymen rankings', 'Browse chess player rankings by federation.']],
   ['/databases', ['Databases', 'Browse game databases and manage your own imports.']],
   ['/players', ['Players', 'Open a player workspace to search and study their games.']],
   ['/favorites', ['Favorites', 'Open your saved players, events, and games.']],
@@ -66,6 +69,24 @@ const WORKSPACES = new Map([
   ['/positions', ['Chess positions', 'Explore chess positions and related games.']],
   ['/search', ['Search ChessEver', 'Find players, events, games, and more.']],
 ]);
+
+// Only these workspaces have public landing pages. Resolve exact addresses
+// before the private workspace fallback so saved lists and imports stay out.
+const PUBLIC_WORKSPACES = new Set([
+  '/players', '/explorer', '/search', '/play', '/databases/twic',
+  '/countrymen', '/countrymen/events', '/countrymen/rankings',
+]);
+
+function publicWorkspace(path, query) {
+  if (path === '/app/library/database' && !query.size) return '/databases/twic';
+  if (['/app/prep', '/app/my-prep', '/my-prep'].includes(path) &&
+      (!query.size || query.get('tab') === 'profiles')) return '/players';
+  const name = path.replace(/^\/app(?=\/)/, '');
+  if (name === '/countrymen/games') return '/countrymen';
+  // Position links open the explorer with a FEN. Never publish the position.
+  if (name === '/positions' && workspaceSource('/analysis', query).searchParams.has('fen')) return '/explorer';
+  return PUBLIC_WORKSPACES.has(name) ? name : null;
+}
 
 const PUBLIC_FILTERS = new Set(['date', 'filter', 'status', 'page', 'year', 'list', 'scope', 'language', 'gender']);
 const COUNTRY_NEWS = /^\/chess-players\/country\/[a-z0-9-]+\/news$/;
@@ -116,9 +137,28 @@ export function pageDocument(request, url) {
     const canonical = SITE + '/app/collection-authors/' + authorId;
     return { path, authorId, canonical, title: 'Collection author' };
   }
+  if (path === '/app/home' || path === '/app/home/today') {
+    return { path: '/', ...homePageInfo(url.searchParams.get('tab')) };
+  }
+  if (path === '/app/favorites/players') {
+    return pageDocument(request, new URL('/rankings', SITE));
+  }
+  // A shared Prepare link opens the public profile for a visitor. Use only
+  // the FIDE ID, never the saved name, account, or preparation filters.
+  const prepare = /^\/players\/([1-9]\d{0,11})-[a-z0-9-]{1,120}$/.exec(path);
+  if (prepare) {
+    const games = url.searchParams.get('tab') === 'games' ? '/games' : '';
+    return pageDocument(request, new URL('/player/' + prepare[1] + games, SITE));
+  }
+  const landing = publicWorkspace(path, url.searchParams);
+  if (landing) {
+    const [title, description] = WORKSPACES.get(landing);
+    return { path: landing, title, description, workspace: true, local: true,
+      source: new URL(landing, SITE), canonical: SITE + landing };
+  }
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
-  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures(?:\/(?:about|games|players))?|reports(?:\/[a-z0-9_-]+)?|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
+  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures(?:\/(?:about|games|players))?|reports(?:\/[a-z0-9_-]+)?|likes(?:\/(?:today|week|month|year|about|games|players))?|rankings|learn|board)$/.test(path)) {
     const source = new URL(path, SITE);
     for (const key of ['date', 'tab', 'view']) {
       const value = url.searchParams.get(key);
@@ -132,28 +172,20 @@ export function pageDocument(request, url) {
     return { path, source, title: 'Chess player profile', canonical: SITE + path, shareUrl: SITE + path };
   }
   // These public destinations have phone landing pages with share metadata.
-  if (/^\/(?:miniatures\/(?:about|games|players)|smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)|openings\/[A-E]\d{2})$/.test(path)) {
-    const source = new URL('/app' + path, SITE);
+  if (/^\/(?:miniatures\/(?:about|games|players)|smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)|openings\/[A-E]\d{2})$/.test(logical)) {
+    const source = new URL('/app' + logical, SITE);
     const date = url.searchParams.get('date');
     if (path.startsWith('/miniatures/') && /^\d{4}-\d{2}-\d{2}$/.test(date)) source.searchParams.set('date', date);
-    const shareUrl = SITE + path + source.search;
+    const shareUrl = SITE + logical + source.search;
     // Miniatures links still have share cards, but browser navigation opens Home.
     return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl, noindex: path.startsWith('/miniatures/') };
   }
-  // Prepare's public search page is served here. Saved players and
-  // individual preparation workspaces remain private.
-  if (path === '/players') {
-    const [title, description] = WORKSPACES.get(path);
-    return { path, title, description, workspace: true, local: true, source: new URL(path, SITE), canonical: SITE + path };
-  }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
-  // One player in Prepare. The name in the address is not looked up, so it is
-  // never repeated in the title.
   const exactWorkspace = WORKSPACES.get(logical) ??
-    (/^\/players\/(?:[1-9]\d{0,11}-[a-z0-9-]{1,120}|saved)$/.test(logical)
+    (logical === '/players/saved'
       ? ['Prepare', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
-  if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
+  if (workspace && (exactWorkspace || !title)) {
     const source = workspaceSource(path, url.searchParams);
     return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], workspace: true, source, summaryOnly: logical.startsWith('/books/'),
       noindex: !source, canonical: source ? SITE + source.pathname : null };

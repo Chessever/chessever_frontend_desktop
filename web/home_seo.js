@@ -151,7 +151,8 @@ export function installHomeMetadata() {
       gamesLink = Object.assign(document.createElement('link'), { rel: 'canonical', href: canonical.href });
       document.head.append(gamesLink);
     }
-    const home = url.pathname === root && !url.searchParams.has('code');
+    const home = (url.pathname === root || /^\/app\/home(?:\/today)?\/?$/.test(path)) &&
+      !url.searchParams.has('code');
     const contest = url.pathname.replace(/\/$/, '') === root + contestPath.slice(1) && !url.searchParams.has('code');
     const next = home ? homePageInfo(url.searchParams.get('tab')) : contest ? contestPageInfo() : null;
     if (next?.canonical === active?.canonical) return;

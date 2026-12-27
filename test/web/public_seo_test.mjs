@@ -177,7 +177,8 @@ test('missing documents keep HTTP errors and never advertise a canonical', async
 });
 
 test('private app shells and OAuth returns cannot be indexed', async () => {
-  for (const path of ['/players/saved', '/databases', '/app/my-space/prep', '/app/my-prep/example', '/?code=private',
+  for (const path of ['/players/saved', '/databases', '/databases/private', '/app/favorites/games', '/app/my-likes',
+    '/app/settings', '/app/inbox', '/app/countrymen?code=private', '/app/my-space/prep', '/app/my-prep/example', '/?code=private',
     '/events/cup/standings?code=private', '/player/magnus-carlsen/1503014?code=private']) {
     const response = await worker.fetch(new Request(site + path), {
       WEB_APEX_CUTOVER: '1',
@@ -353,5 +354,52 @@ test('a matching player identity restores the profile when only noindex metadata
     assert.equal(headers.get('X-Robots-Tag'), null);
     assert.match(html, /<title>Maria . ChessEver<\/title>/);
     assert.doesNotMatch(html, /noindex/);
+  }
+});
+
+test('public tools and phone links allow indexing with clean canonicals across GET and HEAD', async () => {
+  for (const [path, canonical] of [
+    ['/play', '/play'], ['/countrymen', '/countrymen'], ['/app/countrymen/games', '/countrymen'],
+    ['/app/countrymen/events', '/countrymen/events'], ['/countrymen/rankings', '/countrymen/rankings'],
+    ['/search?q=private', '/search'], ['/app/search', '/search'], ['/app/explorer', '/explorer'],
+    ['/explorer?moves=e4', '/explorer'], ['/app/positions?fen=8/8/4k3/8/8/4K3/8/8%20w%20-%20-%200%201', '/explorer'],
+    ['/databases/twic?player=private', '/databases/twic'], ['/app/library/database', '/databases/twic'],
+    ['/app/prep', '/players'], ['/app/my-prep?tab=profiles', '/players'],
+    ['/app/home', '/'], ['/app/home/today', '/'],
+  ]) {
+    for (const [method, agent] of [['GET', 'Googlebot'], ['GET', 'Mozilla/5.0'], ['HEAD', 'Googlebot']]) {
+      const response = await worker.fetch(new Request(site + path, { method, headers: { 'User-Agent': agent } }), {
+        WEB_APEX_CUTOVER: '1',
+        ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html', 'X-Robots-Tag': 'noindex' } }) },
+        RANKINGS_SITE: { fetch: () => new Response(null, { status: 503 }) },
+      });
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers.get('X-Robots-Tag'), null, path);
+      assert.equal(response.headers.get('Link'), '<' + site + canonical + '>; rel="canonical"', path);
+      if (method === 'GET') {
+        const head = (await response.text()).split('</head>')[0];
+        assert.equal(head.match(/<link rel="canonical" href="([^"]+)"/)?.[1], site + canonical, path);
+        assert.doesNotMatch(head, /noindex|q=private|player=private/i);
+      }
+    }
+  }
+});
+
+test('public aliases use the public record without propagating private filters or upstream exclusions', async () => {
+  for (const [path, source, canonical = source] of [
+    ['/app/openings/B90', '/app/openings/B90', '/openings/B90'],
+    ['/smart-events/blitz', '/app/smart-events/blitz', '/smart-events/blitz'],
+    ['/app/smart-events/gm', '/app/smart-events/gm', '/smart-events/gm'],
+    ['/app/collections/weekly-games?tab=games', '/collections/weekly-games'],
+    ['/players/1503014-saved-name?source=local', '/player/1503014'],
+    ['/players/1503014-saved-name?tab=games&source=local', '/player/1503014/games'],
+    ['/app/favorites/players', '/rankings'],
+  ]) {
+    const { html, headers, url } = await render(path, { title: 'Chess', canonical: source,
+      fields: [{ name: 'robots', content: 'noindex' }, { name: 'googlebot', content: 'none' }] });
+    assert.equal(url, site + source, path);
+    assert.equal(headers.get('Link'), '<' + site + canonical + '>; rel="canonical"', path);
+    assert.equal(headers.get('X-Robots-Tag'), null, path);
+    assert.doesNotMatch(html, /noindex|name="googlebot" content="none"|saved-name|source=local/);
   }
 });

@@ -2,7 +2,7 @@ import { escape } from './app_shell.js';
 
 const SITE = 'https://chessever.com';
 export const publicAppPage = path =>
-  /^\/app\/(collections|events|rankings|learn|board|reports|likes)(?:\/|$)/.test(path);
+  /^\/app\/(collections|events|rankings|learn|board|reports|likes|openings|smart-events)(?:\/|$)/.test(path);
 
 const names = new Set(['description', 'robots', 'googlebot', 'keywords', 'author',
   'creator', 'publisher', 'category', 'application-name', 'referrer', 'apple-itunes-app', 'news_keywords', 'theme-color']);

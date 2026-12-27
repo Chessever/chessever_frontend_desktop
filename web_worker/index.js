@@ -417,7 +417,7 @@ async function serveAppDocument(request, url, env, ctx) {
   const playerHead = player && !crawler && globalThis.caches?.default
     ? { head: playerFallbackHead(player), markup: '' } : undefined;
   const document = page?.authorId ? loadAuthorDocument(env, page)
-    : page?.history ? loadPageDocument(null, publicPage)
+    : page?.history || page?.local ? loadPageDocument(null, publicPage)
     : country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
     ctx, globalThis.caches?.default, crawler ? undefined : { head: countryHead })
@@ -439,7 +439,8 @@ async function serveAppDocument(request, url, env, ctx) {
           // query the website is asked with. A raw query would make every
           // click id from a social or ad link its own cold entry.
           : !crawler && publicPage?.metadataOnly
-            ? cachedPageHead('document', new URL(documentPath + publicPage.source.search, url.origin),
+            ? cachedPageHead('document', documentPath.startsWith('/players/')
+              ? publicPage.source : new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
