@@ -364,6 +364,47 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('leaving an event ends what it was loading', (tester) async {
+    final repository = await pumpOpen(tester, boards: 114);
+    await settleRail(tester);
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(tester.getCenter(find.byType(EventGamesTable)));
+    Future<void> scrollDown() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.sendEventToBinding(wheel.scroll(const Offset(0, 900)));
+        await settleRail(tester);
+      }
+    }
+
+    final gate = repository.nextPagesGate = Completer();
+    await scrollDown();
+    final args = ProviderScope.containerOf(
+      tester.element(find.byType(EventGamesTable)),
+    ).read(boardTabGameArgsByTabIdProvider.notifier);
+    args.state = {
+      'fixture-board': args.state['fixture-board']!.copyWith(
+        eventGamesKey: const BoardTabEventGamesKey(
+          tourId: 'tour-2',
+          selectedGameId: 'r4-1',
+          selectedRoundId: 'round-4',
+          selectedBoardNumber: 1,
+        ),
+      ),
+    };
+    await settleRail(tester);
+    int asked() =>
+        repository.tourPageCalls.where((call) => call.id == 'tour-1').length;
+    final before = asked();
+    repository.nextPagesGate = null;
+    gate.complete();
+    await settleRail(tester);
+    expect(asked(), before);
+    // The new event is not held up by the old one.
+    await scrollDown();
+    expect(find.text('White r4-114'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a failing server is not asked again with every scroll', (
     tester,
   ) async {
@@ -3768,6 +3809,7 @@ class _FakeGameRepository implements GameRepository {
   Object? roundCatalogError;
 
   bool offline = false;
+  Completer<void>? nextPagesGate;
   final List<_PageCall> tourPageCalls = <_PageCall>[];
   final List<_PageCall> roundPageCalls = <_PageCall>[];
   final List<String> selectedGameCalls = <String>[];
@@ -3803,7 +3845,9 @@ class _FakeGameRepository implements GameRepository {
       return continuation;
     }
     final page = tourPagesByOffset[offset];
-    if (page != null) return Future<List<Games>>.value(page);
+    if (page != null) {
+      return nextPagesGate?.future.then((_) => page) ?? Future.value(page);
+    }
     throw StateError('Unexpected tour page offset: $offset');
   }
 
@@ -3878,6 +3922,7 @@ class _FakeGameRepository implements GameRepository {
       ),
     );
     if (offline) throw Exception('offline');
+    await nextPagesGate?.future;
     final matching = allRoundGames
         .where((game) => ids.contains(game.roundId))
         .toList(growable: false);

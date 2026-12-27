@@ -812,9 +812,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// The current build's rail inputs, read by cached row callbacks at INVOKE
   /// time — the same reason the web rail keeps `onSelectRef.current = onSelect`
   /// (RoundGamesList.tsx:403).
-  Set<String> _railOpenRoundIds = const {};
-  bool _eventRailGrowthScheduled = false;
-  Timer? _eventRailRetryTimer;
   List<TournamentGameSummary> _railLatestOrderedGames =
       const <TournamentGameSummary>[];
   List<TournamentGameSummary> _railLatestScopeGames =
@@ -859,7 +856,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   @override
   void dispose() {
     _eventRailScheduleGeneration++;
-    _eventRailRetryTimer?.cancel();
     _roundAdvanceController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
@@ -937,7 +933,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // Revealing rows we already hold is a pure render concern, so it must not
     // sit behind the streaming/foreground gates that guard network fetches.
     _maybeGrowEventRailWindow();
-    _growEventRailWindowAfterFrame();
     if (_search.isEmpty) unawaited(_maybeLoadMoreEventRailGames());
   }
 
@@ -988,36 +983,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final provider = eventRailGamesProvider(
       EventRailGamesProviderKey(ownerId: activeTabId, eventKey: eventKey),
     );
-    final notifier = ref.read(provider.notifier);
-    if (_eventRailRetryTimer?.isActive ?? false) return;
-    final rest = await notifier.loadRestOfRounds(_railOpenRoundIds);
-    if (!mounted || rest == EventRailRest.loading) return;
-    var failed = rest == EventRailRest.failed;
-    if (rest == EventRailRest.complete) {
-      await notifier.loadMore();
-      if (!mounted) return;
-      failed = ref.read(provider).valueOrNull?.loadMoreError != null;
-    }
-    if (failed) {
-      // Without the pause every notch of the wheel would ask again.
-      _eventRailRetryTimer = Timer(const Duration(seconds: 10), _onScroll);
-    }
-    _growEventRailWindowAfterFrame();
-  }
-
-  /// Draws on while the end of the list is in view. Rows of closed rounds use
-  /// up the window without making the list longer, and at its end no further
-  /// scroll would come to ask for more.
-  void _growEventRailWindowAfterFrame() {
-    if (_eventRailGrowthScheduled) return;
-    _eventRailGrowthScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _eventRailGrowthScheduled = false;
-      if (!mounted) return;
-      final limit = _eventRailVisibleLimit;
-      _maybeGrowEventRailWindow();
-      if (_eventRailVisibleLimit > limit) _growEventRailWindowAfterFrame();
-    });
+    // After an error the safety refresh tries again, not every scroll.
+    if (!force && ref.read(provider).valueOrNull?.loadMoreError != null) return;
+    await ref.read(provider.notifier).loadMore();
   }
 
   void _scheduleEventRailForeground(
@@ -1069,8 +1037,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// games that grows as the user scrolls, never a page the user has to click
   /// through. Every round above the limit is still reachable by scrolling, and
   /// the window always stretches far enough to contain the selected game and
-  /// the first page of every open round: the closed rounds above it count too,
-  /// and a list too short to scroll would never reach it.
+  /// every open round to its last board: the closed rounds above it count too,
+  /// and a wheel at the end of the list moves nothing that would ask for more.
+  /// The list itself builds and subscribes only the rows in view.
   _EventRailWindow _eventRailWindowFor({
     required String scope,
     required List<TournamentGameSummary> games,
@@ -1103,7 +1072,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     for (final group in groups) {
       final count = group.games.length;
       if (count > 0 && openRoundIds.contains(group.id)) {
-        final needed = above + math.min(count, _eventRailRenderPageSize);
+        final needed = above + count;
         if (needed > _eventRailVisibleLimit) {
           _eventRailVisibleLimit =
               (needed / _eventRailRenderPageSize).ceil() *
@@ -3464,17 +3433,13 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                                       ? EventRailRoundLoad.empty
                                       : EventRailRoundLoad.unasked),
                           onScreen: isForegroundTab,
-                          onOpenRound:
+                          rail:
                               eventRailProviderKey != null &&
                                       _eventRailWasActivated
-                                  ? (roundIds) => unawaited(
-                                    ref
-                                        .read(
-                                          eventRailGamesProvider(
-                                            eventRailProviderKey,
-                                          ).notifier,
-                                        )
-                                        .openRound(roundIds),
+                                  ? ref.read(
+                                    eventRailGamesProvider(
+                                      eventRailProviderKey,
+                                    ).notifier,
                                   )
                                   : null,
                           isLoadingMoreContinuation: isLoadingMoreContinuation,
@@ -3715,7 +3680,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     required bool hasEventRailPagination,
     required EventRailRoundLoad Function(List<String> roundIds) roundLoad,
     required bool onScreen,
-    required void Function(List<String> roundIds)? onOpenRound,
+    required EventRailGamesNotifier? rail,
     required bool isLoadingMoreContinuation,
     required bool continuationHasMore,
     required String? continuationLoadError,
@@ -3768,11 +3733,15 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     // on the values it closed over. Same reason the web rail keeps
     // `onSelectRef.current = onSelect` (RoundGamesList.tsx:403).
     _railLatestOrderedGames = orderedGames;
-    _railOpenRoundIds = {
-      if (isEventRail && !searching)
+    if (isEventRail && onScreen && !searching && rail != null) {
+      final openRoundIds = {
         for (final group in roundGroups)
           if (expandedByGroup[group.id] == true) ...group.catalogRoundIds,
-    };
+      };
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) rail.setOpenRounds(openRoundIds);
+      });
+    }
     _railLatestScopeGames = eventGames;
     _railLatestArgs = effectiveArgs;
     _railLatestKind = resolved.kind;
@@ -3842,9 +3811,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                           } else {
                             nextExpandedRoundIds.add(group.id);
                             _userCollapsedRoundIds.remove(group.id);
-                            if (group.catalogRoundIds.isNotEmpty) {
-                              onOpenRound?.call(group.catalogRoundIds);
-                            }
                           }
                           ref
                               .read(
@@ -3874,12 +3840,6 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                 ? roundLoad(roundIds)
                 : EventRailRoundLoad.loaded;
         if (load != EventRailRoundLoad.loaded) {
-          // An open round is asked for however it came to be open or empty.
-          if (load == EventRailRoundLoad.unasked && onScreen && !searching) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) onOpenRound?.call(roundIds);
-            });
-          }
           entry(
             id: 'rail-empty-${group.id}',
             build:
@@ -3891,8 +3851,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                   failed: load == EventRailRoundLoad.failed,
                   upcoming: group.status == RoundStatus.upcoming,
                   onRefresh:
-                      roundIds.isNotEmpty && onOpenRound != null
-                          ? () => onOpenRound(roundIds)
+                      roundIds.isNotEmpty && rail != null
+                          ? () => unawaited(rail.rereadRounds(roundIds))
                           : null,
                 ),
           );
