@@ -1,3 +1,4 @@
+import { watchMetadata } from './watch_thumbnail.js';
 import { collectPublicHead, fallbackHead, missingPage } from './public_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
@@ -489,19 +490,12 @@ export async function loadPageDocument(site, page) {
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.canonical);
     if (content.seo?.missing) return missingPage();
-    if (page.watchEmbed) {
-      // Keep the publisher's dates, thumbnails and direct provider URLs.
-      // Do not invent metadata or pick a video from a list of alternatives.
-      const videos = content.schema.filter(node => node['@type'] === 'VideoObject');
-      if (videos.length === 1) {
-        videos[0].embedUrl ||= page.watchEmbed;
-        videos[0].mainEntityOfPage ||= content.seo.canonical || page.canonical;
-      }
-    }
+    const head = content.seo.head || collectionHead(page, content) ||
+      fallbackHead(content.heading, normalized(content.description), page.canonical);
     return {
       ...content.seo,
       canonical: content.seo.canonical || (page.watchEmbed ? page.canonical : undefined),
-      head: content.seo.head || collectionHead(page, content) || fallbackHead(content.heading, normalized(content.description), page.canonical),
+      head: page.watchEmbed ? await watchMetadata(page, content, head) : head,
       schema: content.schema,
       markup: page.metadataOnly ? '' : preview(page, content, await listing),
     };

@@ -1,3 +1,4 @@
+import { videoSitemap } from './watch_thumbnail.js';
 import { eventSource } from './public_seo.js';
 import { billingRead } from './billing_read.js';
 import { homeHead } from '../web/home_seo.js';
@@ -166,13 +167,14 @@ async function serveApex(request, url, env, ctx) {
 
   // A service binding bypasses the public apex route, including for sitemap,
   // robots, billing, embeds and older pages with no Flutter screen yet.
-  if (path === '/sitemap.xml' && request.method === 'GET') {
+  if ((path === '/sitemap.xml' || path === '/video-sitemap.xml') && request.method === 'GET') {
     // The website owns the large dynamic inventory. Stream the two new
     // app-only entries into its urlset without buffering the whole sitemap.
     const headers = new Headers(request.headers);
     headers.delete('If-None-Match');
     headers.delete('If-Modified-Since');
     const sitemap = await env.RANKINGS_SITE.fetch(new Request(request, { headers }));
+    if (path === '/video-sitemap.xml') return videoSitemap(sitemap);
     if (sitemap.status !== 200 || !sitemap.headers.get('Content-Type')?.includes('xml')) return sitemap;
     const result = new HTMLRewriter().on('urlset', {
       element(element) {
