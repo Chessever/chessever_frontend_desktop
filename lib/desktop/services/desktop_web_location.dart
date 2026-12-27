@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/player_games_location.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
@@ -287,6 +288,12 @@ final desktopWebLocationProvider = Provider<String>((ref) {
           (player.memorialRouteId == null
               ? PlayerProfileSection.overview
               : PlayerProfileSection.about);
+      if (section == PlayerProfileSection.games) {
+        return playerGamesPath(
+          '$path/games',
+          ref.watch(playerGamesByTabProvider)[tab.id],
+        );
+      }
       return section == PlayerProfileSection.about &&
               player.memorialRouteId != null
           ? path
@@ -465,6 +472,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
       event != null &&
       container.read(combinedTournamentSelectionProvider).contains(event.id);
   final players = container.read(playerProfileByTabIdProvider);
+  final playerGames = container.read(playerGamesByTabProvider);
   final playerSections = container.read(playerProfileSectionByTabIdProvider);
   final scorecards = container.read(playerScoreCardByTabIdProvider);
   final scorecardContexts = container.read(
@@ -581,6 +589,7 @@ void Function() captureDesktopWebPage(ProviderContainer container) {
     restore(rankingsLocationByTabProvider, rankings);
     restore(desktopWebRoundByTabIdProvider, scopedRounds);
     restore(playerProfileByTabIdProvider, players);
+    restore(playerGamesByTabProvider, playerGames);
     restore(playerProfileSectionByTabIdProvider, playerSections);
     restore(playerScoreCardByTabIdProvider, scorecards);
     restore(playerScoreCardContextByTabIdProvider, scorecardContexts);

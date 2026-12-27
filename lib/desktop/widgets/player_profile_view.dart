@@ -209,6 +209,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
   }
 
   PlayerProfileKey _keyFor(PlayerProfileDataSource source) => PlayerProfileKey(
+    webTabId: kIsWeb && widget.prep == null ? widget.tabId : null,
     fideId: widget.args.fideId,
     playerName: widget.args.playerName,
     source: source,

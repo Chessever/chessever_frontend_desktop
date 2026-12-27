@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/services/player_games_location.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/web_event_filters.dart';
 import 'package:chessever/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
@@ -454,6 +455,10 @@ class DesktopShell extends HookConsumerWidget {
             if (!m.containsKey(t.id)) return m;
             final next = <String, dynamic>{...m}..remove(t.id);
             return Map<String, PlayerProfileArgs>.from(next);
+          });
+          ref.read(playerGamesByTabProvider.notifier).update((m) {
+            if (!m.containsKey(t.id)) return m;
+            return {...m}..remove(t.id);
           });
           ref.read(playerProfileSectionByTabIdProvider.notifier).update((m) {
             if (!m.containsKey(t.id)) return m;

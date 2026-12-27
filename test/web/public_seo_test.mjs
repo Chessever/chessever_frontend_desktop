@@ -85,7 +85,7 @@ test('news keeps RSS, article data, repeated tags and safe JSON-LD in both heads
 test('valid public shares and filtered games stay indexable for all crawlers', async () => {
   for (const path of ['/games/search', '/books/shared-book', '/analysis', '/collections/sicilian',
     '/app/collections', '/player/magnus-carlsen/1503014/games?result=win&color=white', '/watch', '/premium']) {
-    const canonical = path.split('?')[0];
+    const canonical = path;
     const { html, headers, url } = await render(path, { title: 'Chess page', canonical, fields: [
       { name: 'robots', content: 'noindex, nofollow' }, { name: 'googlebot', content: 'noindex, follow' },
     ] });
@@ -190,14 +190,20 @@ test('country news, archive years and player Games canonicalize supported URL st
     [archive + '?year=2025&q=search', archive, archive + '?year=2025'],
     [archive + '?year=all', archive, archive + '?year=all'],
     [archive + '?year=2026', archive, archive],
-    [games + '?time=rapid&color=white&eco=C65&page=2', games + '?time=rapid&page=2', games],
-    [games + '?sort=date&dir=desc&result=win', undefined, games],
-    ['/player/old-name/1503014/games?time=blitz', games + '?time=blitz', games],
+    [games + '?time=rapid&color=white&eco=C65&page=2', games + '?time=rapid&page=2', games + '?time=rapid&color=white&eco=C65'],
+    [games + '?sort=date&dir=desc&result=win', undefined, games + '?result=win'],
+    ['/player/old-name/1503014/games?time=blitz', games, games + '?time=blitz'],
+    [games + '?eco=b90&result=WIN&time=Rapid&color=BLACK', games, games + '?time=rapid&result=win&color=black&eco=B90'],
+    [games + '?time=all&result=all&color=green&eco=Z00&page=2', games, games],
+    [games + '?result=draw&result=loss&color=white&email=private', games, games + '?result=loss&color=white'],
+    ['/player/1503014/games?eco=A00', games, games + '?eco=A00'],
   ]) {
-    const { html, headers } = await render(path, { title: 'Chess', canonical: upstream,
+    const { html, headers, url } = await render(path, { title: 'Chess', canonical: upstream,
       fields: [{ property: 'og:url', content: site + (upstream || '/') }] });
     assert.equal(headers.get('Link'), '<' + site + expected + '>; rel="canonical"', path);
-    assert.ok(html.includes('<link rel="canonical" href="' + site + expected + '">'), path);
-    assert.ok(html.includes('property="og:url" content="' + site + expected + '"'), path);
+    if (path.startsWith('/player/')) assert.equal(new URL(url).search, new URL(site + expected).search);
+    const escaped = expected.replaceAll('&', '&amp;');
+    assert.ok(html.includes('<link rel="canonical" href="' + site + escaped + '">'), path);
+    assert.ok(html.includes('property="og:url" content="' + site + escaped + '"'), path);
   }
 });

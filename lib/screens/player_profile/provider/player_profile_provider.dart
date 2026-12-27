@@ -41,7 +41,11 @@ class PlayerProfileKey {
   final String? gamebasePlayerId;
   final String? memorialSourceIdentity;
 
+  // Web tabs can show different game queries for the same player.
+  final String? webTabId;
+
   const PlayerProfileKey({
+    this.webTabId,
     this.fideId,
     required this.playerName,
     this.source = PlayerProfileDataSource.supabase,
@@ -56,6 +60,7 @@ class PlayerProfileKey {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PlayerProfileKey &&
+          webTabId == other.webTabId &&
           fideId == other.fideId &&
           playerName == other.playerName &&
           source == other.source &&
@@ -64,6 +69,7 @@ class PlayerProfileKey {
 
   @override
   int get hashCode =>
+      webTabId.hashCode ^
       fideId.hashCode ^
       playerName.hashCode ^
       source.hashCode ^
@@ -2805,8 +2811,18 @@ class _TwicGamesPageResult {
 
 class PlayerProfileGamesNotifier
     extends StateNotifier<PlayerProfileGamesState> {
-  PlayerProfileGamesNotifier(this._ref, this._playerKey)
-    : super(PlayerProfileGamesState(playerKey: _playerKey)) {
+  PlayerProfileGamesNotifier(
+    this._ref,
+    this._playerKey, {
+    GameFilter? initialFilter,
+    PlayerResultFilter initialResult = PlayerResultFilter.all,
+  }) : super(
+         PlayerProfileGamesState(
+           playerKey: _playerKey,
+           filter: initialFilter,
+           playerResultFilter: initialResult,
+         ),
+       ) {
     _loadGames();
   }
 

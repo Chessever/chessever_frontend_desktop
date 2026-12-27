@@ -1,3 +1,5 @@
+import { playerGamesQuery, playerProfilePath } from './player_games_seo.js';
+
 // Shared by the Worker (first response) and the browser (Flutter navigation).
 // Only these fixed values can enter the head. Never use a visitor's query,
 // player names, account state or personalized feed as metadata.
@@ -87,12 +89,15 @@ export function installHomeMetadata() {
       name: 'description', content: 'ChessEver in your browser: live broadcasts, games, players and the opening explorer.',
     });
   let active;
+  let gamesLink;
   const observer = new MutationObserver(() => {
     const expected = active?.title ?? initialPage;
     if (expected && document.title === 'ChessEver' && document.title !== expected) document.title = expected;
   });
   function sync() {
     const url = new URL(location.href);
+    gamesLink?.remove();
+    gamesLink = undefined;
     if (initialTitle && url.pathname + url.search === initialUrl) {
       // Back/Forward can return to the original document without a reload.
       // Reuse only the tags received for this exact path and query.
@@ -116,6 +121,15 @@ export function installHomeMetadata() {
       document.head.append(description);
     }
     const root = new URL(document.baseURI).pathname;
+    // After Flutter replaces the URL, the original document's metadata
+    // no longer applies. Publish only a validated public Games address.
+    const path = url.pathname.startsWith(root) ? '/' + url.pathname.slice(root.length) : '';
+    if (path.endsWith('/games') && playerProfilePath.test(path) && !url.searchParams.has('code')) {
+      const canonical = new URL(path, origin);
+      canonical.search = playerGamesQuery(url.searchParams);
+      gamesLink = Object.assign(document.createElement('link'), { rel: 'canonical', href: canonical.href });
+      document.head.append(gamesLink);
+    }
     const home = url.pathname === root && !url.searchParams.has('code');
     const next = home ? homePageInfo(url.searchParams.get('tab')) : null;
     if (next?.canonical === active?.canonical) return;

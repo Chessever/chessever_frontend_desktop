@@ -38,10 +38,14 @@ test('Back restores the original public metadata once, only for the same URL', t
   }
   installHomeMetadata();
   const original = location.href;
-  for (const path of ['/', '/news/42/final?language=fr', '/app/settings']) {
+  const games = '/player/magnus-carlsen/1503014/games';
+  for (const path of [games + '?eco=b90&color=WHITE&private=x', games, '/', '/news/42/final?language=fr', '/app/settings']) {
     location.href = new URL(path, original);
     listeners['chessever-location']();
     assert.equal(tags.some(node => nodes.has(node)), false);
+    const links = [...nodes].filter(node => node.rel === 'canonical');
+    assert.deepEqual(links.map(node => node.href), path.startsWith(games)
+      ? [location.origin + games + (path === games ? '' : '?color=white&eco=B90')] : []);
     location.href = original;
     listeners.popstate();
     listeners['chessever-location']();

@@ -1,3 +1,4 @@
+import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
 import { watchMetadata } from './watch_thumbnail.js';
 import { collectPublicHead, fallbackHead, missingPage } from './public_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
@@ -28,7 +29,7 @@ const PUBLIC_DETAILS = [
   [/^\/watch\/creators\/language\/[a-z-]+$/, 'Chess Creators'],
   [WATCH_PLAYBACK, 'Watch Chess Live'],
   [/^\/chess-players\/.+$/, 'Chess players'],
-  [/^\/player\/(?:[a-z\d][a-z\d-]*\/)?(?:[1-9]\d{0,15}(?:-reused)?|memorial-[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(?:\/(?:overview|about|games|events|news))?$/i, 'Chess player profile'],
+  [playerProfilePath, 'Chess player profile'],
   [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
   [/^\/broadcast\/.+$/, 'Chess broadcast'],
   [/^\/calendar\/.+$/, 'Chess calendar event'],
@@ -68,7 +69,6 @@ const WORKSPACES = new Map([
 
 const PUBLIC_FILTERS = new Set(['date', 'filter', 'status', 'page', 'year', 'list', 'scope', 'language', 'gender']);
 const COUNTRY_NEWS = /^\/chess-players\/country\/[a-z0-9-]+\/news$/;
-const GAME_FILTERS = new Set(['time', 'result', 'color', 'eco', 'page', 'sort', 'dir']);
 
 function workspaceSource(path, query) {
   if (path === '/games/search' || /^\/books\/[a-zA-Z0-9_-]+$/.test(path)) return new URL(path, SITE);
@@ -128,17 +128,16 @@ export function pageDocument(request, url) {
   }
   const source = new URL(logical, SITE);
   const playerGames = /^\/player\/.+\/games$/.test(logical);
-  for (const [key, value] of url.searchParams) {
-    if (playerGames && GAME_FILTERS.has(key)) {
-      source.searchParams.set(key, /^[\w-]{1,40}$/.test(value) ? value : '');
-      continue;
+  if (playerGames) {
+    source.search = playerGamesQuery(url.searchParams);
+  } else {
+    for (const [key, value] of url.searchParams) {
+      if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
     }
-    if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
   }
   const canonical = new URL(source.pathname, SITE);
-  // Country news uses one-based paging. Player profile deep links select
-  // the Games section only, so its filter/sort controls never enter the URL
-  // advertised to search engines.
+  if (playerGames) canonical.search = source.search;
+  // Country news uses one-based paging.
   if (COUNTRY_NEWS.test(logical)) {
     const raw = source.searchParams.get('page') ?? '';
     const page = /^\d+$/.test(raw) ? Number(raw) : 1;

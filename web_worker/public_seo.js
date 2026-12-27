@@ -41,7 +41,7 @@ function publicCanonical(source, fallback, upstream) {
   if (target.pathname === path || target.pathname === source.pathname) return route.href;
   // The backend can supply a corrected player slug for the same identity.
   if (player && target.pathname.startsWith('/player/') &&
-      target.pathname.endsWith('/' + player[1] + '/games')) return target.origin + target.pathname;
+      target.pathname.endsWith('/' + player[1] + '/games')) return target.origin + target.pathname + route.search;
   return upstream;
 }
 
@@ -118,7 +118,7 @@ export function collectPublicHead(rewriter, collect, decode, source) {
         if (key.endsWith(':description') && description) value = description;
         if (key === 'twitter:image' && get('og:image')) value = get('og:image');
       }
-      if (key === 'og:url' && (generic('og:title') || value === SITE + '/' || destination !== canonical)) value = destination;
+      if (key === 'og:url' && (generic('og:title') || value === SITE + '/' || destination !== canonical || /^\/player\/.+\/games$/.test(source.pathname))) value = destination;
       return `<meta ${attr}="${key}" content="${escape(value)}">`;
     });
     if (indexable && !get('robots')) tags.push('<meta name="robots" content="index, follow">');
