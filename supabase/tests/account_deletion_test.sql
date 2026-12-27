@@ -174,6 +174,33 @@ SELECT pg_temp.assert_true(public.account_cleanup_pending('00000000-0000-4000-80
 SELECT public.account_finish_cleanup_job(id,lease_token,true,NULL) FROM cleanup_reclaim;
 SELECT pg_temp.assert_true(NOT public.account_cleanup_pending('00000000-0000-4000-8000-000000000001'), 'cleanup status clears after all jobs');
 
+-- Deleting an account takes the person off the mailing list, and nobody else.
+INSERT INTO auth.users(id,email) VALUES
+ ('00000000-0000-4000-8000-000000000021','stays@example.invalid'),('00000000-0000-4000-8000-000000000022','Leaves@example.invalid'),
+ ('00000000-0000-4000-8000-000000000023','said-no@example.invalid'),('00000000-0000-4000-8000-000000000024','complained@example.invalid'),
+ ('00000000-0000-4000-8000-000000000025',NULL);
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,suppressed,suppression_reason) VALUES
+ ('stays@example.invalid','Stays',true,'test',false,NULL),('leaves@example.invalid','Leaves',true,'test',false,NULL),
+ ('said-no@example.invalid','No',false,'test',false,NULL),('complained@example.invalid','Complained',false,'test',true,'complaint');
+DELETE FROM auth.users WHERE id BETWEEN '00000000-0000-4000-8000-000000000022' AND '00000000-0000-4000-8000-000000000025';
+SELECT pg_temp.assert_true((SELECT count(*)=1 FROM admin_portal.email_contacts WHERE name='Stays' AND marketing_opt_in AND NOT suppressed), 'other contact untouched');
+SELECT pg_temp.assert_true((SELECT count(*)=1 FROM admin_portal.email_contacts WHERE suppression_reason='account_deleted'
+  AND suppressed AND NOT marketing_opt_in AND name='' AND email LIKE 'deleted-%@deleted.invalid'), 'deleted person is off the list');
+SELECT admin_portal.sign_up(e) FROM unnest(ARRAY['leaves@example.invalid','said-no@example.invalid','complained@example.invalid']) e;
+SELECT pg_temp.assert_true((SELECT count(*)=2 AND bool_and(NOT marketing_opt_in) AND bool_or(suppression_reason='complaint')
+  FROM admin_portal.email_contacts WHERE email IN ('said-no@example.invalid','complained@example.invalid')),
+  'an unsubscribe or complaint survives deleting and signing up again');
+SELECT pg_temp.assert_true((SELECT marketing_opt_in FROM admin_portal.email_contacts WHERE email='leaves@example.invalid'), 'a returning subscriber starts fresh');
+-- The list belongs to another repo: changed or gone, deletion must still work.
+INSERT INTO auth.users(id,email) VALUES ('00000000-0000-4000-8000-000000000026','a@example.invalid'),('00000000-0000-4000-8000-000000000027','b@example.invalid');
+ALTER TABLE admin_portal.email_contacts RENAME COLUMN suppression_reason TO renamed;
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES ('a@example.invalid','A',true,'test');
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000026';
+ALTER TABLE admin_portal.email_contacts RENAME TO moved;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000027';
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM auth.users WHERE id IN
+  ('00000000-0000-4000-8000-000000000026','00000000-0000-4000-8000-000000000027')), 'deletion survives a changed or missing list');
+
 -- Signed Apple notifications have service-only dedupe and stale-authorization guard.
 SELECT public.apple_store_tokens('00000000-0000-4000-8000-000000000006','test-new-auth','test-client','ciphertext-new','test-v1');
 SELECT public.apple_process_notification('test-old-event','test-new-auth','consent-revoked',extract(epoch FROM now())::bigint-3600);

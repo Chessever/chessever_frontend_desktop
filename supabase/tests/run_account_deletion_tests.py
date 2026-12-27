@@ -75,6 +75,51 @@ def concurrency_checks(psql, env):
     print('Three real concurrent PostgreSQL race checks passed.')
 
 
+def mailing_list_backlog_checks(psql, env):
+    def sql(statement):
+        return subprocess.run([*psql, '-Atq', '-c', statement], env=env,
+                              check=True, text=True, capture_output=True).stdout.strip()
+
+    script = (ROOT / 'deployment/mailing_list_backlog.sql').read_text()
+
+    def backlog(final):
+        assert script.rstrip().endswith('ROLLBACK;')
+        text = script.rstrip().removesuffix('ROLLBACK;') + final
+        return subprocess.run([*psql, '-Atq', '-f', '-'], input=text, env=env, check=True,
+                              text=True, capture_output=True).stdout.split('\n')
+
+    # name: account still there?, contact source, days after the account ended, opted in
+    people = {
+        'live': (True, 'ChessEver signup', -5, True), 'again': (True, 'ChessEver signup', -5, True),
+        'left': (False, 'ChessEver signup', -5, True), 'imported': (False, 'OneSignal export 1', 5, True),
+        'newsletter': (False, 'ChessEver gift subscription', 5, True), 'said-no': (False, 'ChessEver signup', -5, False),
+    }
+    for name, (alive, source, days, opted) in people.items():
+        sql(f"INSERT INTO auth.audit_log_entries VALUES (json_build_object('actor_id',gen_random_uuid(),"
+            f"'actor_username','{name}@x.invalid'), now()-interval '30 days');"
+            f"INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,created_at) VALUES "
+            f"('{name}@x.invalid','n',{opted},'{source}',now()-interval '30 days'+interval '{days} days');"
+            + (f"INSERT INTO auth.users(id,email) VALUES (gen_random_uuid(),'{name}@x.invalid');" if alive else ''))
+    expected = ['contacts without an account|4|3|1|1', 'taken off the list|2']
+    assert backlog('ROLLBACK;')[:2] == expected
+    assert sql("SELECT count(*) FROM admin_portal.email_contacts WHERE suppressed") == '0'
+    assert backlog('COMMIT;')[:2] == expected
+    assert sql("SELECT string_agg(split_part(email,'@',1), ',' ORDER BY email) FROM admin_portal.email_contacts "
+               "WHERE NOT suppressed") == 'again,live,newsletter,said-no'
+    assert backlog('COMMIT;')[1] == 'taken off the list|0'
+    print('Mailing list backlog checks passed.')
+
+
+def undo_checks(psql, env):
+    subprocess.run([*psql, '-q', '-f', str(ROOT / 'deployment/mailing_list_undo.sql')], env=env,
+                   check=True, text=True, capture_output=True)
+    left = subprocess.run([*psql, '-Atq', '-c', "DELETE FROM auth.users WHERE email='live@x.invalid'; "
+                           "SELECT count(*) FROM admin_portal.email_contacts WHERE email='live@x.invalid' AND marketing_opt_in"],
+                          env=env, check=True, text=True, capture_output=True).stdout.strip()
+    assert left == '1'
+    print('Undo check passed.')
+
+
 def main():
     binaries = {name: shutil.which(name) for name in ('initdb', 'pg_ctl', 'psql')}
     if not all(binaries.values()):
@@ -94,11 +139,14 @@ def main():
             psql = [binaries['psql'], '-X', '-h', temp, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
             for script in (ROOT / 'tests/account_deletion_fixture.sql',
                            ROOT / 'migrations/20261029113000_account_deletion_cleanup.sql',
+                           ROOT / 'migrations/20261227200000_deleted_accounts_leave_mailing_list.sql',
                            ROOT / 'tests/account_deletion_test.sql'):
                 result = run([*psql, '-q', '-f', str(script)], capture_output=True)
                 if script.name.endswith('_test.sql'):
                     print('Account deletion SQL regression checks passed.')
             concurrency_checks(psql, env)
+            mailing_list_backlog_checks(psql, env)
+            undo_checks(psql, env)
         except subprocess.CalledProcessError as error:
             print(error.stdout or '')
             print(error.stderr or '')
