@@ -221,6 +221,36 @@ void main() {
       expect(child.containsKey('created_at'), isFalse);
     });
 
+    test('a guest\'s uploaded games keep their times, so their order', () {
+      final times = [
+        for (var i = 0; i < 60; i++)
+          '2026-12-27T19:00:00.${(999999 - i).toString().padLeft(6, '0')}+00:00',
+      ];
+      final plan = planGuestAccountMerge(
+        snapshot: GuestAccountSnapshot(
+          guestUserId: _guest,
+          capturedAt: DateTime.utc(2026, 12, 27, 20),
+          rows: GuestAccountRows(
+            folders: [_folder('g-file', 'My file')],
+            savedAnalyses: [
+              for (var i = 0; i < 60; i++)
+                {
+                  ..._analysis('g-$i', 'g-file'),
+                  'created_at': times[i],
+                  'updated_at': times[i],
+                },
+            ],
+          ),
+        ),
+        destination: const GuestAccountRows(),
+        targetUserId: _member,
+      );
+
+      for (final column in ['created_at', 'updated_at']) {
+        expect([for (final row in plan.savedAnalyses) row[column]], times);
+      }
+    });
+
     test('an over-quota result is preserved, never trimmed', () async {
       final gateway = _FakeGateway();
       final store = _MemoryStore();
