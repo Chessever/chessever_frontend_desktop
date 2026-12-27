@@ -121,9 +121,7 @@ class LiveGameUpdate {
 }
 
 /// Repository provider for game streaming.
-final gameStreamRepositoryProvider = AutoDisposeProvider<GameStreamRepository>((
-  ref,
-) {
+final gameStreamRepositoryProvider = Provider<GameStreamRepository>((ref) {
   return GameStreamRepository();
 });
 
