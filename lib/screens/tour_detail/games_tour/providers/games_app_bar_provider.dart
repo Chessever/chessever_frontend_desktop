@@ -801,6 +801,9 @@ class _GamesAppBarNotifier
                 .getRoundsByTourId(tourId!)
                 .timeout(kTournamentRoundsRequestTimeout));
       if (!mounted) return;
+      ref
+          .read(gamesTourProvider(tourId!).notifier)
+          .noteRounds(rounds.map((round) => round.id));
 
       _roundSortMeta.addEntries(
         rounds.map(

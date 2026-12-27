@@ -7,6 +7,9 @@ import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +29,95 @@ Games _gameInRound(String id, String roundId) {
   );
 }
 
+Games _serverGame(String id, String roundId, {String status = '*'}) =>
+    _gameInRound(id, roundId).copyWith(status: status, fen: 'fen of $id');
+
+class _GamesServer {
+  _GamesServer() {
+    put(_serverGame('a1', 'r1', status: '1-0'));
+    put(_serverGame('a2', 'r1', status: '1-0'));
+    put(_serverGame('b1', 'r2'));
+    put(_serverGame('b2', 'r2'));
+  }
+
+  final Map<String, Games> games = {};
+  final List<Set<String>?> asked = [];
+  final List<List<Games>> saved = [];
+  int loads = 0;
+  bool wholeFails = false;
+
+  void put(Games game) => games[game.id] = game;
+}
+
+/// Answers from [server]: light rows for the refresh, whole ones else.
+class _ServerGamesLocalStorage extends GamesLocalStorage {
+  _ServerGamesLocalStorage(super.ref, this.server);
+
+  final _GamesServer server;
+
+  @override
+  Future<List<Games>> getCachedGames(String tourId) async => const [];
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    server.loads++;
+    return server.games.values.toList();
+  }
+
+  @override
+  Future<List<Games>> fetchGameUpdates(
+    String tourId, {
+    Iterable<String>? roundIds,
+  }) async {
+    server.asked.add(roundIds?.toSet());
+    if (roundIds == null && server.wholeFails) {
+      throw StateError('statement timeout');
+    }
+    return [
+      for (final game in server.games.values)
+        if (roundIds == null || roundIds.contains(game.roundId))
+          _gameInRound(game.id, game.roundId).copyWith(status: game.status),
+    ];
+  }
+
+  @override
+  Future<List<Games>> addNewGames(
+    String tourId,
+    List<Games> loaded,
+    List<String> newIds,
+  ) async => [...loaded, for (final id in newIds) server.games[id]!];
+
+  @override
+  void saveRefreshedGames(String tourId, List<Games> games) =>
+      server.saved.add(games);
+}
+
+class _ThreeRoundRepository extends RoundRepository {
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async => [
+    for (var i = 1; i <= 3; i++)
+      Round(
+        id: 'r$i',
+        slug: 'r$i',
+        tourId: tourId,
+        tourSlug: tourId,
+        name: 'Round $i',
+        createdAt: DateTime.utc(2026, 12, 28),
+        startsAt: DateTime.utc(2026, 12, 28, 9 + i),
+        url: '',
+      ),
+  ];
+
+  @override
+  Future<Round?> getLatestRoundByLastMove(String tourId) async => null;
+}
+
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -38,6 +130,103 @@ void main() {
         anonKey: 'placeholder-anon-key',
       );
     }
+  });
+
+  test('a loaded event reads its finished rounds once a minute only', () {
+    fakeAsync((async) {
+      final start = DateTime.utc(2026, 12, 28, 11);
+      final server = _GamesServer();
+      final container = ProviderContainer(
+        overrides: [
+          roundRepositoryProvider.overrideWithValue(_ThreeRoundRepository()),
+          liveRoundsIdProvider.overrideWith((ref) => Stream.value(['r2'])),
+          liveTourIdProvider.overrideWith((ref) => Stream.value(['tour'])),
+          onScreenTourRegistryProvider.overrideWithValue(null),
+          tournamentGamesClockProvider.overrideWithValue(
+            () => start.add(async.elapsed),
+          ),
+          gamesLocalStorage.overrideWith(
+            (ref) => _ServerGamesLocalStorage(ref, server),
+          ),
+        ],
+      );
+      final games = container.listen(gamesTourProvider('tour'), (_, __) {});
+      final notifier = container.read(gamesTourProvider('tour').notifier);
+      Games? shown(String id) =>
+          games.read().requireValue.where((game) => game.id == id).firstOrNull;
+      void wait(int seconds) => async.elapse(Duration(seconds: seconds));
+      // Longest wait for the next look at every round, and its first tick.
+      void aMinute() => wait(60);
+
+      wait(1);
+      expect(games.read().requireValue, hasLength(4));
+      expect(server.loads, 1);
+
+      // Round 1 is over, 2 is played, 3 has no pairings yet.
+      wait(7);
+      expect(server.asked, isNotEmpty);
+      expect(server.asked.every((rounds) => rounds != null), isTrue);
+      expect(server.asked.last, {'r2', 'r3'});
+
+      // A result of the round being played, and the next round's pairings.
+      server.put(_serverGame('b1', 'r2', status: '1-0'));
+      server.put(_serverGame('c1', 'r3'));
+      wait(5);
+      expect(shown('b1')!.status, '1-0');
+      expect(shown('b1')!.fen, 'fen of b1', reason: 'Its loaded row stays.');
+      expect(shown('c1')!.fen, 'fen of c1', reason: 'A new game is whole.');
+
+      // The round ends; a board published late still shows at once.
+      server.put(_serverGame('b2', 'r2', status: '0-1'));
+      wait(5);
+      server.put(_serverGame('b3', 'r2'));
+      wait(5);
+      expect(shown('b3'), isNotNull);
+
+      // A finished round: a corrected result, a game more, a game less.
+      server.put(_serverGame('a1', 'r1', status: '1/2-1/2'));
+      server.put(_serverGame('a3', 'r1', status: '1-0'));
+      server.games.remove('a2');
+      aMinute();
+      expect(shown('a1')!.status, '1/2-1/2');
+      expect(shown('a3'), isNotNull);
+      expect(shown('a2'), isNull);
+      expect(server.saved, isNotEmpty);
+
+      // It is opened again: from then on it is followed like the others.
+      server.put(_serverGame('a1', 'r1', status: '*'));
+      aMinute();
+      server.put(_serverGame('a1', 'r1', status: '0-1'));
+      wait(5);
+      expect(shown('a1')!.status, '0-1');
+
+      // A round created meanwhile.
+      notifier.noteRounds(['r1', 'r2', 'r3', 'r4']);
+      server.put(_serverGame('d1', 'r4'));
+      wait(5);
+      expect(shown('d1'), isNotNull);
+
+      // A game that moves to a finished round is not lost.
+      wait(11 * 60);
+      server.put(_serverGame('b3', 'r1', status: '1-0'));
+      aMinute();
+      expect(shown('b3')!.roundId, 'r1');
+
+      // The whole read is cut off: the list stays, the round goes on, and the
+      // next tries wait longer each time.
+      server
+        ..wholeFails = true
+        ..asked.clear();
+      server.put(_serverGame('d1', 'r4', status: '1-0'));
+      wait(8 * 60);
+      expect(shown('d1')!.status, '1-0');
+      expect(games.read().requireValue.length, server.games.length);
+      final whole = server.asked.where((rounds) => rounds == null).length;
+      expect(whole, inInclusiveRange(2, 6));
+
+      games.close();
+      container.dispose();
+    });
   });
 
   group('initial tournament game loading', () {

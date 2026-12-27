@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
@@ -75,6 +77,11 @@ Future<List<Games>> loadInitialTournamentGames({
     rethrow;
   }
 }
+
+@visibleForTesting
+final tournamentGamesClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 void setLiveGameCardsPaused(
   WidgetRef ref, {
@@ -154,7 +161,8 @@ final completeGamesTourFutureProvider = FutureProvider.autoDispose
 /// **Architecture:**
 /// - This provider publishes the current round first, then holds all games
 /// - It does NOT maintain individual Supabase Realtime streams per game
-/// - Instead, it uses periodic polling (every 5 seconds) to fetch updates
+/// - Instead, it asks every 5 seconds for the rounds that can still change, and
+///   about once a minute for the results of the whole event
 /// - Individual game cards use `liveGameCardProvider` with `.autoDispose`
 ///   to get realtime updates only for VISIBLE games
 /// - When a game card scrolls out of view, its stream is disposed
@@ -309,6 +317,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       try {
         final rounds = await (initial ? initialRounds : _fetchRounds());
         if (!isCurrent()) return;
+        noteRounds(rounds.map((round) => round.id));
         priorityRoundId = initialTourRoundId(
           rounds: rounds,
           now: DateTime.now(),
@@ -356,6 +365,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       if (isCurrent()) {
         isCatalogComplete = true;
         _readGate.reset();
+        _scheduleWholeRefresh();
         state = AsyncValue.data(games);
 
         // Only start periodic refresh if streaming is enabled
@@ -505,68 +515,137 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     );
   }
 
+  /// A round whose last game ended is still followed this long: a correction
+  /// or a late board most often comes right then.
+  static const Duration _followFinishedRound = Duration(minutes: 10);
+
+  /// More new games than this are quicker to read as a whole catalog.
+  static const int _maxGamesAddedById = 300;
+
+  static final Random _random = Random();
+  late final DateTime Function() _now = ref.read(tournamentGamesClockProvider);
+  Set<String> _roundIds = const <String>{};
+  final Map<String, DateTime> _followRoundUntil = <String, DateTime>{};
+  DateTime? _wholeRefreshAt;
+  int _wholeRefreshFailures = 0;
+  bool _changedSinceSave = false;
+
+  /// The event's rounds as the round list has them. One without games is asked
+  /// for with the round being played, so its pairings show at once.
+  void noteRounds(Iterable<String> ids) => _roundIds = ids.toSet();
+
+  /// Plans the next look at every round: corrections in finished ones, games
+  /// that moved or are gone. Spread, so that open tabs do not ask together;
+  /// after a failure one to four minutes later.
+  void _scheduleWholeRefresh({bool failed = false}) {
+    _wholeRefreshFailures = failed ? _wholeRefreshFailures + 1 : 0;
+    final seconds =
+        failed
+            ? (60 << (_wholeRefreshFailures - 1).clamp(0, 2)) *
+                (0.75 + _random.nextDouble() * 0.5)
+            : 40 + _random.nextDouble() * 15;
+    _wholeRefreshAt = _now().add(
+      Duration(milliseconds: (seconds * 1000).round()),
+    );
+  }
+
+  /// The rounds a new result, pairing or board can come to now.
+  Set<String> _changingRounds(List<Games> games, DateTime now) {
+    final withGames = <String>{};
+    for (final game in games) {
+      withGames.add(game.roundId);
+      final status = game.status?.trim() ?? '';
+      if (status.isEmpty || smartEventGameStatusIsLive(status)) {
+        _followRoundUntil[game.roundId] = now.add(_followFinishedRound);
+      }
+    }
+    _followRoundUntil.removeWhere((_, until) => !until.isAfter(now));
+    return {..._followRoundUntil.keys, ..._roundIds.difference(withGames)};
+  }
+
   Future<void> _checkForNewGames({bool ignoreActivity = false}) async {
+    final now = _now();
     if (!mounted ||
         (!ignoreActivity &&
-            (!_periodicRefreshAllowed || !_readGate.isOpen(DateTime.now()))) ||
+            (!_periodicRefreshAllowed || !_readGate.isOpen(now))) ||
         _refreshInFlight) {
       return;
     }
+    final currentGames = state.valueOrNull;
+    if (currentGames == null) return;
+    // Before the catalog is complete every older game would look new.
+    final wholeAt = _wholeRefreshAt;
+    final whole =
+        ignoreActivity ||
+        (isCatalogComplete && wholeAt != null && !now.isBefore(wholeAt));
+    final rounds = whole ? null : _changingRounds(currentGames, now);
+    if (rounds != null && rounds.isEmpty) return;
+
     _refreshInFlight = true;
     try {
-      final currentGames = state.valueOrNull;
-      if (currentGames == null) return;
-
-      // Fetch fresh games from the server
-      final gamesLocalStorageProvider = ref.read(gamesLocalStorage);
-      final freshGames = await gamesLocalStorageProvider
-          .fetchAndSaveGames(tourId, forceRefresh: true)
+      final storage = ref.read(gamesLocalStorage);
+      final freshGames = await storage
+          .fetchGameUpdates(tourId, roundIds: rounds)
           .timeout(kLiveReadTimeout);
       if (!mounted) return;
-      _readGate.reset();
 
-      final currentById = {for (final game in currentGames) game.id: game};
-      final freshIds = <String>{};
-      bool hasChanges = freshGames.length != currentGames.length;
-      final mergedGames = <Games>[];
+      final freshById = {for (final game in freshGames) game.id: game};
+      var hasChanges = false;
+      var mergedGames = <Games>[];
+      for (final current in currentGames) {
+        final fresh = freshById.remove(current.id);
+        if (fresh != null) {
+          hasChanges |= _hasSafetyNetChange(current, fresh);
+          mergedGames.add(_mergeSafetyNetSnapshot(current, fresh));
+        } else if (whole) {
+          hasChanges = true; // Removed.
+        } else {
+          mergedGames.add(current);
+          // Gone from its round: only the whole event tells where to.
+          if (rounds!.contains(current.roundId) && _wholeRefreshFailures == 0) {
+            _wholeRefreshAt = now;
+          }
+        }
+      }
 
-      if (freshGames.length != currentGames.length) {
+      if (freshById.isNotEmpty) {
         debugPrint(
-          '🔥 GamesTourNotifier: Detected game count change! Current: ${currentGames.length}, Fresh: ${freshGames.length}',
+          '🔥 GamesTourNotifier: ${freshById.length} new games in $tourId',
         );
+        hasChanges = true;
+        mergedGames =
+            freshById.length > _maxGamesAddedById
+                ? await storage.fetchAndSaveGames(tourId, forceRefresh: true)
+                : await storage
+                    .addNewGames(
+                      tourId,
+                      mergedGames,
+                      freshById.keys.toList(growable: false),
+                    )
+                    .timeout(kLiveReadTimeout);
+        if (!mounted) return;
       }
 
-      for (final fresh in freshGames) {
-        freshIds.add(fresh.id);
-        final current = currentById[fresh.id];
-
-        if (current == null) {
-          // New game added
-          hasChanges = true;
-          mergedGames.add(fresh);
-          continue;
-        }
-
-        if (_hasSafetyNetChange(current, fresh)) {
-          hasChanges = true;
-        }
-
-        mergedGames.add(_mergeSafetyNetSnapshot(current, fresh));
-      }
-
-      // Check for removed games
-      for (final removedId in currentById.keys) {
-        if (!freshIds.contains(removedId)) {
-          hasChanges = true;
-        }
-      }
-
-      if (hasChanges && mounted) {
+      _readGate.reset();
+      if (hasChanges) {
+        _changedSinceSave = true;
         state = AsyncValue.data(mergedGames);
+      }
+      if (whole) {
+        _scheduleWholeRefresh();
+        if (_changedSinceSave && isCatalogComplete) {
+          _changedSinceSave = false;
+          storage.saveRefreshedGames(tourId, mergedGames);
+        }
       }
     } catch (error) {
       if (!mounted) return;
-      _readGate.failed(DateTime.now());
+      // The rounds being played go on while the whole event waits.
+      if (whole) {
+        _scheduleWholeRefresh(failed: true);
+      } else {
+        _readGate.failed(_now());
+      }
       debugPrint('🔥 GamesTourNotifier: Error checking for new games: $error');
     } finally {
       _refreshInFlight = false;
