@@ -107,6 +107,6 @@ export function collectPublicHead(rewriter, collect, decode, source) {
   };
 }
 
-export function missingPage() {
-  return { markup: '', robots: 'noindex, nofollow', head: '<title>ChessEver</title><meta name="robots" content="noindex, nofollow">', missing: true };
+export function missingPage(status) {
+  return { status, markup: '', robots: 'noindex, nofollow', head: '<title>ChessEver</title><meta name="robots" content="noindex, nofollow">', missing: true };
 }

@@ -99,9 +99,9 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
       if (next?.origin !== SITE || PROFILE.exec(next.pathname)?.[2] !== profile.identity) return { markup: '' };
       response = await fetchProfile(next);
     }
-    if (response.status === 404) {
+    if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
-      return missingPage();
+      return missingPage(response.status);
     }
     if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();

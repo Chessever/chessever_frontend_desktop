@@ -133,3 +133,33 @@ test('game metadata retains sport and video entities, missing pages stay exclude
   assert.equal(missing.headers.get('X-Robots-Tag'), 'noindex, nofollow');
   assert.doesNotMatch(missing.html, /SportsEvent/);
 });
+
+test('missing documents keep HTTP errors and never advertise a canonical', async () => {
+  for (const path of ['/news/42/removed', '/player/example/12345', '/watch/group/cup/en', '/events/gone']) {
+    for (const status of [404, 410]) {
+      const response = await worker.fetch(new Request(site + path, {
+        headers: { 'User-Agent': status === 404 ? 'Googlebot' : 'Mozilla/5.0' },
+      }), {
+        WEB_APEX_CUTOVER: '1',
+        ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+        RANKINGS_SITE: { fetch: () => new Response('Missing', { status, headers: { 'Content-Type': 'text/html' } }) },
+      });
+      assert.equal(response.status, status, path);
+      assert.equal(response.headers.get('Link'), null);
+      assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+      assert.match(await response.text(), /name="robots" content="noindex, nofollow"/);
+    }
+  }
+});
+
+test('private app shells and OAuth returns cannot be indexed', async () => {
+  for (const path of ['/app/my-space/prep', '/app/my-prep/example', '/?code=private']) {
+    const response = await worker.fetch(new Request(site + path), {
+      WEB_APEX_CUTOVER: '1',
+      ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
+      RANKINGS_SITE: { fetch: () => assert.fail('No public lookup for ' + path) },
+    });
+    assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, follow', path);
+    assert.equal(response.headers.get('Link'), null);
+  }
+});

@@ -259,7 +259,15 @@ async function serveAppDocument(request, url, env, ctx) {
   const event = env.RANKINGS_SITE && eventDocument(routeRequest, url);
   const player = !event && env.RANKINGS_SITE && playerDocument(routeRequest, url);
   const page = !event && !player && pageDocument(routeRequest, url);
-  if (!event && !player && !page) return serveAsset(request, env, url.pathname.replace(/\/$/, ''));
+  if (!event && !player && !page) {
+    const asset = await serveAsset(request, env, url.pathname.replace(/\/$/, ''));
+    // Private app links and OAuth returns can bypass the public page parser.
+    if (asset.headers.get('Content-Type')?.startsWith('text/html') &&
+        (url.searchParams.has('code') || /^\/(?:app(?:\/|$)|my-prep(?:\/|$))/.test(url.pathname))) {
+      asset.headers.set('X-Robots-Tag', 'noindex, follow');
+    }
+    return asset;
+  }
 
   const canonical = (event || player || page).canonical;
   const documentPath = url.pathname.replace(/\/$/, '');
@@ -315,7 +323,7 @@ async function serveAppDocument(request, url, env, ctx) {
         : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player) {
-    const { head: card, schema, canonical: target, robots } = await document;
+    const { head: card, schema, canonical: target, robots, missing, status } = await document;
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
     if (card || schema?.length) {
@@ -328,6 +336,12 @@ async function serveAppDocument(request, url, env, ctx) {
       }
       shell = shell.replace('<title>ChessEver</title>', () =>
         `<!--public-seo-start-->${metadata}<!--public-seo-end-->`);
+    }
+    if (missing) {
+      asset.headers.delete('Link');
+      // Preserve explicit HTTP errors. A streamed noindex alone does not
+      // prove the page is gone, so keep its original shell status.
+      return previewHeaders(new Response(shell, { status: status ?? asset.status, headers: asset.headers }));
     }
   }
   if (!renderPreview) {

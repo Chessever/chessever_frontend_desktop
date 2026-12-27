@@ -468,17 +468,16 @@ export async function loadPageDocument(site, page) {
       }
       response = await read(next);
     }
-    const missing = response.status === 404;
-    if (missing && !response.headers.get('Content-Type')?.startsWith('text/html')) {
+    if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
-      return missingPage();
+      return missingPage(response.status);
     }
-    if ((!response.ok && !missing) || !response.headers.get('Content-Type')?.startsWith('text/html')) {
+    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
       return { markup: preview(page, null, await listing) };
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly);
-    if (missing || content.seo?.missing) return missingPage();
+    if (content.seo?.missing) return missingPage();
     if (page.watchEmbed) {
       // Keep the publisher's dates, thumbnails and direct provider URLs.
       // Do not invent metadata or pick a video from a list of alternatives.
