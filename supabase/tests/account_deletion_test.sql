@@ -165,14 +165,58 @@ INSERT INTO private.apple_revoke_jobs(user_id,apple_sub,client_id,encrypted_toke
 SELECT pg_temp.assert_true((SELECT count(*)=100 FROM public.apple_claim_revoke_jobs('00000000-0000-4000-8000-000000000009',10000)), 'SQL claim max limit enforced');
 SELECT pg_temp.assert_true((SELECT count(*)=50 FROM public.apple_claim_revoke_jobs('00000000-0000-4000-8000-000000000009',10000)), 'leased rows skipped in bounded batch');
 
-CREATE TEMP TABLE cleanup_claim AS SELECT * FROM public.account_claim_cleanup_jobs('00000000-0000-4000-8000-000000000001',1000);
-SELECT pg_temp.assert_true((SELECT count(*)=6 FROM cleanup_claim), 'cleanup claims only selected account');
-UPDATE private.account_cleanup_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE user_id='00000000-0000-4000-8000-000000000001';
-CREATE TEMP TABLE cleanup_reclaim AS SELECT * FROM public.account_claim_cleanup_jobs('00000000-0000-4000-8000-000000000001',10);
+-- One finished account, provider by provider. The four new ones start dry.
+\set one '''00000000-0000-4000-8000-000000000001'''
+CREATE TEMP TABLE cleanup_claim AS SELECT * FROM public.account_claim_cleanup_jobs(:one,1000);
+SELECT pg_temp.assert_true((SELECT count(*)=6 AND bool_and(dry_run = (kind IN ('revenuecat','ga4','amplitude'))) FROM cleanup_claim),
+  'only the selected account, AppsFlyer waits for RevenueCat, new providers are dry');
+UPDATE private.account_cleanup_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE user_id=:one;
+CREATE TEMP TABLE cleanup_reclaim AS SELECT * FROM public.account_claim_cleanup_jobs(:one,10);
 SELECT public.account_finish_cleanup_job(id,lease_token,true,NULL) FROM cleanup_claim;
-SELECT pg_temp.assert_true(public.account_cleanup_pending('00000000-0000-4000-8000-000000000001'), 'stale cleanup ack cannot erase work');
-SELECT public.account_finish_cleanup_job(id,lease_token,true,NULL) FROM cleanup_reclaim;
-SELECT pg_temp.assert_true(NOT public.account_cleanup_pending('00000000-0000-4000-8000-000000000001'), 'cleanup status clears after all jobs');
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM private.account_erasure_receipts), 'stale cleanup ack cannot erase work');
+SELECT public.account_note_identities(id,lease_token,'[{"appsflyer_id":"from-revenuecat","app_id":"synthetic-app"}]')
+  FROM cleanup_reclaim WHERE kind='revenuecat';
+SELECT pg_temp.assert_true((SELECT jsonb_array_length(payload->'identities')=2 FROM private.account_cleanup_jobs
+  WHERE user_id=:one AND kind='appsflyer'), 'AppsFlyer id read at RevenueCat joins the known one');
+SELECT public.account_dry_run_cleanup_job(id,lease_token,'would_delete') FROM cleanup_reclaim WHERE dry_run;
+SELECT public.account_finish_cleanup_job(id,lease_token,true,NULL) FROM cleanup_reclaim WHERE NOT dry_run;
+SELECT pg_temp.assert_true((SELECT count(*)=3 AND bool_and(outcome='accepted') FROM private.account_erasure_receipts), 'one receipt per finished job');
+SELECT pg_temp.assert_true((SELECT array_agg(kind)=ARRAY['appsflyer'] FROM public.account_claim_cleanup_jobs(:one,10)), 'a dry run happens once per job');
+UPDATE private.account_cleanup_jobs SET lease_until=NULL WHERE user_id=:one;
+
+-- A live trial of one: a single job is tried, then the provider stops by itself.
+INSERT INTO private.account_cleanup_jobs(user_id,kind) SELECT gen_random_uuid(),'amplitude' FROM generate_series(1,3);
+UPDATE private.account_erasure_providers SET mode='live',remaining=1 WHERE kind='amplitude';
+CREATE TEMP TABLE trial AS SELECT * FROM public.account_claim_cleanup_jobs(NULL,10) WHERE kind='amplitude';
+SELECT pg_temp.assert_true((SELECT count(*)=1 AND bool_and(NOT dry_run) FROM trial), 'trial takes one live job');
+SELECT public.account_submit_cleanup_job(id,lease_token,'77',60) FROM trial;
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM public.account_claim_cleanup_jobs(NULL,10) WHERE kind='amplitude'), 'trial stops after its budget');
+UPDATE private.account_cleanup_jobs SET next_attempt_at=clock_timestamp() WHERE submitted_at IS NOT NULL;
+CREATE TEMP TABLE poll AS SELECT * FROM public.account_claim_cleanup_jobs(NULL,10) WHERE kind='amplitude';
+SELECT pg_temp.assert_true((SELECT count(*)=1 AND bool_and(submitted_at IS NOT NULL) FROM poll), 'a sent request is still followed up');
+SELECT public.account_complete_cleanup_job(id,lease_token,'erased',NULL) FROM poll;
+SELECT pg_temp.assert_true(EXISTS(SELECT FROM private.account_erasure_receipts WHERE outcome='erased' AND provider_ref='77'), 'receipt keeps the provider reference');
+
+-- Wrong id is never deleted: whatever still belongs to somebody is reported.
+INSERT INTO auth.users(id,email) VALUES
+ ('00000000-0000-4000-8000-000000000021','stays@example.invalid'),('00000000-0000-4000-8000-000000000022','leaves@example.invalid');
+INSERT INTO public.subscriptions VALUES ('00000000-0000-4000-8000-000000000021','$RCAnonymousID:shared');
+INSERT INTO public.payment_analytics_outbox VALUES ('00000000-0000-4000-8000-000000000021','shared-phone','synthetic-app');
+SELECT pg_temp.assert_true(public.account_erasure_conflicts(:one,
+  ARRAY['00000000-0000-4000-8000-000000000021','$RCAnonymousID:shared','shared-phone','free','00000000-0000-4000-8000-000000000001'])
+  @> ARRAY['00000000-0000-4000-8000-000000000021','$RCAnonymousID:shared','shared-phone'], 'live account, purchase id and phone are recognised');
+SELECT pg_temp.assert_true(public.account_erasure_conflicts(:one, ARRAY['free',:one])='{}', 'a deleted account is not a conflict');
+
+-- Deleting an account takes the person off the mailing list, and nobody else.
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES
+ ('stays@example.invalid','Stays',true,'test'),('leaves@example.invalid','Leaves',true,'test');
+INSERT INTO day_alerts.blitz_default VALUES ('00000000-0000-4000-8000-000000000022');
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000022';
+SELECT pg_temp.assert_true((SELECT count(*)=1 FROM admin_portal.email_contacts WHERE name='Stays' AND marketing_opt_in AND NOT suppressed), 'other contact untouched');
+SELECT pg_temp.assert_true((SELECT count(*)=1 FROM admin_portal.email_contacts WHERE suppression_reason='account_deleted'
+  AND suppressed AND NOT marketing_opt_in AND name='' AND email LIKE 'deleted-%@deleted.invalid'), 'deleted person is off the list');
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM day_alerts.blitz_default), 'alert default removed');
+SELECT pg_temp.assert_true(EXISTS(SELECT FROM private.account_cleanup_jobs WHERE user_id='00000000-0000-4000-8000-000000000022' AND kind='amplitude'), 'Amplitude queued');
 
 -- Signed Apple notifications have service-only dedupe and stale-authorization guard.
 SELECT public.apple_store_tokens('00000000-0000-4000-8000-000000000006','test-new-auth','test-client','ciphertext-new','test-v1');

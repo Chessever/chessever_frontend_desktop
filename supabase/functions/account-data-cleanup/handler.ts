@@ -1,29 +1,19 @@
-// Provider contracts and remaining integrations: ../../ACCOUNT_DELETION.md.
+// Rollout, provider contracts and backlog: ../../deployment/ACCOUNT_ERASURE.md.
 // Never log requests, identifiers, upstream bodies, headers, or exception text.
-import { eraseGoogleAnalyticsUser } from "./google_analytics.ts";
-export type CleanupJob = {
-  id: string;
-  user_id: string;
-  kind: string;
-  payload: Record<string, unknown>;
-  lease_token: string;
-};
-export type ErrorCode =
-  | "configuration_missing"
-  | "provider_unavailable"
-  | "rate_limited"
-  | "invalid_payload"
-  | "integration_required"
-  | "request_failed";
-export type Environment = (name: string) => string | undefined;
-// A synchronous response is also useful for deterministic, network-free tests.
-export type Fetcher = (
-  url: string,
-  options?: RequestInit,
-) => Promise<Response> | Response;
-export type Dependencies = { env: Environment; fetch: Fetcher };
+import { eraseAmplitude } from "./amplitude.ts";
+import { eraseAppsFlyer } from "./appsflyer.ts";
+import { eraseGoogleAnalytics } from "./google_analytics.ts";
+import { eraseRevenueCat } from "./revenuecat.ts";
+import {
+  type Dependencies,
+  type Environment,
+  type ErrorCode,
+  type Fetcher,
+  type Job,
+  type Outcome,
+  timeout,
+} from "./types.ts";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const timeout = () => AbortSignal.timeout(8_000);
 
 function equalSecret(a: string, b: string): boolean {
   const left = new TextEncoder().encode(a);
@@ -45,7 +35,7 @@ function response(body: object, status = 200): Response {
 async function ensureDeleted(
   url: string,
   headers: Record<string, string>,
-  deps: Dependencies,
+  deps: Pick<Dependencies, "fetch">,
   body?: object,
 ): Promise<ErrorCode | null> {
   const result = await deps.fetch(url, {
@@ -65,15 +55,38 @@ async function ensureDeleted(
 }
 
 export async function processJob(
-  job: CleanupJob,
+  job: Job,
   deps: Dependencies,
-): Promise<ErrorCode | null> {
+): Promise<Outcome> {
   if (
     !uuid.test(job.user_id) || !uuid.test(job.id) || !uuid.test(job.lease_token)
-  ) return "invalid_payload";
-  if (job.kind === "ga4") {
-    return await eraseGoogleAnalyticsUser(job.user_id, deps);
+  ) return { state: "error", code: "invalid_payload" };
+  // Checked for every provider right before the request, not only when queued.
+  if (
+    !job.submitted_at &&
+    (await deps.conflicts(job.user_id, [job.user_id])).length
+  ) return { state: "error", code: "account_active" };
+  switch (job.kind) {
+    case "revenuecat":
+      return await eraseRevenueCat(job, deps);
+    case "ga4":
+      return await eraseGoogleAnalytics(job, deps);
+    case "appsflyer":
+      return await eraseAppsFlyer(job, deps);
+    case "amplitude":
+      return await eraseAmplitude(job, deps);
   }
+  if (job.dry_run) return { state: "dry_run", result: "would_delete" };
+  const code = await eraseDirectly(job, deps);
+  return code
+    ? { state: "error", code }
+    : { state: "done", outcome: "accepted" };
+}
+
+async function eraseDirectly(
+  job: Job,
+  deps: Dependencies,
+): Promise<ErrorCode | null> {
   if (job.kind === "gamebase") {
     const secret = deps.env("GAMEBASE_ACCOUNT_ERASURE_SECRET");
     const project = deps.env("GAMEBASE_AUTH_PROJECT");
@@ -142,31 +155,11 @@ export async function processJob(
       deps,
     );
   }
-  if (job.kind === "revenuecat") {
-    const key = deps.env("REVENUECAT_SECRET_API_KEY");
-    if (!key || deps.env("REVENUECAT_STORE_AND_STRIPE_ONLY") !== "true") {
-      return "configuration_missing";
-    }
-    // Deleting the account's customer profile does not cancel store billing.
-    // Never call refund/cancellation/Stripe customer endpoints here. RevenueCat
-    // Billing subscriptions DO auto-cancel on customer deletion, so the operator
-    // must explicitly attest this project uses only stores/Stripe, not RC Billing.
-    return await ensureDeleted(
-      `https://api.revenuecat.com/v1/subscribers/${job.user_id}`,
-      {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      deps,
-    );
-  }
-  // AppsFlyer erasure needs app/identity mapping and processor completion evidence.
-  // Preserve this work for the operator SOP; do not fake successful erasure.
-  return "integration_required";
+  return "invalid_payload";
 }
 
 export function createHandler(
-  deps: Dependencies,
+  deps: { env: Environment; fetch: Fetcher },
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     if (request.method !== "POST") {
@@ -224,7 +217,7 @@ export function createHandler(
         return text ? JSON.parse(text) : null;
       };
       // Up to ten parallel 8s jobs fit inside the 2min lease and function budget.
-      const jobs: CleanupJob[] = await rpc("account_claim_cleanup_jobs", {
+      const jobs: Job[] = await rpc("account_claim_cleanup_jobs", {
         p_user_id: body.user_id ?? null,
         p_limit: body.limit ?? 10,
       });
@@ -233,19 +226,54 @@ export function createHandler(
       }
       let completed = 0;
       await Promise.all(jobs.map(async (job) => {
-        let error: ErrorCode | null;
+        let result: Outcome;
         try {
-          error = await processJob(job, deps);
+          result = await processJob(job, {
+            ...deps,
+            conflicts: async (userId, ids) => {
+              const found = await rpc("account_erasure_conflicts", {
+                p_user_id: userId,
+                p_ids: ids,
+              });
+              if (!Array.isArray(found)) throw new Error("conflicts_unknown");
+              return found;
+            },
+            noteIdentities: (target, identities) =>
+              rpc("account_note_identities", {
+                p_id: target.id,
+                p_lease_token: target.lease_token,
+                p_identities: identities,
+              }),
+          });
         } catch {
-          error = "request_failed";
+          result = { state: "error", code: "request_failed" };
         }
-        await rpc("account_finish_cleanup_job", {
-          p_id: job.id,
-          p_lease_token: job.lease_token,
-          p_success: error === null,
-          p_error_code: error,
-        });
-        if (error === null) completed++;
+        const lease = { p_id: job.id, p_lease_token: job.lease_token };
+        if (result.state === "done") {
+          await rpc("account_complete_cleanup_job", {
+            ...lease,
+            p_outcome: result.outcome,
+            p_provider_ref: result.ref ?? null,
+          });
+          completed++;
+        } else if (result.state === "submitted") {
+          await rpc("account_submit_cleanup_job", {
+            ...lease,
+            p_provider_ref: result.ref ?? null,
+            p_check_after_seconds: result.checkAfter,
+          });
+        } else if (result.state === "dry_run") {
+          await rpc("account_dry_run_cleanup_job", {
+            ...lease,
+            p_result: result.result,
+          });
+        } else {
+          await rpc("account_finish_cleanup_job", {
+            ...lease,
+            p_success: false,
+            p_error_code: result.code,
+          });
+        }
       }));
       const pending = body.user_id
         ? await rpc("account_cleanup_pending", { p_user_id: body.user_id })

@@ -14,7 +14,7 @@ REVOKE ALL ON FUNCTION private.existing_partner_api_probe() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION private.existing_partner_api_probe() TO authenticated;
 CREATE FUNCTION public.existing_partner_api_probe() RETURNS text
 LANGUAGE sql SECURITY INVOKER AS $$ SELECT private.existing_partner_api_probe(); $$;
-CREATE TABLE auth.users(id uuid PRIMARY KEY, created_at timestamptz DEFAULT now(), is_anonymous boolean DEFAULT false);
+CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT now(), is_anonymous boolean DEFAULT false);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
@@ -45,6 +45,14 @@ CREATE TABLE broadcasting_private.tour_approval_events(actor_id uuid REFERENCES 
 CREATE TABLE broadcasting_private.video_stream_events(actor_id uuid NOT NULL, actor_email text);
 CREATE TABLE broadcasting_private.event_writer_preparations(prepared_by uuid REFERENCES auth.users ON DELETE SET NULL, prepared_by_email text);
 CREATE TABLE broadcasting_private.event_writer_transitions(requested_by uuid REFERENCES auth.users ON DELETE SET NULL, requested_by_email text);
+CREATE TABLE public.subscriptions(user_id uuid REFERENCES auth.users ON DELETE CASCADE, rc_original_app_user_id text);
+CREATE SCHEMA day_alerts;
+CREATE TABLE day_alerts.blitz_default(user_id uuid NOT NULL);
+CREATE SCHEMA admin_portal;
+CREATE TABLE admin_portal.email_contacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text NOT NULL UNIQUE CHECK (email = lower(email)), name text NOT NULL, marketing_opt_in boolean NOT NULL,
+  consent_source text NOT NULL, consent_at timestamptz, suppressed boolean NOT NULL DEFAULT false, suppression_reason text,
+  email_choice text CHECK (email_choice IN ('yes','no')), email_choice_at timestamptz, email_choice_source text);
 CREATE FUNCTION public.delete_user_account() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 BEGIN DELETE FROM auth.users WHERE id=auth.uid(); END;
 $$;

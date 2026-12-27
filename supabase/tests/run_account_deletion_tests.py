@@ -94,6 +94,7 @@ def main():
             psql = [binaries['psql'], '-X', '-h', temp, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
             for script in (ROOT / 'tests/account_deletion_fixture.sql',
                            ROOT / 'migrations/20261029113000_account_deletion_cleanup.sql',
+                           ROOT / 'migrations/20261227210000_account_erasure_every_provider.sql',
                            ROOT / 'tests/account_deletion_test.sql'):
                 result = run([*psql, '-q', '-f', str(script)], capture_output=True)
                 if script.name.endswith('_test.sql'):
