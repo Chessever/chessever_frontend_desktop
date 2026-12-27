@@ -154,6 +154,8 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
   Map<String, int> boards = {};
   String status = '1-0';
   bool countFails = false;
+  bool wholeRoundsFail = false;
+  String? missed;
 
   /// Rounds whose pairings were taken back and made anew.
   Set<String> repaired = {};
@@ -221,8 +223,13 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
       offset,
     );
     if (limit > kEventRailGamesPageSize) await wholeRoundGate?.future;
-    if (failed) throw Exception('offline');
-    return answer;
+    if (failed || wholeRoundsFail && limit > kEventRailGamesPageSize) {
+      throw Exception('offline');
+    }
+    return [
+      for (final game in answer)
+        if (game.id != missed) game,
+    ];
   }
 
   @override
@@ -432,7 +439,7 @@ void main() {
       expect(board.pace(), lessThan(quiet));
       if (closed) board.rail.setOpenRounds({});
       board.repo.status = '1-0';
-      await refresh(board.rail, 6);
+      await refresh(board.rail, 11);
       expect(board.result('round-4-b114'), 'whiteWins', reason: '$closed');
       expect(board.pace(), quiet, reason: 'closed: $closed');
       board.repo.readings.clear();
@@ -445,7 +452,7 @@ void main() {
     swapped.rail.setOpenRounds({'round-3'});
     await pumpEventQueue();
     swapped.repo.repaired = {'round-3'};
-    await refresh(swapped.rail, 6);
+    await refresh(swapped.rail, 11);
     expect(swapped.games('round-3'), 114);
     expect(swapped.result('round-3-new-b1'), 'ongoing');
 
@@ -460,7 +467,7 @@ void main() {
     await pumpEventQueue();
     expect(uncounted.load('round-1'), EventRailRoundLoad.empty);
     uncounted.repo.boards = {};
-    await refresh(uncounted.rail, 6);
+    await refresh(uncounted.rail, 11);
     expect(uncounted.games('round-1'), 114);
 
     // An empty round asks for the live pace only as long as it is open.
@@ -488,6 +495,87 @@ void main() {
     await pumpEventQueue();
     expect(tiebreak.games('round-4'), 114);
     expect(tiebreak.pace(), quiet);
+  });
+
+  test('reading open rounds spares the server', () async {
+    // New pairings: every reader asks at once, but not again all together.
+    final turns = <int>{};
+    for (var reader = 0; reader < 40; reader++) {
+      final board = await open(
+        (repo) =>
+            repo
+              ..status = '*'
+              ..boards = {'round-3': 50},
+      );
+      board.rail.setOpenRounds({'round-3'});
+      await pumpEventQueue();
+      board.repo.boards = {};
+      await board.rail.refreshLoadedMetadata();
+      await pumpEventQueue();
+      expect(board.games('round-3'), 114);
+      final readings = board.repo.readings.length;
+      var refreshes = 0;
+      while (board.repo.readings.length == readings && refreshes < 20) {
+        await board.rail.refreshLoadedMetadata();
+        await pumpEventQueue();
+        refreshes++;
+      }
+      turns.add(refreshes);
+    }
+    expect(turns.length, greaterThanOrEqualTo(4));
+    expect(turns.every((turn) => turn >= 6 && turn <= 11), isTrue);
+
+    // Only the reading of rounds fails: a pause, but none for the reader.
+    final board = await open((repo) => repo.status = '*');
+    board.repo.wholeRoundsFail = true;
+    board.rail.setOpenRounds({'round-4', 'round-3'});
+    await pumpEventQueue();
+    for (var i = 0; i < 5; i++) {
+      await board.rail.refreshLoadedMetadata();
+      board.rail.setOpenRounds({'round-4', 'round-3'});
+      await pumpEventQueue();
+    }
+    expect(board.repo.readings.length, 1);
+    expect(board.load('round-3'), EventRailRoundLoad.failed);
+    board.repo.wholeRoundsFail = false;
+    await board.rail.rereadRounds(['round-3']);
+    expect(board.games('round-3'), 114);
+  });
+
+  test('only a whole answer says that a game is gone', () async {
+    // Three rounds of 114 boards need two pages. A game that moves up between
+    // them is in neither, and stays.
+    final paged = await open((repo) => repo.status = '*');
+    const three = {'round-1', 'round-2', 'round-3'};
+    paged.rail.setOpenRounds(three);
+    await pumpEventQueue();
+    paged.repo.missed = 'round-3-b100';
+    for (var i = 0; i < 11; i++) {
+      await paged.rail.refreshLoadedMetadata();
+      await pumpEventQueue();
+    }
+    expect(paged.repo.readings.length, greaterThan(2));
+    expect(paged.games('round-3'), 114);
+
+    // The pages of a small event bring everything, and say so for a round
+    // that is open too.
+    final small = await open(
+      (repo) =>
+          repo
+            ..status = '*'
+            ..boards = {
+              'round-4': 20,
+              'round-3': 20,
+              'round-2': 0,
+              'round-1': 0,
+            },
+    );
+    small.rail.setOpenRounds({'round-4', 'round-3'});
+    await pumpEventQueue();
+    small.repo.boards = {...small.repo.boards, 'round-3': 19};
+    await small.rail.refreshLoadedMetadata();
+    await pumpEventQueue();
+    expect(small.games('round-3'), 19);
   });
 
   test('an older answer never replaces a newer one', () async {

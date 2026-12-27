@@ -274,10 +274,14 @@ class EventRailGamesNotifier
   Set<String> _openRoundIds = const <String>{};
   final Set<String> _readingRoundIds = <String>{};
 
-  /// When a round was last read to its end: how many games the event had, and
-  /// after how many safety refreshes.
-  final Map<String, ({int? total, int refresh})> _lastReading = {};
+  /// The last reading of a round to its end: how many games the event had,
+  /// and with which safety refresh the round has its next turn.
+  final Map<String, ({int? total, int next})> _lastReading = {};
+
+  /// A round that could not be read is not asked for before this refresh.
+  final Map<String, int> _pausedUntil = {};
   int _refreshes = 0;
+  static final _random = math.Random();
 
   /// Every question to the server has a number, and a game remembers which
   /// one its row came from: an answer that arrives late cannot replace it.
@@ -314,6 +318,7 @@ class EventRailGamesNotifier
     _openRoundIds = const <String>{};
     _readingRoundIds.clear();
     _lastReading.clear();
+    _pausedUntil.clear();
     _answeredQuestion.clear();
     ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
       _setLifecycleAllowsStreaming(next);
@@ -1117,7 +1122,7 @@ class EventRailGamesNotifier
   /// The rounds that are open in the list, told after every build of it.
   ///
   /// An open round is read to its last board. Until its games are over it is
-  /// read again with every sixth safety refresh, and with the next one when
+  /// read again with about every sixth safety refresh, and at once when
   /// the event has another number of games than at its last reading.
   void setOpenRounds(Set<String> roundIds) {
     final current = _disposed ? null : state.valueOrNull;
@@ -1125,6 +1130,7 @@ class EventRailGamesNotifier
     final opened = roundIds.difference(_openRoundIds);
     final total = current.totalCount;
     for (final id in opened) {
+      _pausedUntil.remove(id);
       // A finished round can have got a late game as well.
       if (total == null || _lastReading[id]?.total != total) {
         _lastReading.remove(id);
@@ -1159,6 +1165,7 @@ class EventRailGamesNotifier
     final current = _disposed ? null : state.valueOrNull;
     if (current == null) return;
     roundIds.forEach(_lastReading.remove);
+    roundIds.forEach(_pausedUntil.remove);
     state = AsyncData(
       current.copyWith(
         failedRoundIds: current.failedRoundIds.difference(roundIds.toSet()),
@@ -1167,7 +1174,7 @@ class EventRailGamesNotifier
     await _readOpenRounds();
   }
 
-  Future<void> _readOpenRounds({bool retryFailed = false}) async {
+  Future<void> _readOpenRounds() async {
     if (_disposed) return;
     final before = state.valueOrNull;
     if (before == null) return;
@@ -1177,18 +1184,19 @@ class EventRailGamesNotifier
       here.add(game.roundId.trim());
       if (!game.status.isFinished) unfinished.add(game.roundId.trim());
     }
+    bool isTime(String id) =>
+        _refreshes >= (_lastReading[id]?.next ?? _refreshes + 1);
     bool isDue(String id) {
       if (_readingRoundIds.contains(id)) return false;
-      if (!retryFailed && before.failedRoundIds.contains(id)) return false;
+      if (_refreshes < (_pausedUntil[id] ?? 0)) return false;
       final isOpen = _openRoundIds.contains(id);
       final last = _lastReading[id];
       if (last == null) return isOpen && (!here.contains(id) || before.hasMore);
-      final isTime = _refreshes - last.refresh >= _refreshesPerReading;
       final hasGrown = isOpen && last.total != before.totalCount;
       // Also when it is closed by now: the rail would refresh at the live pace
       // for good, waiting for results that nobody asks for.
-      if (unfinished.contains(id)) return isTime || hasGrown;
-      return isOpen && !here.contains(id) && (isTime || hasGrown);
+      if (unfinished.contains(id)) return isTime(id) || hasGrown;
+      return isOpen && !here.contains(id) && (isTime(id) || hasGrown);
     }
 
     final ids = {..._openRoundIds, ..._lastReading.keys}.where(isDue).toSet();
@@ -1196,8 +1204,15 @@ class EventRailGamesNotifier
     final buildEpoch = _buildEpoch;
     bool gone() => _disposed || buildEpoch != _buildEpoch;
     final question = ++_question;
-    // As it is when the reading begins: more can come before it ends.
-    final reading = (total: before.totalCount, refresh: _refreshes);
+    // New pairings make all readers of an event ask in the same few seconds.
+    // Their next turns are spread over half a minute, and stay apart.
+    final turn = _refreshes + _refreshesPerReading;
+    final next =
+        ids.every(isTime)
+            ? turn - 1 + _random.nextInt(3)
+            : turn + _random.nextInt(6);
+    // The count as it is now: more games can come before the reading ends.
+    final reading = (total: before.totalCount, next: next);
     _readingRoundIds.addAll(ids);
     // One that says "no games" or "Retry" keeps saying so meanwhile.
     final unknown = {
@@ -1230,14 +1245,17 @@ class EventRailGamesNotifier
       final latest = state.valueOrNull;
       if (latest == null) return;
       final answered = _gameIds(rows).toSet();
-      // These are all the games of the round: any other one is gone.
+      // One answer holds all the games of the round: any other one is gone.
+      // Between two pages a game can move, and be missed.
       bool isGone(TournamentGameSummary game) =>
+          rows.length < _roundReadingPageSize &&
           ids.contains(game.roundId.trim()) &&
           !answered.contains(game.id.trim()) &&
           (_answeredQuestion[game.id.trim()] ?? 0) <= question &&
           game.id.trim() != _eventKey.selectedGameId.trim();
       for (final id in ids) {
         _lastReading[id] = reading;
+        _pausedUntil.remove(id);
       }
       final read = latest.copyWith(
         games: _mergeMetadataPages(
@@ -1258,9 +1276,11 @@ class EventRailGamesNotifier
         _startSafetyRefresh();
       }
     } catch (_) {
-      // The next safety refresh that gets through asks again.
       final latest = gone() ? null : state.valueOrNull;
       if (latest != null) {
+        for (final id in ids) {
+          _pausedUntil[id] = next;
+        }
         state = AsyncData(
           latest.copyWith(
             loadingRoundIds: latest.loadingRoundIds.difference(ids),
@@ -1276,7 +1296,7 @@ class EventRailGamesNotifier
   /// Its games did not come with the pages of the event, so those cannot say
   /// that one is gone.
   bool _isReadByItself(String roundId) =>
-      _openRoundIds.contains(roundId) || _lastReading.containsKey(roundId);
+      _readingRoundIds.contains(roundId) || _lastReading.containsKey(roundId);
 
   /// [rows] without the games that a later question has answered already.
   List<Games> _onlyNewer(int question, List<Games> rows) {
@@ -1497,7 +1517,7 @@ class EventRailGamesNotifier
         state = AsyncData(refreshed);
       }
       _refreshes++;
-      unawaited(_readOpenRounds(retryFailed: true));
+      unawaited(_readOpenRounds());
       result = true;
       return result;
     } catch (_) {
