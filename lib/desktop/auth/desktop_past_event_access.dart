@@ -138,7 +138,8 @@ class _SupabaseEventAccessLookup implements DesktopEventAccessLookup {
           .from('rounds')
           .select('id, tours!inner(group_broadcast_id)')
           .eq('tours.group_broadcast_id', eventId)
-          .gt('starts_at', DateTime.now().toUtc().toIso8601String())
+          // The database's own time: a wrong clock opens no finished event.
+          .gt('starts_at', 'now')
           .limit(1);
       return rounds.isNotEmpty;
     } catch (_) {

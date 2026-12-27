@@ -1095,6 +1095,15 @@ void main() {
     // The same in a detached window, which keeps no source game.
     expect(await copies([free], restored: true), isTrue);
     expect(await copies([free, old], restored: true), isFalse);
+    // And an archive row opened there is still an archive game, which is
+    // asked for, while a broadcast row stays one.
+    final row0 = TournamentGameSummary.fromGamesTourModel(old);
+    expect(row0.sourceBeside(null), GameSource.twic);
+    expect(row0.sourceBeside(GameSource.supabase), GameSource.twic);
+    final broadcastRow = TournamentGameSummary.fromGamesTourModel(
+      old.copyWith(source: GameSource.supabase),
+    );
+    expect(broadcastRow.sourceBeside(null), GameSource.supabase);
   });
 
   test('disabling game classification does not query the event', () async {

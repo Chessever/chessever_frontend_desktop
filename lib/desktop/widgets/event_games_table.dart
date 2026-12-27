@@ -7273,10 +7273,10 @@ GamesTourModel _railGameForAccess(
 ) => gamesTourModelFromTournamentSummary(
   game,
   source: switch ((game.gameSource, access.feature)) {
-    (GameSource.gamebase, _) || (_, DesktopFeature.gamebase) =>
-      GameSource.gamebase,
+    (GameSource.gamebase, _) ||
+    (_, DesktopFeature.gamebase) => GameSource.gamebase,
     (GameSource.twic, _) || (_, DesktopFeature.twic) => GameSource.twic,
-    _ => activeArgs?.sourceGame?.source ?? GameSource.supabase,
+    _ => game.sourceBeside(activeArgs?.sourceGame?.source),
   },
 );
 
@@ -7317,23 +7317,34 @@ Future<bool> admitEventRailCopy(
   ).isAllowed) {
     return true;
   }
-  for (final game in games) {
-    if (game.localPgnSource != null) continue;
+  Future<DesktopAccessContext> resolve(TournamentGameSummary game) {
     final access = retargetMiniatureAccessContext(
       source,
       game.lastMoveTime,
     ).copyWith(action: DesktopAction.openContent);
-    final resolved = await resolveDesktopGameEventAccess(
+    return resolveDesktopGameEventAccess(
       container,
       game: _railGameForAccess(game, access, activeArgs),
       access: access,
     );
-    if (!await requireDesktopAction(
-      container,
-      copying(resolved),
-      surface: surface,
-    )) {
-      return false;
+  }
+
+  // A few at a time: a player's list can name a hundred events. Games of one
+  // event and day share a lookup.
+  final cloudGames = [
+    for (final game in games)
+      if (game.localPgnSource == null) game,
+  ];
+  for (var i = 0; i < cloudGames.length; i += 6) {
+    final some = cloudGames.skip(i).take(6);
+    for (final resolved in await Future.wait(some.map(resolve))) {
+      if (!await requireDesktopAction(
+        container,
+        copying(resolved),
+        surface: surface,
+      )) {
+        return false;
+      }
     }
   }
   return true;
@@ -7843,7 +7854,7 @@ Future<void> _openEventGame({
           ? null
           : gamesTourModelFromTournamentSummary(
             summary,
-            source: activeArgs?.sourceGame?.source ?? GameSource.supabase,
+            source: summary.sourceBeside(activeArgs?.sourceGame?.source),
           );
 
   // Event-rail switches replace the active board immediately from the summary

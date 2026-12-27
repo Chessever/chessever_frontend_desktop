@@ -14149,14 +14149,14 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
           ref,
           _gamesTourModelFromSummary(
             selected,
-            source: sourceGame?.source ?? GameSource.supabase,
+            source: selected.sourceBeside(sourceGame?.source),
           ),
           scope.title,
           eventGames: [
             for (final game in games)
               _gamesTourModelFromSummary(
                 game,
-                source: sourceGame?.source ?? GameSource.supabase,
+                source: game.sourceBeside(sourceGame?.source),
               ),
           ],
           eventPlayerScope: scope,
@@ -14237,8 +14237,12 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
       return;
     }
 
-    final source = sourceGame?.source ?? GameSource.supabase;
-    final selectedGame = _gamesTourModelFromSummary(selected, source: source);
+    GamesTourModel modelOf(TournamentGameSummary summary) =>
+        _gamesTourModelFromSummary(
+          summary,
+          source: summary.sourceBeside(sourceGame?.source),
+        );
+    final selectedGame = modelOf(selected);
     final eventContext = args?.eventGames.isNotEmpty == true;
     final routeContext = !eventContext && args?.routeGames.isNotEmpty == true;
     final eventSummaries =
@@ -14247,17 +14251,11 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             : (args?.eventGames ?? const <TournamentGameSummary>[]);
     final eventGames =
         eventContext
-            ? [
-              for (final summary in eventSummaries)
-                _gamesTourModelFromSummary(summary, source: source),
-            ]
+            ? [for (final summary in eventSummaries) modelOf(summary)]
             : const <GamesTourModel>[];
     final routeGames =
         routeContext
-            ? [
-              for (final summary in args!.routeGames)
-                _gamesTourModelFromSummary(summary, source: source),
-            ]
+            ? [for (final summary in args!.routeGames) modelOf(summary)]
             : const <GamesTourModel>[];
     final title =
         eventContext && args!.tournamentTitle.trim().isNotEmpty

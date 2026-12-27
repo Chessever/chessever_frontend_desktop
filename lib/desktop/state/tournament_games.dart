@@ -284,6 +284,13 @@ class TournamentGameSummary {
   /// library and restored rows), which reads as "not a ChessEver tour".
   final GameSource? gameSource;
 
+  /// The source to open this row with. An archive row says so itself; other
+  /// rows share the [board]'s, which a detached window does not know.
+  GameSource sourceBeside(GameSource? board) => switch (gameSource) {
+    final own? when own == GameSource.gamebase || own == GameSource.twic => own,
+    _ => board ?? GameSource.supabase,
+  };
+
   TournamentGameSummary copyWith({
     String? name,
     String? whitePlayer,
