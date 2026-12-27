@@ -37,6 +37,10 @@ typedef BoardTabWatchPreview =
       String? whiteClock,
       String? blackClock,
       String? result,
+
+      /// The players of a game pasted onto the board, null while it shows the
+      /// game its tab was opened with.
+      ({String white, String black})? pasted,
     });
 
 final boardTabWatchPreviewProvider =

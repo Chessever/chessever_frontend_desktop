@@ -219,6 +219,7 @@ import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart'
     as fic;
+import 'package:chessever/widgets/persistent_tab_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/broadcast_custom_scoring.dart'
     show formatBroadcastScore;
@@ -1140,19 +1141,32 @@ class _BoardPaneSplitView extends StatelessWidget {
         key: const ValueKey('board-shared-screen'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (games != null && !shared.railOpen)
+            CollapsedPaneStrip(
+              label: 'Games',
+              icon: Icons.view_list_rounded,
+              onExpand: shared.onOpenRail,
+            ),
+          // Folded, both panels live on out of sight: the list carries the
+          // board on to the next round and game, the analysis panel runs the
+          // Game Report and Toby's arrows.
           if (games != null)
-            shared.railOpen
-                ? SizedBox(width: multiBoardRailWidth, child: games.child)
-                : CollapsedPaneStrip(
-                  label: 'Games',
-                  icon: Icons.view_list_rounded,
-                  onExpand: shared.onOpenRail,
-                ),
+            _FoldedPanel(
+              key: const ValueKey('shared-games'),
+              open: shared.railOpen,
+              width: multiBoardRailWidth,
+              child: games.child,
+            ),
           Expanded(
             child: children.firstWhere((child) => child.label == 'Board').child,
           ),
-          if (shared.toolsOpen && tools != null)
-            SizedBox(width: multiBoardToolsWidth, child: tools.child),
+          if (tools != null)
+            _FoldedPanel(
+              key: const ValueKey('shared-analysis'),
+              open: shared.toolsOpen,
+              width: multiBoardToolsWidth,
+              child: tools.child,
+            ),
         ],
       );
     }
@@ -1271,6 +1285,36 @@ class _BoardPaneSplitView extends StatelessWidget {
   }
 }
 
+/// A panel that stays alive while it is folded: not painted, not laid out
+/// anew, out of reach of the keyboard.
+class _FoldedPanel extends StatelessWidget {
+  const _FoldedPanel({
+    super.key,
+    required this.open,
+    required this.width,
+    required this.child,
+  });
+
+  final bool open;
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Offstage(
+    offstage: !open,
+    child: SizedBox(
+      width: width,
+      child: TickerMode(
+        enabled: open,
+        child: FreezeLayoutWhenHidden(
+          frozen: !open,
+          child: ExcludeFocus(excluding: !open, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
 const double _kBoardPaneStackedWidth = 660;
 
 /// Whether the Board pane's last layout stacked its panes. A plain holder,
@@ -1325,6 +1369,16 @@ class _BoardPaneContent extends HookConsumerWidget {
             (group) => group?.contains(activeTabId) ?? false,
           ),
         );
+    final analysisFolded =
+        sharesScreen && !ref.watch(multiBoardToolsOpenProvider);
+
+    /// Opens the full analysis if it is folded, for a key that acts inside it.
+    bool unfoldAnalysis() {
+      if (!analysisFolded) return false;
+      ref.read(multiBoardToolsOpenProvider.notifier).state = true;
+      return true;
+    }
+
     final restoredSession =
         activeTabId == null
             ? null
@@ -3692,6 +3746,17 @@ class _BoardPaneContent extends HookConsumerWidget {
       whiteClock: whiteClockRaw,
       blackClock: blackClockRaw,
       result: pgnHeaders.value['Result'],
+      pasted:
+          activeGameId == null &&
+                  identical(
+                    ownedClipboardActivation.value,
+                    reportActivation.value,
+                  )
+              ? (
+                white: '${pgnHeaders.value['White'] ?? ''}',
+                black: '${pgnHeaders.value['Black'] ?? ''}',
+              )
+              : null,
     );
     useEffect(() {
       if (activeTabId != null) {
@@ -4025,8 +4090,11 @@ class _BoardPaneContent extends HookConsumerWidget {
 
     void goNotationLine(NotationVerticalDirection direction) {
       dismissVariationForkChooser();
+      // The inline rule goes by the lines on screen, and the one line of moves
+      // beside other boards has none.
       final isInlineNotation =
-          notationLayoutController.value == NotationLayoutMode.inline;
+          notationLayoutController.value == NotationLayoutMode.inline &&
+          !analysisFolded;
       final target =
           isInlineNotation
               ? notationVerticalPointer(
@@ -6676,6 +6744,13 @@ class _BoardPaneContent extends HookConsumerWidget {
           unawaited(resetEditsAction());
           return true;
         case BoardActionKey.showEventInfo:
+          if (unfoldAnalysis()) {
+            // Its button has to be on screen first.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) requestEventInfo();
+            });
+            return true;
+          }
           requestEventInfo();
           return true;
         case BoardActionKey.toggleEngine:
@@ -6712,6 +6787,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           deleteActiveVariationAction();
           return true;
         case BoardActionKey.switchNotationView:
+          if (unfoldAnalysis()) return true;
           final nextInline =
               notationLayoutController.value != NotationLayoutMode.inline;
           unawaited(
@@ -6724,9 +6800,11 @@ class _BoardPaneContent extends HookConsumerWidget {
           toggleRawPgnMode(ref);
           return true;
         case BoardActionKey.rightRailPreviousTab:
+          if (unfoldAnalysis()) return true;
           switchRightRailPage(-1);
           return true;
         case BoardActionKey.rightRailNextTab:
+          if (unfoldAnalysis()) return true;
           switchRightRailPage(1);
           return true;
         case BoardActionKey.rightRailPreviousTable:
@@ -7487,16 +7565,23 @@ class _BoardPaneContent extends HookConsumerWidget {
       localVideosSendForReview: videoSendsForReview,
       canAttachVideo: canAttachVideo,
     );
+    final sideVideoKey =
+        broadcastPanelScopeKey.isNotEmpty
+            ? broadcastPanelScopeKey
+            : videoStorageId;
     Widget buildBroadcastVideo(
       double? maxPlayerHeight, {
       bool besideBoards = false,
       bool surfaceSelected = true,
       VoidCallback? onClose,
       ValueChanged<bool>? onAvailabilityChanged,
+      ValueChanged<Size>? onLeastSize,
     }) => BroadcastVideoPanel(
       // Beside other boards one player serves them all.
       key: ValueKey<String>(
-        'broadcast-video:${besideBoards ? 'screen' : activeTabId ?? ''}:$broadcastPanelScopeKey',
+        besideBoards
+            ? 'broadcast-video:screen:$sideVideoKey'
+            : 'broadcast-video:${activeTabId ?? ''}:$broadcastPanelScopeKey',
       ),
       compactToolbar: besideBoards,
       tourId: broadcastTourId,
@@ -7510,6 +7595,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       surfaceSelected: surfaceSelected,
       onClose: onClose,
       onAvailabilityChanged: onAvailabilityChanged,
+      onLeastSize: onLeastSize,
       onAddVideo: besideBoards ? null : attachVideoAction,
       analysisLookup: analysisVideoLookup,
       collectionVideo: collectionVideo,
@@ -7519,10 +7605,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     );
 
     final sideVideo =
-        sharesScreen && isBroadcastBoard
+        // Also without an event: a game can have videos of its own.
+        sharesScreen
             ? SideVideoSource(
               tabId: activeTabId,
-              scopeKey: broadcastPanelScopeKey,
+              scopeKey: sideVideoKey,
               storageId: videoStorageId,
               config: broadcastVideoConfig,
               build:
@@ -7531,12 +7618,14 @@ class _BoardPaneContent extends HookConsumerWidget {
                     required shown,
                     required onClose,
                     required onAvailable,
+                    required onLeastSize,
                   }) => buildBroadcastVideo(
                     maxPlayerHeight,
                     besideBoards: true,
                     surfaceSelected: shown,
                     onClose: onClose,
                     onAvailabilityChanged: onAvailable,
+                    onLeastSize: onLeastSize,
                   ),
             )
             : null;
@@ -7807,7 +7896,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                 sharesScreen
                     ? (
                       railOpen: ref.watch(multiBoardRailOpenProvider),
-                      toolsOpen: ref.watch(multiBoardToolsOpenProvider),
+                      toolsOpen: !analysisFolded,
                       onOpenRail:
                           () =>
                               ref
@@ -8045,24 +8134,40 @@ class _BoardPaneContent extends HookConsumerWidget {
                           ? Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              MultiBoardStrip(
-                                game: chessGame.value,
-                                pointer: pointer.value,
-                                onJump: jumpToPointer,
-                                fen: position.fen,
-                                engineAllowed: runLiveBoardAnalysis,
-                                onFirst: canBack ? goFirstManually : null,
-                                onPrevious: canBack ? goPrevManually : null,
-                                onNext:
-                                    canStepForward
-                                        ? () => unawaited(goNextManually())
-                                        : null,
-                                onLast: canForward ? goLastManually : null,
-                                onFlip: () => flipped.value = !flipped.value,
-                                hasUnseenLiveMove: hasUnseenMoves.value,
-                                more: _BoardMoreActionsButton(
-                                  onPressed: openBoardContextMenu,
-                                ),
+                              ValueListenableBuilder<int>(
+                                valueListenable: explorerPreviewLineStep,
+                                builder:
+                                    (
+                                      context,
+                                      previewStep,
+                                      _,
+                                    ) => MultiBoardStrip(
+                                      game: chessGame.value,
+                                      pointer: pointer.value,
+                                      onJump: jumpToPointer,
+                                      fen:
+                                          boardViewAt(
+                                            previewStep,
+                                          ).evalTarget.fen,
+                                      mainlineOnly: notationRawPgnMode,
+                                      engineAllowed: runLiveBoardAnalysis,
+                                      onFirst: canBack ? goFirstManually : null,
+                                      onPrevious:
+                                          canBack ? goPrevManually : null,
+                                      onNext:
+                                          canStepForward
+                                              ? () =>
+                                                  unawaited(goNextManually())
+                                              : null,
+                                      onLast:
+                                          canForward ? goLastManually : null,
+                                      onFlip:
+                                          () => flipped.value = !flipped.value,
+                                      hasUnseenLiveMove: hasUnseenMoves.value,
+                                      more: _BoardMoreActionsButton(
+                                        onPressed: openBoardContextMenu,
+                                      ),
+                                    ),
                               ),
                               ChessconnectSlot(owner: chessconnectOwner),
                             ],
@@ -8199,7 +8304,9 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 phoneLayout: phoneLayout,
                                 phoneExplorer:
                                     phoneLayout ? phoneExplorer : null,
-                                inFront: isForegroundTab,
+                                // Folded, the Explorer asks nothing.
+                                inFront: isForegroundTab && !analysisFolded,
+                                keepsExplorerChoice: !sharesScreen,
                                 explorerOpenByDefault:
                                     boardExplorerScope == null &&
                                     !boardFocusMode &&

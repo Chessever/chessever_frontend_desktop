@@ -75,6 +75,7 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.surfaceSelected = true,
     this.onClose,
     this.onAvailabilityChanged,
+    this.onLeastSize,
     this.onAddVideo,
     this.analysisLookup,
     this.collectionVideo,
@@ -154,6 +155,10 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   final bool surfaceSelected;
   final VoidCallback? onClose;
   final ValueChanged<bool>? onAvailabilityChanged;
+
+  /// Told the smallest player the selected stream's provider allows, also
+  /// while [surfaceSelected] is off, so its owner can make room first.
+  final ValueChanged<Size>? onLeastSize;
 
   /// Round of the game on the board, when known. The API resolves stream
   /// inheritance round → tour → group, so the panel asks for the narrowest
@@ -1398,13 +1403,6 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         (!streamsState.isLoading && !analyses.isLoading)) {
       _reportAvailability(streams.isNotEmpty);
     }
-    if (!widget.surfaceSelected) {
-      _retryTimer?.cancel();
-      _retryTimer = null;
-      _cancelStopGrace();
-      _scheduleStopPlayback();
-      return const SizedBox.shrink();
-    }
     final showEmptyAddToolbar =
         widget.onAddVideo != null &&
         widget.watch == null &&
@@ -1438,6 +1436,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   languageState.isLoading ? null : languageState.valueOrNull,
               countryCode: preferences.countryCode,
             );
+    if (selected != null) _reportLeastSize(selected.provider);
+    if (!widget.surfaceSelected) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _cancelStopGrace();
+      _scheduleStopPlayback();
+      return const SizedBox.shrink();
+    }
     final visibility =
         widget.eventOverview
             ? AsyncData(_overviewVideoVisible)
@@ -1600,6 +1606,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         expanded: showPlayer,
       ),
     );
+  }
+
+  Size? _reportedLeastSize;
+
+  void _reportLeastSize(BroadcastVideoProvider provider) {
+    final least = Size(provider.minWidth, provider.minHeight);
+    if (widget.onLeastSize == null || _reportedLeastSize == least) return;
+    _reportedLeastSize = least;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _reportedLeastSize == least) {
+        widget.onLeastSize?.call(least);
+      }
+    });
   }
 
   void _reportAvailability(bool available) {

@@ -206,7 +206,20 @@ class DesktopWorkspaceSlots extends StatelessWidget {
           (drop) => drop?.targetTabId == active ? drop : null,
         ),
       );
-      final beside = group != null || drop != null;
+      // A press on another tab shows that tab at once, and a pull brings
+      // these boards straight back. They wait out of sight meanwhile, or the
+      // stream beside them would start over.
+      final held =
+          group == null && drop == null
+              ? ref.watch(boardPressHeldTabProvider)
+              : null;
+      final waiting =
+          held == null
+              ? null
+              : ref.watch(
+                boardSplitProvider.select((state) => state.groupOf(held)),
+              );
+      final beside = group != null || drop != null || waiting != null;
       final railOpen = ref.watch(multiBoardRailOpenProvider);
       final toolsOpen = ref.watch(multiBoardToolsOpenProvider);
       return LayoutBuilder(
@@ -218,7 +231,8 @@ class DesktopWorkspaceSlots extends StatelessWidget {
                     size,
                     hasRail: true,
                     railOpen: railOpen,
-                    toolsOpen: toolsOpen,
+                    // Without a group there is no such panel yet.
+                    toolsOpen: toolsOpen && (group ?? waiting) != null,
                   )
                   : size.width;
           return Stack(
@@ -244,7 +258,10 @@ class DesktopWorkspaceSlots extends StatelessWidget {
                   top: 0,
                   right: 0,
                   bottom: 0,
-                  child: SideBoards(group: group, drop: drop),
+                  child: Offstage(
+                    offstage: waiting != null,
+                    child: SideBoards(group: group ?? waiting, drop: drop),
+                  ),
                 ),
             ],
           );

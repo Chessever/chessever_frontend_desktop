@@ -34,8 +34,12 @@ class MultiBoardStrip extends StatelessWidget {
     required this.onLast,
     required this.onFlip,
     required this.hasUnseenLiveMove,
+    this.mainlineOnly = false,
     this.more,
   });
+
+  /// Raw PGN: the moves as played, without the lines branching off.
+  final bool mainlineOnly;
 
   /// What the strip takes from the board above it.
   static const double height = 126;
@@ -74,6 +78,7 @@ class MultiBoardStrip extends StatelessWidget {
             SizedBox(
               height: 40,
               child: MovesOnOneLine(
+                mainlineOnly: mainlineOnly,
                 game: game,
                 pointer: pointer,
                 onJump: onJump,
@@ -120,10 +125,26 @@ class MultiBoardStrip extends StatelessWidget {
             onLast,
             selected: hasUnseenLiveMove,
           ),
-          const Spacer(),
-          const _ShowVideoButton(),
-          button(Icons.flip_camera_android_rounded, 'Flip board', onFlip),
-          if (more case final more?) more,
+          // On a very narrow board these give way, never the button that
+          // closes the full analysis.
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(
+                spacing: 6,
+                children: [
+                  const _ShowVideoButton(),
+                  button(
+                    Icons.flip_camera_android_rounded,
+                    'Flip board',
+                    onFlip,
+                  ),
+                  if (more case final more?) more,
+                ],
+              ),
+            ),
+          ),
           Consumer(
             builder: (context, ref, _) {
               final open = ref.watch(multiBoardToolsOpenProvider);
@@ -169,11 +190,13 @@ class MovesOnOneLine extends StatefulWidget {
     required this.game,
     required this.pointer,
     required this.onJump,
+    this.mainlineOnly = false,
   });
 
   final ChessGame game;
   final ChessMovePointer pointer;
   final ValueChanged<ChessMovePointer> onJump;
+  final bool mainlineOnly;
 
   @override
   State<MovesOnOneLine> createState() => _MovesOnOneLineState();
@@ -184,7 +207,10 @@ typedef _MoveToken = ({String text, ChessMovePointer? pointer, bool variation});
 class _MovesOnOneLineState extends State<MovesOnOneLine> {
   final _controller = DesktopScrollController();
   final _current = GlobalKey();
-  late List<_MoveToken> _tokens = _tokensOf(widget.game);
+  late List<_MoveToken> _tokens = _tokensOf(
+    widget.game,
+    mainlineOnly: widget.mainlineOnly,
+  );
 
   @override
   void initState() {
@@ -195,8 +221,12 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
   @override
   void didUpdateWidget(MovesOnOneLine oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final changed = !identical(oldWidget.game, widget.game);
-    if (changed) _tokens = _tokensOf(widget.game);
+    final changed =
+        !identical(oldWidget.game, widget.game) ||
+        oldWidget.mainlineOnly != widget.mainlineOnly;
+    if (changed) {
+      _tokens = _tokensOf(widget.game, mainlineOnly: widget.mainlineOnly);
+    }
     if (changed || _key(oldWidget.pointer) != _key(widget.pointer)) _reveal();
   }
 
@@ -208,7 +238,10 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
 
   static String _key(ChessMovePointer pointer) => pointer.join('.');
 
-  static List<_MoveToken> _tokensOf(ChessGame game) {
+  static List<_MoveToken> _tokensOf(
+    ChessGame game, {
+    required bool mainlineOnly,
+  }) {
     final tokens = <_MoveToken>[];
     void walk(ChessLine line, ChessMovePointer prefix, int depth) {
       var numbered = false;
@@ -229,7 +262,7 @@ class _MovesOnOneLineState extends State<MovesOnOneLine> {
         ));
         numbered = true;
         final variations = move.variations;
-        if (variations == null) continue;
+        if (variations == null || mainlineOnly) continue;
         for (var v = 0; v < variations.length; v++) {
           if (variations[v].isEmpty) continue;
           tokens.add((text: '(', pointer: null, variation: true));
@@ -460,7 +493,12 @@ class _EngineOnOneLineState extends ConsumerState<_EngineOnOneLine> {
         !ref.watch(
           boardAnalysisPreferencesProvider.select((prefs) => prefs.paused),
         );
-    final active = on && widget.allowed && widget.fen.isNotEmpty;
+    final lines = ref.watch(
+      boardAnalysisPreferencesProvider.select(
+        (prefs) => prefs.stockfishAnalysis,
+      ),
+    );
+    final active = on && lines && widget.allowed && widget.fen.isNotEmpty;
     final current =
         active
             ? ref.watch(boardEvalProvider(widget.fen))
@@ -475,6 +513,8 @@ class _EngineOnOneLineState extends ConsumerState<_EngineOnOneLine> {
           final text =
               !on
                   ? 'Engine is off'
+                  : !lines
+                  ? 'Engine lines are off'
                   : line != null
                   ? line.join(' ')
                   : reading.statusText ?? (active ? 'Searching…' : '');

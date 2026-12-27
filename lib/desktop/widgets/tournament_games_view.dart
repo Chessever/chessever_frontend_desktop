@@ -4657,6 +4657,14 @@ enum _LiveGameContextAction {
   remove,
 }
 
+/// A board shown as a card can hold the reader's own analysis. The card's menu
+/// only knows the plain game, so there saving stays with the board itself.
+@visibleForTesting
+bool liveGameMenuOffersSave(
+  GamesTourModel game, {
+  required bool besideActiveBoard,
+}) => !besideActiveBoard && canSaveDesktopGameToLibrary(game);
+
 Future<void> _showLiveGameContextMenu({
   required BuildContext context,
   required WidgetRef ref,
@@ -4678,7 +4686,10 @@ Future<void> _showLiveGameContextMenu({
   VoidCallback? onMoveToOwnTab,
 }) async {
   final shareUrl = buildDesktopGameShareUrl(game: game);
-  final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
+  final canSaveToLibrary = liveGameMenuOffersSave(
+    game,
+    besideActiveBoard: onRemove != null,
+  );
   final isLiked = ref.read(isGameLikedProvider(game.likeId));
   final picked = await showDesktopContextMenu<_LiveGameContextAction>(
     context: context,

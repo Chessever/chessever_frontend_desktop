@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Widget;
+import 'package:flutter/widgets.dart' show Size, Widget;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -410,6 +410,7 @@ class SideVideoSource {
     required bool shown,
     required VoidCallback onClose,
     required ValueChanged<bool> onAvailable,
+    required ValueChanged<Size> onLeastSize,
   })
   build;
 

@@ -5,6 +5,7 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
@@ -13,6 +14,9 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/tournament_games_view.dart'
+    show liveGameMenuOffersSave;
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -193,6 +197,7 @@ void main() {
   Future<_PollRepository> pumpLiveCell(
     WidgetTester tester, {
     required bool inSplit,
+    bool main = false,
     Stream<LiveStreamArrival<LiveGameUpdate?>> arrivals = const Stream.empty(),
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -248,7 +253,13 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    if (inSplit) {
+    if (main) {
+      tabs.activate(live);
+      container.read(boardAnalysisPreferencesProvider.notifier).setPaused(true);
+      container
+          .read(boardSplitProvider.notifier)
+          .watch(targetTabId: live, incomingTabId: focused);
+    } else if (inSplit) {
       container
           .read(boardSplitProvider.notifier)
           .watch(targetTabId: focused, incomingTabId: live);
@@ -258,7 +269,7 @@ void main() {
     }
     expect(
       container.read(desktopTabsProvider).activeId,
-      inSplit ? focused : live,
+      inSplit && !main ? focused : live,
     );
 
     await tester.pumpWidget(
@@ -269,7 +280,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No move played yet.'), findsOneWidget);
+    if (!main) expect(find.text('No move played yet.'), findsOneWidget);
     return repository;
   }
 
@@ -291,6 +302,64 @@ void main() {
     expect(find.text('No move played yet.'), findsNothing);
     expect(find.text('02:56'), findsWidgets);
     await closeBoard(tester);
+  });
+
+  // The card knows only the plain game, not the analysis on its board.
+  test('a card beside the active board does not offer Save', () {
+    final game = _preStartGame().copyWith(
+      pgn: _livePgn,
+      gameStatus: GameStatus.draw,
+    );
+    expect(liveGameMenuOffersSave(game, besideActiveBoard: false), isTrue);
+    expect(liveGameMenuOffersSave(game, besideActiveBoard: true), isFalse);
+  });
+
+  // Folded, the list still carries the board on to the next round and game.
+  testWidgets('the main board keeps its folded games list alive', (
+    tester,
+  ) async {
+    await pumpLiveCell(tester, inSplit: true, main: true);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(BoardPane)),
+    );
+    final list = find.byType(EventGamesTable, skipOffstage: false);
+    final search = find.descendant(
+      of: list,
+      matching: find.byType(EditableText),
+    );
+    expect(find.byType(EventGamesTable), findsNothing);
+    expect(list, findsOneWidget);
+
+    final open = container.read(multiBoardRailOpenProvider.notifier);
+    open.state = true;
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(search, 'Niemann');
+    await tester.pump(const Duration(seconds: 1));
+    for (final state in [false, true]) {
+      open.state = state;
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Niemann'), findsWidgets);
+    await closeBoard(tester);
+  });
+
+  // An error here stops the rest of the screen from closing, and the live
+  // boards on it keep their connection.
+  testWidgets('the area for the other boards closes without an error', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: SideBoards(
+            group: null,
+            drop: (targetTabId: 'a', label: 'Drop here', lit: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('live sound follows the displayed position once per frame', (

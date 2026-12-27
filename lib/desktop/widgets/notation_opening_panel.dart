@@ -225,6 +225,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.showExplorer = true,
     this.inFront = true,
     this.explorerOpenByDefault = false,
+    this.keepsExplorerChoice = true,
     this.explorerDefaultVisible = true,
     this.onRestoreEngine,
     this.phoneLayout = false,
@@ -330,6 +331,10 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// ask the server. It catches up once, on the way back.
   final bool inFront;
   final bool explorerOpenByDefault;
+
+  /// Off while boards share the screen: showing or hiding the Explorer then
+  /// counts for that screen alone, and the panel goes back to how it was.
+  final bool keepsExplorerChoice;
 
   /// What [explorerOpenByDefault] opens to while the reader has no stored
   /// show/hide choice ([boardExplorerVisibleByDefault]).
@@ -720,6 +725,17 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     // Tab id changed → hop to the page that was active for the new board
     // tab (or 0 if it hasn't been visited before). Without this the panel
     // would carry over `_page` from the previously-shown board tab.
+    if (oldWidget.keepsExplorerChoice != widget.keepsExplorerChoice) {
+      if (!widget.keepsExplorerChoice) {
+        _explorerBefore = (page: _page, built: _buildExplorerPage);
+      } else if (_explorerBefore case final before?) {
+        _explorerHere = null;
+        _explorerBefore = null;
+        _buildExplorerPage = before.built;
+        _setCurrentPage(before.page);
+        _writeStoredPage(before.page);
+      }
+    }
     if (oldWidget.tabId != widget.tabId) {
       if (widget.explorerOpenByDefault || oldWidget.explorerOpenByDefault) {
         _buildExplorerPage = false;
@@ -856,7 +872,15 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   /// The wide Board's Explorer preference: null until the stored choice is
   /// read, then the reader's choice or [explorerDefaultVisible].
   bool? _explorerPreference(({bool? chosen})? stored) =>
-      stored == null ? null : (stored.chosen ?? widget.explorerDefaultVisible);
+      _explorerHere ??
+      (stored == null
+          ? null
+          : (stored.chosen ?? widget.explorerDefaultVisible));
+
+  /// The choice made while [NotationOpeningPanel.keepsExplorerChoice] is off,
+  /// and the panel as it was before.
+  bool? _explorerHere;
+  ({int page, bool built})? _explorerBefore;
 
   bool _isExplorerVisible(bool? preferred) =>
       widget.showExplorer &&
@@ -869,7 +893,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
           ? _explorerPreference(ref.read(_boardExplorerVisibilityProvider))
           : null,
     );
-    if (widget.explorerOpenByDefault) {
+    if (!widget.keepsExplorerChoice) {
+      _explorerHere = !explorerVisible;
+    } else if (widget.explorerOpenByDefault) {
       ref
           .read(_boardExplorerVisibilityProvider.notifier)
           .setVisible(!explorerVisible);
