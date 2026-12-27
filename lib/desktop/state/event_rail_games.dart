@@ -88,6 +88,19 @@ Duration eventRailSafetyRefreshInterval(
       : _eventRailQuietRefreshInterval;
 }
 
+/// What [EventRailGamesNotifier.loadRestOfRounds] came to.
+enum EventRailRest {
+  /// New games are here.
+  added,
+
+  /// These rounds have no more.
+  complete,
+
+  /// Being read right now.
+  loading,
+  failed,
+}
+
 /// How far the games of an opened round are.
 enum EventRailRoundLoad {
   /// Nobody has asked for them, or the answer is gone again.
@@ -1161,7 +1174,7 @@ class EventRailGamesNotifier
           rows.isEmpty
               ? latest.games
               : _mergeMetadataPages(
-                rows,
+                _withoutChangedSince(current.games, latest.games, rows),
                 const <Games>[],
                 existing: latest.games,
               );
@@ -1181,6 +1194,14 @@ class EventRailGamesNotifier
         ..removeAll(pendingIds);
       final nextFailed = <String>{...latest.failedRoundIds}
         ..removeAll(pendingIds);
+      final counts = <String, int>{};
+      for (final game in rows) {
+        counts.update(game.roundId.trim(), (n) => n + 1, ifAbsent: () => 1);
+      }
+      _wholeRoundIds.addAll([
+        for (final MapEntry(key: id, value: count) in counts.entries)
+          if (count < _wholeRoundPageSize) id,
+      ]);
 
       state = AsyncData(
         latest.copyWith(
@@ -1214,7 +1235,7 @@ class EventRailGamesNotifier
     }
   }
 
-  /// The first page of each round, in one request when it holds them all.
+  /// The games of each round, in one request when it holds them all.
   /// A full answer ends inside a round, and those after it look empty: these
   /// are asked for on their own.
   Future<List<Games>> _loadRoundPages(
@@ -1224,11 +1245,11 @@ class EventRailGamesNotifier
     Future<List<Games>> page(List<String> ids) =>
         repository.getEventRailGamesByRoundIds(
           ids,
-          limit: kEventRailGamesPageSize,
+          limit: _wholeRoundPageSize,
           offset: 0,
         );
     final rows = await page(roundIds);
-    if (roundIds.length == 1 || rows.length < kEventRailGamesPageSize) {
+    if (roundIds.length == 1 || rows.length < _wholeRoundPageSize) {
       return rows;
     }
     final cutOff = rows.last.roundId.trim();
@@ -1246,8 +1267,8 @@ class EventRailGamesNotifier
     ];
   }
 
-  /// A heading made of [roundIds] was opened: its first games at once, the
-  /// rest right behind them.
+  /// A heading made of [roundIds] was opened. A round is one request, and a
+  /// round that is here in part is read to its end.
   Future<void> openRound(Iterable<String> roundIds) async {
     final games = state.valueOrNull?.games ?? const <TournamentGameSummary>[];
     final here = {for (final game in games) game.roundId.trim()};
@@ -1259,68 +1280,82 @@ class EventRailGamesNotifier
     await loadRestOfRounds(roundIds);
   }
 
-  /// Reads the open rounds in [roundIds] to their last board. True when that
-  /// brought games.
+  /// Reads the open rounds in [roundIds] to their last board.
   ///
   /// [loadMore] goes through the event in the server's order, in which the
   /// open round can come last. The pages before it fill closed rounds: the
   /// list grows by nothing, and a wheel at its end moves nothing either.
-  Future<bool> loadRestOfRounds(Iterable<String> roundIds) async {
+  Future<EventRailRest> loadRestOfRounds(Iterable<String> roundIds) async {
     final before = state.valueOrNull;
-    if (_disposed || before == null || !before.hasMore) return false;
-    final ids = <String>{
-      for (final raw in roundIds)
-        if (raw.trim() case final id
-            when id.isNotEmpty &&
-                !_wholeRoundIds.contains(id) &&
-                !_finishingRoundIds.contains(id) &&
-                before.games.any((game) => game.roundId.trim() == id))
-          id,
+    if (_disposed || before == null || !before.hasMore) {
+      return EventRailRest.complete;
+    }
+    final asked = {
+      for (final id in roundIds)
+        if (id.trim().isNotEmpty) id.trim(),
     };
-    if (ids.isEmpty) return false;
+    final here = {for (final game in before.games) game.roundId.trim()};
+    final ids = asked
+        .intersection(here)
+        .difference(_wholeRoundIds)
+        .difference(_finishingRoundIds);
+    if (ids.isEmpty) {
+      return asked.any(_finishingRoundIds.contains) ||
+              asked.any(_inFlightRoundLoads.contains)
+          ? EventRailRest.loading
+          : EventRailRest.complete;
+    }
     final buildEpoch = _buildEpoch;
+    bool gone() => _disposed || buildEpoch != _buildEpoch;
     _requestedRoundIds.addAll(ids);
     _finishingRoundIds.addAll(ids);
     try {
       final repository = ref.read(gameRepositoryProvider);
-      Future<List<Games>> whole(String id) async {
-        final rows = <Games>[];
-        while (true) {
-          final page = await repository
-              .getEventRailGamesByRoundIds(
-                [id],
-                limit: _wholeRoundPageSize,
-                offset: rows.length,
-              )
-              .timeout(_roundAnswerTimeout);
-          rows.addAll(page);
-          if (page.length < _wholeRoundPageSize) return rows;
-        }
+      final rows = <Games>[];
+      while (true) {
+        final page = await repository
+            .getEventRailGamesByRoundIds(
+              ids.toList(),
+              limit: _wholeRoundPageSize,
+              offset: rows.length,
+            )
+            .timeout(_roundAnswerTimeout);
+        if (gone()) return EventRailRest.failed;
+        rows.addAll(page);
+        if (page.length < _wholeRoundPageSize) break;
       }
-
-      final rows = [
-        for (final round in await Future.wait(ids.map(whole))) ...round,
-      ];
       final latest = state.valueOrNull;
-      if (_disposed || buildEpoch != _buildEpoch || latest == null) {
-        return false;
-      }
+      if (latest == null) return EventRailRest.failed;
       _wholeRoundIds.addAll(ids);
       final games = _mergeMetadataPages(
-        rows,
+        _withoutChangedSince(before.games, latest.games, rows),
         const <Games>[],
         existing: latest.games,
       );
       if (!_eventRailGameListsEqual(latest.games, games)) {
         state = AsyncData(latest.copyWith(games: games));
       }
-      return games.length > latest.games.length;
+      return games.length > latest.games.length
+          ? EventRailRest.added
+          : EventRailRest.complete;
     } catch (_) {
-      // The next scroll near the end asks again.
-      return false;
+      return EventRailRest.failed;
     } finally {
-      if (buildEpoch == _buildEpoch) _finishingRoundIds.removeAll(ids);
+      if (!gone()) _finishingRoundIds.removeAll(ids);
     }
+  }
+
+  /// The event has other games than before: a round read to its end may have
+  /// grown. One still being played or paired is read again at once, a
+  /// finished one when the reader opens it or comes to its end.
+  void _rereadGrownRounds() {
+    final games = state.valueOrNull?.games ?? const <TournamentGameSummary>[];
+    final unfinished = {
+      for (final game in games)
+        if (!game.status.isFinished) game.roundId.trim(),
+    }.intersection(_wholeRoundIds);
+    _wholeRoundIds.clear();
+    if (unfinished.isNotEmpty) unawaited(loadRestOfRounds(unfinished));
   }
 
   Future<List<Games>> _loadRequestedEmptyRoundPages(
@@ -1556,6 +1591,7 @@ class EventRailGamesNotifier
       if (!_eventRailStatesEqual(current, refreshed)) {
         state = AsyncData(refreshed);
       }
+      if (gameSetChanged) _rereadGrownRounds();
       result = true;
       return result;
     } catch (_) {
@@ -2002,6 +2038,25 @@ List<TournamentGameSummary> _mergeMetadataPages(
     );
   }
   return List<TournamentGameSummary>.unmodifiable(byId.values);
+}
+
+/// [rows] of a question asked when the rail held [asked], without the games
+/// that something else has brought or changed since: the answer can be older.
+/// An unchanged game keeps its object.
+List<Games> _withoutChangedSince(
+  List<TournamentGameSummary> asked,
+  List<TournamentGameSummary> latest,
+  List<Games> rows,
+) {
+  final before = {for (final game in asked) game.id: game};
+  final changed = {
+    for (final game in latest)
+      if (!identical(before[game.id], game)) game.id,
+  };
+  return [
+    for (final row in rows)
+      if (!changed.contains(row.id.trim())) row,
+  ];
 }
 
 List<TournamentGameSummary> _retainAuthoritativeRows(

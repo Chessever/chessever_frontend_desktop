@@ -149,17 +149,21 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
 
   Completer<void>? tourGate;
   Completer<void>? roundGate;
+  Completer<void>? wholeRoundGate;
+  int roundRequests = 0;
+  Map<String, int> boards = {};
+  String status = '1-0';
   bool fail = false;
   int total = 4 * 114;
 
   List<Games> _round(String id) => [
     if (id != 'round-5')
-      for (var board = 1; board <= 114; board++)
+      for (var board = 1; board <= (boards[id] ?? 114); board++)
         _railGame(
           id: '$id-b$board',
           roundId: id,
           boardNumber: board,
-          status: '1-0',
+          status: status,
         ),
   ];
 
@@ -196,16 +200,19 @@ class _OpenRepo extends _FakeRoundAutoloadRepo {
     required int limit,
     int offset = 0,
   }) async {
+    roundRequests++;
     final failed = fail;
-    if (roundIds.any((id) => id != 'round-4')) await roundGate?.future;
-    if (failed) throw Exception('offline');
-    return _page(
+    final answer = _page(
       [
         for (final id in [...roundIds]..sort()) ..._round(id),
       ],
       limit,
       offset,
     );
+    if (roundIds.any((id) => id != 'round-4')) await roundGate?.future;
+    if (limit > kEventRailGamesPageSize) await wholeRoundGate?.future;
+    if (failed) throw Exception('offline');
+    return answer;
   }
 
   @override
@@ -276,6 +283,7 @@ void main() {
       Future<void> ready,
       EventRailRoundLoad Function(String id) load,
       int Function(String id) games,
+      String Function(String gameId) result,
     })
     open() {
       final repo = _OpenRepo();
@@ -301,6 +309,8 @@ void main() {
         ready: container.read(provider.future),
         load: (id) => state().roundLoad([id]),
         games: (id) => state().games.where((g) => g.roundId == id).length,
+        result:
+            (id) => state().games.singleWhere((g) => g.id == id).status.name,
       );
     }
 
@@ -348,7 +358,7 @@ void main() {
     early.rail.setForeground(false);
     await tap;
     for (final id in ['round-1', 'round-2', 'round-3']) {
-      expect(early.games(id), 64, reason: id);
+      expect(early.games(id), 114, reason: id);
     }
 
     // An error is no answer; only the server's own answer means "no games".
@@ -360,20 +370,53 @@ void main() {
     expect(early.load('round-5'), EventRailRoundLoad.empty);
     expect(early.games('round-5'), 0);
 
-    // Opened by the reader: to its last board, also a round that is here in
-    // part, and only once.
+    // Opened by the reader: one request to the last board, however often it is
+    // tapped, also for a round that is here in part.
     final whole = open();
     await whole.ready;
-    await whole.rail.loadRoundGames(['round-3']);
-    expect(whole.games('round-3'), 64);
+    expect(whole.games('round-4'), 64);
+    whole.repo.roundRequests = 0;
     await Future.wait([
-      for (final id in ['round-3', 'round-2']) whole.rail.openRound([id]),
+      for (final id in ['round-3', 'round-4', 'round-3', 'round-4'])
+        whole.rail.openRound([id]),
     ]);
-    expect(whole.games('round-3'), 114);
-    expect(whole.games('round-2'), 114);
-    whole.repo.fail = true;
     await whole.rail.openRound(['round-3']);
-    expect(whole.load('round-3'), EventRailRoundLoad.loaded);
+    expect(whole.games('round-3'), 114);
+    expect(whole.games('round-4'), 114);
+    expect(whole.repo.roundRequests, 2);
+
+    // Opened while half of its pairings were out: the others follow.
+    final growing = open();
+    growing.repo
+      ..boards = {'round-2': 50}
+      ..status = '*'
+      ..total = 392;
+    await growing.ready;
+    await growing.rail.refreshLoadedMetadata();
+    await growing.rail.openRound(['round-2']);
+    expect(growing.games('round-2'), 50);
+    growing.repo
+      ..boards = {}
+      ..total = 456;
+    await growing.rail.refreshLoadedMetadata();
+    await turn();
+    expect(growing.games('round-2'), 114);
+
+    // A result corrected while a round was being read is not taken back.
+    final live = open();
+    live.repo
+      ..status = '1/2-1/2'
+      ..wholeRoundGate = Completer();
+    await live.ready;
+    final reading = live.rail.openRound(['round-4']);
+    await turn();
+    live.repo.status = '1-0';
+    await live.rail.refreshLoadedMetadata();
+    expect(live.result('round-4-b1'), 'whiteWins');
+    live.repo.wholeRoundGate!.complete();
+    await reading;
+    expect(live.games('round-4'), 114);
+    expect(live.result('round-4-b1'), 'whiteWins');
 
     // Published after the pages were counted: the last page keeps it, and
     // clears the error of a round it brings itself.
@@ -385,7 +428,7 @@ void main() {
     await late.rail.loadRoundGames(['round-3']);
     expect(late.load('round-3'), EventRailRoundLoad.failed);
     await late.rail.loadMore();
-    expect(late.games('round-1'), 64);
+    expect(late.games('round-1'), 114);
     expect(late.load('round-3'), EventRailRoundLoad.loaded);
   });
 }

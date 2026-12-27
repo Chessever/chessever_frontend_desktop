@@ -813,6 +813,8 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// time — the same reason the web rail keeps `onSelectRef.current = onSelect`
   /// (RoundGamesList.tsx:403).
   Set<String> _railOpenRoundIds = const {};
+  bool _eventRailGrowthScheduled = false;
+  Timer? _eventRailRetryTimer;
   List<TournamentGameSummary> _railLatestOrderedGames =
       const <TournamentGameSummary>[];
   List<TournamentGameSummary> _railLatestScopeGames =
@@ -857,6 +859,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   @override
   void dispose() {
     _eventRailScheduleGeneration++;
+    _eventRailRetryTimer?.cancel();
     _roundAdvanceController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
@@ -986,8 +989,18 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
       EventRailGamesProviderKey(ownerId: activeTabId, eventKey: eventKey),
     );
     final notifier = ref.read(provider.notifier);
-    if (!await notifier.loadRestOfRounds(_railOpenRoundIds)) {
+    if (_eventRailRetryTimer?.isActive ?? false) return;
+    final rest = await notifier.loadRestOfRounds(_railOpenRoundIds);
+    if (!mounted || rest == EventRailRest.loading) return;
+    var failed = rest == EventRailRest.failed;
+    if (rest == EventRailRest.complete) {
       await notifier.loadMore();
+      if (!mounted) return;
+      failed = ref.read(provider).valueOrNull?.loadMoreError != null;
+    }
+    if (failed) {
+      // Without the pause every notch of the wheel would ask again.
+      _eventRailRetryTimer = Timer(const Duration(seconds: 10), _onScroll);
     }
     _growEventRailWindowAfterFrame();
   }
@@ -996,7 +1009,10 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   /// up the window without making the list longer, and at its end no further
   /// scroll would come to ask for more.
   void _growEventRailWindowAfterFrame() {
+    if (_eventRailGrowthScheduled) return;
+    _eventRailGrowthScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _eventRailGrowthScheduled = false;
       if (!mounted) return;
       final limit = _eventRailVisibleLimit;
       _maybeGrowEventRailWindow();
@@ -3755,10 +3771,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     _railOpenRoundIds = {
       if (isEventRail && !searching)
         for (final group in roundGroups)
-          if (expandedByGroup[group.id] == true) ...[
-            ...group.catalogRoundIds,
-            for (final game in group.games) game.roundId.trim(),
-          ],
+          if (expandedByGroup[group.id] == true) ...group.catalogRoundIds,
     };
     _railLatestScopeGames = eventGames;
     _railLatestArgs = effectiveArgs;
@@ -5704,6 +5717,18 @@ class _EventRoundGroup {
 
   List<_EventRoundSegment> get displaySegments =>
       segments ?? [_EventRoundSegment(id: 'all', games: games)];
+
+  _EventRoundGroup withRoundIds(List<String> ids) => _EventRoundGroup(
+    id: id,
+    title: title,
+    status: status,
+    startsAt: startsAt,
+    games: games,
+    pairingOnly: pairingOnly,
+    catalogOnly: catalogOnly,
+    catalogRoundIds: ids,
+    segments: segments,
+  );
 }
 
 /// Keep every lightweight Combined header even when its boards are outside
@@ -5826,6 +5851,7 @@ _EventRoundGroup _matchPlayGroupInWindow(
     startsAt: full.startsAt,
     games: [for (final segment in segments) ...segment.games],
     pairingOnly: full.pairingOnly,
+    catalogRoundIds: full.catalogRoundIds,
     segments: segments,
   );
 }
@@ -6177,7 +6203,7 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
     final matchPlay =
         knockoutEvent ? _matchPlayEventRoundGroup(key, rows, now: now) : null;
     if (matchPlay != null) {
-      ordered.add(matchPlay);
+      ordered.add(matchPlay.withRoundIds(catalogIds));
       continue;
     }
     final visible =
@@ -6193,7 +6219,7 @@ List<_EventRoundGroup> _catalogOrderedRoundGroups({
         key,
         pairings.isEmpty ? rows : pairings,
         pairingOnly: visible.isEmpty && pairings.isNotEmpty,
-      ),
+      ).withRoundIds(catalogIds),
     );
   }
 

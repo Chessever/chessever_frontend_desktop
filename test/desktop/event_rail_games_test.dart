@@ -191,7 +191,10 @@ void main() {
   });
 
   /// Five played rounds of [boards] games each, beside board 1 of round 4.
-  Future<void> pumpOpen(WidgetTester tester, {required int boards}) async {
+  Future<_FakeGameRepository> pumpOpen(
+    WidgetTester tester, {
+    required int boards,
+  }) async {
     final rounds = {
       for (var round = 1; round <= 5; round++)
         round: [
@@ -275,6 +278,7 @@ void main() {
         ),
       ),
     );
+    return repository;
   }
 
   Future<void> settleRail(WidgetTester tester) async {
@@ -350,6 +354,48 @@ void main() {
     await settleRail(tester);
     expect(find.text('White r4-1'), findsOneWidget);
     expect(find.text('White r4-6'), findsOneWidget);
+    // The event's first page ended inside round 3, after four games.
+    await tester.tap(find.text('Round 4'));
+    await settleRail(tester);
+    await tester.tap(find.text('Round 3'));
+    await settleRail(tester);
+    expect(find.text('White r3-1'), findsOneWidget);
+    expect(find.text('White r3-6'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failing server is not asked again with every scroll', (
+    tester,
+  ) async {
+    final repository = await pumpOpen(tester, boards: 114);
+    await settleRail(tester);
+    final wheel = TestPointer(1, PointerDeviceKind.mouse)
+      ..hover(tester.getCenter(find.byType(EventGamesTable)));
+    Future<void> scroll(double by) async {
+      await tester.sendEventToBinding(wheel.scroll(Offset(0, by)));
+      await settleRail(tester);
+    }
+
+    int asked() =>
+        repository.roundIdsPageCalls.length +
+        repository.tourPageCalls.where((call) => call.offset > 0).length;
+    repository.offline = true;
+    for (var i = 0; i < 12; i++) {
+      await scroll(500);
+    }
+    final before = asked();
+    for (var i = 0; i < 10; i++) {
+      await scroll(i.isEven ? -20 : 20);
+    }
+    expect(asked() - before, lessThanOrEqualTo(1));
+    // Back online it goes on by itself.
+    repository.offline = false;
+    await tester.pump(const Duration(seconds: 11));
+    for (var i = 0; i < 30; i++) {
+      if (find.text('White r4-114').evaluate().isNotEmpty) break;
+      await scroll(500);
+    }
+    expect(find.text('White r4-114'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -3721,6 +3767,7 @@ class _FakeGameRepository implements GameRepository {
   Object? countError;
   Object? roundCatalogError;
 
+  bool offline = false;
   final List<_PageCall> tourPageCalls = <_PageCall>[];
   final List<_PageCall> roundPageCalls = <_PageCall>[];
   final List<String> selectedGameCalls = <String>[];
@@ -3750,6 +3797,7 @@ class _FakeGameRepository implements GameRepository {
     if (offset == 0) {
       return initialTourFuture ?? Future<List<Games>>.value(firstTourPage);
     }
+    if (offline) return Future.error(Exception('offline'));
     final continuation = continuationFuture;
     if (offset == kEventRailGamesPageSize && continuation != null) {
       return continuation;
@@ -3829,6 +3877,7 @@ class _FakeGameRepository implements GameRepository {
         offset: offset,
       ),
     );
+    if (offline) throw Exception('offline');
     final matching = allRoundGames
         .where((game) => ids.contains(game.roundId))
         .toList(growable: false);
