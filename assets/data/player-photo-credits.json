@@ -384,6 +384,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:Mika_Ebeling.jpg",
     "cropped": true
   },
+  "500879": {
+    "credit": "Madelene Belinki / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/52267008246/",
+    "cropped": true
+  },
   "600016": {
     "credit": "Rodrigo Fernández, CC BY-SA 3.0, via Wikimedia Commons",
     "license": "CC BY-SA 3.0",
@@ -2393,6 +2400,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:2021-Marika-Kostecka.JPG",
     "cropped": true
   },
+  "1199498": {
+    "credit": "Krzysztof Szeląg / Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Sebastian-Poltorak.JPG",
+    "cropped": true
+  },
   "1200020": {
     "credit": "Andreas Kontokanis from Piraeus, Greece, CC BY-SA 2.0, via Wikimedia Commons",
     "license": "CC BY-SA 2.0",
@@ -2790,6 +2804,20 @@
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:22_Tom_Rydstrom.JPG",
+    "cropped": true
+  },
+  "1734687": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Seo_Jung_Min_2026_Olympiad_(cropped).jpg",
+    "cropped": true
+  },
+  "1747703": {
+    "credit": "Rafal Oleksiewicz / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/54585550436/",
     "cropped": true
   },
   "1900056": {
@@ -5564,6 +5592,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:Lkhamsuren_Myagmarsuren_(chess).jpg",
     "cropped": true
   },
+  "4904311": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Khishigbaatar_Bayasgalan_2026_Olympiad_(cropped).jpg",
+    "cropped": true
+  },
   "5000076": {
     "credit": "Akazaa, CC BY-SA 4.0, via Wikimedia Commons",
     "license": "CC BY-SA 4.0",
@@ -5725,6 +5760,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:Serkan_Soysal.jpg",
     "cropped": true
   },
+  "6364063": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Sila_Caglar_2026_Olympiad.jpg",
+    "cropped": true
+  },
   "6380166": {
     "credit": "Lars OA Hedlund, CC BY-SA 4.0, via Wikimedia Commons",
     "license": "CC BY-SA 4.0",
@@ -5856,6 +5898,20 @@
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Hossein_Aryanejad.jpg",
+    "cropped": true
+  },
+  "12558486": {
+    "credit": "Michal Walusza / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/55542373159/",
+    "cropped": true
+  },
+  "12809390": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Paulius_Pultinevicius_2026_Olympiad.jpg",
     "cropped": true
   },
   "12902195": {
@@ -5991,6 +6047,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:Arman_Mikaelyan_Chess.jpg",
     "cropped": true
   },
+  "13310828": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Mariam_Mkrtchyan_2026_Olympiad.jpg",
+    "cropped": true
+  },
   "13400010": {
     "credit": "Voice of America, Public domain, via Wikimedia Commons",
     "license": "Public domain",
@@ -6040,11 +6103,32 @@
     "source": "https://commons.wikimedia.org/wiki/File:Ulkar_Umudova_(30712312046).jpg",
     "cropped": true
   },
+  "13410814": {
+    "credit": "Michal Walusza / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/55343714922/",
+    "cropped": true
+  },
+  "13412590": {
+    "credit": "Vladimir Barskij",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Ayan_Allahverdiyeva_2023.jpg",
+    "cropped": true
+  },
   "13413554": {
     "credit": "Yunfan Zhao / Lichess, CC BY-SA 4.0, via Wikimedia Commons",
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Khazar_Babazada_2026.jpg",
+    "cropped": true
+  },
+  "13431552": {
+    "credit": "Rafal Oleksiewicz / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/54587966147/",
     "cropped": true
   },
   "13500325": {
@@ -6087,6 +6171,20 @@
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Kasparov%2CTatiana_Bad_W%C3%B6rishofen_2011.jpeg",
+    "cropped": true
+  },
+  "13514288": {
+    "credit": "Rafal Oleksiewicz / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/55537753386/",
+    "cropped": true
+  },
+  "13515659": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Artiom_Stribuk_2026_Olympiad.jpg",
     "cropped": true
   },
   "13600044": {
@@ -6178,6 +6276,27 @@
     "license": "CC BY-SA 2.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
     "source": "https://commons.wikimedia.org/wiki/File:Abilmansur_Abdilkhair_at_the_FIDE_World_Amateur_Championship_2022.jpg",
+    "cropped": true
+  },
+  "13739980": {
+    "credit": "Vivian Passig / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/54113382616/",
+    "cropped": true
+  },
+  "13748505": {
+    "credit": "Rafal Oleksiewicz / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/55729119440/",
+    "cropped": true
+  },
+  "13775111": {
+    "credit": "Mark Livshitz / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/54449790530/",
     "cropped": true
   },
   "13900820": {
@@ -6565,6 +6684,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:YelyzavetaHrebenshchykova24.jpg",
     "cropped": true
   },
+  "14198525": {
+    "credit": "Stefan64",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:SvyatoslavBazakutsa24.jpg",
+    "cropped": true
+  },
   "14201232": {
     "credit": "Husniddin Ato, CC BY-SA 4.0, via Wikimedia Commons",
     "license": "CC BY-SA 4.0",
@@ -6579,6 +6705,13 @@
     "source": "https://commons.wikimedia.org/wiki/File:Nilufar_Yakubbaeva.jpg",
     "cropped": true
   },
+  "14210410": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Guldona_Karimova_2026_Olympiad.jpg",
+    "cropped": true
+  },
   "14210703": {
     "credit": "TheBoburshokh, CC BY 4.0, via Wikimedia Commons",
     "license": "CC BY 4.0",
@@ -6591,6 +6724,13 @@
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Marjona_Malikova.jpg",
+    "cropped": true
+  },
+  "14216736": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Nilufarkhon_Imomkuzieva_2026_Olympiad.jpg",
     "cropped": true
   },
   "14400367": {
@@ -6619,6 +6759,13 @@
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Denis_Kadri%C4%87_2023.jpg",
+    "cropped": true
+  },
+  "14420937": {
+    "credit": "Yunfan Zhao / lichess.org",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Sanjin_Culum_2026_Olympiad.jpg",
     "cropped": true
   },
   "14500132": {
@@ -6824,6 +6971,20 @@
     "source": "https://commons.wikimedia.org/wiki/File:Afraoui%2CAnaelle_2019_Radenci.jpg",
     "cropped": true
   },
+  "21005303": {
+    "credit": "Vivian Passig / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/54113381501/",
+    "cropped": true
+  },
+  "21807558": {
+    "credit": "Krzysztof Szeląg / Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:2019-Liwia-Jarocka.JPG",
+    "cropped": true
+  },
   "21816140": {
     "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
     "license": "CC BY-SA 4.0",
@@ -6957,11 +7118,25 @@
     "source": "https://commons.wikimedia.org/wiki/File:PereGarrigaCazorla.jpg",
     "cropped": true
   },
+  "34378049": {
+    "credit": "Anna Shtourman / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/55010833365/",
+    "cropped": true
+  },
   "45180350": {
     "credit": "ChalonsEchecs 2026, CC BY-SA 4.0, via Wikimedia Commons",
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Sohan_belkaid_4.jpg",
+    "cropped": true
+  },
+  "51608383": {
+    "credit": "Rafal Oleksiewicz / FIDE",
+    "license": "All rights reserved",
+    "licenseUrl": "",
+    "source": "https://www.flickr.com/photos/fide/55532004111/",
     "cropped": true
   },
   "/images/memorial/players/eva-karakas.webp": {

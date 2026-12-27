@@ -33,6 +33,12 @@ String? gamebaseRowCanonicalPlayerName(
   return value.isEmpty ? null : value;
 }
 
+/// The slug of the ChessEver broadcast an archive row was played in, or null.
+String? gamebaseRowBroadcastSlug(Map<String, dynamic> row) {
+  final value = row['broadcastSlug']?.toString().trim() ?? '';
+  return value.isEmpty ? null : value;
+}
+
 const List<String> _kWhiteNameKeys = <String>['white', 'whiteName'];
 
 const List<String> _kBlackNameKeys = <String>['black', 'blackName'];
