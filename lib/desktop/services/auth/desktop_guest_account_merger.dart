@@ -15,17 +15,21 @@ import 'package:chessever/utils/host_platform.dart';
 
 /// Reads and writes one account's mergeable rows.
 abstract interface class GuestAccountMergeGateway {
-  /// Throws when a table cannot be read. A [lenient] read leaves that table
-  /// out, and throws only without a connection or when nothing can be read.
-  Future<GuestAccountRows> readAccountRows(
-    String userId, {
-    bool lenient = false,
-  });
+  /// All the guest has. Throws without a connection, and when the server is
+  /// too busy for the folders or the saved games. A table that is broken for
+  /// good is left out.
+  Future<GuestAccountRows> readGuestRows(String userId);
+
+  /// What planning needs of the account: of its saved games, which may be
+  /// thousands, only where each is and which game it is.
+  Future<GuestAccountRows> readAccountRows(String userId);
 
   /// Writes what the server takes of [plan]. [save] is given what is left after
-  /// each write, and completes before the next.
+  /// each write, and completes before the next. [goOn] throws when nothing more
+  /// may be written.
   Future<GuestMergeWrite> applyPlan(
     GuestMergePlan plan, {
+    required void Function() goOn,
     required Future<void> Function(GuestMergePlan left) save,
   });
 }
@@ -43,7 +47,12 @@ abstract class GuestMergePendingStore {
 
   Future<List<GuestAccountSnapshot>> read() async {
     if (await load(_name) case final text?) {
-      final list = jsonDecode(text);
+      final Object? list;
+      try {
+        list = jsonDecode(text);
+      } on FormatException {
+        return const []; // Damaged: no copy, rather than no sign-in.
+      }
       return [
         if (list is List)
           for (final copy in list)
@@ -108,6 +117,11 @@ class GuestMergeOutcome {
   bool get retryPending => status == GuestMergeStatus.failed;
 }
 
+/// The account a copy is written to is not the one signed in any more.
+class GuestMergeSignedOut implements Exception {
+  const GuestMergeSignedOut();
+}
+
 /// Carries a guest's data across the anonymous to permanent switch.
 ///
 /// 1. [captureGuest] runs while still signed in as the guest, before any auth
@@ -119,7 +133,10 @@ class DesktopGuestAccountMerger {
     required this.gateway,
     required this.pendingStore,
     this.adoptPlayData = adoptGuestPlayDataOnThisDevice,
+    this.isSignedIn = _always,
   });
+
+  static bool _always(String _) => true;
 
   final GuestAccountMergeGateway gateway;
   final GuestMergePendingStore pendingStore;
@@ -129,6 +146,9 @@ class DesktopGuestAccountMerger {
   /// sync adopts guest-owned documents on its own for that case.
   final GuestPlayDataAdopter? adoptPlayData;
 
+  /// Whether this user is the one signed in right now.
+  final bool Function(String userId) isSignedIn;
+
   Future<void> _serial = Future<void>.value();
 
   Future<T> _queued<T>(Future<T> Function() task) {
@@ -137,15 +157,15 @@ class DesktopGuestAccountMerger {
     return result;
   }
 
-  /// Captures the guest's rows. Throws without a connection, so the caller can
-  /// stop the sign-in instead of switching away from data it failed to carry.
-  /// One broken table does not keep the guest out of their account.
+  /// Captures the guest's rows. Throws when they cannot be read just now, so
+  /// the caller can stop the sign-in instead of switching away from data it
+  /// failed to carry. A table that is broken for good keeps nobody out.
   Future<void> captureGuest(
     String guestUserId, {
     bool leavesPage = false,
     DateTime? now,
   }) => _queued(() async {
-    final rows = await gateway.readAccountRows(guestUserId, lenient: true);
+    final rows = await gateway.readGuestRows(guestUserId);
     final copies = await pendingStore.read();
     bool isOpen(GuestAccountSnapshot copy) =>
         copy.guestUserId == guestUserId && copy.targetUserId == null;
@@ -196,6 +216,10 @@ class DesktopGuestAccountMerger {
   }) => _queued(() async {
     var writes = 0;
     Object? error;
+    void goOn() {
+      if (!isSignedIn(targetUserId)) throw const GuestMergeSignedOut();
+    }
+
     try {
       final stored = await pendingStore.read();
       if (stored.isEmpty) {
@@ -216,6 +240,7 @@ class DesktopGuestAccountMerger {
         return const GuestMergeOutcome(GuestMergeStatus.nothingPending);
       }
       for (final copy in mine) {
+        goOn();
         await _adoptPlayData(copy, targetUserId);
         Future<void> keep(GuestMergePlan rest) async {
           final at = copies.indexWhere(
@@ -227,14 +252,17 @@ class DesktopGuestAccountMerger {
 
         var plan = copy.rest;
         if (plan == null) {
+          final destination = await gateway.readAccountRows(targetUserId);
+          // Read as someone else, the account looks empty.
+          goOn();
           plan = planGuestAccountMerge(
             snapshot: copy,
-            destination: await gateway.readAccountRows(targetUserId),
+            destination: destination,
             targetUserId: targetUserId,
           );
           await keep(plan);
         }
-        final write = await gateway.applyPlan(plan, save: keep);
+        final write = await gateway.applyPlan(plan, goOn: goOn, save: keep);
         writes += plan.writeCount - write.left.writeCount;
         error ??= write.error;
       }
@@ -247,6 +275,9 @@ class DesktopGuestAccountMerger {
         writeCount: writes,
         error: error,
       );
+    } on GuestMergeSignedOut {
+      // Kept as it was. It goes on when they sign in again.
+      return GuestMergeOutcome(GuestMergeStatus.failed, writeCount: writes);
     } catch (e) {
       debugPrint('[GuestMerge] replay failed, kept: $e');
       return GuestMergeOutcome(
@@ -279,95 +310,100 @@ class SupabaseGuestAccountMergeGateway implements GuestAccountMergeGateway {
   static const _pageSize = 500;
   static const _writeChunk = 25;
 
+  /// Saved games are whole games: a big page of them can take the server too
+  /// long every time.
+  static const _gamesPageSize = 50;
+
   Future<List<GuestMergeRow>> _selectAll(
     String table, {
-    required String ownerColumn,
     required String userId,
-    required String orderColumn,
+    String columns = '*',
+    int pageSize = _pageSize,
   }) async {
     final rows = <GuestMergeRow>[];
-    for (var from = 0; ; from += _pageSize) {
+    for (var from = 0; ; from += pageSize) {
       final page = await _client
           .from(table)
-          .select()
-          .eq(ownerColumn, userId)
-          .order(orderColumn, ascending: true)
-          .range(from, from + _pageSize - 1);
+          .select(columns)
+          .eq(
+            table == 'book_subscriptions' ? 'subscriber_id' : 'user_id',
+            userId,
+          )
+          .order(
+            table == 'user_notification_preferences' ? 'user_id' : 'id',
+            ascending: true,
+          )
+          .range(from, from + pageSize - 1);
       rows.addAll(page.map((row) => Map<String, dynamic>.from(row)));
-      if (page.length < _pageSize) return rows;
+      if (page.length < pageSize) return rows;
     }
   }
 
-  Future<GuestMergeRow?> _selectOne(String table, String userId) async {
-    final row =
-        await _client.from(table).select().eq('user_id', userId).maybeSingle();
-    return row == null ? null : Map<String, dynamic>.from(row);
+  Future<GuestAccountRows> _readTables(
+    Future<List<GuestMergeRow>> Function(String table) read,
+  ) async {
+    final tables = _conflictKeys.keys.toList();
+    final rows = await Future.wait(tables.map(read));
+    List<GuestMergeRow> of(String table) => rows[tables.indexOf(table)];
+    return GuestAccountRows(
+      favoritePlayers: of('user_favorite_players'),
+      favoriteEvents: of('user_favorite_events'),
+      folders: of('user_folders'),
+      savedAnalyses: of('user_saved_analyses'),
+      bookSubscriptions: of('book_subscriptions'),
+      engineSettings: of('user_engine_settings').firstOrNull,
+      notificationPreferences: of('user_notification_preferences').firstOrNull,
+    );
   }
 
   @override
-  Future<GuestAccountRows> readAccountRows(
-    String userId, {
-    bool lenient = false,
-  }) async {
-    const tables = 7;
+  Future<GuestAccountRows> readAccountRows(String userId) => _readTables(
+    (table) => _selectAll(
+      table,
+      userId: userId,
+      columns:
+          table == 'user_saved_analyses' ? 'id,folder_id,source_game_id' : '*',
+    ),
+  );
+
+  /// Whether a fault passes: the database is busy or starting, or the server
+  /// in front of it is. Others, a missing table or right, stay until we act.
+  static bool _isPassing(PostgrestException error) => RegExp(
+    r'^(57...|53...|08...|40...|55P03|PGRST00[0-3]|429|5..)$',
+  ).hasMatch(error.code ?? '');
+
+  @override
+  Future<GuestAccountRows> readGuestRows(String userId) async {
     final unread = <String>[];
     Object? last;
-    Future<T> read<T>(String table, Future<T> Function() query, T none) async {
+    final rows = await _readTables((table) async {
+      final isLibrary =
+          table == 'user_folders' || table == 'user_saved_analyses';
       for (var attempt = 1; ; attempt++) {
         try {
-          return await query();
+          return await _selectAll(
+            table,
+            userId: userId,
+            pageSize:
+                table == 'user_saved_analyses' ? _gamesPageSize : _pageSize,
+          );
         } on PostgrestException catch (e) {
-          if (!lenient) rethrow;
           if (attempt == 1) continue;
+          if (isLibrary && _isPassing(e)) rethrow;
           last = e;
           unread.add('$table (${e.code})');
-          return none;
+          return const [];
         }
       }
-    }
-
-    Future<List<GuestMergeRow>> list(
-      String table,
-      String orderColumn, {
-      String ownerColumn = 'user_id',
-    }) => read(
-      table,
-      () => _selectAll(
-        table,
-        ownerColumn: ownerColumn,
-        userId: userId,
-        orderColumn: orderColumn,
-      ),
-      const [],
-    );
-    Future<GuestMergeRow?> one(String table) =>
-        read(table, () => _selectOne(table, userId), null);
-
-    final results = await Future.wait<Object?>([
-      list('user_favorite_players', 'player_name'),
-      list('user_favorite_events', 'event_id'),
-      list('user_folders', 'id'),
-      list('user_saved_analyses', 'id'),
-      list('book_subscriptions', 'folder_id', ownerColumn: 'subscriber_id'),
-      one('user_engine_settings'),
-      one('user_notification_preferences'),
-    ]);
-    if (unread.length == tables) throw last!;
+    });
+    if (unread.length == _conflictKeys.length) throw last!;
     if (unread.isNotEmpty) {
       ErrorReporter.report(
         StateError('Guest tables not read: ${unread.join(', ')}'),
         tag: 'auth.guest_merge',
       );
     }
-    return GuestAccountRows(
-      favoritePlayers: results[0]! as List<GuestMergeRow>,
-      favoriteEvents: results[1]! as List<GuestMergeRow>,
-      folders: results[2]! as List<GuestMergeRow>,
-      savedAnalyses: results[3]! as List<GuestMergeRow>,
-      bookSubscriptions: results[4]! as List<GuestMergeRow>,
-      engineSettings: results[5] as GuestMergeRow?,
-      notificationPreferences: results[6] as GuestMergeRow?,
-    );
+    return rows;
   }
 
   /// On how many days the server refused a waiting row, and the last of them:
@@ -443,6 +479,7 @@ class SupabaseGuestAccountMergeGateway implements GuestAccountMergeGateway {
   @override
   Future<GuestMergeWrite> applyPlan(
     GuestMergePlan plan, {
+    required void Function() goOn,
     required Future<void> Function(GuestMergePlan left) save,
   }) async {
     var left = plan;
@@ -473,7 +510,10 @@ class SupabaseGuestAccountMergeGateway implements GuestAccountMergeGateway {
           for (final row in todo.take(size))
             if (!missing.contains(row[needs])) row,
         ];
+        goOn();
         final error = await _errorOf(table, batch);
+        // Refused as someone else is not refused.
+        if (error != null) goOn();
         if (error != null && !_isRefusal(error)) {
           firstError ??= error;
           // Without a connection nothing else goes either.
@@ -490,19 +530,29 @@ class SupabaseGuestAccountMergeGateway implements GuestAccountMergeGateway {
         }
         if (error is PostgrestException) {
           final row = batch.single;
+          Future<List<GuestMergeRow>> accountFolders() =>
+              _selectAll('user_folders', userId: row['user_id'] as String);
           if (isFolders && error.code == '23505' && renamed.add(row['id'])) {
-            left = resolveGuestFolderClash(
-              left,
-              row,
-              await _selectAll(
-                table,
-                ownerColumn: 'user_id',
-                userId: row['user_id'] as String,
-                orderColumn: 'id',
-              ),
-            );
+            final own = await accountFolders();
+            goOn();
+            left = resolveGuestFolderClash(left, row, own);
             todo = left.folders.sublist(waiting.length);
             await save(left);
+            continue;
+          }
+          if (isFolders && _refused(row) == null) {
+            // Given up. What is in it goes on without it.
+            firstError ??= error;
+            final own = await accountFolders();
+            goOn();
+            if (moveOutOfGuestFolder(left, row, own) case final moved?) {
+              left = moved;
+              todo = left.folders.sublist(waiting.length);
+              await save(left);
+              continue;
+            }
+            wait(row);
+            todo = todo.sublist(1);
             continue;
           }
           // A followed book that is gone, or no longer shared by its owner,

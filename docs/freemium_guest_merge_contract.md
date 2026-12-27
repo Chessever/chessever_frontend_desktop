@@ -12,8 +12,9 @@ purchase):
    `user_favorite_players`, `user_favorite_events`, `user_folders`,
    `user_saved_analyses`, `book_subscriptions`, `user_engine_settings` and
    `user_notification_preferences`, and writes a snapshot file to application
-   support, one per guest. Without a connection the sign-in is not started; a
-   table that cannot be read is left out.
+   support, one per guest. The sign-in is not started without a connection, or
+   while the server is too busy for the folders or the saved games. A table
+   that is broken for good is left out.
 2. After the switch it reads the destination's rows, plans the writes with
    `planGuestAccountMerge`, and applies them as the new user:
    - documents get deterministic ids (`deriveGuestMergeRowId`) and are upserted
@@ -29,9 +30,10 @@ purchase):
    A snapshot without an owner is never delivered, those of older builds
    included, and is deleted after 30 days.
 4. The planned rows are stored before the first write, and each written one is
-   taken out, so nothing the person has removed since comes back. A refused row
-   keeps nothing else away and ends after three days; a followed book that is
-   gone ends at once.
+   taken out, so nothing the person has removed since comes back. Writing stops
+   when the account is no longer the one signed in. A refused row keeps nothing
+   else away and ends after three days; the games of a refused folder then go
+   to the account's "My Database". A followed book that is gone ends at once.
 5. Deleting the guest or the account deletes its snapshot.
 
 This covers both a brand-new identity and an existing account, for everything

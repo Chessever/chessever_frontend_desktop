@@ -396,6 +396,58 @@ String _unusedFolderName(String name, Set<String> taken) {
   }
 }
 
+/// Where games go whose own folder cannot come along: "My Database", or else
+/// any database. Never one that others follow, for they would hear of every
+/// game.
+String? _homeFor(List<GuestMergeRow> accountFolders) {
+  final byId = {for (final row in accountFolders) _text(row['id']): row};
+  bool isShared(GuestMergeRow folder) {
+    final seen = <String>{};
+    for (GuestMergeRow? at = folder; at != null;) {
+      if (_text(at['share_token']).isNotEmpty) return true;
+      final parent = _text(at['parent_id']);
+      at = seen.add(parent) ? byId[parent] : null;
+    }
+    return false;
+  }
+
+  final open = [
+    for (final row in accountFolders)
+      if (!_isLikedGamesFolder(row) && !isShared(row)) row,
+  ];
+  final home =
+      open
+          .where((row) => _text(row['name']).toLowerCase() == 'my database')
+          .firstOrNull ??
+      open.where((row) => row['node_type'] == 'database').firstOrNull;
+  return home == null ? null : _text(home['id']);
+}
+
+/// [plan] without [folder], which the server refuses for good: its games go to
+/// the account's "My Database", and folders in it to the top. Null when the
+/// account has no place for the games.
+GuestMergePlan? moveOutOfGuestFolder(
+  GuestMergePlan plan,
+  GuestMergeRow folder,
+  List<GuestMergeRow> accountFolders,
+) {
+  final id = folder['id'];
+  final home = _homeFor(accountFolders);
+  if (home == null && plan.savedAnalyses.any((row) => row['folder_id'] == id)) {
+    return null;
+  }
+  return plan
+      .withRows('user_folders', [
+        for (final row in plan.folders)
+          if (row['id'] != id)
+            row['parent_id'] == id ? {...row, 'parent_id': null} : row,
+      ])
+      .withRows('user_saved_analyses', [
+        for (final row in plan.savedAnalyses)
+          row['folder_id'] == id ? {...row, 'folder_id': home} : row,
+      ]);
+}
+
 GuestMergeRow _copyColumns(GuestMergeRow row) => {
   for (final entry in row.entries)
     if (!kGuestMergeNeverCopiedColumns.contains(entry.key))
@@ -589,7 +641,8 @@ GuestMergePlan planGuestAccountMerge({
       ..._copyColumns(row),
       'id': derived,
       'user_id': target,
-      'folder_id': guestFolder.isEmpty ? null : folderIdMap[guestFolder],
+      // The guest's folders could not be read: their games still come along.
+      'folder_id': folderIdMap[guestFolder] ?? _homeFor(destination.folders),
       // Lists sort by these times: a file's games keep their order.
       for (final column in const ['created_at', 'updated_at'])
         if (row[column] != null) column: row[column],

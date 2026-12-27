@@ -43,13 +43,14 @@ class _FakeGateway implements GuestAccountMergeGateway {
   _Account account(String id) => accounts.putIfAbsent(id, _Account.new);
 
   @override
-  Future<GuestAccountRows> readAccountRows(
-    String userId, {
-    bool lenient = false,
-  }) async {
+  Future<GuestAccountRows> readAccountRows(String userId) async {
     if (failReads) throw const SocketException('offline');
     return account(userId).rows();
   }
+
+  @override
+  Future<GuestAccountRows> readGuestRows(String userId) =>
+      readAccountRows(userId);
 
   void _insert(
     List<GuestMergeRow> into,
@@ -63,6 +64,7 @@ class _FakeGateway implements GuestAccountMergeGateway {
   @override
   Future<GuestMergeWrite> applyPlan(
     GuestMergePlan plan, {
+    required void Function() goOn,
     required Future<void> Function(GuestMergePlan left) save,
   }) async {
     applyCalls++;
@@ -398,7 +400,8 @@ void main() {
     ({SupabaseClient client, Map<String, List<Map>> tables}) server({
       Set<String> computed = const {'primary_tag'},
       Map<String, String> refused = const {},
-      Set<String> broken = const {},
+      Map<String, String> broken = const {},
+      void Function(String request)? onRequest,
     }) {
       final tables = <String, List<Map>>{};
       final client = SupabaseClient(
@@ -412,9 +415,11 @@ void main() {
             request: request,
           );
           final table = request.url.pathSegments.last;
+          onRequest?.call('${request.method} $table');
           if (request.method == 'GET') {
-            return broken.contains(table)
-                ? answer({'code': '57014', 'message': 'timeout'}, 500)
+            final code = broken[table];
+            return code != null
+                ? answer({'code': code, 'message': 'broken'}, 400)
                 : answer(
                   table == 'user_favorite_events' &&
                           request.url.query.contains(_guest)
@@ -552,16 +557,66 @@ void main() {
       expect(tables['user_folders'], hasLength(1));
     });
 
-    test(
-      'a table that cannot be read keeps the guest out of nothing',
-      () async {
-        final (:client, tables: _) = server(broken: {'user_saved_analyses'});
-        final gateway = SupabaseGuestAccountMergeGateway(client);
-        final rows = await gateway.readAccountRows(_guest, lenient: true);
-        expect(rows.favoriteEvents, hasLength(1));
-        await expectLater(gateway.readAccountRows(_guest), throwsA(anything));
-      },
-    );
+    test('a busy server stops the sign-in, a broken table does not', () async {
+      Future<_MemoryStore> capture(Map<String, String> broken) async {
+        final store = _MemoryStore();
+        await DesktopGuestAccountMerger(
+          gateway: SupabaseGuestAccountMergeGateway(
+            server(broken: broken).client,
+          ),
+          pendingStore: store,
+        ).captureGuest(_guest);
+        return store;
+      }
+
+      for (final table in ['user_folders', 'user_saved_analyses']) {
+        await expectLater(capture({table: '57014'}), throwsA(anything));
+        final store = await capture({table: '42P01'});
+        expect((await store.only)?.rows.favoriteEvents, hasLength(1));
+      }
+    });
+
+    test('signed out while the copy is written: nothing is planned or counted '
+        'as someone else', () async {
+      var signedIn = true;
+      String? signsOutAt;
+      final refused = <String, String>{};
+      final (:client, :tables) = server(
+        refused: refused,
+        onRequest: (request) {
+          if (request != signsOutAt) return;
+          // From here on the server sees someone else.
+          signedIn = false;
+          refused.addAll({'My Likes': '42501'});
+        },
+      );
+      final store = await waiting();
+      Future<GuestMergeOutcome> start() => DesktopGuestAccountMerger(
+        gateway: SupabaseGuestAccountMergeGateway(client),
+        pendingStore: store,
+        adoptPlayData: null,
+        isSignedIn: (_) => signedIn,
+      ).replayPending(targetUserId: _member, signedInFromGuestId: _guest);
+
+      signsOutAt = 'GET user_folders';
+      await start();
+      expect(tables, isEmpty);
+      expect((await store.only)?.rest, isNull);
+
+      signedIn = true;
+      signsOutAt = 'POST user_folders';
+      final stopped = await start();
+      expect((stopped.status, stopped.error), (GuestMergeStatus.failed, null));
+      final rest = (await store.only)!.rest!;
+      expect(rest.folders, hasLength(2));
+      expect(rest.folders.any((row) => row.containsKey('_tries')), isFalse);
+
+      signedIn = true;
+      signsOutAt = null;
+      refused.clear();
+      expect((await start()).status, GuestMergeStatus.merged);
+      expect(titles(tables), ['liked', 'saved']);
+    });
   });
 
   group('who a waiting copy is for', () {

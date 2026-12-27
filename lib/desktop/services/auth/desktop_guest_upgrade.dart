@@ -23,6 +23,8 @@ final desktopGuestAccountMergerProvider = Provider<DesktopGuestAccountMerger>(
         kIsWeb
             ? AppDatabaseGuestMergePendingStore()
             : FileGuestMergePendingStore(),
+    isSignedIn:
+        (userId) => Supabase.instance.client.auth.currentUser?.id == userId,
   ),
 );
 
