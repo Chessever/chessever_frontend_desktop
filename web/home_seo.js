@@ -65,10 +65,10 @@ export function homeHead({ title, description, canonical, forYou }) {
 }
 
 // Flutter writes the application name to <title> on startup. Keep its titles
-// for other workspaces and restore the public title only while Home is active.
+// for other workspaces and restore the public title on Home and the original public route.
 export function installHomeMetadata() {
   const title = document.querySelector('title');
-  // The Worker owns metadata for the initial public document. Discard it
+  // The Worker owns metadata for the initial public document. Detach it
   // when Flutter navigates away so another tab never inherits its canonical,
   // robots policy, article card or structured data.
   const initialUrl = location.pathname + location.search;
@@ -80,7 +80,8 @@ export function installHomeMetadata() {
     if (node.nodeType === 8 && node.data === 'public-seo-start') collecting = true;
     else if (collecting && node.nodeType === 1 && node !== title) initialTags.push(node);
   }
-  let initialPage = initialTags.length ? document.title : null;
+  const initialTitle = initialTags.length ? document.title : null;
+  let initialPage = initialTitle;
   const description = (!initialPage && document.querySelector('meta[name="description"]:not([data-home-seo])')) ||
     Object.assign(document.createElement('meta'), {
       name: 'description', content: 'ChessEver in your browser: live broadcasts, games, players and the opening explorer.',
@@ -92,11 +93,22 @@ export function installHomeMetadata() {
   });
   function sync() {
     const url = new URL(location.href);
-    if (initialPage) {
-      if (url.pathname + url.search === initialUrl) {
-        observer.observe(title, { childList: true, characterData: true, subtree: true });
-        return;
+    if (initialTitle && url.pathname + url.search === initialUrl) {
+      // Back/Forward can return to the original document without a reload.
+      // Reuse only the tags received for this exact path and query.
+      if (!initialPage) {
+        observer.disconnect();
+        document.head.querySelectorAll('[data-home-seo]').forEach(node => node.remove());
+        active = undefined;
+        description.remove();
+        document.head.append(...initialTags);
+        initialPage = initialTitle;
+        document.title = initialTitle;
       }
+      observer.observe(title, { childList: true, characterData: true, subtree: true });
+      return;
+    }
+    if (initialPage) {
       observer.disconnect();
       initialTags.forEach(node => node.remove());
       if (document.title === initialPage) document.title = 'ChessEver';
@@ -123,5 +135,6 @@ export function installHomeMetadata() {
     observer.observe(title, { childList: true, characterData: true, subtree: true });
   }
   window.addEventListener('chessever-location', sync);
+  window.addEventListener('popstate', sync);
   sync();
 }
