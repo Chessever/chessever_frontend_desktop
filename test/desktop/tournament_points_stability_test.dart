@@ -29,6 +29,21 @@ class _EmptySnapshotNotifier extends PlayerTourScreenNotifier {
       PlayerTourStandingsSnapshot.empty;
 }
 
+class _PublishedSnapshotNotifier extends PlayerTourScreenNotifier {
+  @override
+  Future<PlayerTourStandingsSnapshot> build() async =>
+      PlayerTourStandingsSnapshot.empty;
+
+  void publish(List<PlayerStandingModel> standings) {
+    state = AsyncData(
+      PlayerTourStandingsSnapshot(
+        tourIds: const {'stable-tour'},
+        standings: standings,
+      ),
+    );
+  }
+}
+
 class _ConflictingIdentitySnapshotNotifier extends PlayerTourScreenNotifier {
   @override
   Future<PlayerTourStandingsSnapshot> build() async =>
@@ -260,6 +275,109 @@ void main() {
       expect(container.read(provider).valueOrNull, isEmpty);
     },
   );
+
+  test('standings move players as results come in', () async {
+    final repository = _ControlledRosterRepository();
+    final container = ProviderContainer(
+      overrides: [
+        tourRepositoryProvider.overrideWithValue(repository),
+        playerTourStandingsSnapshotProvider.overrideWith(
+          _PublishedSnapshotNotifier.new,
+        ),
+        tournamentRosterRefreshIntervalProvider.overrideWithValue(
+          const Duration(milliseconds: 1),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final provider = tournamentRosterStandingsProvider('stable-tour');
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    const ids = {'Erigaisi': 1, 'Pragg': 2, 'Bu': 3, 'Livaic': 4, 'Carlsen': 5};
+    TournamentPlayer roster(String name, int rank, double score, int played) =>
+        TournamentPlayer(
+          federation: 'IND',
+          name: name,
+          fideId: ids[name],
+          played: played,
+          rating: 2700,
+          score: score,
+          rank: rank,
+        );
+    Future<void> answerRoster(List<TournamentPlayer> players) async {
+      for (
+        var i = 0;
+        i < 50 &&
+            (repository.calls.isEmpty || repository.calls.last.isCompleted);
+        i += 1
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      repository.calls.last.complete(players);
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    List<String> table() => [
+      for (final row in container.read(provider).requireValue)
+        '${row.overallRank} ${row.name} ${row.matchScore}',
+    ];
+
+    await answerRoster([
+      roster('Erigaisi', 1, 6, 7),
+      roster('Pragg', 2, 6, 7),
+      roster('Bu', 3, 5, 7),
+      roster('Livaic', 4, 5, 7),
+      roster('Carlsen', 5, 5, 7),
+    ]);
+
+    // Carlsen wins and the leaders draw before the server's table has it.
+    (container.read(playerTourStandingsSnapshotProvider.notifier)
+            as _PublishedSnapshotNotifier)
+        .publish([
+          for (final (index, (name, score))
+              in const [
+                ('Pragg', '6.5 / 8'),
+                ('Erigaisi', '6.5 / 8'),
+                ('Carlsen', '6 / 8'),
+                ('Bu', '5 / 7'),
+                ('Livaic', '5 / 7'),
+              ].indexed)
+            PlayerStandingModel(
+              countryCode: 'IND',
+              name: name,
+              score: 2700,
+              scoreChange: 0,
+              matchScore: score,
+              fideId: ids[name],
+              overallRank: index + 1,
+            ),
+        ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(table(), [
+      // Level on points, the server's order holds.
+      '1 Erigaisi 6.5 / 8',
+      '2 Pragg 6.5 / 8',
+      '3 Carlsen 6 / 8',
+      '4 Bu 5 / 7',
+      '5 Livaic 5 / 7',
+    ]);
+
+    // Once the server has every score, its order and ranks are the table.
+    await answerRoster([
+      roster('Pragg', 1, 6.5, 8),
+      roster('Erigaisi', 2, 6.5, 8),
+      roster('Carlsen', 3, 6, 8),
+      roster('Livaic', 4, 5, 7),
+      roster('Bu', 5, 5, 7),
+    ]);
+    expect(table(), [
+      '1 Pragg 6.5 / 8',
+      '2 Erigaisi 6.5 / 8',
+      '3 Carlsen 6 / 8',
+      '4 Livaic 5 / 7',
+      '5 Bu 5 / 7',
+    ]);
+  });
 
   test(
     'roster and live rows with conflicting FIDE IDs remain separate',

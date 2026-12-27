@@ -245,8 +245,12 @@ class _StandingSnapshotAccumulator {
   final Map<String, int> _anonymousIndexByName = {};
   final Set<String> _ambiguousNames = {};
 
+  /// The server's newest table: its row and place for each player here.
+  final Map<int, ({PlayerStandingModel player, int place})> _rosterByIndex = {};
+
   void clear() {
     _players.clear();
+    _rosterByIndex.clear();
     _indexByFideId.clear();
     _indexByName.clear();
     _anonymousIndexByName.clear();
@@ -257,7 +261,8 @@ class _StandingSnapshotAccumulator {
     Iterable<PlayerStandingModel> candidates, {
     required _StandingSnapshotSource source,
   }) {
-    for (final candidate in candidates) {
+    if (source == _StandingSnapshotSource.roster) _rosterByIndex.clear();
+    for (final (place, candidate) in candidates.indexed) {
       final fideId = _positiveStandingFideId(candidate.fideId);
       final name = _standingSnapshotNormalizeName(candidate.name);
       var index = fideId == null ? null : _indexByFideId[fideId];
@@ -313,6 +318,9 @@ class _StandingSnapshotAccumulator {
         }
         _players[index] = (player: resolvedPlayer, source: resolvedSource);
       }
+      if (source == _StandingSnapshotSource.roster) {
+        _rosterByIndex[index] ??= (player: candidate, place: place);
+      }
 
       if (fideId != null) _indexByFideId[fideId] = index;
       if (name.isNotEmpty && !_ambiguousNames.contains(name)) {
@@ -336,9 +344,63 @@ class _StandingSnapshotAccumulator {
         }
       }
     }
-    return List<PlayerStandingModel>.unmodifiable(
-      _players.map((entry) => entry.player),
-    );
+    return _ordered();
+  }
+
+  /// The rows in table order, each numbered with its place.
+  ///
+  /// While the server's table has every score shown here, its order and ranks
+  /// stand as they are: it applies the event's own tiebreaks. When a result is
+  /// ahead of it, points decide, and it still separates players on equal
+  /// points, so ties do not swap back and forth between the two sources.
+  List<PlayerStandingModel> _ordered() {
+    const last = 1 << 30;
+    int rosterRank(int index) =>
+        _rosterByIndex[index]?.player.overallRank ?? last;
+
+    final rosterIsCurrent =
+        _rosterByIndex.values.any((row) => row.player.overallRank != null) &&
+        _players.indexed.every((entry) {
+          final roster = _rosterByIndex[entry.$1]?.player.matchScore;
+          final shown = entry.$2.player.matchScore;
+          return _rosterByIndex.containsKey(entry.$1) &&
+              _standingSnapshotPoints(roster) ==
+                  _standingSnapshotPoints(shown) &&
+              _standingSnapshotPlayed(roster) == _standingSnapshotPlayed(shown);
+        });
+
+    final order = List<int>.generate(_players.length, (index) => index);
+    if (rosterIsCurrent) {
+      order.sort(
+        (a, b) => _rosterByIndex[a]!.place.compareTo(_rosterByIndex[b]!.place),
+      );
+    } else {
+      order.sort((a, b) {
+        final first = _players[a].player;
+        final second = _players[b].player;
+        final byPoints = _standingSnapshotPoints(
+          second.matchScore,
+        ).compareTo(_standingSnapshotPoints(first.matchScore));
+        if (byPoints != 0) return byPoints;
+        final byRoster = rosterRank(a).compareTo(rosterRank(b));
+        if (byRoster != 0) return byRoster;
+        final byRow = (first.overallRank ?? last).compareTo(
+          second.overallRank ?? last,
+        );
+        return byRow != 0 ? byRow : a.compareTo(b);
+      });
+    }
+
+    return List<PlayerStandingModel>.unmodifiable([
+      for (final (position, index) in order.indexed)
+        _players[index].player.copyWith(
+          overallRank:
+              (rosterIsCurrent
+                  ? _rosterByIndex[index]!.player.overallRank
+                  : null) ??
+              position + 1,
+        ),
+    ]);
   }
 }
 
@@ -369,6 +431,9 @@ int _standingSnapshotPlayed(String? score) {
   final parts = score?.replaceAll(RegExp(r'\s+'), '').split('/') ?? const [];
   return parts.length == 2 ? int.tryParse(parts.last) ?? -1 : -1;
 }
+
+double _standingSnapshotPoints(String? score) =>
+    double.tryParse(score?.split('/').first.trim() ?? '') ?? 0;
 
 /// Refreshable official standings keyed by the immutable tour owned by a Board
 /// tab. A tagged live snapshot can update this stream only when it explicitly
