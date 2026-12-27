@@ -47,6 +47,12 @@ class _SlowLookup implements DesktopEventAccessLookup {
     await Future<void>.delayed(const Duration(milliseconds: 80));
     return null;
   }
+
+  @override
+  Future<GroupBroadcast?> broadcastByTourSlug(String slug) async => null;
+
+  @override
+  Future<bool?> hasRoundAhead(String eventId) async => null;
 }
 
 class _Subscription extends SubscriptionNotifier {

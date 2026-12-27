@@ -394,6 +394,7 @@ Map<String, Object?> _summaryToJson(TournamentGameSummary game) {
     'hasPgn': game.hasPgn,
     'tourId': game.tourId,
     'tourSlug': game.tourSlug,
+    'broadcastSlug': game.broadcastSlug,
     'timeControlText': game.timeControlText,
     'whiteFederation': game.whiteFederation,
     'blackFederation': game.blackFederation,
@@ -415,6 +416,9 @@ Map<String, Object?> _summaryToJson(TournamentGameSummary game) {
     'openingName': game.openingName,
     'lastMoveTime': game.lastMoveTime?.toIso8601String(),
     'startsAt': game.startsAt?.toIso8601String(),
+    'gameDay': game.gameDay?.toIso8601String(),
+    // Only an archive row says so: it must not be read as a broadcast row.
+    if (_isArchive(game.gameSource)) 'archive': game.gameSource!.name,
     'roundStartsAt': game.roundStartsAt?.toIso8601String(),
     'hasStarted': game.hasStarted,
     'pgn': game.pgn,
@@ -430,6 +434,9 @@ List<TournamentGameSummary> _summariesFromJson(Object? value) {
   ];
 }
 
+bool _isArchive(GameSource? source) =>
+    source == GameSource.gamebase || source == GameSource.twic;
+
 TournamentGameSummary _summaryFromJson(Map<String, Object?> json) {
   return TournamentGameSummary(
     id: _string(json['id']),
@@ -439,6 +446,7 @@ TournamentGameSummary _summaryFromJson(Map<String, Object?> json) {
     hasPgn: json['hasPgn'] == true,
     tourId: _string(json['tourId']),
     tourSlug: _string(json['tourSlug']),
+    broadcastSlug: _nullableString(json['broadcastSlug']),
     timeControlText: _nullableString(json['timeControlText']),
     whiteFederation: _string(json['whiteFederation']),
     blackFederation: _string(json['blackFederation']),
@@ -460,6 +468,12 @@ TournamentGameSummary _summaryFromJson(Map<String, Object?> json) {
     openingName: _nullableString(json['openingName']),
     lastMoveTime: _date(json['lastMoveTime']),
     startsAt: _date(json['startsAt']),
+    gameDay: _date(json['gameDay']),
+    gameSource: switch (json['archive']) {
+      'gamebase' => GameSource.gamebase,
+      'twic' => GameSource.twic,
+      _ => null,
+    },
     roundStartsAt: _date(json['roundStartsAt']),
     hasStarted: json['hasStarted'] == true,
     pgn: _nullableString(json['pgn']),
