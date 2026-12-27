@@ -371,13 +371,15 @@ async function serveAppDocument(request, url, env, ctx) {
   const offset = shell.indexOf(marker);
   if (offset < 0 && !head) return new Response(shell, asset);
 
+  // The shared shell's indexing policy must not override the public route.
+  // Missing documents receive their own robots policy after the lookup.
+  if (canonical && !page?.noindex) asset.headers.delete('X-Robots-Tag');
   if (canonical && !asset.headers.has('Link')) asset.headers.append('Link', `<${canonical}>; rel="canonical"`);
   if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
   asset.headers.append('Vary', 'User-Agent');
   if (head) {
     if (event?.view) {
       const seo = await tabVerdict(event);
-      if (seo?.empty) asset.headers.set('X-Robots-Tag', 'noindex, follow');
       if (seo) asset.headers.set('Link', `<${tabCanonical(event, seo)}>; rel="canonical"`);
     }
     return previewHeaders(new Response(null, asset));
@@ -442,7 +444,15 @@ async function serveAppDocument(request, url, env, ctx) {
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
   if (publicPage || player || page?.authorId) {
-    const result = await document;
+    let result = await document;
+    // A 200 response with only a robots tag can be a failed metadata
+    // render. Trust a confirmed catalog page, never override a 404 or 410.
+    if (event && result.missing && !result.status) {
+      const preview = await (eventMarkup || loadEventDocument(site, event, document));
+      if (preview.markup) {
+        result = { head: fallbackHead({ ...publicPage, title: preview.seo?.name || publicPage.title }) };
+      }
+    }
     if (result.status === 503) {
       asset.headers.delete('Link');
       asset.headers.set('Retry-After', '300');

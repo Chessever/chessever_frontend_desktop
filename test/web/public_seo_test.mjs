@@ -90,7 +90,8 @@ test('news keeps RSS, article data, repeated tags and safe JSON-LD in both heads
 
 test('valid public shares and filtered games stay indexable for all crawlers', async () => {
   for (const path of ['/games/search', '/books/shared-book', '/analysis', '/collections/sicilian',
-    '/app/collections', '/player/magnus-carlsen/1503014/games?result=win&color=white', '/watch', '/premium']) {
+    '/app/collections', '/app/likes/week', '/app/reports', '/watch/round/aGnPkQXe/youtube-AY9wsd0xWUM',
+    '/player/maria-del-mar-monsalve-grisales/44', '/player/magnus-carlsen/1503014/games?result=win&color=white', '/watch', '/premium']) {
     const canonical = path;
     const { html, headers, url } = await render(path, { title: 'Chess page', canonical, fields: [
       { name: 'robots', content: 'noindex, nofollow' }, { name: 'googlebot', content: 'noindex, follow' },
@@ -176,7 +177,7 @@ test('missing documents keep HTTP errors and never advertise a canonical', async
 });
 
 test('private app shells and OAuth returns cannot be indexed', async () => {
-  for (const path of ['/app/my-space/prep', '/app/my-prep/example', '/?code=private',
+  for (const path of ['/players/saved', '/databases', '/app/my-space/prep', '/app/my-prep/example', '/?code=private',
     '/events/cup/standings?code=private', '/player/magnus-carlsen/1503014?code=private']) {
     const response = await worker.fetch(new Request(site + path), {
       WEB_APEX_CUTOVER: '1',
@@ -317,4 +318,40 @@ test('a fallback head never names ChessEver twice', () => {
   const source = new URL('https://chessever.com/app/collections');
   assert.match(fallbackHead({ source, title: 'ChessEver' }), /^<title>ChessEver<\/title>\n/);
   assert.match(fallbackHead({ source, title: 'Chess Events' }), /^<title>Chess Events \| ChessEver<\/title>\n/);
+});
+
+test('public landing pages clear inherited shell exclusions on GET and HEAD', async () => {
+  for (const path of ['/players', '/events', '/events/cup/players', '/player/example/44', '/watch']) {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await worker.fetch(new Request(site + path, { method, headers: { 'User-Agent': 'Googlebot' } }), {
+        WEB_APEX_CUTOVER: '1',
+        ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html', 'X-Robots-Tag': 'noindex' } }) },
+        RANKINGS_SITE: { fetch: () => new Response(null, { status: 503 }) },
+      });
+      assert.equal(response.headers.get('X-Robots-Tag'), null, path);
+      assert.equal(response.headers.get('Link'), '<' + site + path + '>; rel="canonical"');
+      const html = await response.text();
+      assert.doesNotMatch(html, /noindex/i);
+      if (path === '/players' && method === 'GET') {
+        assert.match(html, /<title>Players . ChessEver<\/title>/);
+        assert.match(html, /<h1>Players<\/h1>/);
+      }
+    }
+  }
+});
+
+test('a matching player identity restores the profile when only noindex metadata arrived', async () => {
+  const path = '/player/maria-del-mar-monsalve-grisales/44';
+  const url = site + path;
+  const id = url + '#player';
+  const schema = { '@context': 'https://schema.org', '@graph': [
+    { '@type': 'Person', '@id': id, name: 'Maria', url },
+    { '@type': 'ProfilePage', mainEntity: { '@id': id } },
+  ] };
+  for (const agent of ['Googlebot', 'Mozilla/5.0']) {
+    const { headers, html } = await render(path, { schema, fields: [{ name: 'robots', content: 'noindex' }] }, agent);
+    assert.equal(headers.get('X-Robots-Tag'), null);
+    assert.match(html, /<title>Maria . ChessEver<\/title>/);
+    assert.doesNotMatch(html, /noindex/);
+  }
 });

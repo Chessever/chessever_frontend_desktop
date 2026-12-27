@@ -19,7 +19,7 @@ const KEY_PREFIXES = {
   // The phone's Events link (isAppEventsHeadPath).
   page: `${KEY_BASE}/page-head/v1`,
   // A browser's other public pages, keyed by the document's own address.
-  document: `${KEY_BASE}/document-head/v2`,
+  document: `${KEY_BASE}/document-head/v3`,
   // A browser's player profile: its head and the preview header markup.
   player: `${KEY_BASE}/player-head/v1`,
 };

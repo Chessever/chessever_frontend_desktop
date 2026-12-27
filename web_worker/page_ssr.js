@@ -1,6 +1,6 @@
 import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
 import { watchMetadata } from './watch_thumbnail.js';
-import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
+import { collectPublicHead, fallbackHead, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
 import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -125,7 +125,7 @@ export function pageDocument(request, url) {
       if (value && /^[a-z0-9-]{1,30}$/.test(value)) source.searchParams.set(key, value);
     }
     return { path, source, title: 'ChessEver', canonical: source.href,
-      noindex: !/^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(path) };
+      noindex: !publicAppPage(path) };
   }
   if (/^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/.test(path)) {
     const source = new URL(path.replace('/app/players/', '/player/'), SITE);
@@ -139,6 +139,12 @@ export function pageDocument(request, url) {
     const shareUrl = SITE + path + source.search;
     // Miniatures links still have share cards, but browser navigation opens Home.
     return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl, noindex: path.startsWith('/miniatures/') };
+  }
+  // Prepare's public search page is served here. Saved players and
+  // individual preparation workspaces remain private.
+  if (path === '/players') {
+    const [title, description] = WORKSPACES.get(path);
+    return { path, title, description, workspace: true, local: true, source: new URL(path, SITE), canonical: SITE + path };
   }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
   // One player in Prepare. The name in the address is not looked up, so it is
@@ -505,6 +511,7 @@ export async function loadHomeCards(site, page) {
 }
 
 export async function loadPageDocument(site, page) {
+  if (page.local) return { head: fallbackHead(page), markup: page.metadataOnly ? '' : preview(page) };
   if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };

@@ -1,6 +1,9 @@
 import { escape } from './app_shell.js';
 
 const SITE = 'https://chessever.com';
+export const publicAppPage = path =>
+  /^\/app\/(collections|events|rankings|learn|board|reports|likes)(?:\/|$)/.test(path);
+
 const names = new Set(['description', 'robots', 'googlebot', 'keywords', 'author',
   'creator', 'publisher', 'category', 'application-name', 'referrer', 'apple-itunes-app', 'news_keywords', 'theme-color']);
 
@@ -89,12 +92,13 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
     },
   });
   return (content = {}, fallbackCanonical) => {
-    // Next can stream a not-found page with status 200 and no canonical.
-    if (robots && (!title || (!canonical && source.pathname.startsWith('/events')))) return missingPage();
     const collection = source.pathname.startsWith('/collections/');
     const get = key => metadata.find(field => field.key === key)?.value;
     if (!title) {
       const heading = content.heading || get('og:title') || get('twitter:title');
+      // A bare noindex response can be a streamed error. A missing canonical
+      // alone says nothing about whether a named public event exists.
+      if (!heading && robots) return missingPage();
       if (!heading || (collection && !content.collectionImage)) return {};
       title = heading + ' | ChessEver';
       canonical ||= SITE + source.pathname;
@@ -103,8 +107,7 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
     // Some public routes use noindex in Next (notably shared books,
     // player game filters and game search). On the website, consolidate
     // variants via their canonical URL while keeping valid pages indexable.
-    const indexable = !source.pathname.startsWith('/app/') ||
-      /^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(source.pathname);
+    const indexable = !source.pathname.startsWith('/app/') || publicAppPage(source.pathname);
     if (robots && /not found|unavailable|^404\b|^ChessEver$|could not be found/i.test(title)) return missingPage();
     if (indexable) robots = undefined;
     // Next inherits the root canonical and brand card on pages with only
@@ -118,7 +121,7 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
     const completed = socialFields(metadata, source, canonical, socialTitle, description, content.collectionImage);
     const tags = completed.map(({ attr, key, value }) => {
       if (indexable && (key === 'robots' || key === 'googlebot')) {
-        value = value.replace(/\bnoindex\b/gi, 'index').replace(/\bnofollow\b/gi, 'follow');
+        value = value.replace(/(^|,)\s*none\s*(?=,|$)/gi, '$1index, follow').replace(/\bnoindex\b/gi, 'index').replace(/\bnofollow\b/gi, 'follow');
       }
       const family = key.split(':')[0];
       if ((family === 'og' || family === 'twitter') && generic(family + ':title')) {

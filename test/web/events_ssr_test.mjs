@@ -637,7 +637,7 @@ test('World Rapid & Blitz HEAD matches the rendered canonical without loading th
 
 // Exercise the same selector callbacks as the Cloudflare HTML parser without
 // requiring a Workers runtime in the Node test suite.
-function modelMetadata(t, canonical, graph, robots = 'index, follow') {
+function modelMetadata(t, canonical, graph, robots = 'index, follow', title = 'Rapid &amp; Blitz | ChessEver') {
   const original = globalThis.HTMLRewriter;
   t.after(() => { globalThis.HTMLRewriter = original; });
   globalThis.HTMLRewriter = class {
@@ -652,7 +652,7 @@ function modelMetadata(t, canonical, graph, robots = 'index, follow') {
         }
         end?.();
       }
-      if (selector === 'title') element({}, 'Rapid &amp; Blitz | ChessEver');
+      if (selector === 'title') element({}, title);
       if (selector === 'link[rel="canonical"]' && canonical) element({ href: canonical });
       if (selector === 'meta[content]') {
         element({ name: 'description', content: 'Istanbul &quot;2026&quot; $&amp; &lt;script&gt;' });
@@ -793,10 +793,8 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
       assert.ok(head.includes('name="twitter:card" content="summary_large_image"'));
       assert.ok(head.includes('name="twitter:site" content="@chesseverapp"'));
       assert.ok(head.includes('name="twitter:image" content="https://chessever.com/cover.jpg"'));
-      if (response.headers.has('X-Robots-Tag')) {
-        assert.ok(head.includes('name="robots" content="noindex, follow"'));
-        assert.doesNotMatch(head, /name="googlebot" content="index/);
-      } else assert.ok(head.includes('name="googlebot" content="index, follow, max-image-preview:large"'));
+      assert.equal(response.headers.get('X-Robots-Tag'), null);
+      assert.ok(head.includes('name="googlebot" content="index, follow, max-image-preview:large"'));
       assert.doesNotMatch(html, /discard-me|<script>alert|ChessEver in your browser/);
       assert.equal(html.match(/"@type":"BreadcrumbList"/g).length, 1);
       assert.deepEqual(breadcrumbs(head)['@graph'], graph);
@@ -821,8 +819,34 @@ test('directory and Chess.com archive share the website head and CollectionPage'
   }
 });
 
+test('named event pages with inherited noindex and no canonical use the public route', async t => {
+  modelMetadata(t, null, [], 'noindex, nofollow');
+  const { env } = fixture(() => Response.json({ ...detail, entries: [] }), true, publicHtml);
+  for (const suffix of ['', '/players?tour=c0vDVGfo', '/results', '/games']) {
+    for (const agent of ['Googlebot', 'Mozilla/5.0']) {
+      const response = await worker.fetch(new Request(championship + suffix, { headers: { 'User-Agent': agent } }), env, ctx);
+      assert.equal(response.headers.get('X-Robots-Tag'), null);
+      assert.equal(response.headers.get('Link'), '<' + championship + suffix + '>; rel="canonical"');
+      assert.doesNotMatch(await response.text(), /noindex/i);
+    }
+  }
+});
+
+test('a confirmed catalog event survives a soft metadata error but respects HTTP removal', async t => {
+  modelMetadata(t, null, [], 'noindex', 'ChessEver');
+  for (const status of [200, 404, 410]) {
+    const { env } = fixture(() => Response.json(detail), true,
+      () => status === 200 ? publicHtml() : new Response(null, { status }));
+    for (const agent of ['Googlebot', 'Mozilla/5.0']) {
+      const { robots, head } = await readTab(env, 'players', agent);
+      assert.equal(robots, status === 200 ? null : 'noindex, nofollow');
+      assert.equal(head.includes('noindex'), status !== 200);
+    }
+  }
+});
+
 test('missing event pages are noindex, transient website failures leave Flutter available', async t => {
-  modelMetadata(t, null, [], 'noindex');
+  modelMetadata(t, null, [], 'noindex', 'Event not found');
   for (const status of [404, 200, 503]) {
     const { env } = fixture(() => new Response(null, { status: 404 }), true,
       () => status === 200 ? publicHtml() : new Response(null, { status }));
@@ -889,14 +913,14 @@ async function readTab(env, view, agent = 'Googlebot', context = ctx) {
   };
 }
 
-test('all empty event tabs keep links and self canonicals but opt out of indexing', async t => {
+test('public event tabs remain indexable before rows are published', async t => {
   t.mock.method(globalThis, 'fetch', async url => Response.json(url.endsWith('/players')
     ? { items: [] } : { tour: { id: 'Open' }, round: { id: 'R1' }, games: [] }));
   const { env } = fixture(() => Response.json(publishedEvent), true);
   for (const view of eventViews) {
     const { head, main, robots, canonical } = await readTab(env, view);
-    assert.equal(robots, 'noindex, follow', view);
-    assert.match(head, /name="robots" content="noindex, follow"/);
+    assert.equal(robots, null, view);
+    assert.doesNotMatch(head, /noindex/);
     assert.match(main, /href="events\/world-championship\/games"/);
     assert.equal(canonical, '<' + championship + (view === 'about' ? '' : '/' + view) + '>; rel="canonical"');
   }
@@ -970,7 +994,7 @@ test('pre-event standings require context, and later-only panels wait for play',
     });
   }, true);
   const empty = await readTab(env, 'standings');
-  assert.equal(empty.robots, 'noindex, follow');
+  assert.equal(empty.robots, null);
   assert.doesNotMatch(empty.main, /Announced field|Round robin|12:00 UTC/);
   announced = true;
   const preview = await readTab(env, 'standings');
@@ -979,7 +1003,7 @@ test('pre-event standings require context, and later-only panels wait for play',
   assert.match(preview.head, /starts on 2026-11-22/);
   for (const view of ['results', 'player-standings', 'board-prizes']) {
     const tab = await readTab(env, view);
-    assert.equal(tab.robots, 'noindex, follow');
+    assert.equal(tab.robots, null);
     assert.doesNotMatch(tab.main, /Old winner/);
   }
   assert.equal(direct.mock.calls.length, 0);
@@ -1016,7 +1040,7 @@ for (const selection of ['', '?edition=2026&tour=Open']) {
       const browser = await readTab(env, 'results' + selection, 'Mozilla/5.0', context);
       const head = await worker.fetch(new Request(championship + '/results' + selection, { method: 'HEAD' }), env, context);
       assert.equal(calls.api.length, reads);
-      assert.equal(bot.robots, published ? null : 'noindex, follow');
+      assert.equal(bot.robots, null);
       assert.equal(bot.canonical, '<' + championship + (published ? '/standings' : '/results') + selection + '>; rel="canonical"');
       assert.equal(browser.robots, bot.robots);
       assert.equal(browser.canonical, bot.canonical);

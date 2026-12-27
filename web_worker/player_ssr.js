@@ -116,7 +116,9 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
         chart = historyChart(profile.identity);
       }
     }, metadataOnly);
-    if (content.seo.missing) return content.seo;
+    // A verified profile graph can arrive with an otherwise bare noindex head.
+    // HTTP 404 and 410 responses have already returned above.
+    if (content.seo.missing && data) content.seo = {};
     if (!data) return { ...content.seo, markup: '' };
     const { person, page, publisher, breadcrumb, canonical } = data;
     const name = [person.honorificPrefix, person.name].filter((value) => typeof value === 'string' && value).join(' ');
