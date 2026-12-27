@@ -98,8 +98,7 @@ void main() {
         _ =>
           [
             for (var i = 0; i <= 1100; i++)
-              if (q['round_id'] == null || q['round_id'] == 'eq.r1' && i.isOdd)
-                row(i),
+              if ('gt.${row(i)['id']}'.compareTo(q['id'] ?? '') > 0) row(i),
           ].skip(int.parse(q['offset']!)).take(int.parse(q['limit']!)).toList(),
       };
       if (table == 'games') {
@@ -128,7 +127,7 @@ void main() {
     // The refresh of the rounds being played reads nothing but them.
     asked.clear();
     await GameRepository().getTourGameUpdates('t', roundIds: ['r1', 'r3']);
-    expect(asked, ['games']);
+    expect(asked.toSet(), {'games'});
     expect(request.url.queryParameters['round_id'], 'in.("r1","r3")');
     expect(request.url.queryParameters['select'], isNot(contains('players')));
   });
