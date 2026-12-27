@@ -248,6 +248,25 @@ void main() {
       'Blitz | Women',
     ]);
     expect(eventSectionLabels(['Only one | Open']), ['Only one | Open']);
+    // Every way organizers join the two names.
+    expect(
+      eventSectionLabels([
+        'Hong Kong International Open 2026 - Open',
+        'Hong Kong International Open 2026 - Challengers A',
+      ]),
+      ['Open', 'Challengers A'],
+    );
+    expect(
+      eventSectionLabels(['Classic 2026: Masters', 'Classic 2026: Swiss']),
+      ['Masters', 'Swiss'],
+    );
+    expect(
+      eventSectionLabels([
+        '4NCL 2026-2027 Division 1',
+        '4NCL 2026-2027 Division 2',
+      ], eventName: '4NCL 2026-2027'),
+      ['Division 1', 'Division 2'],
+    );
   });
 
   test('a start says whether an event can still be ahead', () {

@@ -469,7 +469,7 @@ class _RankingHero extends HookWidget {
               _BodyCopy(
                 showCountryFacts
                     ? [
-                      '${_presentPlayerName(leader)} is the highest-rated player '
+                      '${_presentPlayerName(leader, players.firstOrNull?.federation)} is the highest-rated player '
                           'representing ${federation!.name} on this ${list.name} list '
                           'with a rating of $top.',
                       if (average != null)
@@ -478,7 +478,7 @@ class _RankingHero extends HookWidget {
                                 'active-player average of $average.'
                             : 'The top 10 average for this view is $average.',
                     ].join(' ')
-                    : '${_presentPlayerName(leader)} leads this '
+                    : '${_presentPlayerName(leader, players.firstOrNull?.federation)} leads this '
                         '${list.name} ranking with a rating of $top.',
               ),
             ],
