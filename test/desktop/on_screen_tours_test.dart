@@ -392,6 +392,15 @@ class _CountingGamesLocalStorage extends GamesLocalStorage {
     fetches.value += 1;
     return [_game('board-1')];
   }
+
+  @override
+  Future<List<Games>> fetchGameUpdates(
+    String tourId, {
+    Iterable<String>? roundIds,
+  }) async {
+    fetches.value += 1;
+    return [_game('board-1')];
+  }
 }
 
 class _NoRounds extends RoundRepository {
