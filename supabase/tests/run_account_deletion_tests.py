@@ -80,33 +80,64 @@ def mailing_list_backlog_checks(psql, env):
         return subprocess.run([*psql, '-Atq', '-c', statement], env=env,
                               check=True, text=True, capture_output=True).stdout.strip()
 
-    script = (ROOT / 'deployment/mailing_list_backlog.sql').read_text()
+    script = (ROOT / 'deployment/mailing_list_backlog.sql').read_text().rstrip()
+    assert script.endswith('ROLLBACK;')
 
-    def backlog(final):
-        assert script.rstrip().endswith('ROLLBACK;')
-        text = script.rstrip().removesuffix('ROLLBACK;') + final
-        return subprocess.run([*psql, '-Atq', '-f', '-'], input=text, env=env, check=True,
-                              text=True, capture_output=True).stdout.split('\n')
+    def backlog(final, expected):
+        text = script.removesuffix('ROLLBACK;') + final
+        values = 'SELECT 22 AS deleted_accounts_we_can_prove, 18 AS taken_off, 4 AS said_no_before, 0 AS joined_later'
+        assert text.count(values) == 1
+        numbers = zip(expected, ('deleted_accounts_we_can_prove', 'taken_off', 'said_no_before', 'joined_later'))
+        text = text.replace(values, 'SELECT ' + ', '.join(f'{n} AS {name}' for n, name in numbers))
+        return subprocess.run([*psql, '-Atq', '-f', '-'], input=text, env=env, text=True, capture_output=True)
 
-    # name: account still there?, contact source, days after the account ended, opted in
+    # name: account still there?, contact source, days after the account ended, news, weekly, later answer
     people = {
-        'live': (True, 'ChessEver signup', -5, True), 'again': (True, 'ChessEver signup', -5, True),
-        'left': (False, 'ChessEver signup', -5, True), 'imported': (False, 'OneSignal export 1', 5, True),
-        'newsletter': (False, 'ChessEver gift subscription', 5, True), 'said-no': (False, 'ChessEver signup', -5, False),
+        'live': (True, 'ChessEver signup', -5, True, 'NULL', False),
+        'again': (True, 'ChessEver signup', -5, True, 'NULL', False),
+        'left': (False, 'ChessEver signup', -5, True, 'NULL', False),
+        'weekly': (False, 'ChessEver signup', -5, False, 'true', False),
+        'imported': (False, 'OneSignal export 1', 5, True, 'NULL', False),
+        'answered': (False, 'OneSignal export 2', 5, True, 'true', True),
+        'newsletter': (False, 'ChessEver gift subscription', 5, True, 'NULL', False),
+        'said-no': (False, 'ChessEver signup', -5, False, 'NULL', False),
     }
-    for name, (alive, source, days, opted) in people.items():
+    for name, (alive, source, days, news, weekly, answered) in people.items():
         sql(f"INSERT INTO auth.audit_log_entries VALUES (json_build_object('actor_id',gen_random_uuid(),"
             f"'actor_username','{name}@x.invalid'), now()-interval '30 days');"
-            f"INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,created_at) VALUES "
-            f"('{name}@x.invalid','n',{opted},'{source}',now()-interval '30 days'+interval '{days} days');"
+            f"INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,created_at,email_weekly,email_choice_at) "
+            f"VALUES ('{name}@x.invalid','n',{news},'{source}',now()-interval '30 days'+interval '{days} days',{weekly},"
+            f"{'now()' if answered else 'NULL'});"
             + (f"INSERT INTO auth.users(id,email) VALUES (gen_random_uuid(),'{name}@x.invalid');" if alive else ''))
-    expected = ['contacts without an account|4|3|1|1', 'taken off the list|2']
-    assert backlog('ROLLBACK;')[:2] == expected
-    assert sql("SELECT count(*) FROM admin_portal.email_contacts WHERE suppressed") == '0'
-    assert backlog('COMMIT;')[:2] == expected
+    untouched = "SELECT count(*) FROM admin_portal.email_contacts WHERE suppressed"
+    wrong = backlog('COMMIT;', (22, 18, 4, 0))
+    assert wrong.returncode != 0 and '"taken_off": 3' in wrong.stderr and sql(untouched) == '0'
+    assert backlog('ROLLBACK;', (6, 3, 1, 2)).stdout.strip() == '6|3|1|2' and sql(untouched) == '0'
+    assert backlog('COMMIT;', (6, 3, 1, 2)).stdout.strip() == '6|3|1|2'
     assert sql("SELECT string_agg(split_part(email,'@',1), ',' ORDER BY email) FROM admin_portal.email_contacts "
-               "WHERE NOT suppressed") == 'again,live,newsletter,said-no'
-    assert backlog('COMMIT;')[1] == 'taken off the list|0'
+               "WHERE NOT suppressed") == 'again,answered,live,newsletter,said-no'
+    assert backlog('ROLLBACK;', (3, 0, 1, 2)).stdout.strip() == '3|0|1|2'
+
+    # A mail being sent holds the row: the deletion goes through, the person is found later.
+    sql("INSERT INTO auth.users(id,email) VALUES ('00000000-0000-4000-8000-0000000000d1','busy@x.invalid');"
+        "INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES ('busy@x.invalid','n',true,'test')")
+    holder = subprocess.Popen([*psql, '-Atq', '-c', "SET application_name='sending'; BEGIN; "
+                               "SELECT 1 FROM admin_portal.email_contacts WHERE email='busy@x.invalid' FOR UPDATE; "
+                               "SELECT pg_sleep(20)"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(200):
+            if sql("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE application_name='sending' AND wait_event='PgSleep')") == 't':
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError('sending transaction did not start')
+        started = time.monotonic()
+        sql("DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-0000000000d1'")
+        assert time.monotonic() - started < 5
+    finally:
+        holder.kill()
+        holder.communicate()
+    assert sql("SELECT count(*) FROM auth.users WHERE email='busy@x.invalid'") == '0'
     print('Mailing list backlog checks passed.')
 
 
@@ -133,8 +164,8 @@ def erasure_backlog_checks(psql, env):
         f"INSERT INTO private.account_cleanup_jobs(user_id,kind) VALUES ('{ids['queued']}','revenuecat'),('{ids['queued']}','ga4'); "
         f"INSERT INTO private.account_cleanup_jobs(user_id,kind,created_at) SELECT '{ids['bulk']}',k,'2026-11-07 00:17:30+00' "
         "FROM unnest(ARRAY['revenuecat','ga4']) k;")
-    expected = ['deleted before the queue|2|10|4', 'Amplitude for queued accounts|1',
-                'RevenueCat not looked up yet (repeat step 2 later)|4', 'guests closed at Google Analytics|1']
+    expected = ['deleted before the queue|2|10|4', 'Amplitude for queued accounts|1|1|0',
+                'RevenueCat not looked up yet (repeat step 2 later)|4|0|0', 'guests closed at Google Analytics|1|0|0']
     assert backlog('ROLLBACK;') == expected
     assert sql('SELECT count(*) FROM private.account_cleanup_jobs') == '4'
     assert backlog('COMMIT;') == expected

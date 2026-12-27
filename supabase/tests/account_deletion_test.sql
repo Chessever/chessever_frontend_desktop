@@ -271,15 +271,37 @@ SELECT pg_temp.assert_true((SELECT count(*)=2 AND bool_and(NOT marketing_opt_in)
   FROM admin_portal.email_contacts WHERE email IN ('said-no@example.invalid','complained@example.invalid')),
   'an unsubscribe or complaint survives deleting and signing up again');
 SELECT pg_temp.assert_true((SELECT marketing_opt_in FROM admin_portal.email_contacts WHERE email='leaves@example.invalid'), 'a returning subscriber starts fresh');
--- The list belongs to another repo: changed or gone, deletion must still work.
-INSERT INTO auth.users(id,email) VALUES ('00000000-0000-4000-8000-000000000026','a@example.invalid'),('00000000-0000-4000-8000-000000000027','b@example.invalid');
+-- Weekly mail on, news off: still subscribed, so off the list and fresh later.
+INSERT INTO auth.users(id,email) VALUES ('00000000-0000-4000-8000-000000000028','weekly@example.invalid');
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,email_choice,email_weekly)
+  VALUES ('weekly@example.invalid','Weekly',false,'test','yes',true);
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000028';
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM admin_portal.email_contacts WHERE email='weekly@example.invalid')
+  AND NOT EXISTS(SELECT FROM admin_portal.email_contacts WHERE suppression_reason='account_deleted' AND email_weekly IS NOT NULL), 'weekly only counts as subscribed');
+
+-- The list belongs to another repo: whatever happens to it, deletion must work.
+INSERT INTO auth.users(id,email) SELECT ('00000000-0000-4000-8000-00000000005'||n)::uuid, 'broken'||n||'@example.invalid' FROM generate_series(1,6) n;
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source)
+  SELECT 'broken'||n||'@example.invalid','B',true,'test' FROM generate_series(1,6) n;
+CREATE FUNCTION pg_temp.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic list failure'; END; $$;
+CREATE TRIGGER refuse BEFORE UPDATE ON admin_portal.email_contacts FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse();
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000051';
+DROP TRIGGER refuse ON admin_portal.email_contacts;
+ALTER TABLE admin_portal.email_contacts ALTER COLUMN consent_at TYPE integer USING NULL;
+ALTER TABLE admin_portal.email_contacts ALTER COLUMN name TYPE integer USING 1;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000052';
 ALTER TABLE admin_portal.email_contacts RENAME COLUMN suppression_reason TO renamed;
-INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES ('a@example.invalid','A',true,'test');
-DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000026';
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000053';
 ALTER TABLE admin_portal.email_contacts RENAME TO moved;
-DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000027';
-SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM auth.users WHERE id IN
-  ('00000000-0000-4000-8000-000000000026','00000000-0000-4000-8000-000000000027')), 'deletion survives a changed or missing list');
+CREATE VIEW admin_portal.email_contacts AS SELECT DISTINCT * FROM admin_portal.moved;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000054';
+DROP VIEW admin_portal.email_contacts;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000055';
+ALTER FUNCTION private.forget_email_contact(text) OWNER TO service_role;
+ALTER TABLE admin_portal.moved RENAME TO email_contacts;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000056';
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM auth.users WHERE email LIKE 'broken%')
+  AND (SELECT count(*)=6 FROM admin_portal.email_contacts WHERE email LIKE 'broken%'), 'deletion survives every broken list');
 
 -- Signed Apple notifications have service-only dedupe and stale-authorization guard.
 SELECT public.apple_store_tokens('00000000-0000-4000-8000-000000000006','test-new-auth','test-client','ciphertext-new','test-v1');

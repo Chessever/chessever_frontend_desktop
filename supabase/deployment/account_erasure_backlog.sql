@@ -23,6 +23,9 @@ FROM (
 WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = a.uid::uuid)
   AND NOT EXISTS (SELECT 1 FROM public.subscriptions s WHERE s.rc_original_app_user_id = a.uid);
 
+-- Some tools show only the last result, so every step reports in here.
+CREATE TEMP TABLE report(step text, accounts bigint, jobs bigint, real_deletions_from_now_on bigint) ON COMMIT DROP;
+
 -- 1. Deleted before the queue existed. Guests are left out at Google Analytics,
 -- which never got their id, and at Amplitude until step 2.
 WITH missed AS (
@@ -36,8 +39,8 @@ WITH missed AS (
   WHERE m.signed_in OR k NOT IN ('ga4', 'amplitude')
   RETURNING user_id, kind
 )
-SELECT 'deleted before the queue' AS step, count(DISTINCT user_id) AS accounts, count(*) AS jobs,
-  count(*) FILTER (WHERE kind IN ('onesignal','gamebase')) AS real_deletions_from_now_on FROM queued;
+INSERT INTO report SELECT 'deleted before the queue', count(DISTINCT user_id), count(*),
+  count(*) FILTER (WHERE kind IN ('onesignal','gamebase')) FROM queued;
 
 -- 2. Queued before Amplitude was covered. Amplitude mails its admins for each
 -- request and only the phone app uses it, so guests who never opened the phone
@@ -52,8 +55,8 @@ WITH queued AS (
     AND NOT EXISTS (SELECT 1 FROM private.account_erasure_receipts x WHERE x.user_id = r.user_id AND x.kind = 'amplitude')
   RETURNING user_id
 )
-SELECT 'Amplitude for queued accounts' AS step, count(*) AS accounts FROM queued;
-SELECT 'RevenueCat not looked up yet (repeat step 2 later)' AS step, count(*) AS accounts
+INSERT INTO report SELECT 'Amplitude for queued accounts', count(*), count(*), 0 FROM queued;
+INSERT INTO report SELECT 'RevenueCat not looked up yet (repeat step 2 later)', count(*), 0, 0
 FROM private.account_cleanup_jobs WHERE kind = 'revenuecat' AND dry_run_at IS NULL AND submitted_at IS NULL;
 
 -- 3. The guests removed together on November 7 have nothing at Google Analytics
@@ -68,12 +71,14 @@ WITH closed AS (
   INSERT INTO private.account_erasure_receipts(job_id, user_id, kind, outcome, provider_ref, requested_at)
   SELECT id, user_id, kind, 'no_identifier', 'guest', created_at FROM closed RETURNING 1
 )
-SELECT 'guests closed at Google Analytics' AS step, count(*) AS accounts FROM receipts;
+INSERT INTO report SELECT 'guests closed at Google Analytics', count(*), 0, 0 FROM receipts;
 
 DO $$ BEGIN
   IF to_regclass('day_alerts.blitz_default') IS NOT NULL THEN
     EXECUTE 'DELETE FROM day_alerts.blitz_default b WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = b.user_id)';
   END IF;
 END $$;
+
+SELECT * FROM report;
 
 ROLLBACK;

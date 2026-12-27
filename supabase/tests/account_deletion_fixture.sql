@@ -54,7 +54,7 @@ CREATE TABLE admin_portal.email_contacts(id uuid PRIMARY KEY DEFAULT gen_random_
   email text NOT NULL UNIQUE CHECK (email = lower(email)), name text NOT NULL, marketing_opt_in boolean NOT NULL,
   consent_source text NOT NULL, consent_at timestamptz, suppressed boolean NOT NULL DEFAULT false, suppression_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  email_choice text CHECK (email_choice IN ('yes','no')), email_choice_at timestamptz, email_choice_source text);
+  email_choice text CHECK (email_choice IN ('yes','no')), email_choice_at timestamptz, email_choice_source text, email_weekly boolean);
 -- The part of production's sign-up trigger that decides about a known address.
 CREATE FUNCTION admin_portal.sign_up(p_email text) RETURNS void LANGUAGE sql AS $$
   INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES (p_email,'New',true,'ChessEver signup')
