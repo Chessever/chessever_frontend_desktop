@@ -53,7 +53,7 @@ async function render(path, data, ua = 'Mozilla/5.0', status = 200) {
     } },
   });
   const html = await response.text();
-  assert.equal(reads.length, 1);
+  assert.equal(reads.length, 1, path);
   assert.equal(reads[0].headers.get('Cookie'), null);
   assert.equal(reads[0].headers.get('Authorization'), null);
   return { html, headers: response.headers, url: reads[0].url };
@@ -175,5 +175,29 @@ test('missing and inherited canonicals use the public route including ranking fi
     assert.ok(html.includes('<link rel="canonical" href="' + expected + '">'));
     assert.ok(html.includes('property="og:url" content="' + expected + '"'));
     assert.doesNotMatch(html, /email=private|example\.org/);
+  }
+});
+
+test('country news, archive years and player Games canonicalize supported URL state', async () => {
+  const news = '/chess-players/country/norway/news';
+  const games = '/player/magnus-carlsen/1503014/games';
+  const archive = '/events/chesscom/titled-tuesday/results';
+  for (const [path, upstream, expected] of [
+    [news + '?page=01', news + '?page=1', news],
+    [news + '?page=002&unrelated=mail', news, news + '?page=2'],
+    [news + '?page=3', undefined, news + '?page=3'],
+    [news + '?page=10000', news, news],
+    [archive + '?year=2025&q=search', archive, archive + '?year=2025'],
+    [archive + '?year=all', archive, archive + '?year=all'],
+    [archive + '?year=2026', archive, archive],
+    [games + '?time=rapid&color=white&eco=C65&page=2', games + '?time=rapid&page=2', games],
+    [games + '?sort=date&dir=desc&result=win', undefined, games],
+    ['/player/old-name/1503014/games?time=blitz', games + '?time=blitz', games],
+  ]) {
+    const { html, headers } = await render(path, { title: 'Chess', canonical: upstream,
+      fields: [{ property: 'og:url', content: site + (upstream || '/') }] });
+    assert.equal(headers.get('Link'), '<' + site + expected + '>; rel="canonical"', path);
+    assert.ok(html.includes('<link rel="canonical" href="' + site + expected + '">'), path);
+    assert.ok(html.includes('property="og:url" content="' + site + expected + '"'), path);
   }
 });

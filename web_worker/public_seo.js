@@ -17,11 +17,32 @@ export function eventSource(url, event) {
       if (query.has(key)) source.searchParams.set(key, query.get(key));
     }
   } else {
-    for (const key of ['filter', 'status', 'q', 'page', 'date']) {
+    if (url.searchParams.has('tab') && !url.searchParams.has('status')) {
+      source.searchParams.set('status', query.get('status'));
+    }
+    for (const key of ['filter', 'status', 'q', 'page', 'date', 'month']) {
       if (url.searchParams.has(key) && query.has(key)) source.searchParams.set(key, query.get(key));
     }
   }
   return source;
+}
+
+// Use the normalized route query even when Next supplies a generic
+// canonical. Preserve deliberate moves to a different public destination.
+function publicCanonical(source, fallback, upstream) {
+  const route = URL.parse(fallback);
+  if (!route) return upstream;
+  const path = route.pathname;
+  const player = /^\/player\/(?:[^/]+\/)?([^/]+)\/games$/.exec(path);
+  const managed = player || /^\/events(?:\/|$)/.test(path) ||
+    /^\/chess-players\/country\/[a-z0-9-]+\/news$/.test(path);
+  if (!managed) return upstream;
+  const target = new URL(upstream);
+  if (target.pathname === path || target.pathname === source.pathname) return route.href;
+  // The backend can supply a corrected player slug for the same identity.
+  if (player && target.pathname.startsWith('/player/') &&
+      target.pathname.endsWith('/' + player[1] + '/games')) return target.origin + target.pathname;
+  return upstream;
 }
 
 // Next can stream metadata after </head>. Read only SEO fields and rebuild
@@ -81,7 +102,8 @@ export function collectPublicHead(rewriter, collect, decode, source) {
     // Next inherits the root canonical and brand card on pages with only
     // a title and description. Preserve intentional aliases and custom cards.
     const inherited = canonical === SITE + '/' && !robots && source.pathname !== '/';
-    const destination = inherited || !canonical ? fallbackCanonical || SITE + source.pathname : canonical;
+    const destination = publicCanonical(source, fallbackCanonical,
+      inherited || !canonical ? fallbackCanonical || SITE + source.pathname : canonical);
     const get = key => metadata.find(field => field.key === key)?.value;
     const description = get('description');
     const generic = key => get(key) === 'ChessEver: Follow Live Chess Better';
@@ -96,7 +118,7 @@ export function collectPublicHead(rewriter, collect, decode, source) {
         if (key.endsWith(':description') && description) value = description;
         if (key === 'twitter:image' && get('og:image')) value = get('og:image');
       }
-      if (key === 'og:url' && (generic('og:title') || value === SITE + '/')) value = destination;
+      if (key === 'og:url' && (generic('og:title') || value === SITE + '/' || destination !== canonical)) value = destination;
       return `<meta ${attr}="${key}" content="${escape(value)}">`;
     });
     if (indexable && !get('robots')) tags.push('<meta name="robots" content="index, follow">');

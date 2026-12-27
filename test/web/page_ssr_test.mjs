@@ -110,6 +110,7 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
   const blocks = [
     ['h1', 'h1', 'Chess &amp; players'],
     ['main h2,', 'p', 'Games from the world&#8217;s leading players.'],
+    ['main a,', 'a', 'Next page', '/chess-players/country/norway/news?page=002&campaign=private'],
     ['main a,', 'a', 'Chess News', '/news?campaign=private'],
     ['script[', 'script', JSON.stringify({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Chess players' })],
   ];
@@ -145,6 +146,7 @@ test('rebuilds the public preview from text and JSON-LD without copying upstream
     assert.match(html, /<h1>Chess &amp; players<\/h1>/);
     assert.match(html, /Games from the world’s leading players/);
     assert.match(html, /href="news">Chess News/);
+    assert.ok(html.includes('href="chess-players/country/norway/news?page=2">Next page'));
     assert.match(html, /"@type":"CollectionPage"/);
     assert.doesNotMatch(html, /alert\("unsafe"\)|private@example.org|campaign=private/);
   } finally {

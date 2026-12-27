@@ -11,7 +11,7 @@
 const KEY_BASE = 'https://chessever.com/.chessever-apex-cache';
 // One key space per page family; the event one predates the others.
 const KEY_PREFIXES = {
-  event: `${KEY_BASE}/event-head/v1`,
+  event: `${KEY_BASE}/event-head/v2`,
   watch: `${KEY_BASE}/watch-head/v1`,
 };
 const STORED_AT = 'X-ChessEver-Apex-Stored-At';

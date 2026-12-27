@@ -79,15 +79,15 @@ for (const [name, origin, mount, apex] of [
     if (mount) assert.match(html, /<base href="\/webapp\/">/);
     assert.match(html, /<h1>World &lt;Championship&gt;<\/h1>/);
     assert.match(html, /Live · City &amp; Hall/);
-    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/games>; rel="canonical"');
+    assert.equal(response.headers.get('Link'), '<https://chessever.com/events/world-championship/games?edition=2026&tour=qfkdt8mn>; rel="canonical"');
     assert.deepEqual(breadcrumbs(html), {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'ChessEver', item: 'https://chessever.com/' },
         { '@type': 'ListItem', position: 2, name: 'Chess Events', item: 'https://chessever.com/events' },
-        { '@type': 'ListItem', position: 3, name: detail.card.title, item: 'https://chessever.com/events/world-championship' },
-        { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games' },
+        { '@type': 'ListItem', position: 3, name: detail.card.title, item: 'https://chessever.com/events/world-championship?edition=2026&tour=qfkdt8mn' },
+        { '@type': 'ListItem', position: 4, name: 'Games', item: 'https://chessever.com/events/world-championship/games?edition=2026&tour=qfkdt8mn' },
       ],
     });
     assert.match(html, /href="events\/world-championship\/players\?edition=2026&amp;tour=qfkdt8mn" aria-current="page">Standings/);
@@ -111,7 +111,7 @@ for (const [name, origin, mount, apex] of [
     const base = `${origin}${mount}/events/world-championship`;
     const read = async (suffix) => {
       const response = await worker.fetch(new Request(`${base}${suffix}?edition=2026&tour=Open`), env, ctx);
-      assert.equal(response.headers.get('Link'), `<https://chessever.com/events/world-championship${suffix}>; rel="canonical"`);
+      assert.equal(response.headers.get('Link'), `<https://chessever.com/events/world-championship${suffix}?edition=2026&tour=Open>; rel="canonical"`);
       return (await response.text()).match(/<main>([\s\S]*?)<\/main>/)[1];
     };
     const html = await read('');
@@ -199,7 +199,7 @@ test('one participant URL follows the broadcast and only shows matching scores',
     const response = await worker.fetch(new Request(url + '?edition=2026&tour=Open' +
       (roster ? '&tab=roster' : '')), env, ctx);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('Link'), '<' + url + '>; rel="canonical"');
+    assert.equal(response.headers.get('Link'), '<' + url + '?edition=2026&tour=Open>; rel="canonical"');
     const html = await response.text();
     const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
     assert.equal(breadcrumbs(html).itemListElement.at(-1).name, label);
@@ -492,6 +492,7 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
     const graph = [{ '@type': 'BreadcrumbList' }, { '@type': tab ? 'SportsEvent' : 'EventSeries',
       name: '</script><script>alert(1)</script>', location: { name: 'Istanbul' } }];
     modelMetadata(t, canonical, graph);
+    const preferred = canonical + '?edition=2026';
     for (const ua of ['Mozilla/5.0', 'Googlebot']) {
       const reads = [];
       const { calls, env } = fixture(() => Response.json(detail), true, input => {
@@ -507,8 +508,8 @@ test('event pages use Next metadata for browsers and crawlers with one escaped s
       assert.equal(reads[0].url, root + '/' + (tab || 'about') + '?edition=2026');
       assert.equal(reads[0].headers.get('Cookie'), null);
       assert.equal(calls.api.length, ua === 'Googlebot' ? 1 : 0);
-      assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"');
-      assert.ok(head.includes('<link rel="canonical" href="' + canonical + '">'));
+      assert.equal(response.headers.get('Link'), '<' + preferred + '>; rel="canonical"');
+      assert.ok(head.includes('<link rel="canonical" href="' + preferred + '">'));
       assert.equal(head.match(/<title>/g).length, 1);
       assert.ok(head.includes('<title>Rapid &amp; Blitz | ChessEver</title>'));
       assert.ok(head.includes('Istanbul &quot;2026&quot; $&amp; &lt;script&gt;'));
@@ -552,5 +553,35 @@ test('missing event pages are noindex, transient website failures leave Flutter 
     assert.equal(response.headers.get('X-Robots-Tag'), status === 503 ? null : 'noindex, nofollow');
     assert.equal(html.includes('<meta name="robots" content="noindex, nofollow">'), status !== 503);
     assert.ok(html.includes('{{flutter_bootstrap_js}}'));
+  }
+});
+
+test('directory pagination and event selections agree across HTML, GET and HEAD', async t => {
+  for (const [path, expected] of [
+    ['/events?page=0&filter=all&status=current', '/events'],
+    ['/events?page=01', '/events?page=1'],
+    ['/events?tab=past&page=002&filter=fide&utm_source=x', '/events?filter=fide&status=past&page=2'],
+    ['/events?month=2026-01&status=past&page=3', '/events?status=past&month=2026-01&page=3'],
+    ['/events?page=10000', '/events'],
+    ['/events?page=3&q=private', '/events'],
+    ['/events/cup/about?edition=tt-2026-12-01', '/events/cup?edition=tt-2026-12-01'],
+    ['/events/cup/games?tour=Open&round=R2&edition=2025&tab=standings', '/events/cup/games?edition=2025&tour=Open'],
+    ['/events/cup/games?edition=current&tour=bad%2Fid', '/events/cup/games'],
+    ['/events/cup/results?edition=2024', '/events/cup/results?edition=2024'],
+  ]) {
+    const site = 'https://chessever.com';
+    modelMetadata(t, site + path.split('?')[0], []);
+    const { env } = fixture(() => Response.json({ groups: [] }), true, publicHtml);
+    const canonical = site + expected;
+    for (const method of ['GET', 'HEAD']) {
+      const response = await worker.fetch(new Request(site + path, {
+        method, headers: { 'User-Agent': 'Mozilla/5.0' },
+      }), env, ctx);
+      assert.equal(response.headers.get('Link'), '<' + canonical + '>; rel="canonical"', path);
+      if (method === 'GET') {
+        const html = await response.text();
+        assert.ok(html.includes('<link rel="canonical" href="' + canonical.replaceAll('&', '&amp;') + '">'), path);
+      }
+    }
   }
 });

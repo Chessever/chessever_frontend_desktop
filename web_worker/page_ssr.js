@@ -5,7 +5,7 @@ import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
-import { COLLECTION_AUTHOR, isApexAppPage, WATCH_PLAYBACK } from './public_routes.js';
+import { CHESSCOM_DEFAULT_YEAR, chesscomArchivePath, COLLECTION_AUTHOR, isApexAppPage, WATCH_PLAYBACK } from './public_routes.js';
 
 const SITE = 'https://chessever.com';
 const PUBLIC = new Map([
@@ -67,6 +67,7 @@ const WORKSPACES = new Map([
 ]);
 
 const PUBLIC_FILTERS = new Set(['date', 'filter', 'status', 'page', 'year', 'list', 'scope', 'language', 'gender']);
+const COUNTRY_NEWS = /^\/chess-players\/country\/[a-z0-9-]+\/news$/;
 const GAME_FILTERS = new Set(['time', 'result', 'color', 'eco', 'page', 'sort', 'dir']);
 
 function workspaceSource(path, query) {
@@ -135,6 +136,22 @@ export function pageDocument(request, url) {
     if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
   }
   const canonical = new URL(source.pathname, SITE);
+  // Country news uses one-based paging. Player profile deep links select
+  // the Games section only, so its filter/sort controls never enter the URL
+  // advertised to search engines.
+  if (COUNTRY_NEWS.test(logical)) {
+    const raw = source.searchParams.get('page') ?? '';
+    const page = /^\d+$/.test(raw) ? Number(raw) : 1;
+    if (page > 1 && page <= 9999) canonical.searchParams.set('page', String(page));
+    source.search = canonical.search;
+  }
+  const archive = chesscomArchivePath(logical);
+  if (archive && !archive.detail) {
+    const year = source.searchParams.get('year');
+    if (year === 'all' || (/^20\d\d$/.test(year) && year < CHESSCOM_DEFAULT_YEAR)) {
+      canonical.searchParams.set('year', year);
+    }
+  }
   if (/^\/chess-players\/country\/[a-z0-9-]+$/.test(logical)) {
     const list = source.searchParams.get('list');
     if (['rapid', 'blitz'].includes(list)) canonical.searchParams.set('list', list);
@@ -278,7 +295,13 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (!href || href.startsWith('#')) return;
       const target = URL.parse(decodeEntities(href), source);
       const label = normalized(text);
-      if (!label || target?.origin !== SITE || target.pathname === source.pathname) return;
+      if (!label || target?.origin !== SITE) return;
+      if (COUNTRY_NEWS.test(target.pathname) && content.links.size < 120) {
+        const news = pageDocument(new Request(SITE + target.pathname), target);
+        if (news && news.canonical !== fallbackCanonical) content.links.set(news.canonical.slice(SITE.length), label);
+        return;
+      }
+      if (target.pathname === source.pathname) return;
       const eco = target.searchParams.get('eco');
       if (/^[A-E]\d{2}$/.test(eco)) {
         content.openings.set(eco, label);

@@ -29,12 +29,13 @@ const WORKSPACE_PAGES = new Set([
 ]);
 
 const CHESSCOM_ARCHIVE = '/events/chesscom';
+export const CHESSCOM_DEFAULT_YEAR = '2026';
 const CHESSCOM_SERIES = new Set([
   'titled-tuesday', 'thursday', 'freestyle-friday', 'bullet-brawl', 'chesscom-open',
 ]);
 const ARCHIVE_VIEWS = new Set(['results', 'earnings']);
 
-function chesscomArchivePath(path) {
+export function chesscomArchivePath(path) {
   if (path === CHESSCOM_ARCHIVE) return { series: null, view: null };
   if (!path.startsWith(CHESSCOM_ARCHIVE + '/')) return null;
   const [first, second, ...rest] = path.slice(CHESSCOM_ARCHIVE.length + 1).split('/');
@@ -206,7 +207,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     if (series !== archive.series || view !== archive.view) {
       location = [CHESSCOM_ARCHIVE, series, view].filter(Boolean).join('/');
       const filters = new URLSearchParams();
-      if (query.has('year') && query.get('year') !== '2026') filters.set('year', query.get('year'));
+      if (query.has('year') && query.get('year') !== CHESSCOM_DEFAULT_YEAR) filters.set('year', query.get('year'));
       if (query.has('q')) filters.set('q', query.get('q'));
       query = filters;
       status = 307;

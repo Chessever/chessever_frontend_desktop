@@ -39,7 +39,18 @@ export function eventDocument(request, url) {
     if (validMonth && status !== 'current') endpoint.searchParams.set('month', month);
     const page = query.get('page') ?? '';
     endpoint.searchParams.set('page', /^\d{1,4}$/.test(page) ? String(Number(page)) : '0');
-    return { endpoint, section: null, canonical: `${PUBLIC_SITE}/events` };
+    // The timeline is zero-based. A page number only identifies a slice
+    // within its own calendar selection. Free-text searches stay consolidated.
+    const canonical = new URL('/events', PUBLIC_SITE);
+    if (!search) {
+      if (full) canonical.searchParams.set('filter', 'fide');
+      if (status !== 'current' || day) canonical.searchParams.set('status', status);
+      for (const key of ['date', 'month', 'page']) {
+        const value = endpoint.searchParams.get(key);
+        if (value && value !== '0') canonical.searchParams.set(key, value);
+      }
+    }
+    return { endpoint, section: null, canonical: canonical.href };
   }
 
   const match = /^\/events\/([^/]+)(?:\/([a-z]+))?$/.exec(path);
@@ -54,8 +65,13 @@ export function eventDocument(request, url) {
     if (value !== null && value.length <= 200) endpoint.searchParams.set(key, value);
   }
   const suffix = section && section !== 'about' ? `/${section}` : '';
+  const canonical = new URL(`/events/${slug}${suffix}`, PUBLIC_SITE);
+  for (const key of ['edition', 'tour']) {
+    const value = endpoint.searchParams.get(key);
+    if (IDENTITY.test(value ?? '') && value !== 'current') canonical.searchParams.set(key, value);
+  }
   return { endpoint, section, combined: query.get('combined') === '1', roster: section === 'players' && query.get('tab') === 'roster',
-    canonical: `${PUBLIC_SITE}/events/${slug}${suffix}` };
+    canonical: canonical.href };
 }
 
 const list = (value) => Array.isArray(value) ? value : [];
@@ -81,12 +97,14 @@ function eventBreadcrumbs(data, event) {
   ];
   // Use the catalog's canonical slug, including when a broadcast alias was read.
   if (data.card) {
-    const item = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
+    const root = `${PUBLIC_SITE}/${eventPath(data.card.slug)}`;
+    const selection = new URL(event.canonical).search;
+    const item = root + selection;
     trail.push({ name: data.card.title, item });
     if (event.section && event.section !== 'about' && (data.sections.includes(event.section) ||
         (event.section === 'players' && hasStandings(data)))) {
       const name = event.section === 'players' && !event.roster ? participantsLabel(data) : SECTIONS[event.section];
-      trail.push({ name, item: `${item}/${event.section}` });
+      trail.push({ name, item: `${root}/${event.section}${selection}` });
     }
   }
   const schema = {
