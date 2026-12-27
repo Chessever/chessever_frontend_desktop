@@ -632,6 +632,15 @@ and the migrated marketing and legal pages. The public landing pages include
 `/desktop`, `/mobile`, `/download`, `/download/app`,
 `/fide-chess-player-profiles`, `/use-cases/chess-opening-training`,
 `/use-cases/game-analysis`, `/mcp/setup`, and `/tui`.
+Collection authors have one canonical address at
+`/app/collection-authors/<account-or-credit>:<32 lowercase hex digits>`.
+The apex Worker reads published profiles and book links using the same
+anonymous catalog as Flutter. CI supplies `CATALOG_SUPABASE_URL` and
+`CATALOG_ANON_KEY` from the public web settings. For a first manual apex
+deployment, export those two public client settings. Later manual deployments
+retain existing variables when both are omitted. Miniatures links still
+open Home on the web and remain excluded from indexing.
+
 Legacy Chess.com `series` and `view` selectors redirect to the corresponding
 archive path with year and search filters preserved.
 

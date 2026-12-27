@@ -32,5 +32,15 @@ case "${WEB_DEPLOY_TARGET:-both}" in
   *) echo "Unknown WEB_DEPLOY_TARGET" >&2; exit 1 ;;
 esac
 for config in "${configs[@]}"; do
-  npx --yes "wrangler@${WRANGLER_VERSION:-4}" deploy -c "$config" "$@"
+  catalog=()
+  if [[ "$config" == wrangler.web.apex.jsonc ]]; then
+    # CI supplies the public browser settings. A manual redeploy without
+    # them keeps the project's existing Worker variables.
+    if [[ -n "${CATALOG_SUPABASE_URL:-}" && -n "${CATALOG_ANON_KEY:-}" ]]; then
+      catalog=(--var "CATALOG_SUPABASE_URL:$CATALOG_SUPABASE_URL" --var "CATALOG_ANON_KEY:$CATALOG_ANON_KEY")
+    else
+      catalog=(--keep-vars)
+    fi
+  fi
+  npx --yes "wrangler@${WRANGLER_VERSION:-4}" deploy -c "$config" "${catalog[@]}" "$@"
 done

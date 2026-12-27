@@ -5,7 +5,7 @@ import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
-import { isApexAppPage, WATCH_PLAYBACK } from './public_routes.js';
+import { COLLECTION_AUTHOR, isApexAppPage, WATCH_PLAYBACK } from './public_routes.js';
 
 const SITE = 'https://chessever.com';
 const PUBLIC = new Map([
@@ -92,6 +92,12 @@ export function pageDocument(request, url) {
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
   const logical = path.replace(/^\/app(?=\/)/, '');
+  const author = COLLECTION_AUTHOR.exec(path);
+  if (author) {
+    const authorId = (author[1] + ':' + author[2]).toLowerCase();
+    const canonical = SITE + '/app/collection-authors/' + authorId;
+    return { path, authorId, canonical, title: 'Collection author' };
+  }
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
   if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures\/(?:about|games|players)|reports\/[a-z0-9-]+|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
@@ -294,7 +300,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       const request = new Request(SITE + path);
       const url = new URL(request.url);
       const page = pageDocument(request, url);
-      if ((page?.source && !page.noindex) || page?.period || eventDocument(request, url)) {
+      if ((page?.source && !page.noindex) || page?.authorId || page?.period || eventDocument(request, url)) {
         content.links.set(path, label);
       }
     });

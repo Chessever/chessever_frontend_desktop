@@ -211,6 +211,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TAG: ${{ needs.build.outputs.tag }}
           MESSAGE: ${{ needs.build.outputs.message }}
+          # Same public client settings as Flutter. The author renderer only reads the anonymous catalog.
+          CATALOG_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          CATALOG_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: bash scripts/deploy_web.sh --tag "$TAG" --message "$MESSAGE"
 
       - name: Verify the active version

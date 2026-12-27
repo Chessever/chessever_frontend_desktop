@@ -1,3 +1,4 @@
+import { loadAuthorDocument } from './author_ssr.js';
 import { videoSitemap } from './watch_thumbnail.js';
 import { eventSource } from './public_seo.js';
 import { billingRead } from './billing_read.js';
@@ -275,12 +276,12 @@ async function serveAppDocument(request, url, env, ctx) {
   const documentPath = url.pathname.replace(/\/$/, '');
   const crawler = isCrawlerRequest(request);
 
-  // Single-video pages share their initial player with every visitor.
-  const renderPreview = crawler || Boolean(page?.watchEmbed);
+  // Watch players and public author profiles render for all visitors.
+  const renderPreview = crawler || Boolean(page?.watchEmbed || page?.authorId);
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true }
     : page?.source ? { ...page, metadataOnly: !renderPreview } : null;
-  if (!crawler && !publicPage && !player && !page?.period) {
+  if (!renderPreview && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);
     if (page?.noindex) asset.headers.set('X-Robots-Tag', 'noindex, follow');
     asset.headers.append('Vary', 'User-Agent');
@@ -316,7 +317,8 @@ async function serveAppDocument(request, url, env, ctx) {
   // An event page's head is kept at the edge (metadata_cache.js): reading it
   // from Next took about 2 s and held the whole document.
   const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
-  const document = player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
+  const document = page?.authorId ? loadAuthorDocument(env, page)
+    : player ? loadPlayerDocument(env.RANKINGS_SITE, player, !crawler)
     : event ? cachedEventHead(publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
       // A browser's Watch directory needs only the head; crawlers still read the
       // rendered body, which is never stored.
@@ -324,8 +326,13 @@ async function serveAppDocument(request, url, env, ctx) {
         ? cachedPageHead('watch', publicPage.source, () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx)
         : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
-  if (publicPage || player) {
+  if (publicPage || player || page?.authorId) {
     const { head: card, schema, canonical: target, robots, missing, status } = await document;
+    if (status === 503) {
+      asset.headers.delete('Link');
+      asset.headers.set('Retry-After', '300');
+      return previewHeaders(new Response(shell, { status, headers: asset.headers }));
+    }
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
     if (card || schema?.length) {

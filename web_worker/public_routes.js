@@ -49,6 +49,7 @@ function chesscomArchivePath(path) {
   return null;
 }
 
+export const COLLECTION_AUTHOR = /^\/(?:app\/)?collection-authors\/(account|credit)(?::|%3A)([a-f0-9]{32})$/i;
 export const WATCH_PLAYBACK = /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/;
 
 const MIGRATED_DETAILS = [
@@ -73,7 +74,7 @@ const MIGRATED_DETAILS = [
   /^\/app\/(?:inbox|likes|reports)\/[^/]+$/,
   /^\/(?:app\/)?openings\/[A-E]\d{2}$/,
   /^\/(?:app\/)?smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)$/,
-  /^\/(?:app\/)?collection-authors\/(?:account|credit)(?::|%3A)[a-f0-9]{32}$/i,
+  COLLECTION_AUTHOR,
   /^\/(?:app\/)?miniatures\/(?:about|games|players)$/,
   // The phone's Settings sections; the app opens Settings on them.
   /^\/app\/settings\/(?:engine|botvinnik|notifications|customization)$/,
