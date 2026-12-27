@@ -402,6 +402,9 @@ GuestMergePlan planGuestAccountMerge({
       'id': derived,
       'user_id': target,
       'folder_id': guestFolder.isEmpty ? null : folderIdMap[guestFolder],
+      // Lists sort by these times: a file's games keep their order.
+      for (final column in const ['created_at', 'updated_at'])
+        if (row[column] != null) column: row[column],
     });
   }
 

@@ -373,6 +373,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
             );
       }
 
+      final order = await repository.startFileOrder();
       const gameConcurrency = 4;
       const insertChunkSize = 250;
       var insertBuffer = <SavedAnalysis>[];
@@ -440,7 +441,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                 tags: const [],
                 notes: null,
                 isFavorite: false,
-                createdAt: now,
+                createdAt: order.next(),
                 updatedAt: now,
               ),
             );

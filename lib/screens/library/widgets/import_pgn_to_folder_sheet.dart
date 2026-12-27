@@ -248,6 +248,7 @@ class _ImportPgnToFolderPageState
       if (userId == null) throw Exception('User not authenticated');
 
       final now = DateTime.now();
+      final order = await repository.startFileOrder();
       const chunkSize = 250;
       final buffer = <SavedAnalysis>[];
 
@@ -268,7 +269,7 @@ class _ImportPgnToFolderPageState
               tags: const [],
               notes: null,
               isFavorite: false,
-              createdAt: now,
+              createdAt: order.next(),
               updatedAt: now,
             ),
           );
@@ -416,8 +417,7 @@ class _ImportPgnToFolderPageState
                         ),
                       );
                     }
-                    final sortedFolders =
-                        _sortFoldersHierarchically(writable);
+                    final sortedFolders = _sortFoldersHierarchically(writable);
                     return ListView.separated(
                       shrinkWrap: true,
                       padding: EdgeInsets.symmetric(horizontal: 16.w),
