@@ -661,6 +661,10 @@ class _TourOfGames {
   }
 }
 
+/// For a count: without a limit the server reads every counted row as well,
+/// only to throw it away. The number is the same.
+const int _countOnly = 1;
+
 class GameRepository extends BaseRepository {
   final Map<String, _CurrentSmartEventScopeCache> _currentSmartEventScopeCache =
       <String, _CurrentSmartEventScopeCache>{};
@@ -951,26 +955,30 @@ class GameRepository extends BaseRepository {
                     .from('games')
                     .count()
                     .eq('round_id', roundId)
-                    .not('board_nr', 'is', null),
+                    .not('board_nr', 'is', null)
+                    .limit(_countOnly),
                 supabase
                     .from('games')
                     .count()
                     .eq('round_id', roundId)
                     .isFilter('board_nr', null)
-                    .lt('id', selectedGameId),
+                    .lt('id', selectedGameId)
+                    .limit(_countOnly),
               ])
               : await Future.wait<int>(<Future<int>>[
                 supabase
                     .from('games')
                     .count()
                     .eq('round_id', roundId)
-                    .lt('board_nr', selectedBoardNumber),
+                    .lt('board_nr', selectedBoardNumber)
+                    .limit(_countOnly),
                 supabase
                     .from('games')
                     .count()
                     .eq('round_id', roundId)
                     .eq('board_nr', selectedBoardNumber)
-                    .lt('id', selectedGameId),
+                    .lt('id', selectedGameId)
+                    .limit(_countOnly),
               ]);
       return counts[0] + counts[1];
     });
@@ -1007,7 +1015,11 @@ class GameRepository extends BaseRepository {
     final ids = roundIds.where((id) => id.trim().isNotEmpty).toSet().toList();
     if (ids.isEmpty) return Future<int>.value(0);
     return handleApiCall(
-      () => supabase.from('games').count().inFilter('round_id', ids),
+      () => supabase
+          .from('games')
+          .count()
+          .inFilter('round_id', ids)
+          .limit(_countOnly),
     );
   }
 
@@ -1046,7 +1058,11 @@ class GameRepository extends BaseRepository {
 
   Future<int> countGamesByTourId(String tourId) {
     return handleApiCall(
-      () => supabase.from('games').count().eq('tour_id', tourId),
+      () => supabase
+          .from('games')
+          .count()
+          .eq('tour_id', tourId)
+          .limit(_countOnly),
     );
   }
 

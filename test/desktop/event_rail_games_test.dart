@@ -2641,8 +2641,67 @@ void main() {
       expect(repository.tourPageCalls, const <_PageCall>[
         _PageCall(id: 'tour-1', limit: 64, offset: 0),
         _PageCall(id: 'tour-1', limit: 64, offset: 0),
-        _PageCall(id: 'tour-1', limit: 64, offset: 0),
       ]);
+    });
+
+    test('the pages of the event are read again only now and then', () async {
+      final repository = _FakeGameRepository(
+        firstTourPage: [_game(id: 'old', roundId: 'r1', boardNumber: 1)],
+        selectedRoundPage: [_game(id: 'played', roundId: 'r2', boardNumber: 1)],
+        totalCount: 2,
+      );
+      final container = _container(repository);
+      addTearDown(container.dispose);
+      const key = BoardTabEventGamesKey(
+        tourId: 'tour-1',
+        selectedRoundId: 'r2',
+      );
+      final provider = eventRailGamesProvider(_providerKey(key));
+      addTearDown(container.listen(provider, (_, __) {}).close);
+      await container.read(provider.future);
+      final rail = container.read(provider.notifier);
+      Future<int> pagesDuring(int refreshes) async {
+        repository.tourPageCalls.clear();
+        for (var i = 0; i < refreshes; i++) {
+          expect(await rail.refreshLoadedMetadata(), isTrue);
+        }
+        return repository.tourPageCalls.length;
+      }
+
+      expect(await pagesDuring(1), 1, reason: 'Right after the load.');
+      repository
+        ..roundPageCalls.clear()
+        ..countCalls.clear();
+      expect(await pagesDuring(5), 0);
+      expect(repository.roundPageCalls, hasLength(5));
+      expect(repository.countCalls, hasLength(5));
+      expect(await pagesDuring(1), 1);
+
+      // One more game anywhere, and another game in the round on the board.
+      repository
+        ..firstTourPage = [
+          ...repository.firstTourPage,
+          _game(id: 'late', roundId: 'r1', boardNumber: 2),
+        ]
+        ..totalCount = 3;
+      expect(await pagesDuring(1), 1);
+      final games = container.read(provider).requireValue.games;
+      expect(games.map((game) => game.id), contains('late'));
+      repository.selectedRoundPage = [
+        _game(id: 'replaced', roundId: 'r2', boardNumber: 1),
+      ];
+      expect(await pagesDuring(1), 1);
+      expect(await pagesDuring(5), 0);
+
+      // Back from another tab: anything can have changed.
+      expect(await pagesDuring(2), 1);
+      rail.setForeground(false);
+      repository.tourPageCalls.clear();
+      rail.setForeground(true);
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(repository.tourPageCalls, isNotEmpty);
     });
 
     test(

@@ -23,6 +23,11 @@ const Duration _roundReadingTimeout = Duration(seconds: 15);
 /// At the live pace of the safety refresh about every 30 seconds.
 const int _refreshesPerReading = 6;
 
+/// So often the refresh reads the pages of the event again. The server sorts
+/// the whole event for each, and at the start they hold any old round: the
+/// open ones are read by themselves.
+const int _refreshesPerPages = 6;
+
 /// Whole-round read for a match-play knockout round (one pairing with several
 /// games in the round, e.g. Speed Chess Championship's ~200-board stage). A
 /// match's score, its side A and focus-follow need every game of the match,
@@ -263,6 +268,9 @@ class EventRailGamesNotifier
   late BoardTabEventGamesKey _eventKey;
   final Map<int, List<String>> _canonicalPageIdsByOffset =
       <int, List<String>>{};
+
+  /// Refreshes until the pages of the event are read again.
+  int _refreshesUntilPages = 0;
   int _nextSafetyPageOffset = kEventRailGamesPageSize;
   List<String> _selectedRoundPageIds = const <String>[];
 
@@ -309,6 +317,7 @@ class EventRailGamesNotifier
     _eventKey = arg.eventKey;
     _stopSafetyRefresh();
     _canonicalPageIdsByOffset.clear();
+    _refreshesUntilPages = 0;
     _nextSafetyPageOffset = kEventRailGamesPageSize;
     _selectedRoundPageIds = const <String>[];
     _selectedRoundRepeatsPairing = false;
@@ -427,6 +436,7 @@ class EventRailGamesNotifier
       }
       return;
     }
+    _refreshesUntilPages = 0; // Anything can have changed meanwhile.
     _startSafetyRefresh();
     _refreshRequested = true;
     _fullRefreshRequested = true;
@@ -1310,8 +1320,9 @@ class EventRailGamesNotifier
     return newer;
   }
 
-  /// Refreshes the first lightweight canonical page, one rotating loaded
-  /// page, the selected-round window, and the exact count.
+  /// Refreshes the selected-round window and the exact count. The first time,
+  /// then every [_refreshesPerPages]th time and whenever one of those changed,
+  /// also the first lightweight canonical page and one rotating loaded page.
   ///
   /// This replaces the former full-tour safety poll for For You boards. A
   /// changed count or page boundary atomically resets the lightweight cursor,
@@ -1353,30 +1364,40 @@ class EventRailGamesNotifier
         (catalog) =>
             _loadNewestStartedRoundPage(repository, catalog, before.games),
       );
-      final canonicalFuture = repository.getEventRailGamesByTourId(
-        tourId,
-        limit: kEventRailGamesPageSize,
-        offset: 0,
-      );
-      final sampledPageOffset = _safetyPageOffset(before.nextOffset);
-      final sampledPageFuture =
-          sampledPageOffset == null
-              ? Future<List<Games>>.value(const <Games>[])
-              : repository.getEventRailGamesByTourId(
-                tourId,
-                limit: kEventRailGamesPageSize,
-                offset: sampledPageOffset,
-              );
       final roundFuture = _loadSelectedRoundWindowStrict(repository, eventKey);
       final totalCountFuture = _loadTotalCount(repository, tourId);
-      final pages = await Future.wait(<Future<List<Games>>>[
-        canonicalFuture,
-        roundFuture,
-        sampledPageFuture,
-      ]);
-      final canonicalGames = pages[0];
-      final selectedRoundGames = pages[1];
-      final sampledPageGames = pages[2];
+      final sampledOffset = _safetyPageOffset(before.nextOffset);
+      final isPagesTurn =
+          _refreshesUntilPages <= 0 ||
+          !_canonicalPageIdsByOffset.containsKey(0);
+      Future<List<List<Games>>?> readPagesIfDue() async {
+        if (!isPagesTurn) {
+          final total = await totalCountFuture;
+          final round = await roundFuture;
+          // A new cursor starts from pages read together with the change.
+          final isUnchanged =
+              (total == null || total == before.totalCount) &&
+              (!_selectedRoundBaselineInitialized ||
+                  listEquals(_gameIds(round), _selectedRoundPageIds));
+          if (isUnchanged) return null;
+        }
+        return Future.wait([
+          for (final offset in [0, if (sampledOffset != null) sampledOffset])
+            repository.getEventRailGamesByTourId(
+              tourId,
+              limit: kEventRailGamesPageSize,
+              offset: offset,
+            ),
+        ]);
+      }
+
+      final pagesFuture = readPagesIfDue()..ignore();
+      final selectedRoundGames = await roundFuture;
+      final pages = await pagesFuture;
+      final sampledPageOffset = pages == null ? null : sampledOffset;
+      final canonicalGames = pages?.first ?? const <Games>[];
+      final sampledPageGames =
+          sampledPageOffset == null ? const <Games>[] : pages!.last;
       final newestStartedRoundGames = await newestStartedRoundFuture;
       final roundCatalog = await roundCatalogFuture;
       final fetchedTotalCount = await totalCountFuture;
@@ -1390,7 +1411,10 @@ class EventRailGamesNotifier
       // "loading", in the newest state only.
       final current = state.valueOrNull ?? before;
       final totalCount = fetchedTotalCount ?? current.totalCount;
-      final canonicalFirstPageIds = _gameIds(canonicalGames);
+      final canonicalFirstPageIds =
+          pages == null
+              ? _canonicalPageIdsByOffset[0]!
+              : _gameIds(canonicalGames);
       final selectedRoundPageIds = _gameIds(selectedRoundGames);
       final sampledPageIds = _gameIds(sampledPageGames);
       final newestStartedRoundIds = _gameIds(newestStartedRoundGames);
@@ -1517,6 +1541,8 @@ class EventRailGamesNotifier
         state = AsyncData(refreshed);
       }
       _refreshes++;
+      _refreshesUntilPages =
+          pages == null ? _refreshesUntilPages - 1 : _refreshesPerPages - 1;
       unawaited(_readOpenRounds());
       result = true;
       return result;
