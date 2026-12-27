@@ -536,11 +536,13 @@ class SettingsPremiumSection extends HookConsumerWidget {
       final grace = sub.inBillingGracePeriod;
       final ending = !sub.willRenew && expiry != null;
       final billedBy = switch (home) {
-        SettingsBillingHome.web => 'Billed on chessever.com',
         SettingsBillingHome.appStore => 'Billed by the App Store',
+        SettingsBillingHome.unknown => null,
+        // This edition names no other place that sells Premium.
+        _ when storeEdition => 'Billed outside the Mac App Store',
+        SettingsBillingHome.web => 'Billed on chessever.com',
         SettingsBillingHome.googlePlay => 'Billed by Google Play',
         SettingsBillingHome.mobileApp => 'Bought in the ChessEver phone app',
-        SettingsBillingHome.unknown => null,
       };
       final when =
           expiry == null
@@ -581,6 +583,9 @@ class SettingsPremiumSection extends HookConsumerWidget {
       };
       final hint = switch (home) {
         _ when manage != null || gift => null,
+        SettingsBillingHome.unknown => null,
+        _ when storeEdition =>
+          'Manage it with the provider you used to subscribe.',
         SettingsBillingHome.web =>
           'Manage it on chessever.com/account in a browser.',
         SettingsBillingHome.googlePlay || SettingsBillingHome.mobileApp =>

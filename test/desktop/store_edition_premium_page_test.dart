@@ -4,17 +4,20 @@ import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
+import 'package:chessever/desktop/services/engine/macos_release_arch.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/site_pages/store_edition_pages.dart';
-import 'package:chessever/desktop/site_pages/widgets/site_gift_page.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/services/billing/premium_current_plan.dart';
 import 'package:chessever/desktop/widgets/board_3d/desktop_board_3d.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
+import 'package:chessever/desktop/widgets/tournament_about_view.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/desktop/widgets/paywall/web_premium_paywall.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -128,21 +131,6 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   }
-
-  testWidgets('the Gift page sells nothing and names no other place to buy', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(body: SingleChildScrollView(child: SiteGiftPage())),
-        ),
-      ),
-    );
-    expect(find.textContaining('can’t be bought'), findsOneWidget);
-    expect(find.textContaining('web app'), findsNothing);
-    expect(find.textContaining(r'$'), findsNothing);
-  });
 
   testWidgets('Settings keeps Premium in the app and lists no gift', (
     tester,
@@ -334,6 +322,8 @@ void main() {
     expect(hidden('Sale', 'Use Code: CYBER to get 40% off'), isTrue);
     expect(hidden('Win a free year', 'Year-end referral contest'), isTrue);
     expect(hidden('Update', 'Live on both iOS and Android'), isTrue);
+    expect(hidden('Bring a friend', 'Win 12 months of Premium'), isTrue);
+    expect(hidden('Thank you', 'We are giving away Premium today'), isTrue);
     expect(
       hidden(
         'World Rapid & Blitz',
@@ -405,5 +395,129 @@ void main() {
     for (final benefit in kPremiumPlanBenefits) {
       expect(find.text(benefit), findsOneWidget);
     }
+  });
+
+  test('no Mac is told to fetch another package from the website', () async {
+    for (final machine in ['x86_64', 'arm64']) {
+      expect(
+        await detectMacOsChipMismatch(
+          buildFlavor: MacOsReleaseArch.arm64,
+          machineResolver: () async => machine,
+        ),
+        isNull,
+        reason: machine,
+      );
+    }
+  });
+
+  test('a source or ticket link cannot lead to the website', () async {
+    for (final link in [
+      'https://chessever.com/premium',
+      'https://checkout.stripe.com/c/pay/cs_1',
+      'https://billing.stripe.com/p/session/1',
+    ]) {
+      expect(await launchContentUrl(Uri.parse(link)), isFalse, reason: link);
+      expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
+    }
+  });
+
+  test('an event links to its broadcaster, never to the website', () {
+    const own = 'https://broadcast.chessever.com/city-open/abc';
+    expect(eventAboutLink(own), isNull);
+    expect(eventAboutLink('chessever.com/events/city-open'), isNull);
+    expect(eventAboutLink(''), isNull);
+    final lichess = eventAboutLink('https://lichess.org/broadcast/x/y')!;
+    expect(eventBroadcasterName(lichess), 'Lichess');
+    expect(eventAboutLink('fide.com/open').toString(), 'https://fide.com/open');
+    // The website downloads keep the link, under its real name.
+    debugIsMacAppStoreOverride = false;
+    expect(eventBroadcasterName(eventAboutLink(own)!), 'ChessEver');
+  });
+
+  test('the Terms beside Subscribe describe only Apple’s billing', () {
+    String words(SitePageDocument document) => [
+      for (final block in document.blocks)
+        ...switch (block) {
+          SiteHeading(:final text) => [text],
+          SiteParagraph(:final spans) => [
+            for (final span in spans) '${span.text} ${span.href ?? ''}',
+          ],
+          SiteList(:final items) => [
+            for (final item in items)
+              for (final span in item) '${span.text} ${span.href ?? ''}',
+          ],
+          _ => const <String>[],
+        },
+    ].join('\n');
+    final store = words(sitePageDocument(SitePage.terms));
+    for (final banned in [
+      'Stripe',
+      'Google',
+      'Lifetime',
+      'trial',
+      'ChessEver.com offers',
+      'On ChessEver.com',
+      'Ad-Free',
+      'checkout',
+      'partner.chessever.com',
+    ]) {
+      expect(
+        store.toLowerCase(),
+        isNot(contains(banned.toLowerCase())),
+        reason: banned,
+      );
+    }
+    for (final kept in [
+      'Auto-Renewal:',
+      'at least 24 hours',
+      'Cancellation:',
+      'https://apps.apple.com/account/subscriptions',
+      'Refunds:',
+      'https://reportaproblem.apple.com/',
+      'Purchases Made Elsewhere:',
+      '8. Third-Party Content',
+      '17. Contact Us',
+    ]) {
+      expect(store, contains(kept));
+    }
+    // The website's own Terms stay whole.
+    debugIsMacAppStoreOverride = false;
+    final website = words(sitePageDocument(SitePage.terms));
+    expect(website, contains('Lifetime Purchase:'));
+    expect(website, contains('The trial lasts 7 days on Annual'));
+    expect(website, isNot(contains('Purchases Made Elsewhere:')));
+  });
+
+  test('a member billed elsewhere reads no other store’s name', () {
+    for (final provider in ['stripe', 'google', 'revenuecat']) {
+      final offer = premiumPlanOffer(
+        subscription: SubscriptionState(
+          isSubscribed: true,
+          provider: provider,
+          productId: 'premium_annual',
+        ),
+        plan: PremiumPlanPeriod.monthly,
+        sellingStore: PremiumStore.appStore,
+        buyLabel: 'Subscribe',
+        now: DateTime.utc(2026, 12, 27),
+        storeEdition: true,
+      );
+      expect(offer.enabled, isFalse);
+      expect(offer.manage, isNull);
+      for (final banned in ['web', 'Google', 'chessever.com', 'phone']) {
+        expect(
+          '${offer.label} ${offer.note}',
+          isNot(contains(banned)),
+          reason: provider,
+        );
+      }
+    }
+  });
+
+  test('Stripe’s privacy policy opens, its payment pages do not', () {
+    bool blocked(String link) => isBlockedInStoreEdition(Uri.parse(link));
+    expect(blocked('https://stripe.com/privacy'), isFalse);
+    expect(blocked('https://buy.stripe.com/abc'), isTrue);
+    expect(blocked('https://checkout.stripe.com/privacy'), isTrue);
   });
 }

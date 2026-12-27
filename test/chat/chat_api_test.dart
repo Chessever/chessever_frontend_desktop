@@ -1,5 +1,6 @@
 import 'package:chessever/chat/chat_api.dart';
 import 'package:chessever/chat/chat_references.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -38,6 +39,9 @@ void main() {
       'buildNumber': '3369',
       'capabilities': ['app-help-v1', 'event-navigation-v1'],
     });
+    debugIsMacAppStoreOverride = true;
+    addTearDown(() => debugIsMacAppStoreOverride = null);
+    expect(context.toJson()['capabilities'], contains('mac-app-store-v1'));
     expect(chatSurfaceForPlatform('web'), 'web');
     expect(chatSurfaceForPlatform('macos'), 'desktop');
     expect(

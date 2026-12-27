@@ -138,6 +138,10 @@ class GamesTourModel {
   final String? roundSlug;
   final String tourId;
   final String? tourSlug;
+
+  /// The broadcast tour's slug on a games-archive row, whose [tourId] and
+  /// [tourSlug] hold the event's display name. Null on every other source.
+  final String? broadcastSlug;
   final String? tourName;
   final String? eventName;
   final DateTime? lastMoveTime;
@@ -193,6 +197,7 @@ class GamesTourModel {
     this.roundSlug,
     required this.tourId, // Make required
     this.tourSlug,
+    this.broadcastSlug,
     this.tourName,
     this.eventName,
     this.lastMove,
@@ -259,6 +264,7 @@ class GamesTourModel {
     String? roundSlug,
     String? tourId,
     String? tourSlug,
+    String? broadcastSlug,
     String? tourName,
     String? eventName,
     DateTime? lastMoveTime,
@@ -310,6 +316,7 @@ class GamesTourModel {
       roundSlug: roundSlug ?? this.roundSlug,
       tourId: tourId ?? this.tourId,
       tourSlug: tourSlug ?? this.tourSlug,
+      broadcastSlug: broadcastSlug ?? this.broadcastSlug,
       tourName: tourName ?? this.tourName,
       eventName: eventName ?? this.eventName,
       lastMoveTime:
@@ -681,6 +688,7 @@ class GamesTourModel {
         other.roundSlug == roundSlug &&
         other.tourId == tourId &&
         other.tourSlug == tourSlug &&
+        other.broadcastSlug == broadcastSlug &&
         other.tourName == tourName &&
         other.eventName == eventName &&
         other.eco == eco &&
@@ -723,6 +731,7 @@ class GamesTourModel {
       roundSlug,
       tourId,
       tourSlug,
+      broadcastSlug,
       tourName,
       eventName,
       eco,

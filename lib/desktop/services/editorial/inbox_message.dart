@@ -53,6 +53,8 @@ class InboxMessage {
   static final _offer = RegExp(
     r'\d\s*% off|\bdiscount|\bsale\b|\bgift|\bpromo|\b(use|with) (the )?code\b|'
     r'\bfree (year|month|trial)|\breferral|\bcontest\b|[$€£]\s?\d|'
+    r'\b(win|free|giv(e|ing) away)\b[^.!?\n]{0,60}\bpremium\b|'
+    r'\bpremium\b[^.!?\n]{0,40}\b(for )?free\b|'
     r'\bAndroid\b|\bGoogle Play\b',
     caseSensitive: false,
   );

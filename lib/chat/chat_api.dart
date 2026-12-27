@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever/chat/ai_sharing_consent.dart';
+import 'package:chessever/desktop/services/mac_app_store.dart';
 
 class ChatApiException implements Exception {
   const ChatApiException(this.message, {this.statusCode, this.quota});
@@ -241,6 +242,9 @@ class ChatClientContext {
       // The browser app uses the shared desktop shell, while ChessEver.com
       // has separate website navigation under the same web platform value.
       if (platform == 'web') 'desktop-shell-v1',
+      // Lets the assistant leave out downloads, updates and website billing,
+      // which this edition does not have.
+      if (!kIsWeb && isMacAppStore) 'mac-app-store-v1',
     ],
   };
 }
