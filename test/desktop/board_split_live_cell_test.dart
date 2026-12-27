@@ -9,6 +9,7 @@ import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
+import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
@@ -28,6 +29,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -194,10 +196,14 @@ void main() {
 
   // A split cell that is on screen but not focused must keep its live game
   // moving; a background tab must not spend reads on a board nobody sees.
-  Future<_PollRepository> pumpLiveCell(
+  Future<
+    ({_PollRepository repository, ProviderContainer container, String tabId})
+  >
+  pumpLiveCell(
     WidgetTester tester, {
     required bool inSplit,
     bool main = false,
+    bool offstage = false,
     Stream<LiveStreamArrival<LiveGameUpdate?>> arrivals = const Stream.empty(),
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -272,16 +278,22 @@ void main() {
       inSplit && !main ? focused : live,
     );
 
+    Widget pane = BoardPane(tabId: live);
+    if (offstage) {
+      pane = TickerMode(enabled: false, child: Offstage(child: pane));
+    }
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: Scaffold(body: BoardPane(tabId: live))),
+        child: MaterialApp(home: Scaffold(body: pane)),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    if (!main) expect(find.text('No move played yet.'), findsOneWidget);
-    return repository;
+    if (!main && !offstage) {
+      expect(find.text('No move played yet.'), findsOneWidget);
+    }
+    return (repository: repository, container: container, tabId: live);
   }
 
   Future<void> closeBoard(WidgetTester tester) async {
@@ -294,11 +306,11 @@ void main() {
   testWidgets('an unfocused split cell keeps its live game moving', (
     tester,
   ) async {
-    final repository = await pumpLiveCell(tester, inSplit: true);
+    final pumped = await pumpLiveCell(tester, inSplit: true);
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(repository.reads, greaterThan(0));
+    expect(pumped.repository.reads, greaterThan(0));
     expect(find.text('No move played yet.'), findsNothing);
     expect(find.text('02:56'), findsWidgets);
     await closeBoard(tester);
@@ -361,6 +373,28 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'an offstage watched split board skips its chrome while publishing live updates',
+    (tester) async {
+      final pumped = await pumpLiveCell(tester, inSplit: true, offstage: true);
+      expect(find.byType(DesktopChessBoard, skipOffstage: false), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(pumped.repository.reads, greaterThan(0));
+      final expectedFen = ChessGame.fromPgn('', _livePgn).mainline.last.fen;
+      expect(
+        pumped.container.read(boardTabFenProvider)[pumped.tabId],
+        expectedFen,
+      );
+      expect(
+        pumped.container.read(baseGameProvider('live-seed'))?.fen,
+        _liveFen,
+      );
+      await closeBoard(tester);
+    },
+  );
 
   testWidgets('live sound follows the displayed position once per frame', (
     tester,

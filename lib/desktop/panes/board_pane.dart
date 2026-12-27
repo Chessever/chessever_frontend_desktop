@@ -1356,6 +1356,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         isForegroundTab ||
         (activeTabId != null &&
             ref.watch(boardTabOnScreenProvider(activeTabId)));
+    final showsPanels =
+        activeTabId == null ||
+        ref.watch(boardTabShowsPanelsProvider(activeTabId));
     // Only boards on screen follow the app lifecycle; a hidden tab must not
     // rebuild each time the window is focused or minimised.
     final isOnScreenSurface =
@@ -7751,6 +7754,18 @@ class _BoardPaneContent extends HookConsumerWidget {
         boardArgs?.eventGames,
       ],
     );
+    // A watched side board is shown as a card beside the active board while its
+    // slot stays offstage to follow live updates and keep unsaved analysis.
+    // Skip building its full chrome while offstage: otherwise every added card
+    // keeps a hidden games list, board and notation panel mounted (~6 MB each)
+    // and every swap rebuilds them in the click frame.
+    if (!compactWeb &&
+        !isForegroundTab &&
+        isOnScreen &&
+        !showsPanels &&
+        !TickerMode.valuesOf(context).enabled) {
+      return const SizedBox.shrink();
+    }
     // A report belongs to the last move, even while replaying an earlier
     // position. Desktop keeps Like alongside the playback controls.
     final showReportFooter =
