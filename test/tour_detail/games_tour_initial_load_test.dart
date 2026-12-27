@@ -116,12 +116,20 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
   GamesTourNotifier notifier,
   DateTime start,
 })
-_openEvent(FakeAsync async, _GamesServer server, {List<String>? live}) {
+_openEvent(
+  FakeAsync async,
+  _GamesServer server, {
+  List<String>? live,
+  void Function()? onLiveChannel,
+}) {
   final start = DateTime.utc(2026, 12, 28, 11);
   final container = ProviderContainer(
     overrides: [
       roundRepositoryProvider.overrideWithValue(_FourRoundRepository()),
-      liveRoundsIdProvider.overrideWith((ref) => Stream.value(live ?? ['r2'])),
+      liveRoundsIdProvider.overrideWith((ref) {
+        onLiveChannel?.call();
+        return Stream.value(live ?? ['r2']);
+      }),
       liveTourIdProvider.overrideWith((ref) => Stream.value(['tour'])),
       onScreenTourRegistryProvider.overrideWithValue(null),
       tournamentGamesClockProvider.overrideWithValue(
@@ -132,7 +140,9 @@ _openEvent(FakeAsync async, _GamesServer server, {List<String>? live}) {
       ),
     ],
   );
-  container.listen(liveRoundsIdProvider, (_, __) {});
+  if (onLiveChannel == null) {
+    container.listen(liveRoundsIdProvider, (_, __) {});
+  }
   return (
     container: container,
     games: container.listen(gamesTourProvider('tour'), (_, __) {}),
@@ -327,6 +337,20 @@ void main() {
       expect(shown, {
         for (final game in server.games.values) game.id: game.status,
       });
+      event.container.dispose();
+    });
+  });
+
+  test('a refresh opens no live channel of its own', () {
+    fakeAsync((async) {
+      final server = _GamesServer();
+      var opened = 0;
+      final event = _openEvent(async, server, onLiveChannel: () => opened++);
+      async.elapse(const Duration(seconds: 1));
+      final byLoad = opened;
+      async.elapse(const Duration(seconds: 30));
+      expect(server.asked.length, greaterThan(4));
+      expect(opened, byLoad);
       event.container.dispose();
     });
   });

@@ -572,11 +572,18 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       }
     }
     _followRoundUntil.removeWhere((_, until) => !until.isAfter(now));
-    final live = ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[];
+    // Only while something else keeps it: reading it alone would open and close
+    // a live channel at every check.
+    final live =
+        ref.exists(liveRoundsIdProvider)
+            ? ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[]
+            : const <String>[];
     return {
       ..._followRoundUntil.keys,
       // The server knows, whatever this device's clock or a start time says.
-      ...live.where(withGames.contains),
+      ...live.where(
+        (id) => withGames.contains(id) || _roundStarts.containsKey(id),
+      ),
       if (isCatalogComplete) ..._roundStarts.keys.toSet().difference(withGames),
     };
   }
