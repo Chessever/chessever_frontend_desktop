@@ -11,7 +11,7 @@ void main() {
   });
   tearDown(() => WebEvent.debugSink = null);
 
-  test('a player name leads the phone palette, an event name does not', () {
+  test('a player name leads the palette, an event name does not', () {
     expect(
       commandPalettePlayersLead(
         query: 'Carlsen',

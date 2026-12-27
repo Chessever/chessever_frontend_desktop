@@ -11,8 +11,11 @@ import 'package:chessever/desktop/services/billing/premium_trial.dart';
 import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_prices.dart';
 import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
+import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/web/holiday_strip.dart';
+import 'package:chessever/widgets/player_initials_avatar.dart';
 
 /// What the paywall and the Premium page share: the headline face, the
 /// benefits with what Free includes beside each, the plan switch, the price
@@ -536,16 +539,23 @@ class _BenefitPreview extends StatelessWidget {
   Widget _players() {
     final size = large ? 50.0 : 38.0;
     final step = size - 8;
-    final names = ['MC', 'HN', 'FC', 'AF', 'GD', if (large) 'WS'];
+    final players = [
+      (initials: 'MC', fideId: 1503014),
+      (initials: 'HN', fideId: 2016192),
+      (initials: 'FC', fideId: 2020009),
+      (initials: 'AF', fideId: 12573981),
+      (initials: 'GD', fideId: 46616543),
+      if (large) (initials: 'WS', fideId: 5202213),
+    ];
     return FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
       child: SizedBox(
-        width: step * names.length + size,
+        width: step * players.length + size,
         height: size,
         child: Stack(
           children: [
-            for (final (i, name) in [...names, null].indexed)
+            for (final (i, player) in [...players, null].indexed)
               Positioned(
                 left: step * i,
                 child: Container(
@@ -553,7 +563,8 @@ class _BenefitPreview extends StatelessWidget {
                   height: size,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: name == null ? tone.accent : const Color(0xFF3B566D),
+                    color:
+                        player == null ? tone.accent : const Color(0xFF3B566D),
                     shape: BoxShape.circle,
                     border: Border.all(
                       width: 2,
@@ -562,19 +573,35 @@ class _BenefitPreview extends StatelessWidget {
                     ),
                   ),
                   child:
-                      name == null
+                      player == null
                           ? Icon(
                             Icons.add_rounded,
                             size: 20,
                             color: tone.onAccent,
                           )
-                          : Text(
-                            name,
-                            textScaler: TextScaler.noScaling,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
+                          : Consumer(
+                            builder: (context, ref, initials) {
+                              final url =
+                                  ref
+                                      .watch(playerPhotoProvider(player.fideId))
+                                      .valueOrNull;
+                              return url == null
+                                  ? initials!
+                                  : PlayerInitialsAvatarCompact(
+                                    photoUrl: url,
+                                    initials: player.initials,
+                                    size: size - 4,
+                                    borderRadius: size / 2,
+                                  );
+                            },
+                            child: Text(
+                              player.initials,
+                              textScaler: TextScaler.noScaling,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                 ),

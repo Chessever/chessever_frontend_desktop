@@ -564,13 +564,16 @@ List<String> distinctCategoryLabels(List<String> names, {String? eventName}) {
 /// The opening every category's name shares. The event's page may spell its
 /// title another way ("and" for "&"), so this comes before that title.
 String? _sharedEventName(List<String> names) {
-  for (final name in names) {
-    final head = name.split(' | ').first.trim();
-    if (head.isNotEmpty &&
-        names.every(
-          (name) => name.toLowerCase().startsWith(head.toLowerCase()),
-        )) {
-      return head;
+  for (final separator in const [' | ', ': ', ' - ']) {
+    for (final name in names) {
+      final head = name.split(separator).first.trim();
+      if (head.isNotEmpty &&
+          names.any((name) => name.contains(separator)) &&
+          names.every(
+            (name) => name.toLowerCase().startsWith(head.toLowerCase()),
+          )) {
+        return head;
+      }
     }
   }
   return null;
@@ -579,8 +582,15 @@ String? _sharedEventName(List<String> names) {
 /// The names in the event header's Section box: whole, without the event's
 /// own name that every one of them opens with. A section the organizer calls
 /// "Combined" keeps its whole name, since the app's own choice has that one.
-List<String> eventSectionLabels(List<String> names) {
-  final event = _sharedEventName(names);
+/// [eventName] serves sections named without a separator ("4NCL Division 1").
+List<String> eventSectionLabels(List<String> names, {String? eventName}) {
+  final title = eventName?.trim().toLowerCase() ?? '';
+  final event =
+      _sharedEventName(names) ??
+      (title.isNotEmpty &&
+              names.every((name) => name.toLowerCase().startsWith('$title '))
+          ? title
+          : null);
   if (names.length < 2 || event == null) return names;
   final labels = combinedSwitcherLabels(names, groupName: event);
   bool taken(String label) =>

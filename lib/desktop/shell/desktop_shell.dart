@@ -1294,14 +1294,23 @@ class _ShellWorkspaces extends ConsumerWidget {
           excluding: chatInForeground,
           child: ExcludeSemantics(
             excluding: chatInForeground,
-            child: workspace,
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification:
+                  (notification) => trackBotvinnikLauncherScroll(
+                    ref,
+                    notification,
+                    tabId: tabs.activeId,
+                  ),
+              child: workspace,
+            ),
           ),
         ),
         if (!compact)
           Positioned(
-            right: 24,
-            bottom: 24,
+            right: 16,
+            bottom: 16,
             child: BotvinnikFloatingLauncherHost(
+              tabId: tabs.activeId,
               activeTabKind: tabs.active?.kind,
               activeTabInPlayGame: activeTabInPlayGame,
               boardFocus: boardFocus,

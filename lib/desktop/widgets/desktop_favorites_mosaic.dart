@@ -69,21 +69,22 @@ final desktopMosaicFacesProvider = FutureProvider.autoDispose
 
       ids.shuffle(math.Random());
       final candidates = ids.take(_kMaxCandidates).toList(growable: false);
-      final urls = await Future.wait(
-        candidates.map((id) async {
-          try {
-            return await FidePhotoService.getPhotoUrlOrNull(id);
-          } catch (_) {
-            return null;
-          }
-        }),
-      );
       final faces = <MosaicFace>[];
       final seenUrls = <String>{};
-      for (var i = 0; i < candidates.length; i++) {
-        final url = urls[i];
-        if (url == null || url.isEmpty || !seenUrls.add(url)) continue;
-        faces.add(MosaicFace(fideId: candidates[i], photoUrl: url));
+      // Ask for as many as are still missing: Home is most visitors' first
+      // page, and nearly every player asked for has a photo.
+      for (var asked = 0; asked < candidates.length;) {
+        final next = candidates.skip(asked).take(_kMaxFaces - faces.length);
+        asked += next.length;
+        final urls = await Future.wait([
+          for (final id in next)
+            FidePhotoService.getPhotoUrlOrNull(id, checkSize: false),
+        ]);
+        for (final (i, id) in next.indexed) {
+          final url = urls[i];
+          if (url == null || url.isEmpty || !seenUrls.add(url)) continue;
+          faces.add(MosaicFace(fideId: id, photoUrl: url));
+        }
         if (faces.length == _kMaxFaces) break;
       }
       return faces;

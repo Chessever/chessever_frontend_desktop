@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/services/desktop_env.dart';
 import 'package:chessever/repository/local_storage/supabase_safe_storage.dart';
+import 'package:chessever/web/partner_attribution.dart';
 import 'package:chessever/web/shared_auth_cookie_jar.dart';
 import 'package:chessever/web/shared_auth_session.dart';
 
@@ -69,6 +70,8 @@ class DesktopSupabaseInit {
     }
 
     if (kIsWeb) FriendAttribution.capture(Uri.base);
+    // Before anything can change the address the visitor arrived at.
+    if (kIsWeb) PartnerAttribution.browser.capture(Uri.base);
     final sessionKey = persistSessionKey(url);
     final ownStorage = SafeSupabaseLocalStorage(persistSessionKey: sessionKey);
     // In the browser, app.chessever.com and chessever.com/webapp share one
@@ -102,6 +105,7 @@ class DesktopSupabaseInit {
       );
       _initialized = isInitialized;
       if (_initialized) FriendAttribution.start();
+      if (_initialized && kIsWeb) PartnerAttribution.start();
       if (_initialized && sharedStorage != null) {
         _followSharedSession(sharedStorage);
       }

@@ -169,17 +169,21 @@ class PhoneCardPlayerRow extends StatelessWidget {
             : context.chessColors.error;
     return SizedBox(
       // Give custom points (e.g. 1½) extra space instead of clipping them.
-      width: gaugeWidth + (label.length - 1) * 8,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: grid ? 13 : 12,
-            height: 1,
-            letterSpacing: -0.2,
-            fontWeight: FontWeight.w500,
-            color: color,
+      width: gaugeWidth + (grid ? 2 : 0) + (label.length - 1) * 8,
+      child: Padding(
+        // The flag starts right after this cell.
+        padding: const EdgeInsets.only(right: 3),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: grid ? 13 : 12,
+              height: 1,
+              letterSpacing: -0.2,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
           ),
         ),
       ),

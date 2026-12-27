@@ -122,6 +122,10 @@ class CommandPalette extends HookConsumerWidget {
     final focusNode = useFocusNode();
     final keyboardFocus = useFocusNode(skipTraversal: true);
     final debounceTimer = useRef<Timer?>(null);
+    // The reader moved the highlight, so new results leave it where it is.
+    final pickedByHand = useRef(false);
+    // Enter came before the results did: the best match opens when it lands.
+    final openWhenReady = useRef(false);
 
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -138,6 +142,8 @@ class CommandPalette extends HookConsumerWidget {
     void onQueryChanged(String value) {
       query.value = value;
       highlighted.value = null;
+      pickedByHand.value = false;
+      openWhenReady.value = false;
       debounceTimer.value?.cancel();
       if (value.trim().length < 2) {
         debounced.value = '';
@@ -182,27 +188,25 @@ class CommandPalette extends HookConsumerWidget {
         !isRemoteLoading &&
         (remoteSearch.hasError || remoteResult.playersFailed);
 
-    // The phone shows one column: a person's name puts the players it
-    // matches above a long list of events that only feature them.
-    final playersLead =
-        compact &&
-        commandPalettePlayersLead(
-          query: debounced.value,
-          playerNames: [
-            for (final p in remoteResult.playerResults.take(3))
-              p.player?.name ?? p.matchedText,
-          ],
-          eventNames: [
-            for (final t in remoteResult.tournamentResults.take(1))
-              t.tournament.title,
-          ],
-        );
+    // A person's name puts the players it matches above a long list of
+    // events that only feature them.
+    final playersLead = commandPalettePlayersLead(
+      query: debounced.value,
+      playerNames: [
+        for (final p in remoteResult.playerResults.take(3))
+          p.player?.name ?? p.matchedText,
+      ],
+      eventNames: [
+        for (final t in remoteResult.tournamentResults.take(1))
+          t.tournament.title,
+      ],
+    );
 
     // Build a flat ordered list of selectable rows so keyboard navigation can
     // walk across adaptive sections without caring about the current layout.
-    // Display order is events first, then players (players first for a name
-    // on the phone), then other command/jump rows. The initial highlight is
-    // chosen separately by score.
+    // Display order is events first, then players (players first for a name),
+    // then other command/jump rows. The initial highlight is chosen
+    // separately by score.
     final flat = <_PaletteRowData>[];
     final tournamentRows = [
       for (final t in remoteResult.tournamentResults.take(10))
@@ -302,22 +306,49 @@ class CommandPalette extends HookConsumerWidget {
       onSelectPane(DesktopPane.tournaments);
     }
 
-    void onKey(KeyEvent event) {
-      if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
+    void openHighlighted() {
+      final selected = highlighted.value;
+      if (selected == null || selected >= flat.length) {
+        openSearchResultsForQuery();
+      } else {
+        invokeRow(flat[selected]);
+      }
+    }
+
+    // Keys the palette acts on stop here: passed on, one Enter would also
+    // press whatever holds the focus once the palette has closed.
+    KeyEventResult onKey(FocusNode _, KeyEvent event) {
+      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        return KeyEventResult.ignored;
+      }
       final enter =
           event.logicalKey == LogicalKeyboardKey.enter ||
           event.logicalKey == LogicalKeyboardKey.numpadEnter;
       // In the compact palette, TextField handles the browser/IME search
       // action. One Enter must not dismiss the dialog and open two routes.
-      if (compact && enter) return;
-      if (flat.isEmpty) {
-        if (enter) {
-          openSearchResultsForQuery();
-        } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-          onDismiss();
+      if (compact && enter) return KeyEventResult.ignored;
+      if (enter) {
+        if (event is KeyRepeatEvent) return KeyEventResult.handled;
+        final value = query.value.trim();
+        final pending = value.length >= 2 && value != debounced.value;
+        if (!pickedByHand.value && (pending || isRemoteLoading)) {
+          openWhenReady.value = true;
+          if (pending) {
+            debounceTimer.value?.cancel();
+            debounced.value = value;
+            WebEvent.searchSubmit.track(WebPlacement.search);
+          }
+        } else {
+          openHighlighted();
         }
-        return;
+        return KeyEventResult.handled;
       }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        onDismiss();
+        return KeyEventResult.handled;
+      }
+      if (flat.isEmpty) return KeyEventResult.ignored;
+      final before = highlighted.value;
       if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
         highlighted.value = nextCommandPaletteHighlight(
           current: highlighted.value,
@@ -346,34 +377,46 @@ class CommandPalette extends HookConsumerWidget {
         highlighted.value = 0;
       } else if (event.logicalKey == LogicalKeyboardKey.end) {
         highlighted.value = flat.length - 1;
-      } else if (enter) {
-        final selected = highlighted.value;
-        if (selected == null) {
-          openSearchResultsForQuery();
-        } else {
-          invokeRow(flat[selected]);
-        }
-      } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-        onDismiss();
+      } else {
+        return KeyEventResult.ignored;
       }
+      if (highlighted.value != before) pickedByHand.value = true;
+      return KeyEventResult.handled;
     }
 
     // Keep the cursor valid, and when fresh search results arrive, start on
     // the strongest match overall instead of forcing the user to arrow first.
-    useEffect(() {
-      final selected = highlighted.value;
-      if (flat.isEmpty) {
-        if (selected != null) highlighted.value = null;
+    useEffect(
+      () {
+        final selected = highlighted.value;
+        if (flat.isEmpty) {
+          highlighted.value = null;
+        } else if (!pickedByHand.value ||
+            selected == null ||
+            selected >= flat.length) {
+          // The phone's list, and a list led by the player the query names,
+          // start at the first row.
+          highlighted.value =
+              compact || playersLead
+                  ? 0
+                  : _bestCommandPaletteInitialHighlight(flat);
+        }
+        if (openWhenReady.value && !isRemotePending && !isRemoteLoading) {
+          openWhenReady.value = false;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) openHighlighted();
+          });
+        }
         return null;
-      }
-      if (selected == null || selected >= flat.length) {
-        // The phone's list starts at its first row: highlighting a stronger
-        // match further down would scroll the rows above it out of view.
-        highlighted.value =
-            compact ? 0 : _bestCommandPaletteInitialHighlight(flat);
-      }
-      return null;
-    }, [flat.length, debounced.value]);
+      },
+      [
+        flat.length,
+        query.value,
+        debounced.value,
+        remoteResult,
+        isRemoteLoading,
+      ],
+    );
 
     useEffect(() {
       final selected = highlighted.value;
@@ -401,7 +444,7 @@ class CommandPalette extends HookConsumerWidget {
         constraints: const BoxConstraints(maxWidth: 920, maxHeight: 560),
         child: Material(
           color: Colors.transparent,
-          child: KeyboardListener(
+          child: Focus(
             focusNode: keyboardFocus,
             onKeyEvent: onKey,
             child: Container(
@@ -460,7 +503,10 @@ class CommandPalette extends HookConsumerWidget {
                         highlighted: highlighted.value,
                         flat: flat,
                         rowKeys: rowKeys,
-                        onSelect: (i) => highlighted.value = i,
+                        onSelect: (i) {
+                          pickedByHand.value = true;
+                          highlighted.value = i;
+                        },
                         onOpen: invokeRow,
                       ),
                     ),
@@ -1205,12 +1251,17 @@ class _AvatarBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: context.chessColors.divider),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: context.chessColors.accent,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            color: context.chessColors.accent,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );
@@ -1554,7 +1605,7 @@ class _PaletteFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: DefaultTextStyle(
+      child: DefaultTextStyle.merge(
         style: TextStyle(color: context.chessColors.secondary, fontSize: 11),
         child: Row(
           children: [
@@ -1740,7 +1791,7 @@ const double commandPaletteCompactButtonSize = 44;
 @visibleForTesting
 const double commandPaletteCompactDockClearance = 64;
 
-/// Whether the phone palette lists players before events: the query reads
+/// Whether the palette lists players before events: the query reads
 /// as one of the leading players' names, and the top event's own name does
 /// not match it (an event found through its players, such as a weekly
 /// Titled Tuesday for "Carlsen", stays below them).

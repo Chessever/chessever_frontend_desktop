@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +10,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/shell/command_palette.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/supabase_combined_search_provider.dart';
@@ -98,6 +100,65 @@ void main() {
       expect(inNewTab.visited, [TabKind.eventDetail]);
     },
   );
+
+  testWidgets('Enter before the results land opens the player it names', (
+    tester,
+  ) async {
+    final container = _container([
+      supabaseCombinedSearchProvider.overrideWith(
+        (_, _) async => EnhancedSearchResult(
+          tournamentResults: [
+            const SearchResult(
+              tournament: searchRow,
+              score: 200,
+              matchedText: 'Carlsen, Magnus',
+              type: SearchResultType.tournament,
+            ),
+          ],
+          playerResults: [
+            const SearchResult(
+              tournament: searchRow,
+              score: 90,
+              matchedText: 'Carlsen, Magnus',
+              type: SearchResultType.player,
+              player: SearchPlayer(
+                id: '1503014',
+                name: 'Carlsen, Magnus',
+                tournamentId: '',
+                tournamentName: '',
+                fideId: 1503014,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: CommandPalette(
+            onSelectPane: (_) {},
+            onAction: (_) {},
+            onDismiss: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Carlsen');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      container.read(desktopTabsProvider).active?.kind,
+      TabKind.playerProfile,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 350));
+  });
 }
 
 typedef _Opened =

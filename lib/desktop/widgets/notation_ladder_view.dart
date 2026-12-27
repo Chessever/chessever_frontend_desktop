@@ -359,6 +359,7 @@ class NotationLadderView extends StatefulWidget {
     this.headerTrailing,
     this.fallbackEvent,
     this.fallbackRound,
+    this.onOpenEvent,
     this.liveGameId,
     this.liveSourceGame,
     this.positionArrowKeys = const <String>{},
@@ -387,6 +388,9 @@ class NotationLadderView extends StatefulWidget {
   final Widget? headerTrailing;
   final String? fallbackEvent;
   final String? fallbackRound;
+
+  /// Opens the game's event from its name in the header.
+  final VoidCallback? onOpenEvent;
 
   /// A visible broadcast keeps its real pending move during replay. The
   /// selected game provides the initial clock as the live subscription starts.
@@ -1098,6 +1102,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                         fallbackEvent: widget.fallbackEvent,
                         fallbackRound: widget.fallbackRound,
                       ),
+                      onOpenEvent: widget.onOpenEvent,
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,
@@ -3839,6 +3844,7 @@ class _Header extends StatelessWidget {
     required this.availableHeight,
     required this.metadata,
     required this.layout,
+    this.onOpenEvent,
     this.onSwitchLayout,
     this.trailing,
   });
@@ -3847,6 +3853,7 @@ class _Header extends StatelessWidget {
   final Widget? trailing;
   final NotationHeaderMetadata metadata;
   final NotationLayoutMode layout;
+  final VoidCallback? onOpenEvent;
   final VoidCallback? onSwitchLayout;
 
   @override
@@ -3886,6 +3893,7 @@ class _Header extends StatelessWidget {
                     metadata: metadata,
                     dense: dense,
                     singleLine: singleLine,
+                    onOpenEvent: metadata.event == null ? null : onOpenEvent,
                   ),
                 ),
                 if (trailing != null) trailing!,
@@ -3914,11 +3922,13 @@ class _PgnMetadataHeader extends StatelessWidget {
     required this.metadata,
     required this.dense,
     required this.singleLine,
+    this.onOpenEvent,
   });
 
   final NotationHeaderMetadata metadata;
   final bool dense;
   final bool singleLine;
+  final VoidCallback? onOpenEvent;
 
   @override
   Widget build(BuildContext context) {
@@ -3955,26 +3965,35 @@ class _PgnMetadataHeader extends StatelessWidget {
         ),
       if (showEco) _MetadataChip(label: metadata.eco!),
     ];
+    final name = DesktopTooltip(
+      message: onOpenEvent == null ? title : 'Open $title',
+      child: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: context.chessColors.foreground,
+          fontSize: dense ? 14 : 16,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -.15,
+          height: 1.25,
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       spacing: dense ? 5 : 9,
       children: [
-        DesktopTooltip(
-          message: title,
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: context.chessColors.foreground,
-              fontSize: dense ? 14 : 16,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -.15,
-              height: 1.25,
+        if (onOpenEvent == null)
+          name
+        else
+          Semantics(
+            link: true,
+            child: ClickCursor(
+              child: GestureDetector(onTap: onOpenEvent, child: name),
             ),
           ),
-        ),
         if (!singleLine && (tags.isNotEmpty || showOpening))
           LayoutBuilder(
             builder: (context, bounds) {

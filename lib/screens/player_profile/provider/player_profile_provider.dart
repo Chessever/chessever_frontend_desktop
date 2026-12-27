@@ -1366,29 +1366,51 @@ PlayerEventData playerEventDataFromGamebaseEvent(GamebaseEventSearchItem item) {
   );
 }
 
+/// Joins the entries of one tournament: its round cards, and the broadcast's
+/// and the database's titles for it. Two years of a tournament stay apart.
 List<PlayerEventData> mergeTwicPlayerEvents(Iterable<PlayerEventData> events) {
   final materialized = events.toList(growable: false);
-  final canonicalTitleByKey = <String, String>{};
 
+  // The editions that titles name, with the dates known for each.
+  final editions = <String, Map<int, ({DateTime? start, DateTime? end})>>{};
+  for (final event in materialized) {
+    final title = event.tourName.trim();
+    final key = twicCanonicalEventKey(title);
+    final year = twicEventTitleYear(title);
+    if (key.isEmpty || year == null) continue;
+    final known = (editions[key] ??= {})[year];
+    editions[key]![year] = (
+      start: _earliestDate(known?.start, event.startDate),
+      end: _latestDate(known?.end, event.endDate ?? event.startDate),
+    );
+  }
+
+  String mergeKeyOf(String title, PlayerEventData event) {
+    final key = twicCanonicalEventKey(title);
+    if (key.isEmpty) return title;
+    final year =
+        twicEventTitleYear(title) ??
+        _twicEditionByDate(editions[key] ?? const {}, event);
+    return '$key|${year ?? ''}';
+  }
+
+  final canonicalTitleByKey = <String, String>{};
   for (final event in materialized) {
     final title = event.tourName.trim();
     if (title.isEmpty || isTwicRoundPairingEventTitle(title)) continue;
-    final key = twicCanonicalEventKey(title);
-    if (key.isNotEmpty) {
-      final existing = canonicalTitleByKey[key];
-      if (existing == null ||
-          _twicCanonicalTitleRank(title) > _twicCanonicalTitleRank(existing)) {
-        canonicalTitleByKey[key] = title;
-      }
+    final key = mergeKeyOf(title, event);
+    final existing = canonicalTitleByKey[key];
+    if (existing == null ||
+        _twicCanonicalTitleRank(title) > _twicCanonicalTitleRank(existing)) {
+      canonicalTitleByKey[key] = title;
     }
   }
 
   final merged = <String, PlayerEventData>{};
   for (final event in materialized) {
     final rawTitle = event.tourName.trim();
-    final key = twicCanonicalEventKey(rawTitle);
-    final canonicalTitle = canonicalTitleByKey[key] ?? rawTitle;
-    final mergeKey = key.isNotEmpty ? key : canonicalTitle;
+    final mergeKey = mergeKeyOf(rawTitle, event);
+    final canonicalTitle = canonicalTitleByKey[mergeKey] ?? rawTitle;
     final normalized = PlayerEventData(
       tourId: canonicalTitle,
       tourName: canonicalTitle,
@@ -1412,6 +1434,37 @@ List<PlayerEventData> mergeTwicPlayerEvents(Iterable<PlayerEventData> events) {
   }
 
   return merged.values.toList(growable: false);
+}
+
+/// Which of [editions] an entry whose title names no year belongs to: the one
+/// played at the same time. Without dates to compare, the only edition is it.
+int? _twicEditionByDate(
+  Map<int, ({DateTime? start, DateTime? end})> editions,
+  PlayerEventData event,
+) {
+  final start = event.startDate ?? event.endDate;
+  final end = event.endDate ?? event.startDate;
+  if (start == null || end == null) return editions.keys.singleOrNull;
+
+  // Round cards can be dated a little outside the event itself.
+  const tolerance = Duration(days: 60);
+  int? nearest;
+  Duration? smallest;
+  for (final MapEntry(key: year, value: dates) in editions.entries) {
+    final from = dates.start ?? DateTime(year);
+    final to = dates.end ?? DateTime(year, 12, 31);
+    final gap =
+        start.isAfter(to)
+            ? start.difference(to)
+            : from.isAfter(end)
+            ? from.difference(end)
+            : Duration.zero;
+    if (gap <= tolerance && (smallest == null || gap < smallest)) {
+      nearest = year;
+      smallest = gap;
+    }
+  }
+  return nearest;
 }
 
 int _twicCanonicalTitleRank(String title) {

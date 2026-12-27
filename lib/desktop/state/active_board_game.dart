@@ -191,6 +191,16 @@ class BoardTabGameArgs {
   /// saved analyses intentionally leave this null.
   final GamesTourModel? sourceGame;
 
+  /// When this game's round started. An event page keeps the start with its
+  /// rounds, not with each game, so the game's own row can lack it.
+  DateTime? get roundStartsAt {
+    if (sourceGame?.roundStartsAt case final start?) return start;
+    for (final game in eventGames) {
+      if (game.id == gameId) return game.roundStartsAt;
+    }
+    return null;
+  }
+
   // Small immutable context survives detach without serializing the whole DTO.
   final String? _timeControlText;
   String? get timeControlText {
