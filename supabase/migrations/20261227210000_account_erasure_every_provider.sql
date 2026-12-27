@@ -1,8 +1,9 @@
 -- Account erasure at every provider: RevenueCat, Google Analytics, AppsFlyer,
--- Amplitude, plus the mailing list. Order of rollout and the backlog plan:
--- ../deployment/ACCOUNT_ERASURE.md. Applying this deletes nothing anywhere: the
--- four new providers start in 'dry_run'.
+-- Amplitude. Order of rollout and the backlog plan:
+-- ../deployment/ACCOUNT_ERASURE.md. Undo: ../deployment/account_erasure_undo.sql.
+-- Applying this deletes nothing at these four: they start 'paused'.
 BEGIN;
+SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE private.account_cleanup_jobs DROP CONSTRAINT account_cleanup_jobs_kind_check;
 ALTER TABLE private.account_cleanup_jobs ADD CONSTRAINT account_cleanup_jobs_kind_check
@@ -10,23 +11,58 @@ ALTER TABLE private.account_cleanup_jobs ADD CONSTRAINT account_cleanup_jobs_kin
 ALTER TABLE private.account_cleanup_jobs
   ADD COLUMN submitted_at timestamptz,      -- the provider accepted the request
   ADD COLUMN provider_ref text CHECK (length(provider_ref) <= 2000),
-  ADD COLUMN dry_run boolean NOT NULL DEFAULT false, -- set by each claim
+  ADD COLUMN dry_run boolean NOT NULL DEFAULT true, -- set by each claim
   ADD COLUMN dry_run_at timestamptz,
   ADD COLUMN dry_run_result text CHECK (length(dry_run_result) <= 100);
 
 -- paused: never claimed. dry_run: looked up once, nothing deleted. live: deletes.
--- remaining: how many more jobs may be tried live (NULL = no limit), for a trial.
+-- remaining: how many more jobs may be tried live. The four new providers cannot
+-- go live without it, and AppsFlyer not at all yet: a phone that stays in use
+-- carries the same AppsFlyer id under its next account, and we only recognise
+-- that account if it bought something.
 CREATE TABLE private.account_erasure_providers (
   kind text PRIMARY KEY,
   mode text NOT NULL CHECK (mode IN ('paused', 'dry_run', 'live')),
   per_run integer NOT NULL CHECK (per_run BETWEEN 1 AND 10),
-  remaining integer CHECK (remaining >= 0)
+  remaining integer CHECK (remaining >= 0),
+  live_since timestamptz,
+  CONSTRAINT live_needs_a_number CHECK (
+    mode <> 'live' OR kind IN ('storage', 'onesignal', 'gamebase') OR remaining IS NOT NULL),
+  CONSTRAINT appsflyer_only_looks CHECK (kind <> 'appsflyer' OR mode <> 'live')
 );
 -- One run a minute, ten jobs a run: the per_run values add up to ten.
 INSERT INTO private.account_erasure_providers(kind, mode, per_run) VALUES
   ('storage', 'live', 2), ('onesignal', 'live', 2), ('gamebase', 'live', 2),
-  ('revenuecat', 'dry_run', 1), ('ga4', 'dry_run', 1),
-  ('appsflyer', 'dry_run', 1), ('amplitude', 'dry_run', 1);
+  ('revenuecat', 'paused', 1), ('ga4', 'paused', 1),
+  ('appsflyer', 'paused', 1), ('amplitude', 'paused', 1);
+
+CREATE FUNCTION private.one_provider_at_a_time() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (SELECT count(*) FROM changed) > 1 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Change one provider at a time';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER one_provider_at_a_time AFTER UPDATE ON private.account_erasure_providers
+  REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION private.one_provider_at_a_time();
+
+-- The switch: select private.set_account_erasure('amplitude', 'live', 5);
+CREATE FUNCTION private.set_account_erasure(p_kind text, p_mode text, p_remaining integer DEFAULT NULL)
+RETURNS private.account_erasure_providers LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE result private.account_erasure_providers;
+BEGIN
+  UPDATE private.account_erasure_providers SET mode = p_mode,
+    remaining = CASE WHEN p_mode = 'live' THEN p_remaining END,
+    live_since = CASE WHEN p_mode = 'live' THEN clock_timestamp() END
+  WHERE kind = p_kind RETURNING * INTO result;
+  IF result.kind IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Unknown provider';
+  END IF;
+  RETURN result;
+END;
+$$;
 
 -- The proof per request. Finished jobs used to disappear without a trace.
 -- erased: the provider confirmed. accepted: it took the request and offers no
@@ -40,7 +76,8 @@ CREATE TABLE private.account_erasure_receipts (
   provider_ref text,
   requested_at timestamptz NOT NULL,
   submitted_at timestamptz,
-  completed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  completed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  requeued_at timestamptz
 );
 CREATE INDEX account_erasure_receipts_user ON private.account_erasure_receipts(user_id);
 
@@ -80,7 +117,8 @@ BEGIN
             SELECT 1 FROM private.account_cleanup_jobs r
             WHERE r.user_id = j.user_id AND r.kind = 'revenuecat'
               AND NOT coalesce((r.payload->>'identities_checked')::boolean, false)))
-        ORDER BY j.next_attempt_at, j.id
+        -- Known people first, so a run of "not found" at the start means a wrong key.
+        ORDER BY coalesce(j.dry_run_result, '') = 'not_found', j.next_attempt_at, j.id
         LIMIT least(room,
           CASE WHEN p_user_id IS NULL THEN provider.per_run ELSE 100 END,
           CASE WHEN provider.mode = 'live' AND provider.remaining > 0 THEN provider.remaining ELSE 100 END)
@@ -115,7 +153,8 @@ BEGIN
         30 * power(2::numeric, least(attempts, 12)))::integer),
       last_error_code = CASE WHEN p_error_code IN
         ('configuration_missing','provider_unavailable','rate_limited','invalid_payload','integration_required','request_failed',
-         'account_active','shared_with_active_account','subscription_running','not_confirmed')
+         'account_active','shared_with_active_account','subscription_running','lifetime_purchase','entitlement_active',
+         'wrong_project','waiting_for_provider','not_confirmed')
         THEN p_error_code ELSE 'request_failed' END
     WHERE id = p_id AND lease_token = p_lease_token AND lease_until > clock_timestamp();
   END IF;
@@ -125,7 +164,9 @@ $$;
 -- Removes the job and writes its receipt in one step.
 CREATE FUNCTION public.account_complete_cleanup_job(
   p_id uuid, p_lease_token uuid, p_outcome text, p_provider_ref text
-) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE done_kind text;
+BEGIN
   WITH done AS (
     DELETE FROM private.account_cleanup_jobs
     WHERE id = p_id AND lease_token = p_lease_token AND lease_until > clock_timestamp()
@@ -134,7 +175,37 @@ CREATE FUNCTION public.account_complete_cleanup_job(
   INSERT INTO private.account_erasure_receipts
     (job_id, user_id, kind, outcome, provider_ref, requested_at, submitted_at)
   SELECT id, user_id, kind, p_outcome, left(coalesce(p_provider_ref, provider_ref), 2000), created_at, submitted_at
-  FROM done;
+  FROM done RETURNING kind INTO done_kind;
+  -- Five answers since going live and nobody known: more likely a wrong key
+  -- than five strangers. Stop, and let somebody look.
+  IF p_outcome = 'not_found' AND done_kind IN ('revenuecat', 'amplitude') THEN
+    UPDATE private.account_erasure_providers p SET mode = 'paused'
+    WHERE p.kind = done_kind AND p.mode = 'live'
+      AND (SELECT count(*) FROM private.account_erasure_receipts r
+        WHERE r.kind = p.kind AND r.completed_at >= p.live_since) >= 5
+      AND NOT EXISTS (SELECT 1 FROM private.account_erasure_receipts r
+        WHERE r.kind = p.kind AND r.completed_at >= p.live_since AND r.outcome <> 'not_found')
+      AND NOT EXISTS (SELECT 1 FROM private.account_cleanup_jobs j
+        WHERE j.kind = p.kind AND j.submitted_at >= p.live_since);
+  END IF;
+END;
+$$;
+
+-- "Not found" is not final: puts those people back in the queue.
+CREATE FUNCTION private.requeue_not_found(p_kind text)
+RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH again AS (
+    UPDATE private.account_erasure_receipts r SET requeued_at = clock_timestamp()
+    WHERE r.kind = p_kind AND r.outcome IN ('not_found', 'no_identifier') AND r.requeued_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = r.user_id)
+    RETURNING r.user_id, r.kind
+  ), queued AS (
+    INSERT INTO private.account_cleanup_jobs(user_id, kind)
+    SELECT DISTINCT a.user_id, a.kind FROM again a
+    WHERE NOT EXISTS (SELECT 1 FROM private.account_cleanup_jobs j WHERE j.user_id = a.user_id AND j.kind = a.kind)
+    RETURNING 1
+  )
+  SELECT count(*)::integer FROM queued;
 $$;
 
 -- The provider has the request; look again later instead of asking twice.
@@ -200,15 +271,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   ORDER BY 1, 3, 4;
 $$;
 
-CREATE FUNCTION private.forget_email_contact(p_email text)
-RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  UPDATE admin_portal.email_contacts SET email = 'deleted-' || id || '@deleted.invalid', name = '',
-    marketing_opt_in = false, suppressed = true, suppression_reason = 'account_deleted',
-    consent_source = 'account deleted', consent_at = NULL,
-    email_choice = NULL, email_choice_at = NULL, email_choice_source = NULL
-  WHERE email = p_email;
-$$;
-
 CREATE OR REPLACE FUNCTION private.before_account_deleted()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE object_row record;
@@ -231,22 +293,21 @@ BEGIN
   -- Stable UUID is the account identifier in these SDK integrations. Do not
   -- enqueue shared/aliased rc_original_app_user_id belonging to another account.
   INSERT INTO private.account_cleanup_jobs(user_id, kind) VALUES
-    (OLD.id, 'revenuecat'), (OLD.id, 'onesignal'), (OLD.id, 'gamebase'), (OLD.id, 'ga4'),
-    (OLD.id, 'amplitude');
+    (OLD.id, 'revenuecat'), (OLD.id, 'onesignal'), (OLD.id, 'gamebase'), (OLD.id, 'amplitude');
+  -- Google Analytics only ever gets the id of somebody who signed in.
+  IF OLD.is_anonymous IS NOT TRUE THEN
+    INSERT INTO private.account_cleanup_jobs(user_id, kind) VALUES (OLD.id, 'ga4');
+  END IF;
   INSERT INTO private.account_cleanup_jobs(user_id, kind, payload)
     SELECT OLD.id, 'appsflyer', jsonb_build_object('identities', coalesce(
       jsonb_agg(DISTINCT jsonb_build_object('appsflyer_id', appsflyer_id, 'app_id', app_id))
       FILTER (WHERE appsflyer_id IS NOT NULL), '[]'::jsonb))
     FROM public.payment_analytics_outbox WHERE user_id = OLD.id;
 
-  -- The mailing list has no link to auth.users. Past deliveries point at the
-  -- contact row: keep the row, drop the person.
-  IF nullif(btrim(OLD.email), '') IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM auth.users u WHERE u.id <> OLD.id AND lower(u.email) = lower(btrim(OLD.email))
-  ) THEN
-    PERFORM private.forget_email_contact(lower(btrim(OLD.email)));
+  -- Owned by another repo: without this table people must still get through.
+  IF to_regclass('day_alerts.blitz_default') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM day_alerts.blitz_default WHERE user_id = $1' USING OLD.id;
   END IF;
-  DELETE FROM day_alerts.blitz_default WHERE user_id = OLD.id;
 
   DELETE FROM public.app_feedback WHERE user_id = OLD.id;
   DELETE FROM public.notification_user_windows WHERE user_id = OLD.id;
@@ -279,7 +340,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION private.before_account_deleted(), private.forget_email_contact(text)
+REVOKE ALL ON FUNCTION private.before_account_deleted(), private.one_provider_at_a_time(),
+  private.set_account_erasure(text,text,integer), private.requeue_not_found(text)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION
   public.account_complete_cleanup_job(uuid,uuid,text,text), public.account_submit_cleanup_job(uuid,uuid,text,integer),

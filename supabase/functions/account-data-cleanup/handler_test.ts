@@ -13,6 +13,7 @@ const job: Job = {
   id: "10000000-0000-4000-8000-000000000001",
   user_id: user,
   lease_token: "20000000-0000-4000-8000-000000000001",
+  dry_run: false,
   kind: "storage",
   payload: {
     bucket_id: "profile-avatars",
@@ -27,6 +28,7 @@ const values: Record<string, string> = {
   ONESIGNAL_REST_API_KEY: "synthetic-onesignal",
   REVENUECAT_ERASURE_API_KEY: "synthetic-revenuecat",
   REVENUECAT_PROJECT_ID: "projtest",
+  REVENUECAT_KNOWN_CUSTOMER_ID: "known-customer",
   REVENUECAT_STORE_AND_STRIPE_ONLY: "true",
 };
 const env: Environment = (name) => values[name];
@@ -312,12 +314,23 @@ Deno.test("cron secret can drain due work without a caller-supplied identity", a
 const device = "1234567890123-1234567";
 /** RevenueCat with one customer; records every deletion. */
 function revenueCat(
-  options: { aliases?: string[]; subscriptions?: object[]; status?: number },
+  options: {
+    aliases?: string[];
+    subscriptions?: object[];
+    purchases?: object[];
+    entitlements?: object[];
+    status?: number;
+    wrongProject?: boolean;
+  },
 ) {
   const deleted: string[] = [];
   const fetch: Fetcher = (url, init) => {
     const path = new URL(url).pathname;
+    if (path === "/v2/projects/projtest/customers/known-customer") {
+      return Response.json({}, { status: options.wrongProject ? 404 : 200 });
+    }
     assert(path.startsWith(`/v2/projects/projtest/customers/${user}`));
+    if (options.wrongProject) return new Response(null, { status: 404 });
     if (options.status) return new Response(null, { status: options.status });
     if (init?.method === "DELETE") {
       deleted.push(path);
@@ -330,6 +343,12 @@ function revenueCat(
     }
     if (path.endsWith("/subscriptions")) {
       return Response.json({ items: options.subscriptions ?? [] });
+    }
+    if (path.endsWith("/purchases")) {
+      return Response.json({ items: options.purchases ?? [] });
+    }
+    if (path.endsWith("/active_entitlements")) {
+      return Response.json({ items: options.entitlements ?? [] });
     }
     return Response.json({
       id: user,
@@ -388,28 +407,34 @@ Deno.test("wrong id is never deleted: a RevenueCat alias or phone of a live acco
   assert(shared.deleted.length === 0);
 });
 
-Deno.test("RevenueCat keeps a running subscription, and deletes once it has ended", async () => {
+Deno.test("RevenueCat keeps whatever was paid for and still counts, and deletes the rest", async () => {
   for (
-    const subscription of [
-      { store: "app_store", status: "active", gives_access: true },
-      {
-        store: "stripe",
-        status: "in_billing_retry",
-        gives_access: false,
-        auto_renewal_status: "will_renew",
-      },
-    ]
+    const [holding, reason] of [
+      [
+        { subscriptions: [{ status: "active", gives_access: true }] },
+        "subscription_running",
+      ],
+      [{ subscriptions: [{ status: "paused" }] }, "subscription_running"],
+      [
+        { subscriptions: [{ status: "something_new" }] },
+        "subscription_running",
+      ],
+      [{ purchases: [{ status: "owned" }] }, "lifetime_purchase"],
+      [{ entitlements: [{ entitlement_id: "premium" }] }, "entitlement_active"],
+    ] as [Parameters<typeof revenueCat>[0], string][]
   ) {
-    const running = revenueCat({ subscriptions: [subscription] });
-    const result = await outcome(rcJob, { env, fetch: running.fetch });
-    assert(result.state === "error" && result.code === "subscription_running");
-    assert(running.deleted.length === 0);
+    const provider = revenueCat(holding);
+    assert(await run(rcJob, { env, fetch: provider.fetch }) === reason, reason);
+    const dry = await outcome({ ...rcJob, dry_run: true }, {
+      env,
+      fetch: provider.fetch,
+    });
+    assert(dry.state === "dry_run" && dry.result === `would_keep:${reason}`);
+    assert(provider.deleted.length === 0);
   }
   const ended = revenueCat({
-    subscriptions: [
-      { store: "app_store", status: "expired", gives_access: false },
-      { store: "promotional", status: "active", gives_access: true },
-    ],
+    subscriptions: [{ status: "expired", gives_access: false }],
+    purchases: [{ status: "refunded" }],
   });
   const noted: unknown[] = [];
   const result = await outcome(rcJob, { env, fetch: ended.fetch, noted });
@@ -426,6 +451,23 @@ Deno.test("RevenueCat keeps a running subscription, and deletes once it has ende
   assert(confirmed.state === "done" && confirmed.outcome === "erased");
 });
 
+Deno.test("a key of the wrong project never counts as not found", async () => {
+  for (const submitted_at of [undefined, new Date().toISOString()]) {
+    assert(
+      await run({ ...rcJob, submitted_at }, {
+        env,
+        fetch: revenueCat({ wrongProject: true }).fetch,
+      }) === "wrong_project",
+    );
+  }
+  assert(
+    await run({ ...job, kind: "amplitude" }, {
+      env: () => "known",
+      fetch: () => Response.json({ type: "nomatch", matches: [] }),
+    }) === "wrong_project",
+  );
+});
+
 Deno.test("a dry run looks but never deletes", async () => {
   const provider = revenueCat({});
   const dry = await outcome({ ...rcJob, dry_run: true }, {
@@ -434,11 +476,12 @@ Deno.test("a dry run looks but never deletes", async () => {
   });
   assert(dry.state === "dry_run" && dry.result === "would_delete");
   assert(provider.deleted.length === 0);
-  for (const kind of ["amplitude", "appsflyer", "storage", "onesignal"]) {
+  // A claim that does not say so counts as dry.
+  for (const kind of ["appsflyer", "storage", "onesignal", "gamebase"]) {
     const result = await outcome({
       ...job,
       kind,
-      dry_run: true,
+      dry_run: undefined,
       payload: {
         identities: [{ appsflyer_id: device, app_id: "id6752567269" }],
       },
@@ -508,7 +551,16 @@ Deno.test("Google Analytics signs in as the service account and asks every prope
       })
       : undefined;
   const asked: string[] = [];
+  let streams = ["G-06TRX0SNEF", "G-90H74PKQGD"];
   const answer = (body: object): Fetcher => async (url, init) => {
+    if (url.includes("/dataStreams")) {
+      assert(!init?.method);
+      return Response.json({
+        dataStreams: streams.map((measurementId) => ({
+          webStreamData: { measurementId },
+        })),
+      });
+    }
     if (url === "https://oauth2.googleapis.com/token") {
       const jwt = new URLSearchParams(String(init?.body)).get("assertion")!;
       const [head, claims, signature] = jwt.split(".");
@@ -542,6 +594,16 @@ Deno.test("Google Analytics signs in as the service account and asks every prope
     await run(target, { env: gaEnv, fetch: answer({}) }) ===
       "provider_unavailable",
   );
+  asked.length = 0;
+  const dry = await outcome({ ...target, dry_run: true }, {
+    env: gaEnv,
+    fetch: answer({}),
+  });
+  streams = ["G-SOMEBODYELSE"];
+  assert(
+    await run(target, { env: gaEnv, fetch: answer({}) }) === "wrong_project",
+  );
+  assert(dry.state === "dry_run" && asked.length === 0);
 });
 
 Deno.test("AppsFlyer is asked under one stable request id and only finishes when confirmed", async () => {
@@ -561,7 +623,7 @@ Deno.test("AppsFlyer is asked under one stable request id and only finishes when
   };
   const configured: Environment = () => "synthetic-token";
   const first = await outcome(target, { env: configured, fetch: post });
-  answer = () => new Response("e215: already pending", { status: 400 });
+  answer = () => new Response("e213: request exists", { status: 400 });
   const again = await outcome(target, { env: configured, fetch: post });
   assert(first.state === "submitted" && again.state === "submitted");
   assert(ids[0] === ids[1] && ids[0][14] === "4");
@@ -583,6 +645,23 @@ Deno.test("AppsFlyer is asked under one stable request id and only finishes when
     );
     assert(result.state === expected, status);
   }
+  // An open request for the same phone may be another deleted account's.
+  answer = () => new Response("e215: open request", { status: 400 });
+  assert(
+    await run(target, { env: configured, fetch: post }) ===
+      "waiting_for_provider",
+  );
+  answer = () => Response.json({}, { status: 201 });
+  const mixed = await outcome({
+    ...target,
+    payload: {
+      identities: [
+        { appsflyer_id: device, app_id: null },
+        { appsflyer_id: device, app_id: "id6752567269" },
+      ],
+    },
+  }, { env: configured, fetch: post });
+  assert(mixed.state === "submitted" && mixed.ref === `${ids[0]},skipped:1`);
   const none = await outcome({ ...target, payload: {} }, {
     env: configured,
     fetch: failFetch,
@@ -592,23 +671,29 @@ Deno.test("AppsFlyer is asked under one stable request id and only finishes when
 
 Deno.test("Amplitude waits for its own confirmation and never guesses success", async () => {
   const target: Job = { ...job, kind: "amplitude" };
-  const configured: Environment = () => "synthetic-key";
-  const ask = (body: object) =>
+  const configured: Environment = () => "known-user";
+  const ask = (matches: object[], body: object) =>
     outcome(target, {
       env: configured,
-      fetch: (_, init) => {
+      fetch: (url, init) => {
+        const search = new URL(url).searchParams.get("user");
+        if (search === "known-user") {
+          return Response.json({
+            matches: [{ user_id: "known-user", amplitude_id: 1 }],
+          });
+        }
+        if (search) return Response.json({ matches });
         assert(JSON.parse(String(init?.body)).user_ids.join() === user);
         return Response.json(body);
       },
     });
-  const asked = await ask({
-    day: "2026-12-30",
+  const asked = await ask([{ user_id: user, amplitude_id: 77 }], {
     amplitude_ids: [{ amplitude_id: 77 }],
   });
   assert(asked.state === "submitted" && asked.ref === "77");
-  const unknown = await ask({ invalid_ids: [user] });
+  // Search also takes prefixes: somebody else's match is no match.
+  const unknown = await ask([{ user_id: `${user}9`, amplitude_id: 78 }], {});
   assert(unknown.state === "done" && unknown.outcome === "not_found");
-  assert((await ask({})).state === "error");
   for (
     const [status, expected] of [["staging", "submitted"], ["done", "done"]]
   ) {

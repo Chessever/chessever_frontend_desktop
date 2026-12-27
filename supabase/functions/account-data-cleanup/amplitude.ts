@@ -33,7 +33,10 @@ export async function eraseAmplitude(
 ): Promise<Outcome> {
   const key = deps.env("AMPLITUDE_API_KEY");
   const secret = deps.env("AMPLITUDE_SECRET_KEY");
-  if (!key || !secret) return { state: "error", code: "configuration_missing" };
+  const known = deps.env("AMPLITUDE_KNOWN_USER_ID");
+  if (!key || !secret || !known) {
+    return { state: "error", code: "configuration_missing" };
+  }
   const headers = {
     Authorization: `Basic ${btoa(`${key}:${secret}`)}`,
     "Content-Type": "application/json",
@@ -66,7 +69,31 @@ export async function eraseAmplitude(
       : { state: "submitted", checkAfter: 86_400 };
   }
 
+  // Searching is a separate, read-only call. It also takes id prefixes, so only
+  // an exact match counts.
+  const search = async (id: string) => {
+    const result = await deps.fetch(
+      `https://amplitude.com/api/2/usersearch?user=${encodeURIComponent(id)}`,
+      { headers, signal: timeout(), redirect: "error" },
+    );
+    if (!result.ok) return result;
+    const matches = (await result.json())?.matches;
+    if (!Array.isArray(matches)) throw new Error("unexpected_search");
+    return matches.filter((match) => match?.user_id === id)
+      .map((match) => String(match.amplitude_id));
+  };
+  const control = await search(known);
+  if (control instanceof Response) return providerError(control.status);
+  if (!control.length) return { state: "error", code: "wrong_project" };
+  const found = await search(job.user_id);
+  if (found instanceof Response) return providerError(found.status);
+  if (!found.length) {
+    return job.dry_run
+      ? { state: "dry_run", result: "not_found" }
+      : { state: "done", outcome: "not_found" };
+  }
   if (job.dry_run) return { state: "dry_run", result: "would_delete" };
+
   const result = await deps.fetch(ENDPOINT, {
     method: "POST",
     headers,
@@ -79,15 +106,8 @@ export async function eraseAmplitude(
     }),
   });
   if (!result.ok) return providerError(result.status);
-  const body = await result.json();
-  const ids = [...new Set(amplitudeIds(body))];
-  if (ids.length) {
-    return { state: "submitted", ref: ids.join(","), checkAfter: 86_400 };
-  }
-  const unknown = (Array.isArray(body) ? body : [body]).flatMap((entry) =>
-    Array.isArray(entry?.invalid_ids) ? entry.invalid_ids.map(String) : []
-  );
-  return unknown.includes(job.user_id)
-    ? { state: "done", outcome: "not_found" }
-    : { state: "error", code: "provider_unavailable" };
+  // Finished only once Amplitude reports every one of these as done.
+  const ids = [...new Set([...amplitudeIds(await result.json()), ...found])]
+    .filter((id) => /^\d+$/.test(id));
+  return { state: "submitted", ref: ids.join(","), checkAfter: 86_400 };
 }

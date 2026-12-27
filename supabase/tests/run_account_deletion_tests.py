@@ -75,6 +75,94 @@ def concurrency_checks(psql, env):
     print('Three real concurrent PostgreSQL race checks passed.')
 
 
+def mailing_list_backlog_checks(psql, env):
+    def sql(statement):
+        return subprocess.run([*psql, '-Atq', '-c', statement], env=env,
+                              check=True, text=True, capture_output=True).stdout.strip()
+
+    script = (ROOT / 'deployment/mailing_list_backlog.sql').read_text()
+
+    def backlog(final):
+        assert script.rstrip().endswith('ROLLBACK;')
+        text = script.rstrip().removesuffix('ROLLBACK;') + final
+        return subprocess.run([*psql, '-Atq', '-f', '-'], input=text, env=env, check=True,
+                              text=True, capture_output=True).stdout.split('\n')
+
+    # name: account still there?, contact source, days after the account ended, opted in
+    people = {
+        'live': (True, 'ChessEver signup', -5, True), 'again': (True, 'ChessEver signup', -5, True),
+        'left': (False, 'ChessEver signup', -5, True), 'imported': (False, 'OneSignal export 1', 5, True),
+        'newsletter': (False, 'ChessEver gift subscription', 5, True), 'said-no': (False, 'ChessEver signup', -5, False),
+    }
+    for name, (alive, source, days, opted) in people.items():
+        sql(f"INSERT INTO auth.audit_log_entries VALUES (json_build_object('actor_id',gen_random_uuid(),"
+            f"'actor_username','{name}@x.invalid'), now()-interval '30 days');"
+            f"INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,created_at) VALUES "
+            f"('{name}@x.invalid','n',{opted},'{source}',now()-interval '30 days'+interval '{days} days');"
+            + (f"INSERT INTO auth.users(id,email) VALUES (gen_random_uuid(),'{name}@x.invalid');" if alive else ''))
+    expected = ['contacts without an account|4|3|1|1', 'taken off the list|2']
+    assert backlog('ROLLBACK;')[:2] == expected
+    assert sql("SELECT count(*) FROM admin_portal.email_contacts WHERE suppressed") == '0'
+    assert backlog('COMMIT;')[:2] == expected
+    assert sql("SELECT string_agg(split_part(email,'@',1), ',' ORDER BY email) FROM admin_portal.email_contacts "
+               "WHERE NOT suppressed") == 'again,live,newsletter,said-no'
+    assert backlog('COMMIT;')[1] == 'taken off the list|0'
+    print('Mailing list backlog checks passed.')
+
+
+def erasure_backlog_checks(psql, env):
+    def sql(statement):
+        return subprocess.run([*psql, '-Atq', '-c', statement], env=env,
+                              check=True, text=True, capture_output=True).stdout.strip()
+
+    script = (ROOT / 'deployment/account_erasure_backlog.sql').read_text().rstrip()
+    assert script.endswith('ROLLBACK;')
+
+    def backlog(final):
+        return subprocess.run([*psql, '-Atq', '-f', '-'], input=script.removesuffix('ROLLBACK;') + final, env=env,
+                              check=True, text=True, capture_output=True).stdout.strip().split('\n')
+
+    sql('TRUNCATE auth.audit_log_entries, private.account_cleanup_jobs, private.account_erasure_receipts')
+    ids = {name: f'00000000-0000-4000-8000-0000000000{end}' for name, end in
+           {'live': 'b1', 'missed': 'b2', 'guest': 'b3', 'queued': 'b4', 'bulk': 'b5', 'payer': 'b6'}.items()}
+    for name, email in {'live': 'l@x.invalid', 'missed': 'm@x.invalid', 'guest': '', 'queued': 'q@x.invalid',
+                        'payer': 'p@x.invalid'}.items():
+        sql(f"INSERT INTO auth.audit_log_entries(payload) VALUES (json_build_object('actor_id','{ids[name]}','actor_username','{email}'))")
+    sql(f"INSERT INTO auth.users(id) VALUES ('{ids['live']}'); "
+        f"INSERT INTO public.subscriptions VALUES ('{ids['live']}','{ids['payer']}'); "
+        f"INSERT INTO private.account_cleanup_jobs(user_id,kind) VALUES ('{ids['queued']}','revenuecat'),('{ids['queued']}','ga4'); "
+        f"INSERT INTO private.account_cleanup_jobs(user_id,kind,created_at) SELECT '{ids['bulk']}',k,'2026-11-07 00:17:30+00' "
+        "FROM unnest(ARRAY['revenuecat','ga4']) k;")
+    expected = ['deleted before the queue|2|10|4', 'Amplitude for queued accounts|1',
+                'RevenueCat not looked up yet (repeat step 2 later)|4', 'guests closed at Google Analytics|1']
+    assert backlog('ROLLBACK;') == expected
+    assert sql('SELECT count(*) FROM private.account_cleanup_jobs') == '4'
+    assert backlog('COMMIT;') == expected
+    assert sql(f"SELECT count(*) FROM private.account_cleanup_jobs WHERE user_id IN ('{ids['live']}','{ids['payer']}')") == '0'
+    again = backlog('COMMIT;')
+    assert [line.split('|')[1] for line in again] == ['0', '0', '4', '0']
+    print('Erasure backlog checks passed.')
+
+
+def undo_checks(psql, env):
+    left = lambda statement: subprocess.run([*psql, '-Atq', '-c', statement], env=env, check=True, text=True,
+                                            capture_output=True).stdout.strip()
+    waiting = left('SELECT count(*) FROM private.account_cleanup_jobs')
+    subprocess.run([*psql, '-q', '-f', str(ROOT / 'deployment/account_erasure_undo.sql')], env=env,
+                   check=True, text=True, capture_output=True)
+    assert left('SELECT count(*) FROM private.account_cleanup_jobs WHERE dry_run') == waiting
+    assert left("INSERT INTO auth.users(id) VALUES ('00000000-0000-4000-8000-0000000000c1'); "
+                "DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-0000000000c1'; "
+                "SELECT count(*) FROM public.account_claim_cleanup_jobs('00000000-0000-4000-8000-0000000000c1',10)") == '5'
+    subprocess.run([*psql, '-q', '-f', str(ROOT / 'deployment/mailing_list_undo.sql')], env=env,
+                   check=True, text=True, capture_output=True)
+    left = subprocess.run([*psql, '-Atq', '-c', "DELETE FROM auth.users WHERE email='live@x.invalid'; "
+                           "SELECT count(*) FROM admin_portal.email_contacts WHERE email='live@x.invalid' AND marketing_opt_in"],
+                          env=env, check=True, text=True, capture_output=True).stdout.strip()
+    assert left == '1'
+    print('Undo check passed.')
+
+
 def main():
     binaries = {name: shutil.which(name) for name in ('initdb', 'pg_ctl', 'psql')}
     if not all(binaries.values()):
@@ -94,12 +182,16 @@ def main():
             psql = [binaries['psql'], '-X', '-h', temp, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1']
             for script in (ROOT / 'tests/account_deletion_fixture.sql',
                            ROOT / 'migrations/20261029113000_account_deletion_cleanup.sql',
+                           ROOT / 'migrations/20261227200000_deleted_accounts_leave_mailing_list.sql',
                            ROOT / 'migrations/20261227210000_account_erasure_every_provider.sql',
                            ROOT / 'tests/account_deletion_test.sql'):
                 result = run([*psql, '-q', '-f', str(script)], capture_output=True)
                 if script.name.endswith('_test.sql'):
                     print('Account deletion SQL regression checks passed.')
             concurrency_checks(psql, env)
+            mailing_list_backlog_checks(psql, env)
+            erasure_backlog_checks(psql, env)
+            undo_checks(psql, env)
         except subprocess.CalledProcessError as error:
             print(error.stdout or '')
             print(error.stderr or '')

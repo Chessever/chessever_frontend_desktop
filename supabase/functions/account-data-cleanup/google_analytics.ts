@@ -7,6 +7,9 @@ import {
 } from "./types.ts";
 
 const SCOPE = "https://www.googleapis.com/auth/analytics.edit";
+// The two web streams that receive the account id: the web app and the Windows
+// app. Google accepts any id for any property, so the property itself is checked.
+const STREAMS = ["G-06TRX0SNEF", "G-90H74PKQGD"];
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const base64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_")
@@ -65,7 +68,6 @@ export async function eraseGoogleAnalytics(
   } catch {
     return missing;
   }
-  if (job.dry_run) return { state: "dry_run", result: "would_delete" };
 
   const grant = await deps.fetch(TOKEN_URL, {
     method: "POST",
@@ -82,6 +84,29 @@ export async function eraseGoogleAnalytics(
   }
   const token = (await grant.json())?.access_token;
   if (typeof token !== "string" || !token) return missing;
+
+  const streams = new Set<string>();
+  for (const property of properties) {
+    const result = await deps.fetch(
+      `https://analyticsadmin.googleapis.com/v1beta/properties/${property}/dataStreams?pageSize=200`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: "error",
+        signal: timeout(),
+      },
+    );
+    if (!result.ok) {
+      return result.status === 404 ? missing : providerError(result.status);
+    }
+    const ours = ((await result.json())?.dataStreams ?? [])
+      .map((stream: { webStreamData?: { measurementId?: string } }) =>
+        stream?.webStreamData?.measurementId
+      ).filter((id: string) => STREAMS.includes(id));
+    if (!ours.length) return { state: "error", code: "wrong_project" };
+    ours.forEach((id: string) => streams.add(id));
+  }
+  if (streams.size !== STREAMS.length) return missing;
+  if (job.dry_run) return { state: "dry_run", result: "would_delete" };
 
   const receipts: string[] = [];
   for (const property of properties) {

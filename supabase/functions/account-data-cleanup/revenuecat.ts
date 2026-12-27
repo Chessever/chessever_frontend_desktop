@@ -1,5 +1,6 @@
 import {
   type Dependencies,
+  type ErrorCode,
   type Job,
   type Outcome,
   providerError,
@@ -10,14 +11,6 @@ const APPS: Record<string, string> = {
   ios: "id6752567269",
   android: "com.chessEver.app",
 };
-const RENEWS = [
-  "will_renew",
-  "has_already_renewed",
-  "will_change_product",
-  "will_pause",
-  "requires_price_increase_consent",
-];
-
 // API v2: unlike v1, reading a customer never creates one, and it lists the
 // aliases. Deleting a customer never cancels App Store, Play or Stripe billing,
 // but it does cancel RevenueCat Billing, so the operator must attest that this
@@ -28,8 +21,9 @@ export async function eraseRevenueCat(
 ): Promise<Outcome> {
   const key = deps.env("REVENUECAT_ERASURE_API_KEY");
   const project = deps.env("REVENUECAT_PROJECT_ID");
+  const known = deps.env("REVENUECAT_KNOWN_CUSTOMER_ID");
   if (
-    !key || !project || !/^[a-z0-9]+$/i.test(project) ||
+    !key || !project || !known || !/^[a-z0-9]+$/i.test(project) ||
     deps.env("REVENUECAT_STORE_AND_STRIPE_ONLY") !== "true"
   ) return { state: "error", code: "configuration_missing" };
   const root = "https://api.revenuecat.com/v2";
@@ -58,6 +52,13 @@ export async function eraseRevenueCat(
     }
     throw new Error("too_many_pages");
   };
+
+  // "Not found" only counts from a project that does know somebody we know.
+  const control = await call(
+    `/projects/${project}/customers/${encodeURIComponent(known)}`,
+  );
+  if (control.status === 404) return { state: "error", code: "wrong_project" };
+  if (!control.ok) return providerError(control.status);
 
   if (job.submitted_at) {
     const result = await call(customer);
@@ -95,10 +96,10 @@ export async function eraseRevenueCat(
       : [],
   );
 
-  const hold = (code: "shared_with_active_account" | "subscription_running") =>
+  const hold = (code: ErrorCode): Outcome =>
     job.dry_run
-      ? { state: "dry_run", result: `would_keep:${code}` } as const
-      : { state: "error", code } as const;
+      ? { state: "dry_run", result: `would_keep:${code}` }
+      : { state: "error", code };
   if (
     (await deps.conflicts(job.user_id, [
       job.user_id,
@@ -107,20 +108,30 @@ export async function eraseRevenueCat(
     ])).length
   ) return hold("shared_with_active_account");
 
-  const subscriptions = await list(
-    `${customer}/subscriptions?environment=production&`,
-  );
-  if (subscriptions instanceof Response) {
-    return providerError(subscriptions.status);
+  // Whatever was paid for and still counts keeps the customer, each with its
+  // own reason. Only what is surely over lets the deletion through.
+  const [subscriptions, purchases, entitlements] = await Promise.all([
+    list(`${customer}/subscriptions?environment=production&`),
+    list(`${customer}/purchases?environment=production&`),
+    list(`${customer}/active_entitlements?`),
+  ]);
+  for (const part of [subscriptions, purchases, entitlements]) {
+    if (part instanceof Response) return providerError(part.status);
   }
+  const some = (
+    part: Response | Record<string, unknown>[],
+    test: (item: Record<string, unknown>) => boolean,
+  ) => Array.isArray(part) && part.some(test);
   if (
-    subscriptions.some((item) =>
-      item.store !== "promotional" &&
-      (item.gives_access === true ||
-        (item.status !== "expired" &&
-          RENEWS.includes(String(item.auto_renewal_status))))
+    some(
+      subscriptions,
+      (item) => item.status !== "expired" || item.gives_access === true,
     )
   ) return hold("subscription_running");
+  if (some(purchases, (item) => item.status !== "refunded")) {
+    return hold("lifetime_purchase");
+  }
+  if (some(entitlements, () => true)) return hold("entitlement_active");
 
   if (job.dry_run) return { state: "dry_run", result: "would_delete" };
   const result = await call(customer, "DELETE");

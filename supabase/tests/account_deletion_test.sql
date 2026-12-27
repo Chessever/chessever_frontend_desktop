@@ -167,6 +167,22 @@ SELECT pg_temp.assert_true((SELECT count(*)=50 FROM public.apple_claim_revoke_jo
 
 -- One finished account, provider by provider. The four new ones start dry.
 \set one '''00000000-0000-4000-8000-000000000001'''
+-- The four new providers start paused; the switch takes one, with a number.
+DO $$ BEGIN
+  IF (SELECT count(*) FROM private.account_erasure_providers WHERE mode='paused') <> 4 THEN RAISE 'not paused'; END IF;
+  BEGIN UPDATE private.account_erasure_providers SET mode='dry_run'; RAISE 'all at once accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  BEGIN PERFORM private.set_account_erasure('amplitude','live'); RAISE 'live without a number accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN PERFORM private.set_account_erasure('appsflyer','live',5); RAISE 'AppsFlyer live accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN PERFORM private.set_account_erasure('all','dry_run'); RAISE 'unknown provider accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $$;
+SELECT private.set_account_erasure(k,'dry_run') FROM unnest(ARRAY['revenuecat','ga4','appsflyer','amplitude']) k;
+
+-- One finished account, provider by provider.
+\set one '''00000000-0000-4000-8000-000000000001'''
 CREATE TEMP TABLE cleanup_claim AS SELECT * FROM public.account_claim_cleanup_jobs(:one,1000);
 SELECT pg_temp.assert_true((SELECT count(*)=6 AND bool_and(dry_run = (kind IN ('revenuecat','ga4','amplitude'))) FROM cleanup_claim),
   'only the selected account, AppsFlyer waits for RevenueCat, new providers are dry');
@@ -186,7 +202,7 @@ UPDATE private.account_cleanup_jobs SET lease_until=NULL WHERE user_id=:one;
 
 -- A live trial of one: a single job is tried, then the provider stops by itself.
 INSERT INTO private.account_cleanup_jobs(user_id,kind) SELECT gen_random_uuid(),'amplitude' FROM generate_series(1,3);
-UPDATE private.account_erasure_providers SET mode='live',remaining=1 WHERE kind='amplitude';
+SELECT private.set_account_erasure('amplitude','live',1);
 CREATE TEMP TABLE trial AS SELECT * FROM public.account_claim_cleanup_jobs(NULL,10) WHERE kind='amplitude';
 SELECT pg_temp.assert_true((SELECT count(*)=1 AND bool_and(NOT dry_run) FROM trial), 'trial takes one live job');
 SELECT public.account_submit_cleanup_job(id,lease_token,'77',60) FROM trial;
@@ -198,25 +214,72 @@ SELECT public.account_complete_cleanup_job(id,lease_token,'erased',NULL) FROM po
 SELECT pg_temp.assert_true(EXISTS(SELECT FROM private.account_erasure_receipts WHERE outcome='erased' AND provider_ref='77'), 'receipt keeps the provider reference');
 
 -- Wrong id is never deleted: whatever still belongs to somebody is reported.
-INSERT INTO auth.users(id,email) VALUES
- ('00000000-0000-4000-8000-000000000021','stays@example.invalid'),('00000000-0000-4000-8000-000000000022','leaves@example.invalid');
-INSERT INTO public.subscriptions VALUES ('00000000-0000-4000-8000-000000000021','$RCAnonymousID:shared');
-INSERT INTO public.payment_analytics_outbox VALUES ('00000000-0000-4000-8000-000000000021','shared-phone','synthetic-app');
+INSERT INTO auth.users(id) VALUES ('00000000-0000-4000-8000-000000000041');
+INSERT INTO public.subscriptions VALUES ('00000000-0000-4000-8000-000000000041','$RCAnonymousID:shared');
+INSERT INTO public.payment_analytics_outbox VALUES ('00000000-0000-4000-8000-000000000041','shared-phone','synthetic-app');
 SELECT pg_temp.assert_true(public.account_erasure_conflicts(:one,
-  ARRAY['00000000-0000-4000-8000-000000000021','$RCAnonymousID:shared','shared-phone','free','00000000-0000-4000-8000-000000000001'])
-  @> ARRAY['00000000-0000-4000-8000-000000000021','$RCAnonymousID:shared','shared-phone'], 'live account, purchase id and phone are recognised');
+  ARRAY['00000000-0000-4000-8000-000000000041','$RCAnonymousID:shared','shared-phone','free','00000000-0000-4000-8000-000000000001'])
+  @> ARRAY['00000000-0000-4000-8000-000000000041','$RCAnonymousID:shared','shared-phone'], 'live account, purchase id and phone are recognised');
 SELECT pg_temp.assert_true(public.account_erasure_conflicts(:one, ARRAY['free',:one])='{}', 'a deleted account is not a conflict');
 
+-- A run of "not found" stops the provider, and those people can be asked again.
+DELETE FROM private.account_cleanup_jobs WHERE kind='amplitude';
+SELECT private.set_account_erasure('amplitude','live',100);
+INSERT INTO private.account_cleanup_jobs(user_id,kind,dry_run_result,dry_run_at)
+  SELECT gen_random_uuid(),'amplitude','not_found',now() FROM generate_series(1,7);
+INSERT INTO private.account_cleanup_jobs(user_id,kind) VALUES ('00000000-0000-4000-8000-0000000000aa','amplitude');
+SELECT pg_temp.assert_true((SELECT user_id='00000000-0000-4000-8000-0000000000aa' FROM public.account_claim_cleanup_jobs(NULL,10) WHERE kind='amplitude'),
+  'known people come before those the dry run did not find');
+DELETE FROM private.account_cleanup_jobs WHERE user_id='00000000-0000-4000-8000-0000000000aa';
+DO $$ DECLARE j record; BEGIN
+  FOR i IN 1..7 LOOP
+    FOR j IN SELECT * FROM public.account_claim_cleanup_jobs(NULL,10) WHERE kind='amplitude' LOOP
+      PERFORM public.account_complete_cleanup_job(j.id,j.lease_token,'not_found',NULL);
+    END LOOP;
+  END LOOP;
+END $$;
+SELECT pg_temp.assert_true((SELECT mode='paused' FROM private.account_erasure_providers WHERE kind='amplitude')
+  AND (SELECT count(*)=2 FROM private.account_cleanup_jobs WHERE kind='amplitude'), 'five strangers in a row pause the provider');
+SELECT pg_temp.assert_true(private.requeue_not_found('amplitude')=5 AND private.requeue_not_found('amplitude')=0, 'not found can be asked again, once');
+
+-- The alert list belongs to another repo; a guest has nothing at Google.
+INSERT INTO auth.users(id,is_anonymous) VALUES ('00000000-0000-4000-8000-000000000031',true),('00000000-0000-4000-8000-000000000032',false);
+INSERT INTO day_alerts.blitz_default VALUES ('00000000-0000-4000-8000-000000000031');
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000031';
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM day_alerts.blitz_default), 'alert default removed');
+ALTER TABLE day_alerts.blitz_default RENAME TO moved;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000032';
+SELECT pg_temp.assert_true((SELECT count(*) FILTER (WHERE user_id='00000000-0000-4000-8000-000000000031')=0
+  AND count(*) FILTER (WHERE user_id='00000000-0000-4000-8000-000000000032')=1
+  FROM private.account_cleanup_jobs WHERE kind='ga4' AND user_id>='00000000-0000-4000-8000-000000000031'
+  AND user_id<='00000000-0000-4000-8000-000000000032'), 'deletion works without the alert table');
+
 -- Deleting an account takes the person off the mailing list, and nobody else.
-INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES
- ('stays@example.invalid','Stays',true,'test'),('leaves@example.invalid','Leaves',true,'test');
-INSERT INTO day_alerts.blitz_default VALUES ('00000000-0000-4000-8000-000000000022');
-DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000022';
+INSERT INTO auth.users(id,email) VALUES
+ ('00000000-0000-4000-8000-000000000021','stays@example.invalid'),('00000000-0000-4000-8000-000000000022','Leaves@example.invalid'),
+ ('00000000-0000-4000-8000-000000000023','said-no@example.invalid'),('00000000-0000-4000-8000-000000000024','complained@example.invalid'),
+ ('00000000-0000-4000-8000-000000000025',NULL);
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source,suppressed,suppression_reason) VALUES
+ ('stays@example.invalid','Stays',true,'test',false,NULL),('leaves@example.invalid','Leaves',true,'test',false,NULL),
+ ('said-no@example.invalid','No',false,'test',false,NULL),('complained@example.invalid','Complained',false,'test',true,'complaint');
+DELETE FROM auth.users WHERE id BETWEEN '00000000-0000-4000-8000-000000000022' AND '00000000-0000-4000-8000-000000000025';
 SELECT pg_temp.assert_true((SELECT count(*)=1 FROM admin_portal.email_contacts WHERE name='Stays' AND marketing_opt_in AND NOT suppressed), 'other contact untouched');
 SELECT pg_temp.assert_true((SELECT count(*)=1 FROM admin_portal.email_contacts WHERE suppression_reason='account_deleted'
   AND suppressed AND NOT marketing_opt_in AND name='' AND email LIKE 'deleted-%@deleted.invalid'), 'deleted person is off the list');
-SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM day_alerts.blitz_default), 'alert default removed');
-SELECT pg_temp.assert_true(EXISTS(SELECT FROM private.account_cleanup_jobs WHERE user_id='00000000-0000-4000-8000-000000000022' AND kind='amplitude'), 'Amplitude queued');
+SELECT admin_portal.sign_up(e) FROM unnest(ARRAY['leaves@example.invalid','said-no@example.invalid','complained@example.invalid']) e;
+SELECT pg_temp.assert_true((SELECT count(*)=2 AND bool_and(NOT marketing_opt_in) AND bool_or(suppression_reason='complaint')
+  FROM admin_portal.email_contacts WHERE email IN ('said-no@example.invalid','complained@example.invalid')),
+  'an unsubscribe or complaint survives deleting and signing up again');
+SELECT pg_temp.assert_true((SELECT marketing_opt_in FROM admin_portal.email_contacts WHERE email='leaves@example.invalid'), 'a returning subscriber starts fresh');
+-- The list belongs to another repo: changed or gone, deletion must still work.
+INSERT INTO auth.users(id,email) VALUES ('00000000-0000-4000-8000-000000000026','a@example.invalid'),('00000000-0000-4000-8000-000000000027','b@example.invalid');
+ALTER TABLE admin_portal.email_contacts RENAME COLUMN suppression_reason TO renamed;
+INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES ('a@example.invalid','A',true,'test');
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000026';
+ALTER TABLE admin_portal.email_contacts RENAME TO moved;
+DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000000027';
+SELECT pg_temp.assert_true(NOT EXISTS(SELECT FROM auth.users WHERE id IN
+  ('00000000-0000-4000-8000-000000000026','00000000-0000-4000-8000-000000000027')), 'deletion survives a changed or missing list');
 
 -- Signed Apple notifications have service-only dedupe and stale-authorization guard.
 SELECT public.apple_store_tokens('00000000-0000-4000-8000-000000000006','test-new-auth','test-client','ciphertext-new','test-v1');

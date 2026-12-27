@@ -1,7 +1,10 @@
 -- OPERATOR ONLY, after ACCOUNT_ERASURE.md steps 1-3. Queues what was missed
--- before every provider was covered. Sends nothing itself. It ends in ROLLBACK:
--- run it as it is, compare the counts, and only then change the last line.
+-- before every provider was covered. It ends in ROLLBACK: run it as it is and
+-- compare the counts. CHANGING THE LAST LINE TO COMMIT STARTS REAL DELETIONS at
+-- OneSignal and Gamebase for step 1, two a minute each: those two are live. The
+-- other four follow their switch. The mailing list has its own script.
 BEGIN;
+SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
 
 -- Accounts that once signed in and no longer exist. An account that exists is
@@ -20,18 +23,21 @@ FROM (
 WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = a.uid::uuid)
   AND NOT EXISTS (SELECT 1 FROM public.subscriptions s WHERE s.rc_original_app_user_id = a.uid);
 
--- 1. Deleted before the queue existed: every provider.
+-- 1. Deleted before the queue existed. Guests are left out at Google Analytics,
+-- which never got their id, and at Amplitude until step 2.
 WITH missed AS (
-  SELECT g.user_id FROM gone g
+  SELECT g.user_id, g.emails IS NOT NULL AS signed_in FROM gone g
   WHERE NOT EXISTS (SELECT 1 FROM private.account_cleanup_jobs j WHERE j.user_id = g.user_id)
     AND NOT EXISTS (SELECT 1 FROM private.account_erasure_receipts r WHERE r.user_id = g.user_id)
 ), queued AS (
   INSERT INTO private.account_cleanup_jobs(user_id, kind)
   SELECT m.user_id, k FROM missed m,
-    unnest(ARRAY['revenuecat','onesignal','gamebase','ga4','appsflyer','amplitude']) k
-  RETURNING user_id
+    unnest(ARRAY['revenuecat','onesignal','gamebase','appsflyer','ga4','amplitude']) k
+  WHERE m.signed_in OR k NOT IN ('ga4', 'amplitude')
+  RETURNING user_id, kind
 )
-SELECT 'deleted before the queue' AS step, count(DISTINCT user_id) AS accounts, count(*) AS jobs FROM queued;
+SELECT 'deleted before the queue' AS step, count(DISTINCT user_id) AS accounts, count(*) AS jobs,
+  count(*) FILTER (WHERE kind IN ('onesignal','gamebase')) AS real_deletions_from_now_on FROM queued;
 
 -- 2. Queued before Amplitude was covered. Amplitude mails its admins for each
 -- request and only the phone app uses it, so guests who never opened the phone
@@ -50,14 +56,24 @@ SELECT 'Amplitude for queued accounts' AS step, count(*) AS accounts FROM queued
 SELECT 'RevenueCat not looked up yet (repeat step 2 later)' AS step, count(*) AS accounts
 FROM private.account_cleanup_jobs WHERE kind = 'revenuecat' AND dry_run_at IS NULL AND submitted_at IS NULL;
 
--- 3. Mailing list. Somebody who signed up again with the same address stays.
-CREATE TEMP TABLE forget ON COMMIT DROP AS
-SELECT DISTINCT c.id, c.email, c.marketing_opt_in AND NOT c.suppressed AS mailed
-FROM gone g JOIN admin_portal.email_contacts c ON c.email = ANY (g.emails)
-WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE lower(u.email) = c.email);
-SELECT 'mailing list' AS step, count(*) AS contacts, count(*) FILTER (WHERE mailed) AS still_mailed FROM forget;
-SELECT count(private.forget_email_contact(email)) AS taken_off FROM forget;
+-- 3. The guests removed together on November 7 have nothing at Google Analytics
+-- under their id. Closed with a receipt that says so.
+WITH closed AS (
+  DELETE FROM private.account_cleanup_jobs j
+  WHERE j.kind = 'ga4' AND j.submitted_at IS NULL
+    AND j.created_at >= '2026-11-07 00:17:00+00' AND j.created_at < '2026-11-07 00:18:00+00'
+    AND NOT EXISTS (SELECT 1 FROM gone g WHERE g.user_id = j.user_id AND g.emails IS NOT NULL)
+  RETURNING *
+), receipts AS (
+  INSERT INTO private.account_erasure_receipts(job_id, user_id, kind, outcome, provider_ref, requested_at)
+  SELECT id, user_id, kind, 'no_identifier', 'guest', created_at FROM closed RETURNING 1
+)
+SELECT 'guests closed at Google Analytics' AS step, count(*) AS accounts FROM receipts;
 
-DELETE FROM day_alerts.blitz_default b WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = b.user_id);
+DO $$ BEGIN
+  IF to_regclass('day_alerts.blitz_default') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM day_alerts.blitz_default b WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = b.user_id)';
+  END IF;
+END $$;
 
 ROLLBACK;

@@ -6,6 +6,7 @@ export type Job = {
   lease_token: string;
   submitted_at?: string | null;
   provider_ref?: string | null;
+  /** Set by each claim. Anything but an explicit false means: only look. */
   dry_run?: boolean;
 };
 export type ErrorCode =
@@ -17,6 +18,10 @@ export type ErrorCode =
   | "account_active"
   | "shared_with_active_account"
   | "subscription_running"
+  | "lifetime_purchase"
+  | "entitlement_active"
+  | "wrong_project"
+  | "waiting_for_provider"
   | "not_confirmed";
 export type Outcome =
   | { state: "error"; code: ErrorCode }

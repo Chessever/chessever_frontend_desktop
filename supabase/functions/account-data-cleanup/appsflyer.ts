@@ -41,17 +41,17 @@ export async function eraseAppsFlyer(
   if (!Array.isArray(raw) || raw.length > 20) {
     return { state: "error", code: "invalid_payload" };
   }
-  const identities = raw as Identity[];
-  if (
-    identities.some((identity) =>
-      !/^\d{8,20}-\d{4,25}$/.test(String(identity?.appsflyer_id)) ||
-      !PLATFORM[String(identity?.app_id)]
-    )
-  ) return { state: "error", code: "invalid_payload" };
+  // An app or id we cannot ask about must not hold up the ones we can.
+  const identities = (raw as Identity[]).filter((identity) =>
+    /^\d{8,20}-\d{4,25}$/.test(String(identity?.appsflyer_id)) &&
+    Object.hasOwn(PLATFORM, String(identity?.app_id))
+  );
+  const skipped = raw.length - identities.length;
+  const note = skipped ? `skipped:${skipped}` : undefined;
   if (!identities.length) {
     return job.dry_run
       ? { state: "dry_run", result: "no_identifier" }
-      : { state: "done", outcome: "no_identifier" };
+      : { state: "done", outcome: "no_identifier", ref: note };
   }
   const token = deps.env("APPSFLYER_API_TOKEN_V2");
   if (!token) return { state: "error", code: "configuration_missing" };
@@ -74,7 +74,12 @@ export async function eraseAppsFlyer(
         signal: timeout(),
         redirect: "error",
       });
-      if (!result.ok) return providerError(result.status);
+      if (!result.ok) {
+        // e214: AppsFlyer does not know this request (any more).
+        return /\be214\b/i.test(await result.text())
+          ? { state: "error", code: "not_confirmed" }
+          : providerError(result.status);
+      }
       const status = (await result.json())?.request_status;
       if (status === "completed") continue;
       if (status !== "pending" && status !== "in_progress") {
@@ -119,14 +124,18 @@ export async function eraseAppsFlyer(
         api_version: "0.1",
       }),
     });
-    // e213: this request exists. e212, e215: this device has an open one. All ours.
-    if (!result.ok && !/\be21[235]\b/i.test(await result.text())) {
-      return providerError(result.status);
-    }
+    if (result.ok) continue;
+    const text = await result.text();
+    if (/\be213\b/i.test(text)) continue; // this very request exists
+    // An open request for this device, perhaps for another deleted account:
+    // wait for its end, then ask for ours.
+    return /\be21[25]\b/i.test(text)
+      ? { state: "error", code: "waiting_for_provider" }
+      : providerError(result.status);
   }
   return {
     state: "submitted",
-    ref: requests.map(({ id }) => id).join(","),
+    ref: [...requests.map(({ id }) => id), ...(note ? [note] : [])].join(","),
     checkAfter: 86_400,
   };
 }

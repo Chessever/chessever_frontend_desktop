@@ -55,9 +55,10 @@ async function ensureDeleted(
 }
 
 export async function processJob(
-  job: Job,
+  claimed: Job,
   deps: Dependencies,
 ): Promise<Outcome> {
+  const job = { ...claimed, dry_run: claimed.dry_run !== false };
   if (
     !uuid.test(job.user_id) || !uuid.test(job.id) || !uuid.test(job.lease_token)
   ) return { state: "error", code: "invalid_payload" };

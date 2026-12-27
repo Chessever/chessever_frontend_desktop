@@ -48,11 +48,18 @@ CREATE TABLE broadcasting_private.event_writer_transitions(requested_by uuid REF
 CREATE TABLE public.subscriptions(user_id uuid REFERENCES auth.users ON DELETE CASCADE, rc_original_app_user_id text);
 CREATE SCHEMA day_alerts;
 CREATE TABLE day_alerts.blitz_default(user_id uuid NOT NULL);
+CREATE TABLE auth.audit_log_entries(payload json, created_at timestamptz DEFAULT now());
 CREATE SCHEMA admin_portal;
 CREATE TABLE admin_portal.email_contacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text NOT NULL UNIQUE CHECK (email = lower(email)), name text NOT NULL, marketing_opt_in boolean NOT NULL,
   consent_source text NOT NULL, consent_at timestamptz, suppressed boolean NOT NULL DEFAULT false, suppression_reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
   email_choice text CHECK (email_choice IN ('yes','no')), email_choice_at timestamptz, email_choice_source text);
+-- The part of production's sign-up trigger that decides about a known address.
+CREATE FUNCTION admin_portal.sign_up(p_email text) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO admin_portal.email_contacts(email,name,marketing_opt_in,consent_source) VALUES (p_email,'New',true,'ChessEver signup')
+  ON CONFLICT (email) DO UPDATE SET name=excluded.name WHERE btrim(admin_portal.email_contacts.name)='';
+$$;
 CREATE FUNCTION public.delete_user_account() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 BEGIN DELETE FROM auth.users WHERE id=auth.uid(); END;
 $$;
