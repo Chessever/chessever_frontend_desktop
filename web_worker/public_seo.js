@@ -67,7 +67,7 @@ export function collectPublicHead(rewriter, collect, decode, source) {
       if (value.length <= 16384) metadata.push({ attr, key, value });
     },
   });
-  return () => {
+  return (fallbackCanonical) => {
     // Next can stream a not-found page with status 200 and no canonical.
     if (robots && (!title || (!canonical && source.pathname.startsWith('/events')))) return missingPage();
     if (!title) return {};
@@ -80,7 +80,8 @@ export function collectPublicHead(rewriter, collect, decode, source) {
     if (indexable) robots = undefined;
     // Next inherits the root canonical and brand card on pages with only
     // a title and description. Preserve intentional aliases and custom cards.
-    if (canonical === SITE + '/' && !robots && source.pathname !== '/') canonical = SITE + source.pathname;
+    const inherited = canonical === SITE + '/' && !robots && source.pathname !== '/';
+    const destination = inherited || !canonical ? fallbackCanonical || SITE + source.pathname : canonical;
     const get = key => metadata.find(field => field.key === key)?.value;
     const description = get('description');
     const generic = key => get(key) === 'ChessEver: Follow Live Chess Better';
@@ -93,18 +94,25 @@ export function collectPublicHead(rewriter, collect, decode, source) {
       if ((family === 'og' || family === 'twitter') && generic(family + ':title')) {
         if (key.endsWith(':title')) value = socialTitle;
         if (key.endsWith(':description') && description) value = description;
-        if (key === 'og:url' && canonical) value = canonical;
         if (key === 'twitter:image' && get('og:image')) value = get('og:image');
       }
+      if (key === 'og:url' && (generic('og:title') || value === SITE + '/')) value = destination;
       return `<meta ${attr}="${key}" content="${escape(value)}">`;
     });
     if (indexable && !get('robots')) tags.push('<meta name="robots" content="index, follow">');
     return {
-      canonical, robots,
-      head: [`<title>${escape(title)}</title>`, canonical && `<link rel="canonical" href="${escape(canonical)}">`, ...fields, ...tags]
+      canonical: destination, robots,
+      head: [`<title>${escape(title)}</title>`, `<link rel="canonical" href="${escape(destination)}">`, ...fields, ...tags]
         .filter(Boolean).join('\n'),
     };
   };
+}
+
+export function fallbackHead(heading, description, canonical) {
+  if (!heading || !canonical) return '';
+  return `<title>${escape(heading)} | ChessEver</title>` +
+    `<link rel="canonical" href="${escape(canonical)}">` +
+    (description ? `<meta name="description" content="${escape(description)}">` : '');
 }
 
 export function missingPage(status) {

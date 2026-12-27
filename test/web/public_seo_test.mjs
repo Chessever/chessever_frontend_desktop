@@ -163,3 +163,17 @@ test('private app shells and OAuth returns cannot be indexed', async () => {
     assert.equal(response.headers.get('Link'), null);
   }
 });
+
+test('missing and inherited canonicals use the public route including ranking filters', async () => {
+  const path = '/chess-players/country/india?list=rapid&scope=all';
+  for (const canonical of [undefined, '/', 'https://example.org/ignore']) {
+    const { html, headers } = await render(path + '&email=private', {
+      title: 'India Rapid', canonical, fields: [{ property: 'og:url', content: site + '/' }],
+    });
+    const expected = site + path.replace('&', '&amp;');
+    assert.equal(headers.get('Link'), '<' + site + path + '>; rel="canonical"');
+    assert.ok(html.includes('<link rel="canonical" href="' + expected + '">'));
+    assert.ok(html.includes('property="og:url" content="' + expected + '"'));
+    assert.doesNotMatch(html, /email=private|example\.org/);
+  }
+});

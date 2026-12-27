@@ -276,7 +276,7 @@ async function serveAppDocument(request, url, env, ctx) {
   // Single-video pages share their initial player with every visitor.
   const renderPreview = crawler || Boolean(page?.watchEmbed);
   const publicPage = event
-    ? { path: documentPath, source: eventSource(url, event), title: 'Chess Events', metadataOnly: true }
+    ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true }
     : page?.source ? { ...page, metadataOnly: !renderPreview } : null;
   if (!crawler && !publicPage && !player && !page?.period) {
     const asset = await serveAsset(request, env, documentPath);

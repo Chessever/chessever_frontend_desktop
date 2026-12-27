@@ -69,6 +69,9 @@ test('renders the website profile graph and public summary on the Flutter overvi
   assert.equal(requests[0].headers.get('Cookie'), null);
   assert.equal(response.headers.get('Link'), `<${siteProfile}>; rel="canonical"`);
   assert.match(html, /<div id="public-page-preview"><link rel="stylesheet" href="ssr\.css"><main>/);
+  assert.match(html, /<title>GM Magnus Carlsen \| ChessEver<\/title>/);
+  assert.ok(html.includes(`<link rel="canonical" href="${siteProfile}">`));
+  assert.match(html, /name="description" content="FIDE ratings &lt;and&gt; games"/);
   assert.match(html, /<h1>GM Magnus Carlsen<\/h1>/);
   assert.match(html, /<p>FIDE ratings &lt;and&gt; games<\/p>/);
   const structured = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);

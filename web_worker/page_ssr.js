@@ -1,4 +1,4 @@
-import { collectPublicHead, missingPage } from './public_seo.js';
+import { collectPublicHead, fallbackHead, missingPage } from './public_seo.js';
 import { homePageInfo } from '../web/home_seo.js';
 import { rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -166,7 +166,7 @@ function addSchema(raw, schema) {
   }
 }
 
-export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false) {
+export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, fallbackCanonical) {
   const content = { heading: '', description: '', blocks: [], schema: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
@@ -304,7 +304,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
   } finally {
     await reader.cancel().catch(() => {});
   }
-  content.seo = publicHead();
+  content.seo = publicHead(fallbackCanonical);
   return content;
 }
 
@@ -476,7 +476,7 @@ export async function loadPageDocument(site, page) {
       await response.body?.cancel();
       return { markup: preview(page, null, await listing) };
     }
-    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly);
+    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.canonical);
     if (content.seo?.missing) return missingPage();
     if (page.watchEmbed) {
       // Keep the publisher's dates, thumbnails and direct provider URLs.
@@ -490,7 +490,7 @@ export async function loadPageDocument(site, page) {
     return {
       ...content.seo,
       canonical: content.seo.canonical || (page.watchEmbed ? page.canonical : undefined),
-      head: content.seo.head || collectionHead(page, content),
+      head: content.seo.head || collectionHead(page, content) || fallbackHead(content.heading, normalized(content.description), page.canonical),
       schema: content.schema,
       markup: page.metadataOnly ? '' : preview(page, content, await listing),
     };
