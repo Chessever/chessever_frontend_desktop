@@ -296,16 +296,23 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       }
 
       final currentPlayers = state.valueOrNull ?? const <FavoritePlayer>[];
+      final matchedFavorite = currentPlayers
+          .where(
+            (favorite) => favoritePlayerMatchesIdentity(
+              favorite,
+              fideId: fideId,
+              playerName: playerName,
+              memorialSourceIdentity: memorialSourceIdentity,
+            ),
+          )
+          .firstOrNull;
       // Older builds could store a player twice, once with the title in the
-      // name; removing the player removes every row of theirs.
+      // name; removing the player removes every row with the same FIDE ID.
+      final matchedFideId = matchedFavorite?.fideId?.trim() ?? '';
       final matches = [
         for (final favorite in currentPlayers)
-          if (favoritePlayerMatchesIdentity(
-            favorite,
-            fideId: fideId,
-            playerName: playerName,
-            memorialSourceIdentity: memorialSourceIdentity,
-          ))
+          if (favorite.id == matchedFavorite?.id ||
+              (matchedFideId.isNotEmpty && favorite.fideId == matchedFideId))
             favorite,
       ];
 
