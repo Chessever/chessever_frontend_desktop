@@ -82,8 +82,13 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.localVideoPgn,
     this.localVideosSendForReview = false,
     this.toolbarLeadingInset,
+    this.compactToolbar = false,
     this.watch,
   });
+
+  /// One line over the player: the source, which opens the list of the
+  /// others, and the button that closes the player.
+  final bool compactToolbar;
 
   /// Non-null stands the stream list at the end of its line, past this much
   /// room, for a page whose own tabs share the line.
@@ -1620,6 +1625,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             .watch(broadcastVideoPinsProvider(widget.tournamentStorageId))
             .valueOrNull ??
         const <String>[];
+    if (widget.compactToolbar) {
+      return BroadcastVideoSourceBar(
+        streams: streams,
+        selectedId: selected?.id ?? '',
+        onSelect: _selectStream,
+        onClose: widget.onClose ?? _toggleVisible,
+        onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
+      );
+    }
     return BroadcastVideoToolbar(
       streams: streams,
       selectedId: selected?.id ?? '',
@@ -1668,7 +1682,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       decoration: BoxDecoration(
         // In a page's own header the player ends where the header does.
         border:
-            widget.toolbarLeadingInset == null
+            widget.toolbarLeadingInset == null && !widget.compactToolbar
                 ? Border(bottom: BorderSide(color: context.chessColors.divider))
                 : null,
       ),

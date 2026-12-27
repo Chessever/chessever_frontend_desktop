@@ -13,7 +13,8 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
+import 'package:chessever/desktop/widgets/multi_board_strip.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
@@ -25,159 +26,307 @@ import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapp
 import 'package:chessever/theme/app_theme.dart';
 
 const double _gap = 8;
-const double _padding = 8;
 
-/// How much of the next row shows when the cards do not all fit, so it is
-/// plain that they scroll.
-const double _peek = 24;
+/// The left panel beside the active board while boards share the screen.
+const double multiBoardRailWidth = 248;
+const double multiBoardClosedRailWidth = 48;
+const double multiBoardToolsWidth = 348;
 
-/// Where the cards stand, decided from the right rail's size alone.
-@visibleForTesting
-({int columns, double extent, bool beside}) sideBoardsLayout(
-  Size size,
-  int count,
-) {
-  // Too low for cards above the moves (the stacked layout of a small
-  // window): one column at the side.
-  if (size.height < 560 && size.width >= 520) {
-    return (columns: 1, extent: math.min(210, size.width * .34), beside: true);
+/// The bar over the stream: its source and the close button.
+const double sideVideoBarHeight = 36;
+const double _videoMinHeight = 200;
+
+/// The widest stream that fits [room] and [height] with its bar, or 0.
+double _videoWidth(double room, double height) {
+  final picture = height - sideVideoBarHeight;
+  if (picture < _videoMinHeight || room < 200) return 0;
+  return math.min(room, picture * 16 / 9);
+}
+
+double _videoHeight(double width) =>
+    math.max(_videoMinHeight, width * 9 / 16) + sideVideoBarHeight;
+
+/// How wide the active board's own part of the screen is: its left panel, the
+/// board with its lines, and the analysis panel while it is open. The other
+/// boards get the rest, half of what the two share or more.
+double multiBoardPaneWidth(
+  Size size, {
+  required bool hasRail,
+  required bool railOpen,
+  required bool toolsOpen,
+}) {
+  final rail =
+      !hasRail
+          ? 0.0
+          : railOpen
+          ? multiBoardRailWidth
+          : multiBoardClosedRailWidth;
+  // Wider than this the board could not grow any more: its height is used up.
+  final useful = math.max(320.0, size.height - MultiBoardStrip.height - 26);
+  if (!toolsOpen) {
+    final shared = math.max(0.0, size.width - rail);
+    // On a narrow window the active board takes the larger share: it must not
+    // end up smaller than the boards beside it.
+    final main = math.max(shared * .5, math.min(480.0, shared * .6));
+    return rail + math.min(main, useful);
   }
-  final width = size.width - 2 * _padding;
-  double cell(int columns) => (width - (columns - 1) * _gap) / columns;
-  double row(int columns) => desktopBoardCardHeight(cell(columns));
-  var columns = math.max(2, (width / 270).floor());
-  // Three boards next to each other beat a third one out of sight.
-  if (count > columns && cell(columns + 1) >= 144) columns++;
-  // The moves and the engine keep the larger part of the rail.
-  while (row(columns) > size.height * .4 && cell(columns + 1) >= 150) {
-    columns++;
+  final shared = math.max(0.0, size.width - rail - multiBoardToolsWidth);
+  final main = math.min(math.max(shared * .5, 480), useful);
+  // No room for all three: the panel takes the other boards' place until it
+  // is closed, so that no board gets tiny.
+  if (shared - main < 280) return size.width;
+  return rail + main + multiBoardToolsWidth;
+}
+
+typedef SideBoardsTiles = ({List<Rect> boards, Rect? video});
+
+/// Places [boards] cards, and the stream after them, in [size]: every number
+/// of columns and every width of the stream is tried, and the arrangement
+/// whose smallest picture is the largest wins.
+SideBoardsTiles packSideBoards(Size size, int boards, {required bool video}) {
+  if (boards == 0 && !video || size.isEmpty) {
+    return (boards: const [], video: null);
   }
-  final rows = math.max(1, (count / columns).ceil());
-  final wanted = rows * row(columns) + (rows - 1) * _gap;
-  final most = math.max(
-    row(columns) + (rows > 1 ? _gap + _peek : 0),
-    size.height - 620,
+  var best = -1.0;
+  (int, double, int, double)? chosen;
+  final most = math.max(1, boards);
+  for (var columns = 1; columns <= most; columns++) {
+    final cell = (size.width - (columns - 1) * _gap) / columns;
+    if (cell < 60) break;
+    final rows = (boards / columns).ceil();
+    final free = rows * columns - boards;
+    for (var width = cell; width >= 60; width -= 2) {
+      final card = desktopBoardCardHeight(width);
+      final used = rows * card + math.max(0, rows - 1) * _gap;
+      if (used > size.height) continue;
+      if (!video) {
+        // Nothing larger follows for these columns.
+        if (width > best) (best, chosen) = (width, (columns, width, 0, 0));
+        break;
+      }
+      // Beside the last row's cards, over the places they leave free.
+      if (free > 0) {
+        final room = free * width + (free - 1) * _gap;
+        final stream = _videoWidth(room, card);
+        if (stream > 0) {
+          final score = math.min(width, stream * .8);
+          if (score > best) {
+            (best, chosen) = (score, (columns, width, free, stream));
+          }
+        }
+      }
+      // On a row of its own.
+      final left = size.height - used - (rows == 0 ? 0 : _gap);
+      // As wide as the cards above it, so the two stand in one column.
+      final stream = _videoWidth(columns * width + (columns - 1) * _gap, left);
+      if (stream > 0) {
+        final score = math.min(width, stream * .8);
+        if (score > best) {
+          (best, chosen) = (score, (columns, width, 0, stream));
+        }
+      }
+    }
+  }
+  final layout = chosen;
+  if (layout == null) return (boards: const [], video: null);
+  final (columns, width, span, stream) = layout;
+  final card = desktopBoardCardHeight(width);
+  final rows = (boards / columns).ceil();
+  final inRow = math.min(columns, math.max(1, boards));
+  final gridWidth = inRow * width + (inRow - 1) * _gap;
+  final ownRow = video && span == 0;
+  final gridHeight = rows * card + math.max(0, rows - 1) * _gap;
+  final total = gridHeight + (ownRow ? _gap + _videoHeight(stream) : 0);
+  final top = math.max(0.0, (size.height - total) / 2);
+  final left = (size.width - gridWidth) / 2;
+  // A last row that is not full stands in the middle, unless the stream
+  // fills it up.
+  final inLast = boards - (rows - 1) * columns;
+  final indent =
+      rows > 1 && span == 0
+          ? (gridWidth - inLast * width - (inLast - 1) * _gap) / 2
+          : 0.0;
+  Offset place(int index) => Offset(
+    left +
+        (index ~/ columns == rows - 1 ? indent : 0) +
+        index % columns * (width + _gap),
+    top + index ~/ columns * (card + _gap),
   );
   return (
-    columns: columns,
-    extent: 2 * _padding + math.min(wanted, most),
-    beside: false,
+    boards: [
+      for (var index = 0; index < boards; index++)
+        place(index) & Size(width, card),
+    ],
+    video:
+        !video
+            ? null
+            : ownRow
+            ? Rect.fromLTWH(
+              (size.width - stream) / 2,
+              top + gridHeight + _gap,
+              stream,
+              _videoHeight(stream),
+            )
+            : place(boards) & Size(span * width + (span - 1) * _gap, card),
   );
 }
 
-/// The active board's right rail with the other boards of its screen above
-/// it. With one board on screen this is the rail alone.
+/// The boards sharing the active board's screen, and the event's stream.
 class SideBoards extends ConsumerWidget {
-  const SideBoards({super.key, required this.tabId, required this.rail});
+  const SideBoards({super.key, required this.group, required this.drop});
 
-  final String? tabId;
-  final Widget rail;
+  /// Null while the first board is still being dragged in.
+  final BoardSplitLayout? group;
+  final BoardDropPreview? drop;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final id = tabId;
-    final group = ref.watch(
-      visibleBoardSplitProvider.select(
-        (group) => group?.mainTabId == id ? group : null,
-      ),
-    );
-    final drop = ref.watch(
-      boardDropPreviewProvider.select(
-        (drop) => drop?.targetTabId == id ? drop : null,
-      ),
-    );
     final tabIds = group?.watchedTabIds.toList(growable: false) ?? const [];
-    final count = tabIds.length + (drop == null ? 0 : 1);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final layout = sideBoardsLayout(constraints.biggest, count);
-        final beside = count > 0 && layout.beside;
-        // The rail keeps its place in the tree, and with it its scroll
-        // position, whether or not cards stand above it.
-        return Flex(
-          direction: beside ? Axis.horizontal : Axis.vertical,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (count > 0)
-              SizedBox(
-                key: const ValueKey('side-boards'),
-                width: beside ? layout.extent : null,
-                height: beside ? null : layout.extent,
-                child: _Cards(
-                  storageId: group?.id ?? 'drop',
-                  tabIds: tabIds,
-                  drop: drop,
-                  columns: layout.columns,
-                ),
+    final drop = this.drop;
+    final main = group?.mainTabId;
+    final source = ref.watch(
+      sideVideoSourceProvider.select(
+        (source) => source?.tabId == main ? source : null,
+      ),
+    );
+    return ColoredBox(
+      color: context.chessColors.background,
+      child: Padding(
+        padding: const EdgeInsets.all(_gap),
+        child: _SideVideoScope(
+          source: source,
+          builder:
+              (video, shown) => LayoutBuilder(
+                builder: (context, constraints) {
+                  final tiles = packSideBoards(
+                    constraints.biggest,
+                    tabIds.length + (drop == null ? 0 : 1),
+                    video: shown,
+                  );
+                  Widget at(Rect rect, Key key, Widget child) =>
+                      Positioned.fromRect(key: key, rect: rect, child: child);
+                  return Stack(
+                    children: [
+                      for (var i = 0; i < tiles.boards.length; i++)
+                        if (i < tabIds.length)
+                          at(
+                            tiles.boards[i],
+                            ValueKey(tabIds[i]),
+                            _SideBoardCard(tabId: tabIds[i]),
+                          )
+                        else
+                          at(
+                            tiles.boards[i],
+                            const ValueKey('side-boards-drop'),
+                            _DropSlot(drop: drop!),
+                          ),
+                      if (video != null)
+                        at(
+                          tiles.video ?? const Rect.fromLTWH(0, 0, 320, 240),
+                          const ValueKey('side-boards-video'),
+                          // Out of sight it stays in place: a player that
+                          // leaves the page starts over.
+                          Offstage(
+                            offstage: tiles.video == null,
+                            child: video(tiles.video?.height),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
-            Expanded(key: const ValueKey('side-boards-rail'), child: rail),
-          ],
-        );
-      },
+        ),
+      ),
     );
   }
 }
 
-class _Cards extends StatefulWidget {
-  const _Cards({
-    required this.storageId,
-    required this.tabIds,
-    required this.drop,
-    required this.columns,
-  });
+/// Owns whether the stream shows. One player serves the whole screen, so the
+/// stream plays on while another board becomes the active one.
+class _SideVideoScope extends ConsumerStatefulWidget {
+  const _SideVideoScope({required this.source, required this.builder});
 
-  final String storageId;
-  final List<String> tabIds;
-  final BoardDropPreview? drop;
-  final int columns;
+  final SideVideoSource? source;
+  final Widget Function(Widget Function(double? height)? video, bool shown)
+  builder;
 
   @override
-  State<_Cards> createState() => _CardsState();
+  ConsumerState<_SideVideoScope> createState() => _SideVideoScopeState();
 }
 
-class _CardsState extends State<_Cards> {
-  final _controller = DesktopScrollController();
+class _SideVideoScopeState extends ConsumerState<_SideVideoScope> {
+  String? _event;
+  bool _available = false;
+  SideVideoSource? _source;
+  late final StateController<VoidCallback?> _show = ref.read(
+    sideVideoShowProvider.notifier,
+  );
 
-  @override
-  void didUpdateWidget(_Cards oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // A new card lands after the last one: show that place, then the card.
-    final appeared = oldWidget.drop == null && widget.drop != null;
-    if (appeared || widget.tabIds.length > oldWidget.tabIds.length) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_controller.hasClients) return;
-        _controller.jumpTo(_controller.position.maxScrollExtent);
-      });
-    }
+  void _offer(bool closed) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (closed == (_show.state != null)) return;
+      _show.state = closed ? () => _remember(true) : null;
+    });
+  }
+
+  void _remember(bool visible) {
+    final event = _source?.storageId;
+    if (event == null) return;
+    unawaited(
+      ref
+          .read(broadcastVideoVisibilityProvider(event).notifier)
+          .remember(visible),
+    );
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    final show = _show;
+    scheduleMicrotask(() {
+      if (show.mounted) show.state = null;
+    });
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final drop = widget.drop;
-    final tabIds = widget.tabIds;
-    return GridView.builder(
-      key: PageStorageKey<String>('side-boards:${widget.storageId}'),
-      controller: _controller,
-      padding: const EdgeInsets.all(_padding),
-      gridDelegate: DesktopBoardCardGridDelegate(
-        crossAxisCount: widget.columns,
-        spacing: _gap,
+    // Between two active boards the source is missing for a frame: the
+    // player stays.
+    final source = _source = widget.source ?? _source;
+    if (source == null) return widget.builder(null, false);
+    if (_event != source.scopeKey) {
+      _event = source.scopeKey;
+      _available = false;
+    }
+    final wanted =
+        ref
+            .watch(broadcastVideoVisibilityProvider(source.storageId))
+            .valueOrNull ??
+        false;
+    final shown = _available && wanted;
+    _offer(_available && !wanted);
+    return widget.builder(
+      (height) => ClipRRect(
+        borderRadius: BorderRadius.circular(shown ? 12 : 0),
+        child: ColoredBox(
+          color: context.chessColors.panel,
+          child: Center(
+            child: source.build(
+              maxPlayerHeight:
+                  height == null ? null : height - sideVideoBarHeight,
+              shown: shown,
+              onClose: () => _remember(false),
+              onAvailable: (available) {
+                if (mounted && available != _available) {
+                  setState(() => _available = available);
+                }
+              },
+            ),
+          ),
+        ),
       ),
-      itemCount: tabIds.length + (drop == null ? 0 : 1),
-      itemBuilder:
-          (context, index) =>
-              index < tabIds.length
-                  ? _SideBoardCard(
-                    key: ValueKey(tabIds[index]),
-                    tabId: tabIds[index],
-                  )
-                  : _DropSlot(drop: drop!),
+      shown,
     );
   }
 }
@@ -200,7 +349,7 @@ class _DropSlot extends StatelessWidget {
         color:
             drop.lit
                 ? Color.alphaBlend(
-                  colors.accent.withValues(alpha: 0.24),
+                  colors.accent.withValues(alpha: 0.16),
                   colors.panel,
                 )
                 : colors.hover,
@@ -226,7 +375,7 @@ enum _OwnBoardAction { open, moveToOwnTab, remove }
 /// tab stays mounted and already follows the game, so the card reads what
 /// that tab receives and starts no reading of its own.
 class _SideBoardCard extends ConsumerStatefulWidget {
-  const _SideBoardCard({super.key, required this.tabId});
+  const _SideBoardCard({required this.tabId});
 
   final String tabId;
 

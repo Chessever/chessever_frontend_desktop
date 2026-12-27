@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -380,6 +381,53 @@ typedef BoardDropPreview = ({String targetTabId, String label, bool lit});
 final boardDropPreviewProvider = StateProvider<BoardDropPreview?>(
   (ref) => null,
 );
+
+/// The left panel (games and standings) while boards share the screen: closed
+/// until the reader opens it, then as they left it, on every board. A board
+/// on its own keeps its own panel.
+final multiBoardRailOpenProvider = StateProvider<bool>((ref) => false);
+
+/// The full analysis panel while boards share the screen.
+final multiBoardToolsOpenProvider = StateProvider<bool>((ref) => false);
+
+/// The active board's event stream, played beside the boards. [config] holds
+/// what [build] reads, so a new source is published only when it changed.
+class SideVideoSource {
+  const SideVideoSource({
+    required this.tabId,
+    required this.scopeKey,
+    required this.storageId,
+    required this.config,
+    required this.build,
+  });
+
+  final String tabId;
+  final String scopeKey;
+  final String storageId;
+  final Object config;
+  final Widget Function({
+    required double? maxPlayerHeight,
+    required bool shown,
+    required VoidCallback onClose,
+    required ValueChanged<bool> onAvailable,
+  })
+  build;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SideVideoSource &&
+      other.tabId == tabId &&
+      other.config == config;
+
+  @override
+  int get hashCode => Object.hash(tabId, config);
+}
+
+final sideVideoSourceProvider = StateProvider<SideVideoSource?>((ref) => null);
+
+/// Shows the stream again after the reader closed it; null when there is
+/// nothing to bring back.
+final sideVideoShowProvider = StateProvider<VoidCallback?>((ref) => null);
 
 /// The Board tab that was on screen when a press on another tab began, set
 /// for the length of that press by the tab strip. See

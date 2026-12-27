@@ -11,6 +11,7 @@ import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
+import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
@@ -183,42 +184,91 @@ class DesktopWorkspaceSlots extends StatelessWidget {
     super.key,
     required this.pages,
     required this.activeIndex,
+    this.split,
   });
 
   final List<DesktopWorkspacePage> pages;
   final int activeIndex;
 
+  /// The boards that share the active board's screen.
+  final BoardSplitLayout? split;
+
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      for (var index = 0; index < pages.length; index++)
-        _slot(pages[index], visible: index == activeIndex),
-    ],
+  Widget build(BuildContext context) => Consumer(
+    builder: (context, ref, _) {
+      final group = split;
+      final active =
+          activeIndex < 0 || activeIndex >= pages.length
+              ? null
+              : pages[activeIndex].tabId;
+      final drop = ref.watch(
+        boardDropPreviewProvider.select(
+          (drop) => drop?.targetTabId == active ? drop : null,
+        ),
+      );
+      final beside = group != null || drop != null;
+      final railOpen = ref.watch(multiBoardRailOpenProvider);
+      final toolsOpen = ref.watch(multiBoardToolsOpenProvider);
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest;
+          final pane =
+              beside
+                  ? multiBoardPaneWidth(
+                    size,
+                    hasRail: true,
+                    railOpen: railOpen,
+                    toolsOpen: toolsOpen,
+                  )
+                  : size.width;
+          return Stack(
+            children: [
+              for (var index = 0; index < pages.length; index++)
+                Positioned(
+                  key: ValueKey<String>(
+                    'workspace-slot-${pages[index].slotId}',
+                  ),
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width:
+                      group != null && index == activeIndex ? pane : size.width,
+                  child: _slot(pages[index], visible: index == activeIndex),
+                ),
+              // The first board on its way in covers the part of the screen
+              // the boards will stand in; nothing moves until it is dropped.
+              if (beside)
+                Positioned(
+                  key: const ValueKey<String>('workspace-side-boards'),
+                  left: pane,
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SideBoards(group: group, drop: drop),
+                ),
+            ],
+          );
+        },
+      );
+    },
   );
 
   Widget _slot(DesktopWorkspacePage page, {required bool visible}) =>
-      KeyedSubtree(
-        key: ValueKey<String>('workspace-slot-${page.slotId}'),
-        child: TickerMode(
-          enabled: visible,
-          child: Offstage(
-            offstage: !visible,
-            child: FreezeLayoutWhenHidden(
+      TickerMode(
+        enabled: visible,
+        child: Offstage(
+          offstage: !visible,
+          child: FreezeLayoutWhenHidden(
+            frozen: !visible,
+            child: FreezeMediaQueryWhenHidden(
               frozen: !visible,
-              child: FreezeMediaQueryWhenHidden(
-                frozen: !visible,
-                child: ExcludeFocus(
-                  excluding: !visible,
-                  child: RepaintBoundary(
-                    child:
-                        page.lazy
-                            ? _BuiltOnceShown(
-                              visible: visible,
-                              child: page.child,
-                            )
-                            : page.child,
-                  ),
+              child: ExcludeFocus(
+                excluding: !visible,
+                child: RepaintBoundary(
+                  child:
+                      page.lazy
+                          ? _BuiltOnceShown(visible: visible, child: page.child)
+                          : page.child,
                 ),
               ),
             ),

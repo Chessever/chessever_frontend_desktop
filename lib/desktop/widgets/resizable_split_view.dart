@@ -8,9 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
-
 import '../../theme/app_theme.dart';
-
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 
 const Duration _kSplitAnimationDuration = Duration(milliseconds: 220);
@@ -140,7 +138,6 @@ class ResizableSplitView extends StatefulWidget {
     this.storageKey,
     this.controller,
     this.defaultFirstPaneSize,
-    this.sharedLayoutActive,
   }) : assert(children.length >= 2, 'Need at least two split children'),
        assert(defaultFirstPaneSize == null || children.length == 2);
 
@@ -162,13 +159,6 @@ class ResizableSplitView extends StatefulWidget {
   /// Preferred first-pane extent for a two-pane split, given the space after
   /// the gutter. Recomputed until a real resize or saved weights take over.
   final double Function(double available)? defaultFirstPaneSize;
-
-  /// Non-null when several views with the same [storageKey] take turns on
-  /// screen, as the boards of one group do: whether this one is on screen.
-  /// It then takes the sizes the last one had, in the same frame, and a new
-  /// [storageKey] starts from the children's initial weights instead of the
-  /// previous key's. Which panes are collapsed stays as it is.
-  final bool? sharedLayoutActive;
 
   @override
   State<ResizableSplitView> createState() => _ResizableSplitViewState();
@@ -233,29 +223,6 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
   /// comfortable size leaves again. Cleared by any move of the split.
   List<double>? _preArrivalWeights;
 
-  /// The last sizes of each shared layout in this session.
-  static final Map<String, ({List<double> weights, Set<int> collapsed})>
-  _sharedLayouts = {};
-
-  /// Takes the shared layout of [ResizableSplitView.storageKey], if there is
-  /// one yet.
-  bool _adoptSharedLayout({bool collapsed = true}) {
-    final shared = _sharedLayouts[widget.storageKey];
-    if (shared == null || shared.weights.length != widget.children.length) {
-      return false;
-    }
-    _weights = shared.weights;
-    _hasCustomWeights = true;
-    if (collapsed) _collapsed = shared.collapsed;
-    return true;
-  }
-
-  void _shareLayout() {
-    final key = widget.storageKey;
-    if (key == null || widget.sharedLayoutActive == null) return;
-    _sharedLayouts[key] = (weights: _weights, collapsed: _collapsed);
-  }
-
   @override
   void initState() {
     super.initState();
@@ -270,8 +237,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     };
     widget.controller?._attach(this);
     _queueArrivals(widget.children);
-    if (widget.storageKey != null &&
-        !(widget.sharedLayoutActive != null && _adoptSharedLayout())) {
+    if (widget.storageKey != null) {
       _restore();
     }
   }
@@ -345,30 +311,6 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     } else {
       _trackArrivals(oldWidget.children, widget.children);
       _animateComfortableChange(oldWidget.children);
-    }
-    if (widget.sharedLayoutActive != null &&
-        oldWidget.storageKey != null &&
-        oldWidget.storageKey != widget.storageKey &&
-        widget.storageKey != null &&
-        oldWidget.children.length == widget.children.length) {
-      _sharedLayouts[oldWidget.storageKey!] = (
-        weights: _weights,
-        collapsed: _collapsed,
-      );
-      _suspendedSizingSignature = null;
-      if (!_adoptSharedLayout(collapsed: false)) {
-        _hasCustomWeights = false;
-        _weights = _normalize(
-          widget.children.map((c) => c.initialWeight).toList(growable: false),
-        );
-        _restore(collapsed: false);
-      }
-      _shareLayout();
-      return;
-    }
-    if (widget.sharedLayoutActive == true &&
-        oldWidget.sharedLayoutActive == false) {
-      _adoptSharedLayout();
     }
     if (oldWidget.storageKey != widget.storageKey &&
         widget.storageKey != null) {
@@ -501,7 +443,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     if (persist) _scheduleSave();
   }
 
-  Future<void> _restore({bool collapsed = true}) async {
+  Future<void> _restore() async {
     final key = widget.storageKey;
     if (key == null) return;
     try {
@@ -511,7 +453,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return;
       final w = (decoded['weights'] as List?)?.cast<num>();
-      final savedCollapsed = (decoded['collapsed'] as List?)?.cast<num>();
+      final collapsed = (decoded['collapsed'] as List?)?.cast<num>();
       List<double>? restoredWeights;
       Set<int> restoredCollapsed = <int>{};
       if (w != null && w.length == widget.children.length) {
@@ -519,9 +461,9 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
           w.map((e) => e.toDouble()).toList(growable: false),
         );
       }
-      if (savedCollapsed != null) {
+      if (collapsed != null) {
         restoredCollapsed =
-            savedCollapsed
+            collapsed
                 .map((e) => e.toInt())
                 .where((i) => i >= 0 && i < widget.children.length)
                 .where((i) => widget.children[i].dismissible)
@@ -535,14 +477,13 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
           _weights = restoredWeights;
           _hasCustomWeights = true;
         }
-        if (collapsed) _collapsed = restoredCollapsed;
+        _collapsed = restoredCollapsed;
         // A saved layout is a starting point, not a drag: it still grows a
         // pane to its comfortable size when the window has room.
         _suspendedSizingSignature = null;
         _arrivals.clear();
         _preArrivalWeights = null;
         _queueArrivals(widget.children);
-        _shareLayout();
       });
     } catch (_) {
       // Bad stored value — fall back to initial layout silently.
@@ -552,7 +493,6 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
   void _scheduleSave() {
     final key = widget.storageKey;
     if (key == null) return;
-    _shareLayout();
     _saveDebounce?.cancel();
     _saveDebounce = Timer(const Duration(milliseconds: 250), () async {
       try {
@@ -1310,6 +1250,30 @@ class _GutterChevronState extends State<_GutterChevron>
       ),
     );
   }
+}
+
+/// A pane folded to its strip, for a layout that owns the open state itself.
+class CollapsedPaneStrip extends StatelessWidget {
+  const CollapsedPaneStrip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onExpand,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) => _CollapsedRail(
+    axis: Axis.horizontal,
+    thickness: 48,
+    label: label,
+    icon: icon,
+    animate: false,
+    onExpand: onExpand,
+  );
 }
 
 class _CollapsedRail extends StatefulWidget {

@@ -225,7 +225,6 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.showExplorer = true,
     this.inFront = true,
     this.explorerOpenByDefault = false,
-    this.sharesScreen = false,
     this.explorerDefaultVisible = true,
     this.onRestoreEngine,
     this.phoneLayout = false,
@@ -331,11 +330,6 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// ask the server. It catches up once, on the way back.
   final bool inFront;
   final bool explorerOpenByDefault;
-
-  /// Other boards stand above this rail. The moves then get the larger part
-  /// of what is left, and a low Explorer shows its moves without the games
-  /// table under them.
-  final bool sharesScreen;
 
   /// What [explorerOpenByDefault] opens to while the reader has no stored
   /// show/hide choice ([boardExplorerVisibleByDefault]).
@@ -989,7 +983,6 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       _explorerPage =
           buildExplorerPage
               ? _OpeningExplorerPage(
-                movesAloneWhenLow: widget.sharesScreen,
                 tabId: widget.tabId,
                 active: explorerVisible,
                 activeSection: _page,
@@ -1130,23 +1123,20 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
               storageKey:
                   buildTreeScoped
                       ? 'desktop.board.right-rail.notation-explorer-stack.build-tree.v1'
-                      : widget.sharesScreen
-                      ? 'desktop.board.right-rail.notation-explorer-stack.boards'
                       : 'desktop.board.right-rail.notation-explorer-stack.v1',
-              sharedLayoutActive: widget.inFront,
               gutterThickness: 6,
               children: [
                 SplitChild(
-                  minSize: widget.sharesScreen ? 124 : 150,
-                  initialWeight: widget.sharesScreen ? 0.54 : 0.42,
+                  minSize: 150,
+                  initialWeight: 0.42,
                   initialCollapsed: buildTreeScoped,
                   label: 'Notation',
                   collapsedIcon: Icons.format_list_numbered_rounded,
                   child: notationPane,
                 ),
                 SplitChild(
-                  minSize: widget.sharesScreen ? 120 : 220,
-                  initialWeight: widget.sharesScreen ? 0.46 : 0.58,
+                  minSize: 220,
+                  initialWeight: 0.58,
                   label: 'Explorer',
                   collapsedIcon: Icons.menu_book_outlined,
                   child: desktopExplorer,
@@ -2501,11 +2491,8 @@ class _OpeningExplorerPage extends ConsumerStatefulWidget {
     required this.sourceController,
     this.exactFenSearch = false,
     this.phoneLayout = false,
-    this.movesAloneWhenLow = false,
   });
 
-  /// See [NotationOpeningPanel.sharesScreen].
-  final bool movesAloneWhenLow;
   final String? tabId;
   final String currentFen;
   final String startingFen;
@@ -3529,63 +3516,54 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: LayoutBuilder(
-                    builder:
-                        (context, constraints) =>
-                            widget.movesAloneWhenLow &&
-                                    constraints.maxHeight < 230
-                                ? movesPanel
-                                : ResizableSplitView(
-                                  axis: Axis.vertical,
-                                  // Explorer now stacks the move tree above the matching
-                                  // games table so notation can stay visible above it,
-                                  // matching the reference-board mental model.
-                                  storageKey:
-                                      'desktop.board.right-rail.explorer.stack.v1',
-                                  gutterThickness: 6,
-                                  defaultFirstPaneSize: (available) {
-                                    if (_moveCount == 0) return 72;
-                                    // Only promote to a fourth move when matching games
-                                    // still have room for about five rows and their header.
-                                    final rowLimit = available >= 304 ? 4 : 3;
-                                    return DesktopOpeningExplorer.compactHeightForRows(
-                                      math.min(_moveCount, rowLimit),
-                                    );
-                                  },
-                                  children: [
-                                    SplitChild(
-                                      label: 'Moves',
-                                      collapsedIcon: Icons.menu_book_outlined,
-                                      minSize: 54,
-                                      initialWeight: 0.42,
-                                      child: Listener(
-                                        behavior: HitTestBehavior.translucent,
-                                        onPointerDown: (_) {
-                                          // On the first drag, revealing an auto-selected row
-                                          // would pull the scroll position back to the top.
-                                          // Actual row taps pick their focus themselves.
-                                          if (!widget.active ||
-                                              widget.activeSection == 0) {
-                                            return;
-                                          }
-                                          _focusMovesPane();
-                                        },
-                                        child: movesPanel,
-                                      ),
-                                    ),
-                                    SplitChild(
-                                      label: 'Games',
-                                      collapsedIcon: Icons.list_alt_rounded,
-                                      minSize: 96,
-                                      initialWeight: 0.58,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.translucent,
-                                        onTap: () => _focusGamesPane(),
-                                        child: gamesPanel,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                  child: ResizableSplitView(
+                    axis: Axis.vertical,
+                    // Explorer now stacks the move tree above the matching
+                    // games table so notation can stay visible above it,
+                    // matching the reference-board mental model.
+                    storageKey: 'desktop.board.right-rail.explorer.stack.v1',
+                    gutterThickness: 6,
+                    defaultFirstPaneSize: (available) {
+                      if (_moveCount == 0) return 72;
+                      // Only promote to a fourth move when matching games
+                      // still have room for about five rows and their header.
+                      final rowLimit = available >= 304 ? 4 : 3;
+                      return DesktopOpeningExplorer.compactHeightForRows(
+                        math.min(_moveCount, rowLimit),
+                      );
+                    },
+                    children: [
+                      SplitChild(
+                        label: 'Moves',
+                        collapsedIcon: Icons.menu_book_outlined,
+                        minSize: 54,
+                        initialWeight: 0.42,
+                        child: Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerDown: (_) {
+                            // On the first drag, revealing an auto-selected row
+                            // would pull the scroll position back to the top.
+                            // Actual row taps pick their focus themselves.
+                            if (!widget.active || widget.activeSection == 0) {
+                              return;
+                            }
+                            _focusMovesPane();
+                          },
+                          child: movesPanel,
+                        ),
+                      ),
+                      SplitChild(
+                        label: 'Games',
+                        collapsedIcon: Icons.list_alt_rounded,
+                        minSize: 96,
+                        initialWeight: 0.58,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () => _focusGamesPane(),
+                          child: gamesPanel,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

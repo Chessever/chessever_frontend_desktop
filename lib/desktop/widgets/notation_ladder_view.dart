@@ -206,18 +206,6 @@ class NotationHeaderMetadata {
   final String? eco;
   final String? opening;
 
-  /// The same header, headed by [title] when there is one.
-  NotationHeaderMetadata titled(String? title) =>
-      title == null || title.isEmpty
-          ? this
-          : NotationHeaderMetadata(
-            event: title,
-            round: round,
-            date: date,
-            eco: eco,
-            opening: opening,
-          );
-
   bool get hasAny =>
       event != null ||
       round != null ||
@@ -370,7 +358,6 @@ class NotationLadderView extends StatefulWidget {
     this.phoneLayout = false,
     this.headerTrailing,
     this.fallbackEvent,
-    this.gameTitle,
     this.fallbackRound,
     this.onOpenEvent,
     this.liveGameId,
@@ -400,10 +387,6 @@ class NotationLadderView extends StatefulWidget {
   /// Optional caller-owned action at the far right of the metadata/ECO row.
   final Widget? headerTrailing;
   final String? fallbackEvent;
-
-  /// Heads the moves in place of the event's name. Set when several boards
-  /// share the screen, where the reader has to see whose moves these are.
-  final String? gameTitle;
   final String? fallbackRound;
 
   /// Opens the game's event from its name in the header.
@@ -1118,9 +1101,8 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                         widget.game.metadata,
                         fallbackEvent: widget.fallbackEvent,
                         fallbackRound: widget.fallbackRound,
-                      ).titled(widget.gameTitle),
-                      onOpenEvent:
-                          widget.gameTitle == null ? widget.onOpenEvent : null,
+                      ),
+                      onOpenEvent: widget.onOpenEvent,
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,

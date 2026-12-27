@@ -1558,6 +1558,7 @@ class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
               : activeIndex < 0
               ? 0
               : activeIndex + 1,
+      split: visibleSplit,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(
