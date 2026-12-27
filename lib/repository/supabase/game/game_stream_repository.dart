@@ -150,6 +150,32 @@ class GameStreamRepository {
     return row == null ? null : LiveGameUpdate.fromRow(row);
   }
 
+  /// Reads the current canonical rows for several live games in one request.
+  /// Single-game batches call [fetchCurrentLiveGameUpdate] so single-board
+  /// callers and test overrides behave identically.
+  Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
+    List<String> gameIds,
+  ) async {
+    final uniqueIds = {
+      for (final id in gameIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    }.toList(growable: false);
+    if (uniqueIds.isEmpty) return const <String, LiveGameUpdate>{};
+    if (uniqueIds.length == 1) {
+      final single = await fetchCurrentLiveGameUpdate(uniqueIds.single);
+      return single == null
+          ? const <String, LiveGameUpdate>{}
+          : <String, LiveGameUpdate>{single.gameId: single};
+    }
+    final rows = await Supabase.instance.client
+        .from('games')
+        .select(_liveUpdateColumns)
+        .inFilter('id', uniqueIds);
+    return <String, LiveGameUpdate>{
+      for (final row in rows) row['id'] as String: LiveGameUpdate.fromRow(row),
+    };
+  }
+
   /// Subscribe to PGN updates for a specific game
   Stream<String?> subscribeToPgn(String gameId) {
     return Supabase.instance.client

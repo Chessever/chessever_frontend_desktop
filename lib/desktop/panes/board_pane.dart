@@ -463,6 +463,92 @@ bool shouldRunLiveBoardSafetyPoll({
   return source == null || source == GameSource.supabase;
 }
 
+/// Coalesces the 5 s safety read of every on-screen live board into one
+/// batched query instead of one request per board.
+@visibleForTesting
+class LiveBoardSafetyPoller {
+  LiveBoardSafetyPoller(this._readRepository);
+
+  final GameStreamRepository Function() _readRepository;
+  final Map<
+    Object,
+    ({
+      String gameId,
+      bool Function() isDue,
+      void Function(LiveGameUpdate) onUpdate,
+    })
+  >
+  _entries = {};
+  Timer? _timer;
+  bool _inFlight = false;
+  bool _disposed = false;
+
+  VoidCallback register({
+    required String gameId,
+    required bool Function() isDue,
+    required void Function(LiveGameUpdate) onUpdate,
+  }) {
+    final token = Object();
+    _entries[token] = (gameId: gameId, isDue: isDue, onUpdate: onUpdate);
+    _timer ??= Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_tick()),
+    );
+    return () {
+      _entries.remove(token);
+      if (_entries.isEmpty) {
+        _timer?.cancel();
+        _timer = null;
+      }
+    };
+  }
+
+  Future<void> _tick() async {
+    if (_disposed || _inFlight || _entries.isEmpty) return;
+    final due = <Object, String>{};
+    final gameIds = <String>{};
+    for (final entry in _entries.entries) {
+      if (!entry.value.isDue()) continue;
+      due[entry.key] = entry.value.gameId;
+      gameIds.add(entry.value.gameId);
+    }
+    if (gameIds.isEmpty) return;
+    _inFlight = true;
+    try {
+      final updates = await _readRepository().fetchCurrentLiveGameUpdates(
+        gameIds.toList(growable: false),
+      );
+      if (_disposed || updates.isEmpty) return;
+      for (final entry in due.entries) {
+        final registered = _entries[entry.key];
+        if (registered == null) continue;
+        final update = updates[entry.value];
+        if (update != null) registered.onUpdate(update);
+      }
+    } catch (_) {
+      // A transient safety read must not disturb the boards; the next tick
+      // retries, and Realtime may recover first.
+    } finally {
+      _inFlight = false;
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _entries.clear();
+    _timer?.cancel();
+    _timer = null;
+  }
+}
+
+final liveBoardSafetyPollerProvider = Provider<LiveBoardSafetyPoller>((ref) {
+  final poller = LiveBoardSafetyPoller(
+    () => ref.read(gameStreamRepositoryProvider),
+  );
+  ref.onDispose(poller.dispose);
+  return poller;
+});
+
 /// The Supabase `games.id` a server Game Analysis report for these args may be
 /// stored on, or null when the tab is not showing a `games` row.
 ///
@@ -3665,45 +3751,40 @@ class _BoardPaneContent extends HookConsumerWidget {
       }
       final gameId = activeGameId!;
       var cancelled = false;
-      // Per-effect, so a read still in flight when the effect re-runs (tab or
-      // game switch) cannot leave the next timer believing a read is pending.
-      var inFlight = false;
-      final timer = Timer.periodic(const Duration(seconds: 5), (_) async {
-        if (cancelled || !context.mounted || inFlight) return;
-        if (!focusedGameIsStillActive(gameId)) return;
-        final current =
-            ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
-        if (current?.gameStatus.isFinished ?? false) return;
-        final last = lastLiveUpdateAt.value;
-        if (last != null &&
-            DateTime.now().difference(last) < const Duration(seconds: 4)) {
-          return;
-        }
-        inFlight = true;
-        try {
-          final update = await ref
-              .read(gameStreamRepositoryProvider)
-              .fetchCurrentLiveGameUpdate(gameId);
-          if (cancelled || !context.mounted || update == null) return;
-          if (!focusedGameIsStillActive(gameId)) return;
-          final latest =
-              ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
-          if (!liveUpdateCarriesNewGameData(latest, update)) return;
-          livePollHandler.value?.call(
-            gameId,
-            update,
-            origin: 'safety-poll:$gameId',
+      final unregister = ref
+          .read(liveBoardSafetyPollerProvider)
+          .register(
+            gameId: gameId,
+            isDue: () {
+              if (cancelled || !context.mounted) return false;
+              if (!focusedGameIsStillActive(gameId)) return false;
+              final current =
+                  ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
+              if (current?.gameStatus.isFinished ?? false) return false;
+              final last = lastLiveUpdateAt.value;
+              if (last != null &&
+                  DateTime.now().difference(last) <
+                      const Duration(seconds: 4)) {
+                return false;
+              }
+              return true;
+            },
+            onUpdate: (update) {
+              if (cancelled || !context.mounted) return;
+              if (!focusedGameIsStillActive(gameId)) return;
+              final latest =
+                  ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
+              if (!liveUpdateCarriesNewGameData(latest, update)) return;
+              livePollHandler.value?.call(
+                gameId,
+                update,
+                origin: 'safety-poll:$gameId',
+              );
+            },
           );
-        } catch (_) {
-          // A transient safety read must not disturb the board; the next tick
-          // retries, and Realtime may recover first.
-        } finally {
-          inFlight = false;
-        }
-      });
       return () {
         cancelled = true;
-        timer.cancel();
+        unregister();
       };
     }, [activeGameId, isOnScreenSurface, activeTabId]);
 

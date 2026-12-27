@@ -19,6 +19,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,17 @@ LiveGameUpdate _liveUpdate() => LiveGameUpdate(
   ],
   isFullRow: true,
 );
+
+class _BatchPollRepository extends GameStreamRepository {
+  _BatchPollRepository({required this.onBatch});
+
+  final Map<String, LiveGameUpdate> Function(List<String> ids) onBatch;
+
+  @override
+  Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
+    List<String> gameIds,
+  ) async => onBatch(gameIds);
+}
 
 class _PollRepository extends GameStreamRepository {
   _PollRepository(this.update);
@@ -313,6 +325,51 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test('LiveBoardSafetyPoller batches all due boards into one read', () {
+    fakeAsync((async) {
+      final batches = <List<String>>[];
+      final repo = _BatchPollRepository(
+        onBatch: (ids) {
+          batches.add(ids);
+          return {
+            for (final id in ids)
+              id: LiveGameUpdate(gameId: id, pgn: '1. e4 *', isFullRow: true),
+          };
+        },
+      );
+      final poller = LiveBoardSafetyPoller(() => repo);
+      final received = <String>[];
+      final removeA = poller.register(
+        gameId: 'g1',
+        isDue: () => true,
+        onUpdate: (u) => received.add('a:${u.gameId}'),
+      );
+      final removeB = poller.register(
+        gameId: 'g2',
+        isDue: () => true,
+        onUpdate: (u) => received.add('b:${u.gameId}'),
+      );
+      final removeQuiet = poller.register(
+        gameId: 'g3',
+        isDue: () => false,
+        onUpdate: (u) => received.add('q:${u.gameId}'),
+      );
+
+      async.elapse(const Duration(seconds: 5));
+      expect(batches, hasLength(1));
+      expect(batches.single, unorderedEquals(['g1', 'g2']));
+      expect(received, unorderedEquals(['a:g1', 'b:g2']));
+
+      removeA();
+      removeB();
+      removeQuiet();
+      batches.clear();
+      async.elapse(const Duration(seconds: 15));
+      expect(batches, isEmpty);
+      poller.dispose();
+    });
   });
 
   testWidgets(
