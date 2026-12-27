@@ -1,3 +1,5 @@
+import { playerGamesQuery, playerProfilePath } from './player_games_seo.js';
+
 // Shared by the Worker (first response) and the browser (Flutter navigation).
 // Only these fixed values can enter the head. Never use a visitor's query,
 // player names, account state or personalized feed as metadata.
@@ -81,10 +83,10 @@ export function homeHead({ title, description, canonical, forYou, path }) {
 }
 
 // Flutter writes the application name to <title> on startup. Keep its titles
-// for other workspaces and restore the public title while Home or the referral contest is active.
+// for other workspaces and restore the public title on Home and the original public route.
 export function installHomeMetadata() {
   const title = document.querySelector('title');
-  // The Worker owns metadata for the initial public document. Discard it
+  // The Worker owns metadata for the initial public document. Detach it
   // when Flutter navigates away so another tab never inherits its canonical,
   // robots policy, article card or structured data.
   const initialUrl = location.pathname + location.search;
@@ -96,12 +98,14 @@ export function installHomeMetadata() {
     if (node.nodeType === 8 && node.data === 'public-seo-start') collecting = true;
     else if (collecting && node.nodeType === 1 && node !== title) initialTags.push(node);
   }
-  let initialPage = initialTags.length ? document.title : null;
+  const initialTitle = initialTags.length ? document.title : null;
+  let initialPage = initialTitle;
   const description = (!initialPage && document.querySelector('meta[name="description"]:not([data-home-seo])')) ||
     Object.assign(document.createElement('meta'), {
       name: 'description', content: 'ChessEver in your browser: live broadcasts, games, players and the opening explorer.',
     });
   let active;
+  let gamesLink;
   const observer = new MutationObserver(() => {
     const expected = active?.title ?? initialPage;
     if (expected && document.title === 'ChessEver' && document.title !== expected) document.title = expected;
@@ -111,11 +115,22 @@ export function installHomeMetadata() {
     // The app names its page with each address. Flutter only writes a title
     // that changed, so it would not repair one reset here (a Reports filter).
     const appTitle = event?.detail || 'ChessEver';
-    if (initialPage) {
-      if (url.pathname + url.search === initialUrl) {
-        observer.observe(title, { childList: true, characterData: true, subtree: true });
-        return;
+    gamesLink?.remove();
+    gamesLink = undefined;
+    if (initialTitle && url.pathname + url.search === initialUrl) {
+      if (!initialPage) {
+        observer.disconnect();
+        document.head.querySelectorAll('[data-home-seo]').forEach(node => node.remove());
+        active = undefined;
+        description.remove();
+        document.head.append(...initialTags.filter(node => node.name !== 'theme-color'));
+        initialPage = initialTitle;
+        document.title = initialTitle;
       }
+      observer.observe(title, { childList: true, characterData: true, subtree: true });
+      return;
+    }
+    if (initialPage) {
       observer.disconnect();
       // A page can provide the theme-color tag. After first paint Flutter
       // keeps that tag in sync with the app across all workspaces.
@@ -127,7 +142,17 @@ export function installHomeMetadata() {
       document.head.append(description);
     }
     const root = new URL(document.baseURI).pathname;
-    const home = url.pathname === root && !url.searchParams.has('code');
+    // After Flutter replaces the URL, the original document's metadata
+    // no longer applies. Publish only a validated public Games address.
+    const path = url.pathname.startsWith(root) ? '/' + url.pathname.slice(root.length) : '';
+    if (path.endsWith('/games') && playerProfilePath.test(path) && !url.searchParams.has('code')) {
+      const canonical = new URL(path, origin);
+      canonical.search = playerGamesQuery(url.searchParams);
+      gamesLink = Object.assign(document.createElement('link'), { rel: 'canonical', href: canonical.href });
+      document.head.append(gamesLink);
+    }
+    const home = (url.pathname === root || /^\/app\/home(?:\/today)?\/?$/.test(path)) &&
+      !url.searchParams.has('code');
     const contest = url.pathname.replace(/\/$/, '') === root + contestPath.slice(1) && !url.searchParams.has('code');
     const next = home ? homePageInfo(url.searchParams.get('tab')) : contest ? contestPageInfo() : null;
     if (next?.canonical === active?.canonical) return;
@@ -147,5 +172,6 @@ export function installHomeMetadata() {
     observer.observe(title, { childList: true, characterData: true, subtree: true });
   }
   window.addEventListener('chessever-location', sync);
+  window.addEventListener('popstate', sync);
   sync();
 }

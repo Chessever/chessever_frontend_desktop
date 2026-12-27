@@ -69,6 +69,10 @@ test('renders the website profile graph and public summary on the Flutter overvi
   assert.equal(requests[0].headers.get('Cookie'), null);
   assert.equal(response.headers.get('Link'), `<${siteProfile}>; rel="canonical"`);
   assert.match(html, /<div id="public-page-preview"><link rel="stylesheet" href="ssr\.css"><main>/);
+  assert.match(html, /<title>GM Magnus Carlsen \| ChessEver<\/title>/);
+  assert.ok(html.includes(`<link rel="canonical" href="${siteProfile}">`));
+  assert.match(html, /name="description" content="FIDE ratings &lt;and&gt; games"/);
+  assert.equal(html.match(/name="description"/g)?.length, 1);
   assert.match(html, /<h1>GM Magnus Carlsen<\/h1>/);
   assert.match(html, /<p>FIDE ratings &lt;and&gt; games<\/p>/);
   const structured = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
@@ -115,7 +119,7 @@ test('a browser gets one escaped overview header from the existing public graph'
 test('query-bearing profiles, other sections and invalid reads keep the browser shell', async () => {
   const valid = () => profileResponse(person, page);
   for (const [suffix, upstream, robots = null] of [
-    ['?code=private', valid], ['?tab=games', valid], ['/games', valid],
+    ['?code=private', valid, 'noindex, follow'], ['?tab=games', valid], ['/games', valid],
     ['', () => profileResponse({ ...person, url: siteProfile.replace('1503014', '1500000') }, page)],
     ['', () => profileResponse(person, { ...page, mainEntity: { '@id': 'another-player' } })],
     ['', () => new Response(null, { status: 503 })],
@@ -128,7 +132,7 @@ test('query-bearing profiles, other sections and invalid reads keep the browser 
     assert.match(html, /<div id="public-page-preview"><\/div>/);
     assert.doesNotMatch(html, /<body data-public-preview>/);
     assert.doesNotMatch(html, /ssr\.css|<main><aside>/);
-    if (suffix === '?code=private') assert.match(html, /"@type":"ProfilePage"/);
+    if (suffix === '?code=private') assert.doesNotMatch(html, /"@type":"ProfilePage"/);
     assert.equal(response.headers.get('X-Robots-Tag'), robots);
   }
 });

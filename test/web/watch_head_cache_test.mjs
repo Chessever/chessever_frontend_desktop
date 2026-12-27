@@ -226,7 +226,7 @@ test('a browser /app page answers before the website and is cached by its own ad
     assert.equal(reads.length, 1);
     await (await worker.fetch(request(), env(reads), context())).text();
     assert.equal(reads.length, 1);
-    assert.ok([...globalThis.caches.default.entries.keys()].some(key => key.includes('/document-head/v1/app/collections')));
+    assert.ok([...globalThis.caches.default.entries.keys()].some(key => key.includes('/document-head/v4/app/collections')));
   } finally {
     globalThis.caches = previous;
   }
@@ -323,7 +323,7 @@ test('click ids from social and ad links reuse the clean address\'s head', async
     await open('/app/collections?tab=players&fbclid=two');
     assert.equal(reads.length, before + 1);
     assert.ok([...globalThis.caches.default.entries.keys()]
-      .some(key => key.endsWith('/document-head/v1/app/collections?tab=players')));
+      .some(key => key.endsWith('/document-head/v4/app/collections?tab=players')));
   } finally {
     globalThis.caches = previous;
   }

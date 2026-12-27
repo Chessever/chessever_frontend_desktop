@@ -30,12 +30,13 @@ const WORKSPACE_PAGES = new Set([
 ]);
 
 const CHESSCOM_ARCHIVE = '/events/chesscom';
+export const CHESSCOM_DEFAULT_YEAR = '2026';
 const CHESSCOM_SERIES = new Set([
   'titled-tuesday', 'thursday', 'freestyle-friday', 'bullet-brawl', 'chesscom-open',
 ]);
 const ARCHIVE_VIEWS = new Set(['results', 'earnings']);
 
-function chesscomArchivePath(path) {
+export function chesscomArchivePath(path) {
   if (path === CHESSCOM_ARCHIVE) return { series: null, view: null };
   if (!path.startsWith(CHESSCOM_ARCHIVE + '/')) return null;
   const [first, second, ...rest] = path.slice(CHESSCOM_ARCHIVE.length + 1).split('/');
@@ -50,8 +51,37 @@ function chesscomArchivePath(path) {
   return null;
 }
 
+export const COLLECTION_AUTHOR = /^\/(?:app\/)?collection-authors\/(account|credit)(?::|%3A)([a-f0-9]{32})$/i;
+export const WATCH_PLAYBACK = /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/;
+
+// Seed discovery from the same fixed routes used by the apex router.
+// The sitemap applies the document's canonical and privacy rules to each.
+export function* sitemapCandidates() {
+  yield* SITE_PAGES;
+  yield* WORKSPACE_PAGES;
+  yield* ['/chess-players/countries', '/countrymen/events', '/countrymen/rankings', '/databases/twic',
+    '/?tab=current', '/?tab=past', '/?tab=upcoming'];
+  for (const filter of ['', 'filter=fide']) {
+    for (const status of ['', 'status=past', 'status=upcoming']) {
+      if (filter || status) yield '/events?' + [filter, status].filter(Boolean).join('&');
+    }
+  }
+  for (const series of ['', ...CHESSCOM_SERIES]) {
+    const root = CHESSCOM_ARCHIVE + (series ? '/' + series : '');
+    yield root;
+    for (const view of ARCHIVE_VIEWS) yield root + '/' + view;
+  }
+  for (const view of ['about', 'games', 'players', 'today', 'week', 'month', 'year']) yield '/app/likes/' + view;
+  for (const type of ['missed_chance', 'brilliant', 'upside_down', 'comeback', 'one_blunder',
+    'great_escape', 'domination', 'squeeze', 'miniature', 'marathon']) yield '/app/reports/' + type;
+  for (const group of ['super-gm', 'gm', 'im', 'fm', 'cm', 'classical', 'rapid', 'blitz']) yield '/smart-events/' + group;
+  for (const letter of 'ABCDE') {
+    for (let i = 0; i < 100; i++) yield '/openings/' + letter + String(i).padStart(2, '0');
+  }
+}
+
 const MIGRATED_DETAILS = [
-  /^\/watch\/(?:group|tour|round)\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_-]{1,80}$/,
+  WATCH_PLAYBACK,
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/auxnews\/[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
@@ -72,7 +102,7 @@ const MIGRATED_DETAILS = [
   /^\/app\/(?:inbox|likes|reports)\/[^/]+$/,
   /^\/(?:app\/)?openings\/[A-E]\d{2}$/,
   /^\/(?:app\/)?smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)$/,
-  /^\/(?:app\/)?collection-authors\/(?:account|credit)(?::|%3A)[a-f0-9]{32}$/i,
+  COLLECTION_AUTHOR,
   /^\/(?:app\/)?miniatures\/(?:about|games|players)$/,
   // The phone's Settings sections; the app opens Settings on them.
   /^\/app\/settings\/(?:engine|botvinnik|notifications|customization)$/,
@@ -223,6 +253,20 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     status = 307;
   }
 
+  // Old country links included the country name in the list selector.
+  // Only strip a suffix that names the country already in the path.
+  const country = /^\/chess-players\/country\/([a-z0-9-]+)$/.exec(location ?? path);
+  if (country) {
+    const list = /^(classical|rapid|blitz)-(.+)$/i.exec(query.get('list') ?? '');
+    if (list && list[2].toLowerCase().replace(/\s+/g, '-') === country[1]) {
+      location ??= path;
+      query = new URLSearchParams(query);
+      const speed = list[1].toLowerCase();
+      if (speed === 'classical') query.delete('list');
+      else query.set('list', speed);
+    }
+  }
+
   const archive = chesscomArchivePath(path);
   if (archive && !archive.detail) {
     const legacySeries = query.get('series');
@@ -232,7 +276,7 @@ export function publicRedirect(request, url, { apex = false } = {}) {
     if (series !== archive.series || view !== archive.view) {
       location = [CHESSCOM_ARCHIVE, series, view].filter(Boolean).join('/');
       const filters = new URLSearchParams();
-      if (query.has('year') && query.get('year') !== '2026') filters.set('year', query.get('year'));
+      if (query.has('year') && query.get('year') !== CHESSCOM_DEFAULT_YEAR) filters.set('year', query.get('year'));
       if (query.has('q')) filters.set('q', query.get('q'));
       query = filters;
       status = 307;

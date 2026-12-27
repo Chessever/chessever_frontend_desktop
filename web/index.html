@@ -732,6 +732,8 @@
       // Read by the analytics script's bucketed boot timings.
       try { window.__chesseverFirstFrameAt = performance.now(); } catch (_) {}
       document.documentElement.classList.add('flutter-ready');
+      // A hidden iframe could keep playing behind Flutter's Watch panel.
+      document.getElementById('watch-preview')?.remove();
       document.getElementById('boot')?.remove();
       // The app announces its arrival page (or its own fallback) within
       // seconds; a boot that never does still loses the preview.

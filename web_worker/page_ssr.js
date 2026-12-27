@@ -1,10 +1,12 @@
-import { collectPublicHead, gonePage, missingPage } from './public_seo.js';
+import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
+import { watchMetadata } from './watch_thumbnail.js';
+import { collectPublicHead, fallbackHead, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
 import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
 import { appShell, boundedJson, cover, escape, profileHeader, sized } from './app_shell.js';
 import { eventCards, eventDocument } from './events_ssr.js';
-import { isApexAppPage } from './public_routes.js';
+import { CHESSCOM_DEFAULT_YEAR, chesscomArchivePath, COLLECTION_AUTHOR, isApexAppPage, WATCH_PLAYBACK } from './public_routes.js';
 
 const SITE = 'https://chessever.com';
 const PUBLIC = new Map([
@@ -25,9 +27,9 @@ const PUBLIC = new Map([
 const PUBLIC_DETAILS = [
   [/^\/events\/chesscom\/.+$/, 'Chess.com Events'],
   [/^\/watch\/creators\/language\/[a-z-]+$/, 'Chess Creators'],
-  [/^\/watch\/(?:group|tour|round)\//, 'Watch Chess Live'],
+  [WATCH_PLAYBACK, 'Watch Chess Live'],
   [/^\/chess-players\/.+$/, 'Chess players'],
-  [/^\/player\/(?:[a-z\d][a-z\d-]*\/)?(?:[1-9]\d{0,15}(?:-reused)?|memorial-[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(?:\/(?:overview|about|games|events|news))?$/i, 'Chess player profile'],
+  [playerProfilePath, 'Chess player profile'],
   [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
   [/^\/broadcast\/.+$/, 'Chess broadcast'],
   [/^\/calendar\/.+$/, 'Chess calendar event'],
@@ -41,6 +43,9 @@ const WORKSPACES = new Map([
   ['/collections', ['Collections', 'Browse chess collections and open collections shared with you.']],
   ['/books', ['Books', 'Browse chess books and open shared books.']],
   ['/folders', ['Folders', 'Open folders and organize your chess material.']],
+  ['/databases/twic', ['TWIC chess database', 'Search The Week in Chess games by player, opponent and date.']],
+  ['/countrymen/events', ['Countrymen events', 'Follow chess tournaments featuring players from your federation.']],
+  ['/countrymen/rankings', ['Countrymen rankings', 'Browse chess player rankings by federation.']],
   ['/databases', ['Databases', 'Browse game databases and manage your own imports.']],
   ['/players', ['Players', 'Open a player workspace to search and study their games.']],
   ['/favorites', ['Favorites', 'Open your saved players, events, and games.']],
@@ -65,8 +70,26 @@ const WORKSPACES = new Map([
   ['/search', ['Search ChessEver', 'Find players, events, games, and more.']],
 ]);
 
+// Only these workspaces have public landing pages. Resolve exact addresses
+// before the private workspace fallback so saved lists and imports stay out.
+const PUBLIC_WORKSPACES = new Set([
+  '/players', '/explorer', '/search', '/play', '/databases/twic',
+  '/countrymen', '/countrymen/events', '/countrymen/rankings',
+]);
+
+function publicWorkspace(path, query) {
+  if (path === '/app/library/database' && !query.size) return '/databases/twic';
+  if (['/app/prep', '/app/my-prep', '/my-prep'].includes(path) &&
+      (!query.size || query.get('tab') === 'profiles')) return '/players';
+  const name = path.replace(/^\/app(?=\/)/, '');
+  if (name === '/countrymen/games') return '/countrymen';
+  // Position links open the explorer with a FEN. Never publish the position.
+  if (name === '/positions' && workspaceSource('/analysis', query).searchParams.has('fen')) return '/explorer';
+  return PUBLIC_WORKSPACES.has(name) ? name : null;
+}
+
 const PUBLIC_FILTERS = new Set(['date', 'filter', 'status', 'page', 'year', 'list', 'scope', 'language', 'gender']);
-const GAME_FILTERS = new Set(['time', 'result', 'color', 'eco', 'page', 'sort', 'dir']);
+const COUNTRY_NEWS = /^\/chess-players\/country\/[a-z0-9-]+\/news$/;
 
 function workspaceSource(path, query) {
   if (path === '/games/search' || /^\/books\/[a-zA-Z0-9_-]+$/.test(path)) return new URL(path, SITE);
@@ -108,42 +131,63 @@ export function pageDocument(request, url) {
   const history = rankingHistoryPage(path, SITE);
   if (history) return history;
   const logical = path.replace(/^\/app(?=\/)/, '');
+  const author = COLLECTION_AUTHOR.exec(path);
+  if (author) {
+    const authorId = (author[1] + ':' + author[2]).toLowerCase();
+    const canonical = SITE + '/app/collection-authors/' + authorId;
+    return { path, authorId, canonical, title: 'Collection author' };
+  }
+  if (path === '/app/home' || path === '/app/home/today') {
+    return { path: '/', ...homePageInfo(url.searchParams.get('tab')) };
+  }
+  if (path === '/app/favorites/players') {
+    return pageDocument(request, new URL('/rankings', SITE));
+  }
+  // A shared Prepare link opens the public profile for a visitor. Use only
+  // the FIDE ID, never the saved name, account, or preparation filters.
+  const prepare = /^\/players\/([1-9]\d{0,11})-[a-z0-9-]{1,120}$/.exec(path);
+  if (prepare) {
+    const games = url.searchParams.get('tab') === 'games' ? '/games' : '';
+    return pageDocument(request, new URL('/player/' + prepare[1] + games, SITE));
+  }
+  const landing = publicWorkspace(path, url.searchParams);
+  if (landing) {
+    const [title, description] = WORKSPACES.get(landing);
+    return { path: landing, title, description, workspace: true, local: true,
+      source: new URL(landing, SITE), canonical: SITE + landing };
+  }
   // Only public phone landing pages with known share metadata. Never
   // forward personal inbox IDs, account selectors or private library links.
-  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures(?:\/(?:about|games|players))?|reports(?:\/[a-z0-9_-]+)?|likes(?:\/(?:today|week|month|year|about|games|players))?|openings\/[A-E]\d{2}|smart-events\/[a-z-]+|rankings|learn|board|home(?:\/today)?)$/.test(path)) {
+  if (/^\/app\/(?:collections|events(?:\/(?:current|past|upcoming))?|miniatures(?:\/(?:about|games|players))?|reports(?:\/[a-z0-9_-]+)?|likes(?:\/(?:today|week|month|year|about|games|players))?|rankings|learn|board)$/.test(path)) {
     const source = new URL(path, SITE);
     for (const key of ['date', 'tab', 'view']) {
       const value = url.searchParams.get(key);
       if (value && /^[a-z0-9-]{1,30}$/.test(value)) source.searchParams.set(key, value);
     }
     return { path, source, title: 'ChessEver', canonical: source.href,
-      noindex: !/^\/app\/(collections|events|rankings|learn|board)(?:\/|$)/.test(path) };
+      noindex: !publicAppPage(path) };
   }
   if (/^\/app\/players\/[1-9]\d{0,11}(?:\/(?:about|overview|games|events|news))?$/.test(path)) {
     const source = new URL(path.replace('/app/players/', '/player/'), SITE);
     return { path, source, title: 'Chess player profile', canonical: SITE + path, shareUrl: SITE + path };
   }
   // These public destinations have phone landing pages with share metadata.
-  if (/^\/(?:miniatures\/(?:about|games|players)|smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)|openings\/[A-E]\d{2})$/.test(path)) {
-    const source = new URL('/app' + path, SITE);
+  if (/^\/(?:miniatures\/(?:about|games|players)|smart-events\/(?:super-gm|gm|im|fm|cm|classical|rapid|blitz)|openings\/[A-E]\d{2})$/.test(logical)) {
+    const source = new URL('/app' + logical, SITE);
     const date = url.searchParams.get('date');
     if (path.startsWith('/miniatures/') && /^\d{4}-\d{2}-\d{2}$/.test(date)) source.searchParams.set('date', date);
-    const shareUrl = SITE + path + source.search;
-    return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl };
-  }
-  if (/^\/collection-authors\/(?:account|credit)(?::|%3A)[a-f0-9]{32}$/i.test(logical)) {
-    return { path, title: 'Collection author', source: new URL('/app' + logical, SITE), canonical: SITE + path, shareUrl: SITE + path };
+    const shareUrl = SITE + logical + source.search;
+    // Miniatures links still have share cards, but browser navigation opens Home.
+    return { path, title: 'ChessEver', source, canonical: shareUrl, shareUrl, noindex: path.startsWith('/miniatures/') };
   }
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
-  // One player in Prepare. The name in the address is not looked up, so it is
-  // never repeated in the title.
   const exactWorkspace = WORKSPACES.get(logical) ??
-    (/^\/players\/(?:[1-9]\d{0,11}-[a-z0-9-]{1,120}|saved)$/.test(logical)
+    (logical === '/players/saved'
       ? ['Prepare', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
-  if (workspace && (exactWorkspace || !title || path.startsWith('/app/collections/'))) {
+  if (workspace && (exactWorkspace || !title)) {
     const source = workspaceSource(path, url.searchParams);
-    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], workspace: true, source,
+    return { path: logical, defaultBoard: logical === '/analysis' && !url.search, title: workspace[0], description: workspace[1], workspace: true, source, summaryOnly: logical.startsWith('/books/'),
       noindex: !source, canonical: source ? SITE + source.pathname : null };
   }
 
@@ -162,14 +206,29 @@ export function pageDocument(request, url) {
   }
   const source = new URL(logical, SITE);
   const playerGames = /^\/player\/.+\/games$/.test(logical);
-  for (const [key, value] of url.searchParams) {
-    if (playerGames && GAME_FILTERS.has(key)) {
-      source.searchParams.set(key, /^[\w-]{1,40}$/.test(value) ? value : '');
-      continue;
+  if (playerGames) {
+    source.search = playerGamesQuery(url.searchParams);
+  } else {
+    for (const [key, value] of url.searchParams) {
+      if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
     }
-    if (PUBLIC_FILTERS.has(key) && /^[\w-]{1,40}$/.test(value)) source.searchParams.set(key, value);
   }
   const canonical = new URL(source.pathname, SITE);
+  if (playerGames) canonical.search = source.search;
+  // Country news uses one-based paging.
+  if (COUNTRY_NEWS.test(logical)) {
+    const raw = source.searchParams.get('page') ?? '';
+    const page = /^\d+$/.test(raw) ? Number(raw) : 1;
+    if (page > 1 && page <= 9999) canonical.searchParams.set('page', String(page));
+    source.search = canonical.search;
+  }
+  const archive = chesscomArchivePath(logical);
+  if (archive && !archive.detail) {
+    const year = source.searchParams.get('year');
+    if (year === 'all' || (/^20\d\d$/.test(year) && year < CHESSCOM_DEFAULT_YEAR)) {
+      canonical.searchParams.set('year', year);
+    }
+  }
   if (/^\/chess-players\/country\/[a-z0-9-]+$/.test(logical)) {
     const list = source.searchParams.get('list');
     if (['rapid', 'blitz'].includes(list)) canonical.searchParams.set('list', list);
@@ -177,8 +236,12 @@ export function pageDocument(request, url) {
   }
   return {
     path: logical, source, title,
+    // Match broadcastVideoEmbedPageUri. Only the curated player resolves a
+    // stream ID to a provider, including legacy IDs and channel aliases.
+    watchEmbed: WATCH_PLAYBACK.test(logical)
+      ? SITE + logical.replace('/watch/', '/embed/video/') + '?autoplay=0' : null,
     canonical: canonical.href,
-    summaryOnly: /^\/(?:games|broadcast)\//.test(logical),
+    summaryOnly: logical.startsWith('/games/'),
   };
 }
 
@@ -204,7 +267,7 @@ function addSchema(raw, schema) {
   }
 }
 
-export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, shareUrl) {
+export async function readPublicPage(response, source, summaryOnly, onSchema, metadataOnly = false, shareUrl, fallbackCanonical) {
   const content = { heading: '', description: '', blocks: [], schema: [], sources: [], links: new Map(), images: new Map(), tables: [], rates: new Map(), openings: new Map(), colors: new Map() };
   const rewriter = new HTMLRewriter().on('meta[name="description"]', {
     element(element) { content.description ||= element.getAttribute('content')?.trim().slice(0, 500) ?? ''; },
@@ -254,7 +317,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
       text(chunk) {
         const current = stack.at(-1);
-        if (!current || current.text.length >= maxSize) return;
+        if (!current || current.text.length >= maxSize || (excluded && !script && selector !== 'h1')) return;
         current.text += chunk.text.slice(0, maxSize - current.text.length);
         if (!script && selector !== 'title' && chunk.lastInTextNode) current.text += ' ';
       },
@@ -275,8 +338,11 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
         const src = element.getAttribute('src');
         if (excluded || !src || content.images.size >= 120) return;
         const target = anchor && URL.parse(anchor, source);
-        if (target?.origin === SITE) content.images.set(target.pathname, src);
-        else if (!anchor && !content.hero && Number(element.getAttribute('width')) >= 300) content.hero = src;
+        if (target?.origin === SITE) content.images.set(target.pathname, decodeEntities(src));
+        else if (!anchor && !content.hero && Number(element.getAttribute('width')) >= 300) {
+          content.hero = decodeEntities(src);
+          content.heroAlt = normalized(element.getAttribute('alt') ?? '').slice(0, 500);
+        }
       },
     });
     rewriter.on('main table, article table', {
@@ -299,9 +365,13 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
     collect('main td, main th, article td, article th', 400, (text, tag) => {
       if (row?.length < 32) row.push([tag, normalized(text)]);
     });
+  }
+  if (!metadataOnly) {
+    // Game pages keep a public summary. Related players and events are
+    // still discoverable, including links in standings and results tables.
     collect('main a, article a', 300, (text, _, href) => {
-      if (!href || href.startsWith('#') || row) return;
-      const target = URL.parse(href, source);
+      if (!href || href.startsWith('#')) return;
+      const target = URL.parse(decodeEntities(href), source);
       const label = normalized(text);
       if (label && biography && target?.protocol === 'https:' && target.origin !== SITE) {
         // Only what stands under the biography's own "Sources" heading.
@@ -309,7 +379,13 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
         if (heading === 'Sources' && content.sources.length < 20) content.sources.push([target.href, label]);
         return;
       }
-      if (!label || target?.origin !== SITE || target.pathname === source.pathname) return;
+      if (!label || target?.origin !== SITE) return;
+      if (COUNTRY_NEWS.test(target.pathname) && content.links.size < 120) {
+        const news = pageDocument(new Request(SITE + target.pathname), target);
+        if (news && news.canonical !== fallbackCanonical) content.links.set(news.canonical.slice(SITE.length), label);
+        return;
+      }
+      if (target.pathname === source.pathname) return;
       const eco = target.searchParams.get('eco');
       if (/^[A-E]\d{2}$/.test(eco)) {
         content.openings.set(eco, label);
@@ -330,7 +406,8 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       if (content.links.size >= 120 || content.links.has(path)) return;
       const request = new Request(SITE + path);
       const url = new URL(request.url);
-      if (pageDocument(request, url)?.source || eventDocument(request, url)) {
+      const page = pageDocument(request, url);
+      if ((page?.source && !page.noindex) || page?.authorId || page?.period || eventDocument(request, url)) {
         const month = path === '/rankings/time-machine' && /^#players-\d{4}-(0[1-9]|1[0-2])$/.test(target.hash);
         content.links.set(month ? path + target.hash : path, label);
       }
@@ -352,7 +429,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
   } finally {
     await reader.cancel().catch(() => {});
   }
-  content.seo = publicHead(content);
+  content.seo = publicHead(content, fallbackCanonical);
   return content;
 }
 
@@ -398,8 +475,9 @@ function workspace(page) {
 
 function preview(page, upstream, listing = '') {
   const heading = upstream?.heading || page.title;
-  const description = upstream?.description || page.description;
-  if (page.workspace) return appShell(page.path, heading, workspace(page));
+  const book = page.workspace && page.path.startsWith('/books/') && upstream?.heading;
+  const description = upstream?.description ? normalized(upstream.description) : book ? '' : page.description;
+  if (page.workspace && !book) return appShell(page.path, heading, workspace(page));
   const player = /^\/player\/[^/]+\/([^/]+)\/(about|games|events|news)$/.exec(page.path);
   let header;
   if (player && upstream) {
@@ -414,12 +492,16 @@ function preview(page, upstream, listing = '') {
       if (path.startsWith('/player/') || path.startsWith('/chess-players/country/')) upstream.links.delete(path);
     }
   }
+  const video = page.watchEmbed && upstream
+    ? `<iframe id="watch-preview" title="${escape(heading)}" src="${escape(page.watchEmbed)}" ` +
+      'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'
+    : '';
   const content = publicContent(upstream, [heading, description]);
-  const reading = /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
+  const reading = book || /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
   const tag = reading ? 'article' : 'section';
   return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
-    (description ? `<p>${escape(description)}</p>` : '') +
-    listing + (reading ? cover(upstream?.hero) : '') + content + `</${tag}>`);
+    video + (description ? `<p>${escape(description)}</p>` : '') +
+    listing + (reading ? cover(upstream?.hero, '', upstream?.heroAlt) : '') + content + `</${tag}>`);
 }
 
 async function homeCards(site, page) {
@@ -461,6 +543,7 @@ export async function loadHomeCards(site, page) {
 }
 
 export async function loadPageDocument(site, page) {
+  if (page.local) return { head: fallbackHead(page), markup: page.metadataOnly ? '' : preview(page) };
   if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
   if (!site || !page.source) return { markup: preview(page) };
@@ -484,22 +567,27 @@ export async function loadPageDocument(site, page) {
       if (!allowed) {
         return { skipCard: true, markup: preview(page, null, await listing) };
       }
+      if (page.watchEmbed) {
+        const target = pageDocument(new Request(next), next);
+        if (!target?.watchEmbed) return { markup: preview(page) };
+        page = target;
+      }
       response = await read(next);
     }
-    const missing = response.status === 404;
-    if (missing && !response.headers.get('Content-Type')?.startsWith('text/html')) {
+    if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
-      return gonePage();
+      return gonePage(response.status);
     }
-    if ((!response.ok && !missing) || !response.headers.get('Content-Type')?.startsWith('text/html')) {
+    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) {
       await response.body?.cancel();
       return { skipCard: response.status < 500, markup: preview(page, null, await listing) };
     }
-    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl);
-    if (missing) return gonePage();
+    const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl, page.canonical);
     if (content.seo?.missing) return missingPage();
     return {
       ...content.seo,
+      canonical: content.seo.canonical || (page.watchEmbed ? page.canonical : undefined),
+      head: page.watchEmbed ? await watchMetadata(page, content, content.seo.head || '') : content.seo.head,
       schema: content.schema,
       markup: page.metadataOnly ? '' : preview(page, content, await listing),
     };

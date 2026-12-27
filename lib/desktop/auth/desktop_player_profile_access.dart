@@ -10,6 +10,8 @@ library;
 import 'package:flutter/widgets.dart' show VoidCallback;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/services/player_games_location.dart';
+import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
@@ -55,6 +57,8 @@ class DesktopPlayerProfileGamesNotifier extends PlayerProfileGamesNotifier {
   DesktopPlayerProfileGamesNotifier(
     super.ref,
     super.playerKey, {
+    super.initialFilter,
+    super.initialResult,
     required ProviderContainer container,
   }) : _container = container;
 
@@ -191,14 +195,64 @@ class DesktopPlayerProfileGamesNotifier extends PlayerProfileGamesNotifier {
     if (!_currentQueryAdmitted) return 0;
     return super.loadAllRemainingPages(maxPages: maxPages);
   }
+
+  PlayerGamesLocation get location => playerGamesLocation(state);
 }
 
-/// Installed on every desktop root `ProviderContainer`.
+/// Installed on every desktop root ProviderContainer.
 final Override desktopPlayerProfileGamesOverride = playerProfileGamesKeyProvider
-    .overrideWith(
-      (ref, playerKey) => DesktopPlayerProfileGamesNotifier(
+    .overrideWith((ref, playerKey) {
+      final tab = playerKey.webTabId;
+      final container = ref.container;
+      if (tab == null) {
+        return DesktopPlayerProfileGamesNotifier(
+          ref,
+          playerKey,
+          container: container,
+        );
+      }
+
+      final selection = playerGamesByTabProvider.select((tabs) => tabs[tab]);
+      final requested = ref.read(selection);
+      final filter = GameFilter(
+        timeControl: requested?.time ?? GameTimeControlFilter.all,
+        color: requested?.color ?? GameColorFilter.all,
+        eco: requested?.eco,
+      );
+      final result = requested?.result ?? PlayerResultFilter.all;
+      final criteria = desktopProfileFilterCriteria(
+        filter,
+        searchQuery: '',
+        playerResult: result,
+      );
+      final allowed =
+          criteria < 2 ||
+          ref.watch(
+            desktopAccessDecisionProvider(
+              desktopProfileFilterContext(criteria),
+            ).select((decision) => decision.isAllowed),
+          );
+      final games = DesktopPlayerProfileGamesNotifier(
         ref,
         playerKey,
-        container: ref.container,
-      ),
-    );
+        container: container,
+        initialFilter: allowed ? filter : null,
+        initialResult: allowed ? result : PlayerResultFilter.all,
+      );
+
+      // Reopen a different URL in a reused tab, including Back/Forward.
+      // Local filter edits already match, so they never trigger a second load.
+      ref.listen(selection, (_, next) {
+        if (next != games.location) ref.invalidateSelf();
+      });
+      var previous = games.location;
+      games.addListener((state) {
+        final next = playerGamesLocation(state);
+        if (previous == next) return;
+        previous = next;
+        ref
+            .read(playerGamesByTabProvider.notifier)
+            .update((tabs) => {...tabs, tab: next});
+      }, fireImmediately: false);
+      return games;
+    });

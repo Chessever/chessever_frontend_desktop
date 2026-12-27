@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker, { RankingsMatch } from '../../web_worker/apex.js';
-import { isApexAppPage, isCrawlerRequest } from '../../web_worker/public_routes.js';
+import { isApexAppPage, isCrawlerRequest, publicRedirect } from '../../web_worker/public_routes.js';
 
 const apex = 'https://chessever.com';
 const app = 'https://app.chessever.com';
@@ -757,4 +757,121 @@ test('Settings answers at the phone link and older Settings links redirect to it
     assert.ok(isApexAppPage(new URL(apex + path)), path);
   }
   assert.equal(isApexAppPage(new URL(apex + '/app/settings/unknown')), false);
+});
+
+test('dedicated standings addresses never redirect to the Players page', async () => {
+  for (const section of ['standings', 'player-standings', 'players-standings']) {
+    const path = '/events/cup/' + section + '?edition=2025&tour=Open&round=R2';
+    for (const method of ['GET', 'HEAD']) {
+      for (const origin of [apex, app]) {
+        assert.equal(publicRedirect(request(path, { origin, method }), new URL(path, origin),
+          { apex: origin === apex }), null, path);
+      }
+    }
+  }
+});
+
+test('legacy country lists reach their current view in one permanent redirect', async () => {
+  const cases = [
+    ['/chess-players/country/india?list=rapid-India', '/chess-players/country/india?list=rapid'],
+    ['/chess-players/country/australia?list=blitz-Australia', '/chess-players/country/australia?list=blitz'],
+    ['/chess-players/country/united-states/?list=rapid-United+States&scope=all',
+      '/chess-players/country/united-states?list=rapid&scope=all'],
+    ['/chess-players/country/india?list=classical-India', '/chess-players/country/india'],
+  ];
+  for (const origin of [apex, app]) {
+    for (const method of ['GET', 'HEAD']) {
+      for (const [from, to] of cases) {
+        const response = await worker.fetch(request(from, { origin, method }), environment());
+        assert.equal(response.status, 308, from);
+        assert.equal(response.headers.get('Location'), to, from);
+        assert.equal(publicRedirect(request(to, { origin, method }), new URL(to, origin), { apex: origin === apex }), null);
+      }
+    }
+  }
+  for (const path of ['/chess-players/country/india?list=rapid-Australia',
+    '/chess-players/country/india/news?list=rapid-India']) {
+    assert.equal(publicRedirect(request(path), new URL(path, apex), { apex: true }), null);
+  }
+});
+
+test('sitemap resolves canonical locations, filters excluded pages and preserves upstream records across chunks', async () => {
+  const paths = ['/events/cup/roster?tour=Open', '/events/cup/players?tour=Open',
+    '/events/cup/games?tab=standings&amp;edition=2026&amp;tour=Open', '/events/cup/player-standings',
+    '/events/fide-world-championship-2026', '/player/name/123/overview', '/player/name/123',
+    '/watch/group/cup/youtube-123', '/app/miniatures', '/app/profile', '/databases', '/folders/private',
+    '/app/library', '/players/saved', '/app/my-space/prep', '/events/cup?code=private',
+    '/app/settings', '/r/abcd1234', '/analysis?fen=private', '/calendar', '/home', '/webapp/news',
+    '/chess-players/country/india?list=rapid-India', '/app/openings/B90', '/pricing', '/events/cup/'];
+  const xml = '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+    '<url>\n<loc>' + apex + '/news/456/élève</loc><lastmod>2026-12-24</lastmod></url>' +
+    paths.map(path => '<url><loc>' + apex + path + '</loc></url>').join('') +
+    '<url><loc>https://invalid.example/news</loc></url></urlset>';
+  const bytes = new TextEncoder().encode(xml);
+  const env = environment({ website: input => {
+    assert.equal(input.headers.get('If-None-Match'), null);
+    let at = 0;
+    return new Response(new ReadableStream({ pull(controller) {
+      if (at === bytes.length) controller.close();
+      else controller.enqueue(bytes.slice(at, ++at));
+    } }), { headers: { 'Content-Type': 'application/xml', ETag: 'old', 'Content-Length': String(bytes.length) } });
+  } });
+  const result = await worker.fetch(new Request(apex + '/sitemap.xml', { headers: { 'If-None-Match': 'old' } }), env);
+  for (const key of ['ETag', 'Content-Length']) assert.equal(result.headers.get(key), null);
+  const body = await result.text();
+  assert.match(body, /<lastmod>2026-12-24<\/lastmod>/);
+  assert.doesNotMatch(body, /private|invalid\.example|rapid-India|miniatures|\/roster|\/overview|\/webapp/);
+  const urls = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].replaceAll('&amp;', '&'));
+  const entries = new Set(urls);
+  assert.equal(entries.size, urls.length);
+  for (const path of ['/', '/?tab=current', '/events', '/events/cup', '/events/cup/players?tour=Open',
+    '/events/cup/standings?edition=2026&tour=Open', '/events/cup/player-standings',
+    '/events/fide-world-championship-match-2026', '/player/name/123', '/news/456/%C3%A9l%C3%A8ve',
+    '/chess-players/country/india?list=rapid', '/watch/group/cup/youtube-123', '/players',
+    '/search', '/play', '/app/collections', '/databases/twic', '/download/app', '/openings/B90',
+    '/smart-events/gm', '/countrymen/rankings', '/app/likes/week', '/app/reports/brilliant']) {
+    assert.ok(entries.has(apex + path), path);
+  }
+  assert.equal(urls.filter(url => url.startsWith(apex + '/openings/')).length, 500);
+  for (const path of ['/app/profile', '/databases', '/players/saved', '/app/library', '/app/settings', '/calendar', '/home']) {
+    assert.ok(!entries.has(apex + path), path);
+  }
+  for (const href of entries) {
+    const url = new URL(href);
+    assert.equal(url.origin, apex);
+    assert.equal(publicRedirect(new Request(url), url, { apex: true }), null, href);
+    const probe = await worker.fetch(new Request(url, { method: 'HEAD' }), environment({
+      assets: () => new Response(null, { headers: { 'Content-Type': 'text/html' } }),
+    }));
+    assert.equal(probe.status, 200, href);
+    assert.equal(probe.headers.get('X-Robots-Tag'), null, href);
+    assert.equal(probe.headers.get('Link'), '<' + href + '>; rel="canonical"', href);
+  }
+});
+
+test('robots keeps content and crawler policies, permits only the download landing and advertises each feed once', async () => {
+  const policy = 'User-Agent: *\nContent-Signal: search=yes,ai-train=no\nDisallow: /download/\nDisallow: /api/\n\n' +
+    'User-Agent: Googlebot\nDisallow: /download/\n\nUser-Agent: GPTBot\nDisallow: /\n\nSitemap: ' + apex + '/sitemap.xml\n';
+  const env = environment({ website: () => new Response(policy, { headers: { ETag: 'abc' } }) });
+  const response = await worker.fetch(request('/robots.txt'), env);
+  const text = await response.text();
+  assert.equal(response.headers.get('ETag'), null);
+  assert.equal(text.match(/Allow: \/download\/app\$/g).length, 2);
+  assert.match(text, /Content-Signal: search=yes,ai-train=no/);
+  assert.match(text, /Disallow: \/api\//);
+  assert.match(text, /User-Agent: GPTBot\nDisallow: \/\n\n/);
+  for (const file of ['sitemap.xml', 'video-sitemap.xml']) {
+    assert.equal(text.split('Sitemap: ' + apex + '/' + file).length, 2);
+  }
+  const head = await worker.fetch(request('/robots.txt', { method: 'HEAD' }), env);
+  assert.equal(await head.text(), '');
+  assert.equal(head.headers.get('ETag'), null);
+});
+
+test('the video sitemap only lists unique public playback destinations', async () => {
+  const rows = ['/watch/tour/abc/youtube-123', '/watch/tour/abc/youtube-123?utm_source=x', '/app/library', '/watch', '/app/miniatures'];
+  const env = environment({ website: () => new Response('<urlset>' + rows.map(path =>
+    '<url><loc>' + apex + path + '</loc><video:video/></url>').join('') + '</urlset>', { headers: { 'Content-Type': 'text/xml' } }) });
+  assert.equal(await (await worker.fetch(request('/video-sitemap.xml'), env)).text(),
+    '<urlset><url><loc>' + apex + rows[0] + '</loc><video:video/></url></urlset>');
 });

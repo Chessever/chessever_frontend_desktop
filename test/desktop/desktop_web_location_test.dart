@@ -551,6 +551,52 @@ void main() {
       expect(tabs.state.tabs, hasLength(1));
     },
   );
+  test(
+    'player Games filters round-trip in history and stay off other sections',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          chessPlayerRepositoryProvider.overrideWithValue(_Players()),
+        ],
+      );
+      addTearDown(container.dispose);
+      const path = '/player/magnus-carlsen/1503014';
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse(
+            '$path/games?color=white&eco=b90&time=blitz&page=2&sort=date&q=private',
+          ),
+          container,
+        ),
+        isTrue,
+      );
+      final id = container.read(desktopTabsProvider).activeId!;
+      final sections = container.read(
+        playerProfileSectionByTabIdProvider.notifier,
+      );
+      expect(
+        container.read(desktopWebLocationProvider),
+        '$path/games?time=blitz&color=white&eco=B90',
+      );
+      final restore = captureDesktopWebPage(container);
+      expect(
+        await openDesktopWebLocation(
+          Uri.parse('$path/games?color=red&result=all&eco=Z99&time=all'),
+          container,
+        ),
+        isTrue,
+      );
+      expect(container.read(desktopWebLocationProvider), '$path/games');
+      restore();
+      expect(
+        container.read(desktopWebLocationProvider),
+        '$path/games?time=blitz&color=white&eco=B90',
+      );
+      sections.state = {id: PlayerProfileSection.overview};
+      expect(container.read(desktopWebLocationProvider), '$path/overview');
+    },
+  );
+
   test('public player section suffixes keep the player identity', () {
     for (final section in PlayerProfileSection.values) {
       final link = parseDesktopIncomingLink(
