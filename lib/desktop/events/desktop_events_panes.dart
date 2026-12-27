@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -1269,7 +1270,7 @@ class _EventBannerFor extends ConsumerWidget {
         if (ticketUrl case final href?)
           DesktopEventTab(
             label: 'Official tickets',
-            onPress: () => launchUrl(Uri.parse(href)),
+            onPress: () => launchContentUrl(Uri.parse(href)),
           ),
       ],
     );
@@ -2152,7 +2153,7 @@ class _EventHero extends ConsumerWidget {
         if (ticketUrl case final href?)
           DesktopEventTab(
             label: 'Official tickets',
-            onPress: () => launchUrl(Uri.parse(href)),
+            onPress: () => launchContentUrl(Uri.parse(href)),
           ),
         if (live)
           const Padding(

@@ -4,6 +4,8 @@ import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
 import 'package:chessever/desktop/services/editorial/inbox_message.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart';
+import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
+import 'package:chessever/desktop/services/engine/macos_release_arch.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
@@ -334,6 +336,8 @@ void main() {
     expect(hidden('Sale', 'Use Code: CYBER to get 40% off'), isTrue);
     expect(hidden('Win a free year', 'Year-end referral contest'), isTrue);
     expect(hidden('Update', 'Live on both iOS and Android'), isTrue);
+    expect(hidden('Bring a friend', 'Win 12 months of Premium'), isTrue);
+    expect(hidden('Thank you', 'We are giving away Premium today'), isTrue);
     expect(
       hidden(
         'World Rapid & Blitz',
@@ -404,6 +408,30 @@ void main() {
     expect(find.textContaining('monthly or annual'), findsOneWidget);
     for (final benefit in kPremiumPlanBenefits) {
       expect(find.text(benefit), findsOneWidget);
+    }
+  });
+
+  test('no Mac is told to fetch another package from the website', () async {
+    for (final machine in ['x86_64', 'arm64']) {
+      expect(
+        await detectMacOsChipMismatch(
+          buildFlavor: MacOsReleaseArch.arm64,
+          machineResolver: () async => machine,
+        ),
+        isNull,
+        reason: machine,
+      );
+    }
+  });
+
+  test('a source or ticket link cannot lead to the website', () async {
+    for (final link in [
+      'https://chessever.com/premium',
+      'https://checkout.stripe.com/c/pay/cs_1',
+      'https://billing.stripe.com/p/session/1',
+    ]) {
+      expect(await launchContentUrl(Uri.parse(link)), isFalse, reason: link);
+      expect(await launchDesktopWebUrl(Uri.parse(link)), isFalse, reason: link);
     }
   });
 }

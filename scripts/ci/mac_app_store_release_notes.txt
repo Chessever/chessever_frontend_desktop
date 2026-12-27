@@ -1,1 +1,8 @@
-Improvements to the desktop workspace, event calendar, player library and Premium account access.
+Follow live chess and prepare your next game in one workspace.
+
+- Watch whole rounds with running clocks, live evaluation and standings
+- Analyze with Stockfish, the opening explorer and a 3D board
+- Read news with the moves on the board beside it
+- See past winners and the schedule on every event page
+- Keep your PGN files, saved games and preparation together
+- Choose a light or a dark look

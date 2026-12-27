@@ -1772,6 +1772,8 @@ Widget resolveDesktopTabContent(
     case TabKind.playerProfile:
       return PlayerProfilePane(tabId: tab.id);
     case TabKind.referralContest:
+      // The installed apps have no contest page; a link may still name it.
+      if (!kIsWeb) return const SitePageUnavailable();
       if (!contestWebEnabled) return const SizedBox.shrink();
       return const WebAccountSignInPane(
         action: 'join the referral contest',
