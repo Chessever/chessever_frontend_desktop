@@ -15,6 +15,7 @@ import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 
@@ -136,7 +137,7 @@ class _DesktopPlayerCardState extends ConsumerState<DesktopPlayerCard> {
     final colors = context.chessColors;
     final federation = p.countryCode.trim();
     final hasFederation =
-        federation.isNotEmpty && federation.toUpperCase() != 'FID';
+        federation.isNotEmpty && !CountryUtils.isWithoutCountry(federation);
     final matchScore = p.matchScore ?? '';
     final radius = BorderRadius.circular(12);
     return ClickCursor(

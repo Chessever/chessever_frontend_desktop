@@ -42,6 +42,7 @@ import 'package:chessever/screens/chessboard/widgets/player_first_row_detail_wid
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/utils/audio_player_service.dart';
+import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/utils/foreground_task_scheduler.dart';
 // import 'package:chessever/utils/keyboard_animation_builder.dart'; // UNUSED: Removed with old dialog
 // import 'package:chessever/providers/keyboard_total_height_provider.dart'; // UNUSED: Removed with old dialog
@@ -13929,7 +13930,7 @@ class _EventInfoSheet extends ConsumerWidget {
           ),
           SizedBox(width: 10.w),
           // Country flag - handle FID (FIDE) specially like PlayerFirstRowDetailWidget
-          if (player.countryCode.toUpperCase() == 'FID') ...[
+          if (CountryUtils.isWithoutCountry(player.countryCode)) ...[
             Image.asset(
               PngAsset.fideLogo,
               height: 14.h,
