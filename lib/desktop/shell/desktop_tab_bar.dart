@@ -295,6 +295,7 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
 
     bool canReturn(BoardTabDragPayload payload) =>
         payload.fromSide &&
+        !payload.isCancelled &&
         (ref.read(visibleBoardSplitProvider)?.isWatched(payload.tabId) ??
             false);
 
