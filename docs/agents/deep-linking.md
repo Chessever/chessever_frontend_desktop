@@ -16,6 +16,7 @@ The same link must mean the same thing in the phone app (`chessever-frontend/lib
 - Broadcast and canonical Smart Event games share as `/games/<id>?tour=<slug>&round=<slug>`; a Smart Event UUID is never tagged `src=gamebase`.
 - TWIC/Gamebase archive games share the Lichess id from the PGN Site/GameURL header when there is one, else the Gamebase UUID with `?src=gamebase`, and never carry tour/round (they are display labels there, not slugs).
 - Collection games have no public address (collections CONTRACT §8).
+- A game link is free to view once, as a shared game. The rows in the game lists of the opening pages add `from=openings`: the board then asks for the membership a row in the app's own lists needs.
 - Opening: `src=gamebase` tries Gamebase first, a plain id tries the games table first, and a UUID miss in one falls back to the other; an access refusal is final. The web address drops `src=gamebase` for boards opened outside the Gamebase gate on purpose, and that fallback is what reopens it.
 
 ## Opening and position links

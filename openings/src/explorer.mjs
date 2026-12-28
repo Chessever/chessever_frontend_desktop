@@ -8,6 +8,7 @@ import {
   positionTitle,
   rowsHtml,
   num,
+  words,
   fmtInt,
   fileMode,
 } from './format.mjs';
@@ -26,11 +27,13 @@ import {
   relativeTime,
 } from './ui.mjs';
 import { knownPosition, nextPositions } from './chess.mjs';
-import { gameTable, deeper } from './game-list.mjs';
+import { gameTable, ghostRows, locked } from './game-list.mjs';
 import { listGames, modelsFor, modelRow } from './games.mjs';
 
 const speeds = { CLASSICAL: 'Classical', RAPID: 'Rapid', BLITZ: 'Blitz' };
 const ratingOptions = [1800, 2000, 2200, 2400, 2500, 2600, 2700];
+// The app's free limit, in half-moves.
+const free = 20;
 const countLabel = (n) => fmtInt(n) + ' game' + (n === 1 ? '' : 's');
 const memo = new Map();
 // A move that ten games or more have played is theory, as in the app. So are
@@ -165,8 +168,16 @@ export class Explorer {
       if (!playing) this.preview(seq, signal);
       return;
     }
-    if (this.kind === 'model') {
+    this.paintKind();
+    if (this.list === 'model') {
       this.paintModels(seq);
+      return;
+    }
+    const deep = words(seq).length > free;
+    $('.games-tools').hidden = deep;
+    if (deep) {
+      this.listed = '';
+      this.full.innerHTML = locked('games', seq);
       return;
     }
     // Coming back from a game: the list is still there, with its place.
@@ -174,10 +185,6 @@ export class Explorer {
     if (this.listed === list) return;
     this.listed = '';
     this.full.innerHTML = '<div class="loading" role="status">Looking up this position…</div>';
-    if (seq.split(' ').length > 20 && !fileMode) {
-      this.full.innerHTML = deeper(seq);
-      return;
-    }
     this.wait(() =>
       this.showGames(this.full, seq, { sort: this.gameSort, offset: this.offset }, signal).then(
         (ok) => {
@@ -212,8 +219,8 @@ export class Explorer {
       this.recent.innerHTML = models.slice(0, 4).map(modelRow).join('');
       return;
     }
-    if (this.board.line.ply > 20 && !fileMode) {
-      box.hidden = true;
+    if (this.board.line.ply > free) {
+      this.recent.innerHTML = ghostRows('games', 3);
       return;
     }
     this.recent.innerHTML = '';
@@ -226,22 +233,29 @@ export class Explorer {
     );
   }
   paintModels(seq) {
-    const models = modelsFor(seq);
-    $('#model-list').innerHTML = models.length
-      ? models.map(modelRow).join('')
-      : empty(
-          'No model game reached this position.',
-          '<button type="button" class="text-link" data-games="all">See all games</button>',
-          'swords',
-        );
+    $('#model-list').innerHTML = modelsFor(seq).map(modelRow).join('');
     this.onList?.();
   }
   showKind(kind) {
     this.kind = page.models ? kind : 'all';
-    for (const b of $$('.segmented [data-games]'))
-      b.setAttribute('aria-pressed', String(b.dataset.games === this.kind));
-    $('#model-list').hidden = this.kind !== 'model';
-    $('#all-games').hidden = this.kind === 'model';
+    this.paintKind();
+  }
+  // Where no model game went, the whole database takes over. The model games
+  // are back as soon as the board is.
+  get list() {
+    return this.kind === 'model' && !modelsFor(this.seen ?? this.board.u).length ? 'all' : this.kind;
+  }
+  paintKind() {
+    const { list } = this;
+    const none = !modelsFor(this.seen ?? this.board.u).length;
+    for (const b of $$('.segmented [data-games]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.games === list));
+      if (b.dataset.games !== 'model') continue;
+      b.disabled = none;
+      b.title = none ? 'No model game reached this position' : '';
+    }
+    $('#model-list').hidden = list !== 'model';
+    $('#all-games').hidden = list === 'model';
   }
   async showGames(box, seq, { sort, offset, few }, signal) {
     try {
@@ -293,18 +307,14 @@ export class Explorer {
         this.all.hidden = true;
         const rows = Object.values(this.book).sort((a, b) => b.weight - a.weight);
         this.rows.innerHTML = rowsHtml(rows.slice(0, 8), board.line.ply, this.names);
-        const done =
-          board.line.ply > 20
-            ? 'The opening is over. The engine lines are under the board.'
-            : 'No named move from here. The engine lines are under the board.';
-        this.message(rows.length ? note : note || done);
+        this.message(note || (rows.length ? '' : 'No named move from here. The engine lines are under the board.'));
       });
-    if (fileMode) {
-      book('');
+    if (board.line.ply > free) {
+      book(locked('moves', seq));
       return;
     }
-    if (board.line.ply > 20) {
-      book(deeper(seq));
+    if (fileMode) {
+      book('');
       return;
     }
     const ask = () => {

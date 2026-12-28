@@ -97,9 +97,14 @@ class DesktopGameDeepLink {
     this.tour,
     this.round,
     this.fromGamebase = false,
+    this.fromList = false,
     this.fen,
   });
   final bool fromGamebase;
+
+  /// A row in a game list of an opening page, not a game somebody shared. The
+  /// board admits it like a row in the app's own lists.
+  final bool fromList;
 
   /// Focused-move position from a pinned-game link (the fen query
   /// parameter), already validated. The board opens on that move when it
@@ -210,6 +215,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
     return DesktopGameDeepLink(
       id: uri.pathSegments[1],
       fromGamebase: uri.queryParameters['src'] == 'gamebase',
+      fromList: uri.queryParameters['from'] == 'openings',
       tour: _nonEmptyQueryValue(uri, 'tour'),
       round: _nonEmptyQueryValue(uri, 'round'),
       fen: _deepLinkFen(uri),
@@ -220,6 +226,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
   return DesktopGameDeepLink(
     id: uri.pathSegments.first,
     fromGamebase: uri.queryParameters['src'] == 'gamebase',
+    fromList: uri.queryParameters['from'] == 'openings',
     tour: _nonEmptyQueryValue(uri, 'tour'),
     round: _nonEmptyQueryValue(uri, 'round'),
     fen: _deepLinkFen(uri),
@@ -1344,7 +1351,9 @@ class DesktopDeepLinkRouter {
       ),
       admission:
           directEntry
-              ? DesktopBoardAdmission.directLink
+              ? link.fromList
+                  ? DesktopBoardAdmission.deferred
+                  : DesktopBoardAdmission.directLink
               : DesktopBoardAdmission.interactive,
     );
     return (tabId: tabId, accessDenied: false);

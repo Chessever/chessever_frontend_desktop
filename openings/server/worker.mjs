@@ -82,6 +82,16 @@ export async function openingSitemap(env, url) {
   return xml.match(/<urlset[^>]*>([\s\S]+)<\/urlset>/)?.[1] || '';
 }
 
+let games;
+async function freeGames(env, url) {
+  if (!games) {
+    const asset = await getAsset(env, url, INTERNAL + 'free-games.json');
+    if (asset.ok) games = new Set(await asset.json());
+    else await asset.body?.cancel();
+  }
+  return games;
+}
+
 async function api(request, url, env, ctx) {
   const kind = url.pathname.slice('/openings/api/'.length);
   if (url.search.length > 350) return unavailable(400);
@@ -93,6 +103,11 @@ async function api(request, url, env, ctx) {
   }
   const body = requestFor(kind, url.searchParams);
   if (!body) return unavailable(400);
+  // The game of a guide or a trap can be read by everyone. Any other game of
+  // the big database is Premium, so it opens in the app.
+  if (kind === 'game' && !(await freeGames(env, url))?.has(body.id)) {
+    return Response.json({ error: 'This game opens on ChessEver' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   const store = env.BOOK_CACHE || globalThis.caches?.default;
   const clean = new URL(url);
   clean.searchParams.sort();

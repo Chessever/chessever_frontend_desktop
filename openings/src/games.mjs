@@ -28,13 +28,24 @@ const savedGames = () =>
     .then((rows) => rows.map(full))
     .catch(() => []));
 
-// The guide's model games that reached a position. On the way to the opening
-// and on its own position that is all of them, whatever their move order.
+// The guide's model games that reached a position, whatever their move order.
+// On the way to the opening and on its own position that is all of them.
+const reached = new Map();
 export function modelsFor(u) {
   const home = page.line.u;
   const all = page.models || [];
   if (u === home || (home + ' ').startsWith(u ? u + ' ' : '')) return all;
-  return all.filter((g) => (g.u + ' ').startsWith(u + ' '));
+  if (!reached.has(u)) {
+    const here = positionKey(new Line(u).now);
+    reached.set(
+      u,
+      all.filter((g) => {
+        g.seen ??= new Set(new Line(g.u).states.map(positionKey));
+        return g.seen.has(here);
+      }),
+    );
+  }
+  return reached.get(u);
 }
 // Rows on this page, by ID. Their names and results are checked by hand, so
 // they also count when the game itself is open.
@@ -43,6 +54,10 @@ const checked = (game) => {
   const g = rows.get(game?.id) || page.models?.find((m) => m.id === game?.id);
   return g ? { ...game, date: g.d, event: g.e, w: side(g.w), b: side(g.b), result: g.r } : game;
 };
+// Model games are part of the guide and open here. Any other game of the big
+// database opens on ChessEver's board, which checks the membership.
+export const opensHere = (id) => rows.has(id) || !!page.models?.some((m) => m.id === id);
+export const onBoard = (id) => site(id) + (site(id).includes('?') ? '&from=openings' : '');
 export function modelRow(g) {
   rows.set(g.id, g);
   const line = page.main?.[g.line]?.label.replace(/ Variation$/, '');

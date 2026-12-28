@@ -627,6 +627,14 @@ const env = {
     });
   },
 };
+// The test games stand in for games of a guide.
+const guideGames = {
+  fetch: async (req) =>
+    new URL(req.url).pathname === '/_book/free-games.json'
+      ? Response.json(['01234567-0123-4567-89ab-0123456789ab', '11111111-0123-4567-89ab-0123456789ab', '1IAn5ryb', 'zzzzzzzz'])
+      : localAssets.fetch(req),
+};
+env.ASSETS = guideGames;
 const get = (path, method = 'GET', overrides = {}) =>
   openings(new Request(host + path, { method }), { ...env, ...overrides }, ctx);
 const line = 'line=' + najdorf.u.replaceAll(' ', '.');
@@ -648,6 +656,8 @@ assert.deepEqual([sheet.round, sheet.result, sheet.event], ['3.1', 'B', 'Test Op
 assert.equal(sheet.b.elo, 2500);
 assert.equal((await get('/openings/api/game?id=11111111-0123-4567-89ab-0123456789ab')).status, 503);
 assert.equal((await get('/openings/api/game?id=x')).status, 400);
+// Any other game of the database is Premium and opens in the app.
+assert.equal((await get('/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 403);
 const cast = (await (await get('/openings/api/game?id=1IAn5ryb')).json()).game;
 assert.equal(cast.u, 'e2e4 e7e5 e1e2');
 assert.deepEqual(

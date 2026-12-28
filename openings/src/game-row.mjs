@@ -13,11 +13,14 @@ export function players(white, black, result) {
   const score = marks[result] || ['', ''];
   return playerLine(white, score[0]) + playerLine(black, score[1]);
 }
-// A model game also says why it is worth opening.
+// A model game also says why it is worth opening. A row with an address is a
+// link that opens beside this page.
 export function gameLine(g, meta, attributes, why = '', notes = '') {
   const name = (p) => [p.title, p.name].filter(Boolean).join(' ');
-  return `<button type="button" class="game-line" ${attributes} aria-label="${h(name(g.white))} against ${h(name(g.black))}, ${h((marks[g.result] || ['', '']).join('–'))}. ${h(meta)}${why ? '. ' + h(why.replace(/\.$/, '')) : ''}${notes ? '. Notes by ' + h(notes) : ''}">
-    ${players(g.white, g.black, g.result)}<span class="gl-meta">${h(meta)}</span>${why ? `<span class="gl-why">${h(why)}</span>` : ''}${
+  const link = attributes.startsWith('href');
+  const [open, close] = link ? ['a target="_blank" rel="noopener"', 'a'] : ['button type="button"', 'button'];
+  return `<${open} class="game-line" ${attributes} aria-label="${h(name(g.white))} against ${h(name(g.black))}, ${h((marks[g.result] || ['', '']).join('–'))}. ${h(meta)}${why ? '. ' + h(why.replace(/\.$/, '')) : ''}${notes ? '. Notes by ' + h(notes) : ''}${link ? '. Opens on ChessEver' : ''}">
+    ${players(g.white, g.black, g.result)}<span class="gl-meta">${h(meta)}${link ? icon('arrow-up-right', 13) : ''}</span>${why ? `<span class="gl-why">${h(why)}</span>` : ''}${
       notes ? `<span class="gl-notes">${icon('file-text', 14)}Notes by ${h(notes)}</span>` : ''
-    }</button>`;
+    }</${close}>`;
 }

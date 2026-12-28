@@ -71,6 +71,12 @@ npm test
 The importer reads editorial JSON, verified game excerpts, original ECO mappings and the shipped Dart ECO catalog. It checks stable EPD-based identifiers with legal en passant, preserves alternate move orders and keeps only playable prose links. The canonical route is independent of the game’s move order. It also resolves duplicated source game IDs using the opening, source ID and annotation. The study figures in `data/*.mjs` contain explicit moves and diagram marks. The build validates their legality or board geometry.
 
 
+### Free and Premium
+
+The pages follow the app's rules. Guides, lines, traps, the engine and the model games are free. So are the numbers and the game lists up to move 10. After that the rows are blurred shapes behind a notice (`locked` in `src/game-list.mjs`); no data is sent for them. A game of the big database opens on the app's board: its link carries `from=openings`, so the board asks for a membership where a shared link would show the game. `/openings/api/game` answers for the games of guides and traps only (`_book/free-games.json`).
+
+Where no model game reached the position, the Games tab shows the whole database by itself, and goes back to the model games with the board.
+
 ### Play from here
 
 The button under the board is a link to `/play?moves=<uci.uci...>` on chessever.com (`playFromHere` in `src/tools.mjs`). The app opens its board on that position with its own Play from here dialog, bots and clocks included, and checks the membership when the game starts (`lib/desktop/services/position_board.dart`). The pages play no games themselves.

@@ -138,7 +138,7 @@ const icons =
   book-open heart bookmark bookmark-check share-2 sliders-horizontal database cpu crosshair target compass git-fork swords
   trophy graduation-cap keyboard repeat-2 settings-2 rotate-ccw ellipsis play pause step-forward corner-down-left loader-circle
   check circle-check circle-alert triangle-alert plus minus x external-link clock-3 clock history save copy copy-check link download
-  menu layout-grid list list-filter list-ordered info eye move-right move-up-right shuffle dices
+  menu layout-grid list list-filter list-ordered info eye lock move-right move-up-right shuffle dices
   circle-help lightbulb settings volume-2 volume-x panel-top-close panel-top-open trash-2 timer
   arrow-left-right maximize-2 minimize-2 focus sun moon lock-keyhole refresh-cw flag chess-king chess-pawn chess-knight
   chess-bishop chess-queen chess-rook award check-check zap expand shrink shield-check rotate-cw keyboard-music
@@ -324,6 +324,7 @@ const places = Object.fromEntries(Object.entries(named).map(([place, o]) => [pla
 for (const o of book.items)
   for (const { k, u } of o.lines)
     if (reached(words(u), places) !== places[k.split(' ', 2).join(' ')]) throw Error('Opening label misses ' + o.id);
+save(pageDir + 'free-games.json', JSON.stringify(Object.keys(model.games)));
 save(pageDir + 'reached.json', JSON.stringify(places));
 console.log(
   `${paths.length} canonical URLs · ${Object.keys(codes).length} ECO routes · ${book.traps.all.length} traps`,
