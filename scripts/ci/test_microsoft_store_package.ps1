@@ -31,7 +31,7 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds = 30) {
 
 # PowerShell 7 reaches the package commands only through Windows PowerShell.
 Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class Screen32 {
@@ -70,29 +70,11 @@ function Save-Picture([string]$Name) {
 
 function Get-StoreApp { Get-Process ChessEverStore -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 }
 
-function Get-Labels {
-    # Flutter answers accessibility questions once somebody asks.
-    $app = Get-StoreApp
-    if (-not $app) { return @() }
-    $root = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-    @($root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
-        Where-Object { $_.Current.Name -and -not $_.Current.BoundingRectangle.IsEmpty })
-}
-
-function Save-Labels([string]$Name) {
-    Get-Labels | ForEach-Object {
-        $box = $_.Current.BoundingRectangle
-        '{0,5} {1,5} {2,5} {3,5}  {4}  {5}' -f [int]$box.X, [int]$box.Y, [int]$box.Width, [int]$box.Height, $_.Current.ControlType.ProgrammaticName, ($_.Current.Name -replace '\s+', ' ')
-    } | Set-Content (Join-Path $Results "$Name.labels.txt")
-}
-
-function Press([string]$Pattern, [int]$Seconds = 20) {
-    $found = Wait-Until { Get-Labels | Where-Object { $_.Current.Name -match $Pattern } | Select-Object -First 1 } $Seconds
-    if (-not $found) { Write-Warning "Nothing named /$Pattern/ on the screen"; return $false }
-    $box = $found.Current.BoundingRectangle
-    [Screen32]::Click([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
-    Start-Sleep -Milliseconds 900
-    return $true
+# Flutter names its buttons only for a screen reader, so the steps click fixed
+# places of the 1920x1080 window and keep a picture of each result.
+function Press([int]$X, [int]$Y, [double]$Wait = 1.5) {
+    [Screen32]::Click($X, $Y)
+    Start-Sleep -Seconds $Wait
 }
 
 function Install-Test {
@@ -163,11 +145,14 @@ Check 'runs from the package' ($app.Path -like "$($installed.InstallLocation)*")
 [void][Screen32]::SetForegroundWindow($app.MainWindowHandle)
 Start-Sleep 10
 Save-Picture '1-start'
-Save-Labels '1-start'
 
 $data = Join-Path $private 'LocalCache\Roaming\ChessEver\ChessEver Store'
 $databases = Wait-Until { Get-ChildItem $data -Filter '*.db*' -ErrorAction SilentlyContinue } 20
-Check 'data lands in the package''s own folder' ([bool]$databases) (@($databases | ForEach-Object Name) -join ', ')
+Check 'data lands in the package''s own folder' ([bool]$databases) (@($databases).Where({ $_ }).ForEach({ $_.Name }) -join ', ')
+# Where this edition really writes, for the log.
+foreach ($place in "$private\LocalCache\Roaming", "$private\LocalCache\Local", $roaming, "$env:LOCALAPPDATA\ChessEver", "$env:LOCALAPPDATA\webview_all_windows") {
+    if (Test-Path $place) { Get-ChildItem $place -Recurse -Depth 2 -Directory | ForEach-Object { Write-Host "  folder $($_.FullName)" } } else { Write-Host "  none   $place" }
+}
 Check 'nothing written to the real AppData' (-not (Test-Path (Join-Path $roaming 'ChessEver Store')))
 
 if ($Scenario -eq 'alongside') {
