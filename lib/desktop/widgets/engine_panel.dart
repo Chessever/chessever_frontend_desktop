@@ -2442,33 +2442,44 @@ class _MetricHintState extends State<_MetricHint>
   }
 }
 
-const String _tobyRatingPlaceholder = '\u2014';
+/// The cell while Gamebase is still reading the game, which takes minutes for
+/// a long one.
+const String kTobyRatingLoading = '\u2026';
+
+/// The cell of a side that has no estimate and will not get one here.
+const String kTobyRatingMissing = 'N/A';
 
 /// What the Toby rating row shows, or null when it is hidden: nothing asked
 /// yet, or known up front to have no estimate. While Gamebase is still
-/// reading the game both cells hold the placeholder. A request that then
-/// ends without an estimate keeps the placeholder rather than removing the
-/// row, so the summary never shrinks under the reader; a side with too few
-/// moves to estimate holds it for good.
+/// reading the game both cells say so. A request that then ends without an
+/// estimate keeps the row, so the summary never shrinks under the reader; so
+/// does a side with too few moves to estimate.
 @visibleForTesting
 ({String white, String black, bool loading})? tobyRatingCells(
   TobyPerformanceState? state,
 ) {
-  const placeholder = _tobyRatingPlaceholder;
   if (state == null) return null;
   switch (state.status) {
     case TobyPerformanceStatus.loading:
-      return (white: placeholder, black: placeholder, loading: true);
+      return (
+        white: kTobyRatingLoading,
+        black: kTobyRatingLoading,
+        loading: true,
+      );
     case TobyPerformanceStatus.unavailable:
       return null;
     case TobyPerformanceStatus.failed:
-      return (white: placeholder, black: placeholder, loading: false);
+      return (
+        white: kTobyRatingMissing,
+        black: kTobyRatingMissing,
+        loading: false,
+      );
     case TobyPerformanceStatus.ready:
       final performance = state.performance;
       if (performance == null || !performance.hasEstimate) return null;
       return (
-        white: performance.white?.display ?? placeholder,
-        black: performance.black?.display ?? placeholder,
+        white: performance.white?.display ?? kTobyRatingMissing,
+        black: performance.black?.display ?? kTobyRatingMissing,
         loading: false,
       );
   }
