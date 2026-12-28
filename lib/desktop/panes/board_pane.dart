@@ -8352,9 +8352,13 @@ class _BoardPaneContent extends HookConsumerWidget {
                                       onFlip:
                                           () => flipped.value = !flipped.value,
                                       hasUnseenLiveMove: hasUnseenMoves.value,
-                                      more: _BoardMoreActionsButton(
-                                        onPressed: openBoardContextMenu,
-                                      ),
+                                      onPlayPause: toggleAutoReplayAction,
+                                      isPlaying: autoReplay.value,
+                                      more:
+                                          (width) => _BoardMoreActionsButton(
+                                            onPressed: openBoardContextMenu,
+                                            largeWidth: width,
+                                          ),
                                     ),
                               ),
                               ChessconnectSlot(owner: chessconnectOwner),
@@ -13245,9 +13249,12 @@ class _BoardEvalBarSurface extends ConsumerWidget {
 }
 
 class _BoardMoreActionsButton extends StatefulWidget {
-  const _BoardMoreActionsButton({required this.onPressed});
+  const _BoardMoreActionsButton({required this.onPressed, this.largeWidth});
 
   final ValueChanged<Offset> onPressed;
+
+  /// Set for the large button of a toolbar row.
+  final double? largeWidth;
 
   @override
   State<_BoardMoreActionsButton> createState() =>
@@ -13268,6 +13275,18 @@ class _BoardMoreActionsButtonState extends State<_BoardMoreActionsButton> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.largeWidth case final width?) {
+      return KeyedSubtree(
+        key: _anchorKey,
+        child: BoardToolbarButton(
+          key: const ValueKey<String>('desktop-board-more-actions'),
+          icon: Icons.more_vert_rounded,
+          tooltip: 'More board actions',
+          onTap: _openMenu,
+          width: width,
+        ),
+      );
+    }
     return SizedBox.square(
       key: _anchorKey,
       dimension: 28,

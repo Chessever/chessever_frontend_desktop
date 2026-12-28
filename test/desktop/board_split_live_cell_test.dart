@@ -327,6 +327,74 @@ void main() {
   });
 
   // Folded, the list still carries the board on to the next round and game.
+  test('the boards share what a pulled stream leaves, all the same size', () {
+    const players = [Size(200, 200), Size(400, 300)];
+    for (final area in const [
+      Size(390, 700),
+      Size(650, 802),
+      Size(686, 896),
+      Size(950, 982),
+      Size(1300, 480),
+    ]) {
+      for (final least in players) {
+        for (final boards in const [1, 2, 4, 9]) {
+          final own = packSideBoards(area, boards, video: least);
+          final stream = SideStream.of(area, boards, own, least);
+          if (stream == null) continue;
+          for (var step = 0; step <= 10; step++) {
+            final width =
+                stream.narrowest +
+                (stream.widest - stream.narrowest) * step / 10;
+            final tiles = packSideBoards(
+              area,
+              boards,
+              video: least,
+              share: stream.shareOf(width),
+            );
+            final reason = '$area, $boards boards, stream $width: $tiles';
+            final video = tiles.video!;
+            expect(video.width, closeTo(width, .01), reason: reason);
+            expect(
+              video.height - sideVideoBarHeight,
+              greaterThanOrEqualTo(least.height - .01),
+              reason: reason,
+            );
+            final around = (Offset.zero & area).inflate(.01);
+            expect(around.contains(video.topLeft), isTrue, reason: reason);
+            expect(around.contains(video.bottomRight), isTrue, reason: reason);
+            expect(tiles.boards, hasLength(boards));
+            var whole = 0;
+            for (final board in tiles.boards) {
+              expect(board.width, closeTo(tiles.boards.first.width, .01));
+              expect(board.width, greaterThan(199.9), reason: reason);
+              final seen = board
+                  .shift(tiles.cards.topLeft)
+                  .intersect(tiles.cards);
+              if (seen.height > board.height - .01) whole++;
+              if (seen.width <= 0 || seen.height <= 0) continue;
+              expect(seen.deflate(.1).overlaps(video), isFalse, reason: reason);
+            }
+            expect(whole, greaterThan(0), reason: reason);
+          }
+        }
+      }
+    }
+  });
+
+  test('a stream nobody pulled, or pulled to its own size, stays put', () {
+    const area = Size(950, 982), least = Size(200, 200);
+    final own = packSideBoards(area, 4, video: least);
+    expect(packSideBoards(area, 4, video: least, share: null).video, own.video);
+    final stream = SideStream.of(area, 4, own, least)!;
+    final kept = stream.rectAt(own.video!.width);
+    expect((kept.topLeft - own.video!.topLeft).distance, lessThan(.01));
+    // The size goes along to another window as a share of it.
+    final share = stream.shareOf(stream.widest);
+    const small = Size(650, 802);
+    final there = packSideBoards(small, 2, video: least, share: share);
+    expect(there.video!.width, closeTo(650, .01));
+  });
+
   testWidgets('the main board keeps its folded games list alive', (
     tester,
   ) async {

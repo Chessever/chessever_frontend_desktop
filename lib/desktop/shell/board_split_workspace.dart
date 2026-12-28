@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
+import 'package:chessever/desktop/widgets/multi_board_strip.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
 /// A Board tab pulled from the tab strip, or a card beside the active board
@@ -241,6 +242,7 @@ class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
             beside
                 ? multiBoardPaneWidth(
                   size,
+                  strip: MultiBoardStrip.heightOf(context),
                   hasRail: true,
                   railOpen: railOpen,
                   // Without a group there is no such panel yet.

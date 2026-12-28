@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
 import 'package:chessever/desktop/shell/board_split_workspace.dart';
+import 'package:chessever/desktop/shell/side_stream_pull.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/board_tab_fen.dart';
@@ -16,7 +17,6 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/multi_board_strip.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
@@ -51,12 +51,14 @@ double _videoHeight(double width, Size least) =>
 
 /// How wide the active board's own part of the screen is: its left panel, the
 /// board with its lines, and the analysis panel while it is open. The other
-/// boards get the rest, half of what the two share or more.
+/// boards get the rest, half of what the two share or more. [strip] is the
+/// height of the lines and buttons under the board.
 double multiBoardPaneWidth(
   Size size, {
   required bool hasRail,
   required bool railOpen,
   required bool toolsOpen,
+  required double strip,
 }) {
   final rail =
       !hasRail
@@ -65,7 +67,7 @@ double multiBoardPaneWidth(
           ? multiBoardRailWidth
           : multiBoardClosedRailWidth;
   // Wider than this the board could not grow any more: its height is used up.
-  final useful = math.max(320.0, size.height - MultiBoardStrip.height - 26);
+  final useful = math.max(320.0, size.height - strip - 26);
   if (!toolsOpen) {
     final shared = math.max(0.0, size.width - rail);
     // On a narrow window the active board takes the larger share: it must not
@@ -93,7 +95,245 @@ typedef SideBoardsTiles = ({List<Rect> boards, Rect cards, Rect? video});
 /// of columns and every width of the cards is tried, and the arrangement
 /// whose smallest picture is the largest wins. [video] is the smallest size
 /// the stream's provider allows, or null without a stream.
-SideBoardsTiles packSideBoards(Size size, int boards, {Size? video}) {
+///
+/// [share] is the size the viewer pulled the stream to, as a share of the
+/// largest stream this area could hold. The boards then get the largest size
+/// the room around it allows.
+SideBoardsTiles packSideBoards(
+  Size size,
+  int boards, {
+  Size? video,
+  double? share,
+}) {
+  final tiles = _packSideBoards(size, boards, video: video);
+  if (share == null || video == null) return tiles;
+  final stream = SideStream.of(size, boards, tiles, video);
+  if (stream == null) return tiles;
+  return _boardsAround(size, boards, stream.rectAt(stream.widthOf(share)));
+}
+
+/// Which sizes the stream beside [packSideBoards]' boards can be pulled to,
+/// and where it stands at each. It stays in the corner of the area where it
+/// stands by itself, so it never jumps while it is pulled.
+class SideStream {
+  SideStream._(
+    this._area,
+    this._start,
+    this._least,
+    this.narrowest,
+    this.widest, {
+    required bool right,
+    required bool beside,
+  }) : _right = right,
+       _beside = beside;
+
+  final Size _area;
+  final Rect _start;
+  final Size _least;
+  final double narrowest;
+  final double widest;
+  final bool _right;
+
+  /// All boards stand next to it, none over it.
+  final bool _beside;
+
+  /// Null when there is no stream, or no other size for it.
+  static SideStream? of(
+    Size area,
+    int boards,
+    SideBoardsTiles tiles,
+    Size least,
+  ) {
+    final start = tiles.video;
+    if (start == null || boards == 0) return null;
+    // One whole row of the smallest cards stays in sight: beside the stream
+    // where all boards stand there, else over it.
+    final beside =
+        tiles.cards.right <= start.left ||
+        tiles.boards.every((board) => board.right <= start.left);
+    final widest = math.max(
+      start.width,
+      beside
+          ? _videoWidth(area.width - _minCard - _gap, area.height, least)
+          : _videoWidth(
+            area.width,
+            area.height - desktopBoardCardHeight(_minCard) - _gap,
+            least,
+          ),
+    );
+    final narrowest = math.min(
+      start.width,
+      math.max(least.width, least.height * 16 / 9),
+    );
+    if (widest - narrowest < 1) return null;
+    return SideStream._(
+      area,
+      start,
+      least,
+      narrowest,
+      widest,
+      beside: beside,
+      right:
+          beside ||
+          tiles.boards.any(
+            (board) => board.right <= start.left && board.bottom > start.top,
+          ),
+    );
+  }
+
+  double get _whole => _videoWidth(_area.width, _area.height, _least);
+  double shareOf(double width) => width / _whole;
+  double widthOf(double share) => (share * _whole).clamp(narrowest, widest);
+
+  /// The corner the viewer pulls: the one towards the boards.
+  Alignment get corner => Alignment(_right ? -1 : 1, _beside ? 1 : -1);
+
+  Rect rectAt(double width) {
+    final height = _videoHeight(width, _least);
+    // The empty strips around the arrangement are used up on the way: half of
+    // what the stream grows goes there, or more where the boards need it.
+    double end(double start, double grown, double least, double limit) =>
+        math.min(limit, math.max(start + math.max(0, grown) / 2, least));
+    final right =
+        _right
+            ? end(
+              _start.right,
+              width - _start.width,
+              width + (_beside ? _minCard + _gap : 0),
+              _area.width,
+            )
+            : math.min(_start.left + width, _area.width);
+    final bottom =
+        _beside
+            ? math.min(_start.top + height, _area.height)
+            : end(
+              _start.bottom,
+              height - _start.height,
+              height + desktopBoardCardHeight(_minCard) + _gap,
+              _area.height,
+            );
+    return Rect.fromLTWH(right - width, bottom - height, width, height);
+  }
+
+  /// The width whose corner is nearest to [pointer].
+  double widthAt(Offset pointer) {
+    var best = narrowest;
+    var nearest = double.infinity;
+    for (var width = narrowest; ; width = math.min(width + 1, widest)) {
+      final distance =
+          (corner.withinRect(rectAt(width)) - pointer).distanceSquared;
+      if (distance < nearest) (nearest, best) = (distance, width);
+      if (width >= widest) return best;
+    }
+  }
+}
+
+/// The largest cards that find room around [stream]: over or under it, beside
+/// it, or both.
+SideBoardsTiles _boardsAround(Size size, int boards, Rect stream) {
+  final left = stream.left - _gap;
+  final right = size.width - stream.right - _gap;
+  final beside =
+      left >= right
+          ? (from: 0.0, room: left)
+          : (from: stream.right + _gap, room: right);
+  final most = math.min(size.width, _cardWidth(size.height));
+  for (var width = most.floorToDouble(); width >= _minCard; width--) {
+    final card = desktopBoardCardHeight(width);
+    int fits(double room) => ((room + _gap) / (width + _gap)).floor();
+    final rows = <({bool beside, int fits})>[];
+    var places = 0;
+    for (
+      var y = 0.0;
+      places < boards && y + card <= size.height;
+      y += card + _gap
+    ) {
+      final meets = y + card + _gap > stream.top && y < stream.bottom + _gap;
+      rows.add((beside: meets, fits: fits(meets ? beside.room : size.width)));
+      places += math.max(0, rows.last.fits);
+    }
+    if (places < boards) continue;
+    // As few columns as these rows need, so four boards are two and two.
+    var columns = 1;
+    while (rows.fold(0, (sum, row) => sum + math.min(columns, row.fits)) <
+        boards) {
+      columns++;
+    }
+    double wide(int cards) => cards * (width + _gap) - _gap;
+    double high(int rows) => rows * (card + _gap) - _gap;
+    final inBeside = rows.where((row) => row.beside).length;
+    final free = rows.length - inBeside;
+    final spare = size.height - high(rows.length);
+    final under = rows.first.beside && free > 0;
+    // Next to the stream, not at the far end of the free room.
+    final down =
+        free == 0
+            ? spare / 2
+            : under
+            ? 0.0
+            : math.min(spare, stream.top - _gap - high(free));
+    final start =
+        free == 0
+            ? beside.from + (beside.room - wide(columns)) / 2
+            : (size.width - wide(columns)) / 2;
+    final tiles = <Rect>[];
+    for (final (index, row) in rows.indexed) {
+      final cards = math.min(columns, row.fits);
+      final from =
+          !row.beside
+              ? start
+              : beside.from > 0
+              ? math.max(start, beside.from)
+              : math.min(start, beside.room - wide(cards));
+      for (var i = 0; i < cards && tiles.length < boards; i++) {
+        tiles.add(
+          Offset(from + i * (width + _gap), down + index * (card + _gap)) &
+              Size(width, card),
+        );
+      }
+    }
+    return (boards: tiles, cards: Offset.zero & size, video: stream);
+  }
+
+  // Not all of them fit: they scroll in the better part of the free room.
+  final rooms = [
+    Rect.fromLTRB(0, 0, size.width, stream.top - _gap),
+    Rect.fromLTRB(0, stream.bottom + _gap, size.width, size.height),
+    Rect.fromLTWH(beside.from, 0, beside.room, size.height),
+  ];
+  ({Rect room, int columns, double width})? best;
+  for (final room in rooms) {
+    // At the largest stream the room is exactly one row, give or take rounding.
+    if (room.width < _minCard - .01 ||
+        room.height < desktopBoardCardHeight(_minCard) - .01) {
+      continue;
+    }
+    final columns = math.min(
+      boards,
+      ((room.width + _gap + .01) / (_minCard + _gap)).floor(),
+    );
+    final width = math.min(
+      (room.width - (columns - 1) * _gap) / columns,
+      math.max(_minCard, _cardWidth(room.height)),
+    );
+    if (best == null || width * columns > best.width * best.columns) {
+      best = (room: room, columns: columns, width: width);
+    }
+  }
+  final (:room, :columns, :width) = best!;
+  final places = _grid(
+    Offset((room.width - columns * (width + _gap) + _gap) / 2, 0),
+    columns,
+    Size(width, desktopBoardCardHeight(width)),
+  );
+  return (
+    boards: [for (var index = 0; index < boards; index++) places(index)],
+    cards: room,
+    video: stream,
+  );
+}
+
+SideBoardsTiles _packSideBoards(Size size, int boards, {Size? video}) {
   if (boards == 0 && video == null || size.isEmpty) {
     return (boards: const [], cards: Rect.zero, video: null);
   }
@@ -305,21 +545,33 @@ class SideBoards extends ConsumerWidget {
         (source) => source?.tabId == main ? source : null,
       ),
     );
+    final kept = ref.watch(sideStreamShareProvider);
     return ColoredBox(
       color: context.chessColors.background,
-      child: Padding(
-        padding: const EdgeInsets.all(_gap),
-        child: _SideVideoScope(
-          source: source,
-          builder:
-              (video, shown) => LayoutBuilder(
-                builder: (context, constraints) {
-                  final tiles = packSideBoards(
-                    constraints.biggest,
-                    tabIds.length + (drop == null ? 0 : 1),
-                    video: shown,
-                  );
-                  return Stack(
+      child: _SideVideoScope(
+        source: source,
+        builder:
+            (video, shown) => SideStreamPull(
+              margin: _gap,
+              builder: (context, size, pulled) {
+                final boards = tabIds.length + (drop == null ? 0 : 1);
+                final tiles = packSideBoards(
+                  size,
+                  boards,
+                  video: shown,
+                  share: pulled ?? kept,
+                );
+                final stream =
+                    shown == null || drop != null
+                        ? null
+                        : SideStream.of(
+                          size,
+                          boards,
+                          packSideBoards(size, boards, video: shown),
+                          shown,
+                        );
+                return (
+                  child: Stack(
                     children: [
                       Positioned.fromRect(
                         key: const ValueKey('side-boards-cards'),
@@ -340,7 +592,7 @@ class SideBoards extends ConsumerWidget {
                           // leaves the page starts over.
                           child: Offstage(
                             offstage: tiles.video == null,
-                            child: video(tiles.video?.height),
+                            child: video(tiles.video != null),
                           ),
                         ),
                       if (shown != null && tiles.video == null)
@@ -352,10 +604,12 @@ class SideBoards extends ConsumerWidget {
                           child: _NoRoomForStream(),
                         ),
                     ],
-                  );
-                },
-              ),
-        ),
+                  ),
+                  stream: stream,
+                  rect: tiles.video,
+                );
+              },
+            ),
       ),
     );
   }
@@ -379,9 +633,14 @@ class _Cards extends StatefulWidget {
 class _CardsState extends State<_Cards> {
   final _controller = DesktopScrollController();
 
+  /// The same widgets while the stream is pulled: a card is laid out again,
+  /// not built again.
+  final Map<String, Widget> _cards = {};
+
   @override
   void didUpdateWidget(_Cards oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _cards.removeWhere((tabId, _) => !widget.tabIds.contains(tabId));
     // A new card lands after the last one: show that place, then the card.
     final appeared = oldWidget.drop == null && widget.drop != null;
     if (appeared || widget.tabIds.length > oldWidget.tabIds.length) {
@@ -413,7 +672,7 @@ class _CardsState extends State<_Cards> {
                 Positioned.fromRect(
                   key: ValueKey(tabIds[i]),
                   rect: places[i],
-                  child: _SideBoardCard(tabId: tabIds[i]),
+                  child: _cards[tabIds[i]] ??= _SideBoardCard(tabId: tabIds[i]),
                 )
               else if (widget.drop case final drop?)
                 Positioned.fromRect(
@@ -435,9 +694,9 @@ class _SideVideoScope extends ConsumerStatefulWidget {
 
   final SideVideoSource? source;
 
-  /// Gets the player, for a tile [height] tall or null where it has none, and
-  /// the smallest size it needs, null while no stream is to show.
-  final Widget Function(Widget Function(double? height)? video, Size? shown)
+  /// Gets the player, which fills its tile where it has room for one, and the
+  /// smallest size it needs, null while no stream is to show.
+  final Widget Function(Widget Function(bool hasRoom)? video, Size? shown)
   builder;
 
   @override
@@ -504,38 +763,41 @@ class _SideVideoScopeState extends ConsumerState<_SideVideoScope> {
         false;
     final shown = _available && wanted;
     _offer(_available && !wanted);
+    // The same widget while its tile is pulled larger: only laid out again.
+    final players = <bool, Widget>{};
     return widget.builder(
       // The scope of the board's own tab: a stream paused there stays paused
       // here, and the speaker on that tab speaks for this player.
-      (height) => DesktopTabScope(
-        tabId: source.tabId,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(shown ? 12 : 0),
-          child: ColoredBox(
-            color: context.chessColors.panel,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: source.build(
-                maxPlayerHeight:
-                    height == null ? null : height - sideVideoBarHeight,
-                // Nothing plays that nobody can see.
-                shown: shown && height != null,
-                onClose: () => _remember(false),
-                onAvailable: (available) {
-                  if (mounted && available != _available) {
-                    setState(() => _available = available);
-                  }
-                },
-                onLeastSize: (least) {
-                  if (mounted && least != _least) {
-                    setState(() => _least = least);
-                  }
-                },
+      (hasRoom) =>
+          players[hasRoom] ??= DesktopTabScope(
+            tabId: source.tabId,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(shown ? 12 : 0),
+              child: ColoredBox(
+                color: context.chessColors.panel,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: source.build(
+                    // The tile is as high as the picture needs at its width.
+                    maxPlayerHeight: hasRoom ? double.infinity : null,
+                    // Nothing plays that nobody can see.
+                    shown: shown && hasRoom,
+                    onClose: () => _remember(false),
+                    onAvailable: (available) {
+                      if (mounted && available != _available) {
+                        setState(() => _available = available);
+                      }
+                    },
+                    onLeastSize: (least) {
+                      if (mounted && least != _least) {
+                        setState(() => _least = least);
+                      }
+                    },
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
       shown ? _least : null,
     );
   }

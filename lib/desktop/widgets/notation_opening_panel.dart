@@ -2134,18 +2134,31 @@ class BoardMoveNavigationStrip extends StatelessWidget {
     this.previousMoveShortcutLabel,
     this.nextMoveShortcutLabel,
     this.lastMoveShortcutLabel,
+    this.autoReplayShortcutLabel,
+    this.canStepForward,
+    this.hasUnseenLiveMove = false,
+    this.beside = false,
   });
 
-  final bool canGoBack, canGoForward, isPlaying;
+  final bool canGoBack, canGoForward, isPlaying, hasUnseenLiveMove;
+  final bool? canStepForward;
+
+  /// As high as the [BoardToolbarButton]s next to it.
+  final bool beside;
   final VoidCallback onFirst, onPrevious, onNext, onLast;
   final VoidCallback? onPlayPause;
   final String? firstMoveShortcutLabel,
       previousMoveShortcutLabel,
       nextMoveShortcutLabel,
-      lastMoveShortcutLabel;
+      lastMoveShortcutLabel,
+      autoReplayShortcutLabel;
 
   @override
   Widget build(BuildContext context) => _ExplorerNavigationCluster(
+    compact: beside,
+    canStepForward: canStepForward,
+    hasUnseenLiveMove: hasUnseenLiveMove,
+    autoReplayShortcutLabel: autoReplayShortcutLabel,
     canGoBack: canGoBack,
     canGoForward: canGoForward,
     onFirstMove: onFirst,
@@ -2158,6 +2171,37 @@ class BoardMoveNavigationStrip extends StatelessWidget {
     previousMoveShortcutLabel: previousMoveShortcutLabel,
     nextMoveShortcutLabel: nextMoveShortcutLabel,
     lastMoveShortcutLabel: lastMoveShortcutLabel,
+  );
+}
+
+/// The board toolbar's large button, as the Explorer has it, for a row beside
+/// [BoardMoveNavigationStrip].
+class BoardToolbarButton extends StatelessWidget {
+  const BoardToolbarButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.selected = false,
+    this.width = 46,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool selected;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => _RailIconButton(
+    icon: icon,
+    tooltip: tooltip,
+    onTap: onTap,
+    selected: selected,
+    width: width,
+    height: 40,
+    glyphSize: 21,
+    boxed: true,
   );
 }
 
