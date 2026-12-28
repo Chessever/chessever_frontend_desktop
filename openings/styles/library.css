@@ -358,6 +358,8 @@
   color: var(--muted);
 }
 .res-type {
+  flex: none;
+  white-space: nowrap;
   font-size: 12px;
   margin-left: auto;
 }

@@ -43,6 +43,8 @@ const model = JSON.parse(gunzipSync(read('data/model-games.json.gz')));
 // Notes printed with some of these games in books and magazines that are out of
 // copyright. See SOURCES.md.
 const gameNotes = json('data/game-notes.json');
+// The place is in the line above the note already.
+const place = /^[A-Z\u00c0-\u017d][\w\u00c0-\u017e-]*(?: (?:del|aan|[A-Z\u00c0-\u017d][\w\u00c0-\u017e-]*))*\. (?=[A-Z])/;
 const notedBy = (id) => {
   const from = gameNotes.sources[gameNotes.games[id]?.[0]];
   return from ? from.by || from.title : undefined;
@@ -54,7 +56,7 @@ for (const [id, rows] of Object.entries(model.guides)) {
   if (rows.length)
     book.models[id] = rows.map(([game, from, line, why]) => {
       const { d, e, w, b, r, u } = model.games[game];
-      return { id: game, from, line, d, e, w, b, r, u: words(u).slice(0, 36).join(' '), ...(why ? { why } : {}), notes: notedBy(game) };
+      return { id: game, from, line, d, e, w, b, r, u: words(u).slice(0, 36).join(' '), ...(why ? { why: why.replace(place, '') } : {}), notes: notedBy(game) };
     });
 }
 // Board positions and arrows for each article paragraph, in reading order.
@@ -111,8 +113,13 @@ const weight = (o) =>
 book.items = Object.values(entries).sort(
   (a, b) => weight(a) - weight(b) || a.title.localeCompare(b.title, 'en'),
 );
+// How often each name is played, as a step of half a power of two. Only the
+// order of the search results uses it. Counted in the public game collections
+// named in SOURCES.md.
+const popularity = json('data/popularity.json');
 book.under = {};
 for (const o of book.items) {
+  if (popularity[o.id]) o.pop = popularity[o.id];
   const a = guides[o.id];
   if (a)
     Object.assign(o, {

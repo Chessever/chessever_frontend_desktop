@@ -196,6 +196,9 @@ export function boardTools(board) {
         collapsed ? 'Show board' : 'Hide board while reading',
         () => board.stage.classList.toggle('compact'),
       ]);
+      // The video line has no room of its own here until there is a video.
+      const video = $('[data-add-video]');
+      if (video) actions.unshift(['video', 'Add video', () => video.click()]);
     }
     const body = modal(
       'Position tools',

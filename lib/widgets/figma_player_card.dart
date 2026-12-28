@@ -2,6 +2,7 @@ import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever/screens/standings/player_standing_model.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/app_typography.dart';
+import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/png_asset.dart';
 import 'package:chessever/utils/responsive_helper.dart';
@@ -168,7 +169,7 @@ class FigmaPlayerCard extends ConsumerWidget {
                             width: 18.w,
                             height: 12.h,
                             child:
-                                player.countryCode.toUpperCase() == 'FID'
+                                CountryUtils.isWithoutCountry(player.countryCode)
                                     ? Image.asset(
                                       PngAsset.fideLogo,
                                       height: 12.h,

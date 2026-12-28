@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:country_flags/country_flags.dart' show FlagCode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -26,6 +25,7 @@ import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
+import 'package:chessever/widgets/raster_country_flag.dart';
 
 part 'phone_player_games.dart';
 
@@ -1052,7 +1052,7 @@ String? defaultGamePlayerFlagFederation(PlayerCard player) {
   if (federation.isEmpty) return null;
 
   final normalized = federation.toUpperCase();
-  if (normalized == 'FID' || normalized == 'FIDE') return normalized;
+  if (CountryUtils.isWithoutCountry(normalized)) return normalized;
   if (normalized == '?' || normalized == 'UNKNOWN') return null;
 
   String? iso2;
@@ -1066,7 +1066,7 @@ String? defaultGamePlayerFlagFederation(PlayerCard player) {
   }
 
   if (iso2 == null || iso2.length != 2) return null;
-  if (FlagCode.fromCountryCode(iso2) == null) return null;
+  if (!RasterCountryFlag.exists(iso2)) return null;
 
   // Retain the source value instead of returning [iso2]. FederationFlag has
   // specific handling for England, Scotland, and Wales that would otherwise
