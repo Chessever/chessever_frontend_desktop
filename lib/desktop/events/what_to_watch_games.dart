@@ -51,6 +51,17 @@ class WatchGame {
   final bool played;
   final DateTime? lastMoveAt;
 
+  /// This game once it is over, for a list read while it was being played.
+  WatchGame endedWith(double whitePoints) => WatchGame(
+    id: id,
+    roundId: roundId,
+    roundStart: roundStart,
+    white: white,
+    black: black,
+    whitePoints: whitePoints,
+    lastMoveAt: lastMoveAt,
+  );
+
   double? pointsOf(WatchSide side) => switch (whitePoints) {
     null => null,
     final points => identical(side, white) ? points : 1 - points,
