@@ -10,6 +10,7 @@ import 'package:chessever/desktop/share/share_poster.dart'
     show loadSharePhoto, sharePosterName;
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -5494,9 +5495,8 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
     if (fromCard != null && fromCard.isNotEmpty) return fromCard;
     final fromEvent = event?.tourName.trim();
     if (fromEvent != null && fromEvent.isNotEmpty) return fromEvent;
-    final fromGame = games.isEmpty ? null : games.first.tourSlug?.trim();
-    if (fromGame != null && fromGame.isNotEmpty) return fromGame;
-    return tourId;
+    final fromGame = games.isEmpty ? null : gameEventTitle(games.first);
+    return fromGame ?? tourId;
   }
 
   double _computePlayerScore(List<GamesTourModel> eventGames) {

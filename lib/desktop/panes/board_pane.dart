@@ -46,6 +46,7 @@ import 'package:flutter/foundation.dart'
     show ValueListenable, kDebugMode, kIsWeb, listEquals, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:chessever/desktop/widgets/pgn_attribution_editor.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/pgn_time_control.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -14256,9 +14257,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
             ? args.tournamentTitle
             : routeContext && args!.routeTitle.trim().isNotEmpty
             ? args.routeTitle
-            : (selected.tourSlug.trim().isEmpty
-                ? 'Game'
-                : selected.tourSlug.trim());
+            : gameEventTitle(selectedGame) ?? 'Game';
     unawaited(
       openTournamentGameTab(
         ref,
