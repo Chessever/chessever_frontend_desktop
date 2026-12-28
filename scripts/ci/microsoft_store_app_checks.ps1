@@ -24,29 +24,51 @@ Start-Sleep 5
 Save-Picture '2-pgn'
 Check 'a PGN goes to the window that is already open' (@(Get-Process ChessEverStore).Count -eq 1) 'picture 2-pgn'
 
-# The app's own engine plays a move on the analysis board. Its result is read
-# back through the clipboard, so a running engine process alone proves nothing.
+# The app's own engine plays a move on the analysis board (Space). The move list
+# marks the played move in teal; before it there is none. A running engine
+# process alone proves nothing.
 Start-Process 'chessever://analysis'
-Start-Sleep 5
+Start-Sleep 9
 [void][Screen32]::SetForegroundWindow($app.MainWindowHandle)
-$game = ''
-foreach ($attempt in 'as it opens', 'after E (engine on or off)') {
-    if ($attempt -like 'after*') { [System.Windows.Forms.SendKeys]::SendWait('e') }
-    Start-Sleep 6
-    Save-Picture "3-analysis-$($attempt.Split(' ')[0])"
-    Set-Clipboard -Value 'empty'
-    [System.Windows.Forms.SendKeys]::SendWait(' ')
-    Start-Sleep 2
-    [System.Windows.Forms.SendKeys]::SendWait('^c')
-    Start-Sleep 2
-    $game = "$(Get-Clipboard -Raw)".Trim()
-    if ($game -match '(?m)^1\.\s*[a-hNBRQKO]\S+') { break }
-}
+Save-Picture '3-analysis'
+$before = Measure-Colour '3-analysis' 1212 0 105 135
+[Screen32]::Key(0x20, 0)
+Start-Sleep 2
 Save-Picture '3b-engine-moved'
-Check 'the engine plays a move on the board' ($game -match '(?m)^1\.\s*[a-hNBRQKO]\S+') "$attempt`: $(($game -split "`n")[-1])"
+$after = Measure-Colour '3b-engine-moved' 1212 0 105 135
+Check 'the engine plays a move on the board' ($before -lt 20 -and $after -gt 200) "marked points before $before, after $after"
+Set-Clipboard -Value 'empty'
+[Screen32]::Key(0x43, 0x11)
+Start-Sleep -Milliseconds 700
+Save-Picture '3c-copied'
+Start-Sleep 1
+$game = "$(Get-Clipboard -Raw)".Trim()
+Check 'Ctrl+C copies the game' ($game -match '(?m)^1\.\s*[a-hNBRQKO]\S+') "$(($game -split "`n")[-1])"
 Start-Process 'chessever://play'
 Start-Sleep 4
-Save-Picture '3c-play'
+Save-Picture '3d-play'
+
+# Settings: no updates offered, and sign-in opens the provider in the browser.
+Start-Process 'chessever://settings'
+Start-Sleep 4
+[void][Screen32]::SetForegroundWindow($app.MainWindowHandle)
+Save-Picture '4-settings'
+Press 324 394
+Save-Picture '5-account'
+
+# TEMP: raw pictures for the Store page, and the web view through the 3D board
+Get-CimInstance CIM_VideoControllerResolution | ForEach-Object { "$($_.HorizontalResolution)x$($_.VerticalResolution)" } | Sort-Object -Unique | ForEach-Object { Write-Host "  mode $_" }
+Press 324 142
+Press 1193 200 2
+Save-Picture 'raw-dark-settings'
+[Screen32]::Key(0x31, 0x11); Start-Sleep 5
+Save-Picture 'raw-dark-home'
+Press 960 420 12
+Save-Picture 'raw-dark-game'
+Press 1290 1014 3
+Save-Picture 'raw-3d-menu'
+Start-Sleep 8
+Get-ChildItem "$private\LocalCache" -Directory | ForEach-Object { Write-Host "  cache $($_.Name)" }
 
 # Every engine must answer with a move, not only start. Windows starts the
 # programs of a package only from inside it.
@@ -77,10 +99,3 @@ foreach ($name in 'Stockfish', 'Leela') {
     Check "$name answers with a move" ($line -match 'bestmove [a-h][1-8][a-h][1-8]') $line
 }
 Check 'the Maia model is in the package' ((Get-Item (Join-Path $installed.InstallLocation 'engines\maia\maia3_simplified.onnx')).Length -eq 45683686)
-
-# Settings: no updates offered, and sign-in opens the provider in the browser.
-Start-Process 'chessever://settings'
-Start-Sleep 4
-Save-Picture '4-settings'
-Press 324 394
-Save-Picture '5-account'

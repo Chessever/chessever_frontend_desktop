@@ -48,6 +48,13 @@ public static class Screen32 {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+  public static void Key(byte key, byte modifier) {
+    if (modifier != 0) { keybd_event(modifier, (byte)MapVirtualKeyW(modifier, 0), 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); }
+    keybd_event(key, (byte)MapVirtualKeyW(key, 0), 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80);
+    keybd_event(key, (byte)MapVirtualKeyW(key, 0), 2, UIntPtr.Zero); System.Threading.Thread.Sleep(80);
+    if (modifier != 0) keybd_event(modifier, (byte)MapVirtualKeyW(modifier, 0), 2, UIntPtr.Zero); }
   public static int Resize(int width, int height) {
     var mode = new DEVMODE(); mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
     mode.dmFields = 0x80000 | 0x100000; mode.dmPelsWidth = width; mode.dmPelsHeight = height;
@@ -75,6 +82,20 @@ function Get-StoreApp { Get-Process ChessEverStore -ErrorAction SilentlyContinue
 function Press([int]$X, [int]$Y, [double]$Wait = 1.5) {
     [Screen32]::Click($X, $Y)
     Start-Sleep -Seconds $Wait
+}
+
+# Pixels in one colour, to see a change without reading text.
+function Measure-Colour([string]$Name, [int]$Left, [int]$Red, [int]$Green, [int]$Blue) {
+    $image = [System.Drawing.Bitmap]::new((Join-Path $Results "$Name.png"))
+    $count = 0
+    for ($y = 100; $y -lt 1000; $y += 4) {
+        for ($x = $Left; $x -lt $image.Width; $x += 4) {
+            $p = $image.GetPixel($x, $y)
+            if ([math]::Abs($p.R - $Red) -lt 6 -and [math]::Abs($p.G - $Green) -lt 6 -and [math]::Abs($p.B - $Blue) -lt 6) { $count++ }
+        }
+    }
+    $image.Dispose()
+    return $count
 }
 
 function Install-Test {
