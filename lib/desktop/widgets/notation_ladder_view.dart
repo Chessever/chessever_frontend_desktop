@@ -360,6 +360,7 @@ class NotationLadderView extends StatefulWidget {
     this.fallbackEvent,
     this.fallbackRound,
     this.onOpenEvent,
+    this.onOpenOpening,
     this.liveGameId,
     this.liveSourceGame,
     this.positionArrowKeys = const <String>{},
@@ -391,6 +392,9 @@ class NotationLadderView extends StatefulWidget {
 
   /// Opens the game's event from its name in the header.
   final VoidCallback? onOpenEvent;
+
+  /// Opens the page about the game's opening from its ECO code or its name.
+  final VoidCallback? onOpenOpening;
 
   /// A visible broadcast keeps its real pending move during replay. The
   /// selected game provides the initial clock as the live subscription starts.
@@ -1103,6 +1107,7 @@ class _NotationLadderViewState extends State<NotationLadderView> {
                         fallbackRound: widget.fallbackRound,
                       ),
                       onOpenEvent: widget.onOpenEvent,
+                      onOpenOpening: widget.onOpenOpening,
                       trailing: widget.headerTrailing,
                       layout: _layoutMode,
                       onSwitchLayout: widget.onSwitchLayout,
@@ -3845,6 +3850,7 @@ class _Header extends StatelessWidget {
     required this.metadata,
     required this.layout,
     this.onOpenEvent,
+    this.onOpenOpening,
     this.onSwitchLayout,
     this.trailing,
   });
@@ -3854,6 +3860,7 @@ class _Header extends StatelessWidget {
   final NotationHeaderMetadata metadata;
   final NotationLayoutMode layout;
   final VoidCallback? onOpenEvent;
+  final VoidCallback? onOpenOpening;
   final VoidCallback? onSwitchLayout;
 
   @override
@@ -3894,6 +3901,7 @@ class _Header extends StatelessWidget {
                     dense: dense,
                     singleLine: singleLine,
                     onOpenEvent: metadata.event == null ? null : onOpenEvent,
+                    onOpenOpening: onOpenOpening,
                   ),
                 ),
                 if (trailing != null) trailing!,
@@ -3923,12 +3931,14 @@ class _PgnMetadataHeader extends StatelessWidget {
     required this.dense,
     required this.singleLine,
     this.onOpenEvent,
+    this.onOpenOpening,
   });
 
   final NotationHeaderMetadata metadata;
   final bool dense;
   final bool singleLine;
   final VoidCallback? onOpenEvent;
+  final VoidCallback? onOpenOpening;
 
   @override
   Widget build(BuildContext context) {
@@ -3963,10 +3973,21 @@ class _PgnMetadataHeader extends StatelessWidget {
           height: 14,
           child: ColoredBox(color: context.chessColors.divider),
         ),
-      if (showEco) _MetadataChip(label: metadata.eco!),
+      if (showEco)
+        _OpeningLink(
+          key: const ValueKey('notation-eco'),
+          onOpen: onOpenOpening,
+          builder:
+              (hovered) =>
+                  _MetadataChip(label: metadata.eco!, hovered: hovered),
+        ),
     ];
+    // A game without an event or a date is headed by its opening.
+    final openTitle =
+        onOpenEvent ??
+        (title == opening || title == metadata.eco ? onOpenOpening : null);
     final name = DesktopTooltip(
-      message: onOpenEvent == null ? title : 'Open $title',
+      message: openTitle == null ? title : 'Open $title',
       child: Text(
         title,
         maxLines: 1,
@@ -3985,13 +4006,13 @@ class _PgnMetadataHeader extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: dense ? 5 : 9,
       children: [
-        if (onOpenEvent == null)
+        if (openTitle == null)
           name
         else
           Semantics(
             link: true,
             child: ClickCursor(
-              child: GestureDetector(onTap: onOpenEvent, child: name),
+              child: GestureDetector(onTap: openTitle, child: name),
             ),
           ),
         if (!singleLine && (tags.isNotEmpty || showOpening))
@@ -4018,17 +4039,47 @@ class _PgnMetadataHeader extends StatelessWidget {
                     ),
                   if (includeName)
                     Expanded(
-                      child: DesktopTooltip(
-                        message: opening,
-                        child: Text(
-                          opening,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.chessColors.secondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _OpeningLink(
+                          key: const ValueKey('notation-opening'),
+                          opening: opening,
+                          onOpen: onOpenOpening,
+                          builder: (hovered) {
+                            final color =
+                                hovered
+                                    ? context.chessColors.foreground
+                                    : context.chessColors.secondary;
+                            return Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 3,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    opening,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: color,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      decoration:
+                                          hovered
+                                              ? TextDecoration.underline
+                                              : null,
+                                      decorationColor: color,
+                                    ),
+                                  ),
+                                ),
+                                if (onOpenOpening != null)
+                                  Icon(
+                                    Icons.north_east_rounded,
+                                    size: 12,
+                                    color: color,
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -4041,11 +4092,68 @@ class _PgnMetadataHeader extends StatelessWidget {
   }
 }
 
+/// The game's ECO code or opening name. With [onOpen] it is a link to the page
+/// about that opening.
+class _OpeningLink extends StatefulWidget {
+  const _OpeningLink({
+    super.key,
+    this.opening,
+    required this.onOpen,
+    required this.builder,
+  });
+
+  /// The full name, for the tooltip.
+  final String? opening;
+  final VoidCallback? onOpen;
+  final Widget Function(bool hovered) builder;
+
+  @override
+  State<_OpeningLink> createState() => _OpeningLinkState();
+}
+
+class _OpeningLinkState extends State<_OpeningLink> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = widget.onOpen;
+    final opening = widget.opening;
+    final link =
+        open == null
+            ? widget.builder(false)
+            : Semantics(
+              link: true,
+              child: ClickCursor(
+                child: MouseRegion(
+                  onEnter: (_) => setState(() => _hovered = true),
+                  onExit: (_) => setState(() => _hovered = false),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: open,
+                    child: widget.builder(_hovered),
+                  ),
+                ),
+              ),
+            );
+    return opening == null
+        ? link
+        : DesktopTooltip(
+          message: open == null ? opening : 'Open $opening',
+          child: link,
+        );
+  }
+}
+
 class _MetadataChip extends StatelessWidget {
-  const _MetadataChip({required this.label, this.emphasized = false});
+  const _MetadataChip({
+    required this.label,
+    this.emphasized = false,
+    this.hovered = false,
+  });
 
   final String label;
   final bool emphasized;
+  final bool hovered;
 
   @override
   Widget build(BuildContext context) {
@@ -4068,6 +4176,8 @@ class _MetadataChip extends StatelessWidget {
                   ? context.chessColors.isLight
                       ? context.chessColors.active
                       : const Color(0xFF64DEF1)
+                  : hovered
+                  ? context.chessColors.foreground
                   : context.chessColors.secondary,
           fontSize: 11.5,
           fontWeight: FontWeight.w600,

@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/desktop_access_decision.dart';
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
@@ -33,7 +38,8 @@ final desktopBoardMembershipRecheckEnabledProvider = Provider<bool>(
 /// * Anything else (restored state, detached boot, PiP restore, legacy
 ///   payloads) is decided here from the tab's provenance. Until it is
 ///   admitted the board content is NOT built, so no PGN hydrate, live stream
-///   or engine starts. Rendering the locked surface never opens a paywall.
+///   or engine starts. Rendering the locked surface opens no paywall, except
+///   once for a game just picked on a web page ([pickedGameOfferProvider]).
 class DesktopBoardAccessGate extends ConsumerStatefulWidget {
   const DesktopBoardAccessGate({
     super.key,
@@ -57,9 +63,37 @@ class _DesktopBoardAccessGateState
     _admittedKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _endOffer(key);
       final notifier = ref.read(boardTabAdmissionByTabIdProvider.notifier);
       if (notifier.state[widget.tabId] == key) return;
       notifier.update((m) => <String, String>{...m, widget.tabId: key});
+    });
+  }
+
+  /// Whether this game's offer was still open. An admitted game ends it too:
+  /// a pass that runs out later must not open a paywall by itself.
+  bool _endOffer(String key) {
+    final offer = ref.read(pickedGameOfferProvider.notifier);
+    if (offer.state != (tabId: widget.tabId, key: key)) return false;
+    offer.state = null;
+    return true;
+  }
+
+  void _openPaywallOnce(
+    String key,
+    DesktopAccessDecision decision,
+    DesktopAccessContext accessContext,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_endOffer(key)) return;
+      unawaited(
+        showDesktopPaywall(
+          context,
+          decision,
+          accessContext: accessContext,
+          surface: 'game_link',
+        ),
+      );
     });
   }
 
@@ -168,6 +202,11 @@ class _DesktopBoardAccessGateState
     if (decision.isAllowed) {
       _latch(key);
       return widget.child;
+    }
+    if (ref.watch(pickedGameOfferProvider) == (tabId: tabId, key: key) &&
+        (decision.mayOfferPurchase ||
+            decision.outcome == DesktopAccess.accountRequired)) {
+      _openPaywallOnce(key, decision, accessContext);
     }
     return DesktopAccessLockedSurface(
       decision: decision,

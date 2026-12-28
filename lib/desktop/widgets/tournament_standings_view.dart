@@ -34,6 +34,7 @@ import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/standings_tiebreaks_toggle.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show openTournamentGameTab;
 import 'package:chessever/services/fide_photo_service.dart';
@@ -688,6 +689,7 @@ class TournamentStandingsView extends HookConsumerWidget {
     );
     final searchController = useTextEditingController(text: query);
     final horizontalController = useDesktopScrollController();
+    final tiebreaksOpen = ref.watch(standingsTiebreaksOpenProvider);
     final games =
         phoneList
             ? const <GamesTourModel>[]
@@ -850,9 +852,13 @@ class TournamentStandingsView extends HookConsumerWidget {
                   );
                 }
               }
-              final publishedTiebreaks = tiebreakColumns.values.toList(
-                growable: false,
+              final tiebreaksToggle = StandingsTiebreaksToggle.worthFolding(
+                tiebreakColumns.length,
               );
+              final publishedTiebreaks =
+                  tiebreaksToggle && !tiebreaksOpen
+                      ? const <PublishedTiebreak>[]
+                      : tiebreakColumns.values.toList(growable: false);
               // Chess-Results SNo and Club/City columns appear only when the
               // table publishes them, so other tables keep their layout.
               final identity = _StandingsIdentityColumns(
@@ -882,6 +888,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                       return _StandingsHeaderRow(
                         columns: roundTable.columns,
                         tiebreaks: publishedTiebreaks,
+                        tiebreaksToggle: tiebreaksToggle,
                         identity: identity,
                       );
                     }
@@ -893,6 +900,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                       flagFederation: _flagFederation(ref, p.countryCode),
                       rounds: roundTable,
                       tiebreaks: publishedTiebreaks,
+                      tiebreaksToggle: tiebreaksToggle,
                       identity: identity,
                       photoResolver:
                           photoResolver ??
@@ -912,6 +920,7 @@ class TournamentStandingsView extends HookConsumerWidget {
                   final requiredWidth =
                       _StandingsLayout.tableWidth(roundTable.columns) +
                       identity.width +
+                      (tiebreaksToggle ? StandingsTiebreaksToggle.width : 0) +
                       publishedTiebreaks.length *
                           _StandingsLayout.tiebreakWidth +
                       _StandingsLayout.horizontalPadding;
@@ -1404,11 +1413,15 @@ class _StandingsHeaderRow extends StatelessWidget {
   const _StandingsHeaderRow({
     required this.columns,
     required this.tiebreaks,
+    required this.tiebreaksToggle,
     required this.identity,
   });
 
   final List<TournamentStandingsColumn> columns;
   final List<PublishedTiebreak> tiebreaks;
+
+  /// Whether the column of [StandingsTiebreaksToggle] stands before them.
+  final bool tiebreaksToggle;
   final _StandingsIdentityColumns identity;
 
   @override
@@ -1453,6 +1466,7 @@ class _StandingsHeaderRow extends StatelessWidget {
               ),
             ),
           const _HeaderCell(label: 'Pts.', width: _StandingsLayout.pointsWidth),
+          if (tiebreaksToggle) const StandingsTiebreaksToggle(),
           for (final tiebreak in tiebreaks)
             DesktopTooltip(
               message: tiebreak.description,
@@ -1512,6 +1526,7 @@ class _StandingsPlayerRow extends StatelessWidget {
     required this.flagFederation,
     required this.rounds,
     required this.tiebreaks,
+    required this.tiebreaksToggle,
     required this.identity,
     required this.photoResolver,
     required this.onOpenScoreCard,
@@ -1529,6 +1544,9 @@ class _StandingsPlayerRow extends StatelessWidget {
   final ConsultationPair? consultationPair;
   final TournamentStandingsRoundTable rounds;
   final List<PublishedTiebreak> tiebreaks;
+
+  /// Whether the column of [StandingsTiebreaksToggle] stands before them.
+  final bool tiebreaksToggle;
   final _StandingsIdentityColumns identity;
   final StandingsPhotoResolver photoResolver;
   final VoidCallback onOpenScoreCard;
@@ -1682,6 +1700,8 @@ class _StandingsPlayerRow extends StatelessWidget {
               ),
             ),
           ),
+          if (tiebreaksToggle)
+            const SizedBox(width: StandingsTiebreaksToggle.width),
           for (final tiebreak in tiebreaks)
             SizedBox(
               width: _StandingsLayout.tiebreakWidth,

@@ -1,0 +1,229 @@
+import { readGamebase, requestFor } from './gamebase.mjs';
+import { reached } from './reached.mjs';
+
+const AREA = /^\/openings(?:\/|$)/;
+const STATIC = '/opening-assets/';
+const INTERNAL = '/_book/';
+const allowedPath = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)*[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const code = /^[A-E]\d\d$/i;
+const redirect = (destination) =>
+  new Response(null, { status: 308, headers: { Location: destination } });
+const unavailable = (status = 503, retry) =>
+  Response.json(
+    {
+      error: status === 400 ? 'Invalid position query' : 'Gamebase is unavailable',
+      retry: retry || null,
+    },
+    {
+      status,
+      headers: { 'Cache-Control': 'no-store', ...(retry ? { 'Retry-After': retry } : {}) },
+    },
+  );
+
+// OPENINGS_ENABLED ships the pages. Setting the secret OPENINGS to "off" takes
+// them down again within a minute, without a new build.
+export const openingsOn = (env) => env.OPENINGS_ENABLED === '1' && env.OPENINGS !== 'off';
+
+// The singular address, and the old explorer page. A link to a position in the
+// old explorer still opens that position, on the app's own board.
+export function openingAlias(url) {
+  const path = url.pathname.replace(/\/+$/, '');
+  const query = url.searchParams;
+  let to;
+  if (/^\/opening(?:\/|$)/.test(path)) to = '/openings' + path.slice('/opening'.length) + url.search;
+  else if (/^(?:\/app)?\/explorer$/.test(path) && !query.has('fen') && !query.has('moves')) to = '/openings';
+  if (!to) return null;
+  return new Response(null, {
+    status: 308,
+    headers: { Location: to, 'Cache-Control': 'public, max-age=3600' },
+  });
+}
+
+let places;
+async function openingReached(env, url, raw) {
+  const moves = url.searchParams.get('moves').toLowerCase().split(/[^a-h1-8qrbn]+/, 60).filter(Boolean);
+  if (!places) {
+    const asset = await getAsset(env, url, INTERNAL + 'reached.json');
+    if (asset.ok) places = await asset.json();
+    else await asset.body?.cancel();
+  }
+  const found = places && reached(moves, places);
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: found || (code.test(raw) ? '/openings/' + raw.toUpperCase() : '/openings'),
+      'Cache-Control': found ? 'public, max-age=3600' : 'no-store',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
+}
+
+function getAsset(env, url, path) {
+  return env.ASSETS.fetch(new Request(new URL(path, url.origin), { headers: { Accept: '*/*' } }));
+}
+function pageResponse(asset, head, status = 200) {
+  const headers = new Headers(asset.headers);
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Cache-Control', status === 200 ? 'public, max-age=0, must-revalidate' : 'no-store');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src https://www.youtube-nocookie.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'",
+  );
+  if (head) asset.body?.cancel();
+  return new Response(head ? null : asset.body, { status, headers });
+}
+
+export async function openingSitemap(env, url) {
+  const response = await getAsset(env, url, INTERNAL + 'sitemap.xml');
+  if (!response.ok) return '';
+  const xml = await response.text();
+  return xml.match(/<urlset[^>]*>([\s\S]+)<\/urlset>/)?.[1] || '';
+}
+
+let games;
+async function freeGames(env, url) {
+  if (!games) {
+    const asset = await getAsset(env, url, INTERNAL + 'free-games.json');
+    if (asset.ok) games = new Set(await asset.json());
+    else await asset.body?.cancel();
+  }
+  return games;
+}
+
+async function api(request, url, env, ctx) {
+  const kind = url.pathname.slice('/openings/api/'.length);
+  if (url.search.length > 350) return unavailable(400);
+  if (env.OPENINGS_LIMITER) {
+    const { success } = await env.OPENINGS_LIMITER.limit({
+      key: request.headers.get('CF-Connecting-IP') || 'unknown',
+    });
+    if (!success) return unavailable(429, '60');
+  }
+  const body = requestFor(kind, url.searchParams);
+  if (!body) return unavailable(400);
+  // The game of a guide or a trap can be read by everyone. Any other game of
+  // the big database is Premium, so it opens in the app.
+  if (kind === 'game' && !(await freeGames(env, url))?.has(body.id)) {
+    return Response.json({ error: 'This game opens on ChessEver' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const store = env.BOOK_CACHE || globalThis.caches?.default;
+  const clean = new URL(url);
+  clean.searchParams.sort();
+  const key = new Request(clean.toString());
+  try {
+    const hit = await store?.match(key);
+    if (hit) return hit;
+  } catch {
+    /* Book reads still work without an edge cache. */
+  }
+  try {
+    // Local preview supplies the two public settings directly. The release
+    // bundles its existing public web client settings in the internal assets.
+    let config = { url: env.SUPABASE_URL, anon: env.SUPABASE_ANON_KEY };
+    if (!config.anon || !config.url) {
+      const client = await getAsset(env, url, INTERNAL + 'guest.json');
+      if (!client.ok) {
+        await client.body?.cancel();
+        return unavailable();
+      }
+      config = await client.json();
+    }
+    const result = await readGamebase(kind, body, config, env.BOOK_FETCH);
+    const response = Response.json(
+      { ...result, retrievedAt: new Date().toISOString() },
+      {
+        headers: {
+          'Cache-Control':
+            kind === 'game'
+              ? 'public, max-age=3600, s-maxage=86400'
+              : kind === 'moves'
+                ? 'public, max-age=90, s-maxage=3600'
+                : body.sortBy === 'avgElo'
+                  ? 'public, max-age=60, s-maxage=86400'
+                  : 'public, max-age=60, s-maxage=900',
+          'X-Robots-Tag': 'noindex',
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+      },
+    );
+    if (store) ctx.waitUntil(store.put(key, response.clone()).catch(() => {}));
+    return response;
+  } catch (error) {
+    if (error.code === 429) return unavailable(429, error.retry || '60');
+    return unavailable();
+  }
+}
+
+export function isBookPath(path) {
+  return AREA.test(path) || path.startsWith(STATIC) || path.startsWith(INTERNAL);
+}
+
+// Do not route /app/openings/* here. That is the phone's own link format.
+export async function openings(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const head = request.method === 'HEAD';
+  if (!isBookPath(path) || path.startsWith(INTERNAL)) return new Response(null, { status: 404 });
+  if (request.method !== 'GET' && !head)
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  if (path.startsWith(STATIC)) {
+    const file = path.slice(STATIC.length);
+    if (!/^[a-zA-Z0-9/_\-.]+$/.test(file) || file.includes('..') || file.includes('//'))
+      return new Response(null, { status: 404 });
+    const asset = await env.ASSETS.fetch(request);
+    if (!asset.ok) return asset;
+    const copy = new Response(asset.body, asset);
+    copy.headers.set(
+      'Cache-Control',
+      /^book\.[a-f0-9]{12}\.(js|css)$/.test(file)
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=300, must-revalidate',
+    );
+    copy.headers.set('X-Content-Type-Options', 'nosniff');
+    copy.headers.set('X-Robots-Tag', 'noindex');
+    return copy;
+  }
+  if (path.startsWith('/openings/api/'))
+    return head
+      ? new Response(null, { status: 405, headers: { Allow: 'GET' } })
+      : api(request, url, env, ctx);
+  if (path === '/openings/sitemap.xml') {
+    const asset = await getAsset(env, url, INTERNAL + 'sitemap.xml');
+    if (head) await asset.body?.cancel();
+    return new Response(head ? null : asset.body, {
+      status: asset.status,
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+      },
+    });
+  }
+  if (path.endsWith('/')) return redirect(path.replace(/\/+$/, '') + url.search);
+  const raw = path.slice('/openings/'.length);
+  if (url.searchParams.has('moves') && (!raw || code.test(raw))) return openingReached(env, url, raw);
+  const slug = code.test(raw) ? raw.toUpperCase() : raw.toLowerCase();
+  if (raw && raw !== slug && (code.test(slug) || allowedPath.test(slug)))
+    return redirect('/openings/' + slug + url.search);
+  if (
+    slug.length <= 180 &&
+    !['home', '404'].includes(slug) &&
+    (!slug || code.test(slug) || allowedPath.test(slug))
+  ) {
+    const asset = await getAsset(env, url, INTERNAL + (slug || 'home') + '.html');
+    if (asset.status === 200) return pageResponse(asset, head);
+    if (asset.status !== 404)
+      return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    await asset.body?.cancel();
+    if (slug && !code.test(slug)) {
+      const links = await getAsset(env, url, INTERNAL + 'links.json');
+      if (links.ok) {
+        const map = await links.json();
+        if (Object.hasOwn(map, slug)) return redirect(map[slug]);
+      }
+    }
+  }
+  const error = await getAsset(env, url, INTERNAL + '404.html');
+  return pageResponse(error, head, 404);
+}

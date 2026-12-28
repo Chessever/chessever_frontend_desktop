@@ -140,7 +140,6 @@ void main() {
       (TabKind.board, '/analysis'),
       (TabKind.play, '/play'),
       (TabKind.boardEditor, '/analysis?editor=1'),
-      (TabKind.openingExplorer, '/analysis?explorer=1'),
       (TabKind.databaseWorkspace, '/databases?source=local'),
       (TabKind.players, '/players'),
       (TabKind.sitePage, '/watch'),

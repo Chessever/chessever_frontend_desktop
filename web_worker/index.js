@@ -1,6 +1,7 @@
 import { loadAuthorDocument } from './author_ssr.js';
 import { discoveryFile } from './discovery.js';
 import { eventSource, fallbackHead } from './public_seo.js';
+import { isBookPath, openingAlias, openings, openingsOn } from '../openings/server/worker.mjs';
 import { billingRead } from './billing_read.js';
 import { contestPath, homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
@@ -92,6 +93,9 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // The three web hosts share a build. Only the public, canonical routes
+    // below may serve opening documents. Direct file paths stay private.
+    if (url.pathname.startsWith('/_book/')) return new Response(null, { status: 404 });
     if (env.WEB_APEX_CUTOVER === '1' && url.hostname === MOUNT_HOST) {
       return serveApex(request, url, env, ctx);
     }
@@ -120,6 +124,12 @@ async function serveApex(request, url, env, ctx) {
   const path = url.pathname;
   if (isDocumentRequest(request) && ['/sitemap.xml', '/video-sitemap.xml', '/author-sitemap.xml', '/robots.txt'].includes(path)) {
     return discoveryFile(request, url, env);
+  }
+  // The opening pages have their own documents, apart from the app.
+  if (openingsOn(env)) {
+    if (isBookPath(path)) return openings(request, env, ctx);
+    const opening = isDocumentRequest(request) && openingAlias(url);
+    if (opening) return opening;
   }
   // Public profiles never mint a click until the visitor chooses to join.
   const profile = /^\/@([a-z][a-z0-9_]{2,23})\/?$/i.exec(path);

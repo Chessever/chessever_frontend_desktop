@@ -1,21 +1,30 @@
 import 'package:dartchess/dartchess.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/services/position_board.dart';
 import 'package:chessever/utils/eco_openings.dart';
 
+/// Explorer and position links open a board with its Explorer showing, and
+/// `/play` on a position a board with its Play from here dialog.
 bool openDesktopExplorerLink(Uri uri, ProviderContainer container) {
   final segments = uri.pathSegments;
   final query = uri.queryParameters;
-  if (query.keys.any((key) => key != 'fen' && key != 'moves')) return false;
-  var moves = query['moves'];
+  // `explorer=1` was the retired Explorer tab's own mark on /analysis.
+  if (query.keys.any(
+    (key) => !const {'fen', 'moves', 'explorer'}.contains(key),
+  )) {
+    return false;
+  }
+  var moves = query['moves']?.replaceAllMapped(
+    RegExp(r'([a-h][1-8][qrbn]?)\.(?=[a-h][1-8])'),
+    (dot) => '${dot[1]} ',
+  );
   if (segments.first == 'openings') {
     if (segments.length != 2 ||
-        query.isNotEmpty ||
+        query.containsKey('fen') ||
         !RegExp(r'^[A-E][0-9]{2}$').hasMatch(segments[1])) {
       return false;
     }
-    moves =
+    moves ??=
         EcoOpenings.canonicalRecordForCode(segments[1])?.moves ??
         EcoOpenings.getFamily(segments[1])?.moves;
     if (moves == null) return false;
@@ -23,15 +32,12 @@ bool openDesktopExplorerLink(Uri uri, ProviderContainer container) {
   if (segments.first == 'positions' && !query.containsKey('fen')) return false;
   final line = _routeLine(query['fen'], moves);
   if (line == null && (moves != null || query.containsKey('fen'))) return false;
-  container.read(desktopTabsProvider.notifier).open(TabKind.openingExplorer);
-  container
-      .read(openingExplorerSeedProvider.notifier)
-      .state = OpeningExplorerSeed(
-    fen: line?.fen ?? Chess.initial.fen,
+  return openPositionBoard(
+    container,
+    fen: line?.fen,
     moves: line?.moves ?? const [],
-    exactFenSearch: line != null && line.moves.isEmpty,
-  );
-  return true;
+    playFromHere: segments.first == 'play',
+  ).isNotEmpty;
 }
 
 // Match the mobile app's line validation and castling convention.

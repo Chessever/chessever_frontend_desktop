@@ -2,9 +2,33 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessever/desktop/services/board_opening_metadata.dart';
+import 'package:chessever/desktop/services/opening_page_link.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 
 void main() {
+  test('the opening link carries the ECO code and the moves of the game', () {
+    Uri? link(String pgn) => openingPageUri(ChessGame.fromPgn('game', pgn));
+    expect(
+      link('[ECO "D89"]\n\n1. d4 Nf6 2. c4 g6 3. Nc3 d5 *').toString(),
+      'https://chessever.com/openings/D89'
+      '?moves=d2d4.g8f6.c2c4.g7g6.b1c3.d7d5',
+    );
+    expect(
+      link('1. e4 *').toString(),
+      'https://chessever.com/openings?moves=e2e4',
+    );
+    // A set-up position (Chess960) has no opening moves to follow.
+    expect(
+      link(
+        '[ECO "A00"]\n[SetUp "1"]\n'
+        '[FEN "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1"]\n\n'
+        '1. e4 *',
+      ).toString(),
+      'https://chessever.com/openings/A00',
+    );
+    expect(link('[ECO "?"]\n\n*'), isNull);
+  });
+
   test('recognizes the deepest known ECO for the current board line', () {
     final match = recognizedEcoForBoardLine(
       startingFen: Chess.initial.fen,

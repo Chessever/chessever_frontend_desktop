@@ -132,7 +132,6 @@ IconData desktopTabIcon(TabKind kind, {SitePage? page, Uri? location}) {
     TabKind.teamScoreCard => DesktopNavIcons.team,
     TabKind.smartGames => DesktopNavIcons.smartGames,
     TabKind.headToHead => DesktopNavIcons.headToHead,
-    TabKind.openingExplorer => DesktopNavIcons.openingExplorer,
     TabKind.boardEditor => DesktopNavIcons.boardEditor,
     TabKind.sitePage => desktopSitePageIcon(page, location: location),
   };
