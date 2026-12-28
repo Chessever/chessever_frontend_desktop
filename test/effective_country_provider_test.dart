@@ -35,13 +35,17 @@ void main() {
   // FIDE sends NON for a player without a country, which became XX, and the
   // flag package draws a white box for a code it does not know.
   test('a player without a country gets the FIDE mark, never a white box', () {
-    for (final code in ['FID', 'FIDE', 'NON', 'none', ' non ']) {
+    for (final code in ['FID', 'FIDE', 'NON', ' non ']) {
       expect(CountryUtils.isWithoutCountry(code), isTrue, reason: code);
       expect(sharePosterHasFlag(code), isTrue, reason: code);
       expect(CountryUtils.toFlagEmoji(code.trim()), isEmpty, reason: code);
     }
-    for (final code in ['NOR', 'NO', '', '?', null]) {
+    for (final code in ['NOR', 'NO', 'none', '', '?', null]) {
       expect(CountryUtils.isWithoutCountry(code), isFalse, reason: code);
+    }
+    // The country is unknown: no flag and no mark.
+    for (final code in ['none', 'NONE', '?', '']) {
+      expect(sharePosterHasFlag(code), isFalse, reason: code);
     }
     for (final code in ['XX', 'xx', 'QQ', '']) {
       expect(RasterCountryFlag.exists(code), isFalse, reason: code);
