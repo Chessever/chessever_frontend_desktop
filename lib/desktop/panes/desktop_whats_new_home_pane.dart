@@ -2,6 +2,7 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_feedback_dialog.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -38,8 +39,9 @@ class DesktopWhatsNewHomePane extends StatelessWidget {
                   kIsWeb
                       ? 'Welcome to ChessEver on the web'
                       // Apple rejects "for Mac" beside the app name
-                      // (App Review guideline 5.2.5).
-                      : isMacAppStore
+                      // (App Review guideline 5.2.5), and a store offers
+                      // finished apps, not a beta.
+                      : isMacAppStore || isMicrosoftStore
                       ? 'Welcome to ChessEver'
                       : 'Welcome to ChessEver Desktop Beta',
                   style: TextStyle(
@@ -91,7 +93,7 @@ class _FeedbackIntro extends StatelessWidget {
             text:
                 kIsWeb
                     ? 'ChessEver on the web is new, and we are improving it quickly. If something feels confusing, slow, missing, or not useful enough, please send us '
-                    : isMacAppStore
+                    : isMacAppStore || isMicrosoftStore
                     ? 'Follow live tournaments, analyze games, and organize your chess library. If you need help or have a suggestion, please send us '
                     : 'ChessEver Desktop is still in beta, and we are improving it quickly. If something feels confusing, slow, missing, or not useful enough, please send us ',
           ),

@@ -5,8 +5,15 @@ project(chessever LANGUAGES CXX)
 # Keep an isolated development executable beside an installed production app.
 # The recovered development launcher sets this before CMake configures.
 set(CHESSEVER_DEV_ISOLATED "$ENV{CHESSEVER_DEV_ISOLATED}")
+# The Microsoft Store edition (scripts/build_microsoft_store.ps1). Its own
+# executable and product name give it its own data folders: Windows would let a
+# packaged app share an installed ChessEver's database file but not that
+# database's write-ahead log, which can damage it.
+set(CHESSEVER_MICROSOFT_STORE "$ENV{CHESSEVER_MICROSOFT_STORE}")
 if(CHESSEVER_DEV_ISOLATED)
   set(BINARY_NAME "ChessEverDev")
+elseif(CHESSEVER_MICROSOFT_STORE)
+  set(BINARY_NAME "ChessEverStore")
 else()
   set(BINARY_NAME "Chessever")
 endif()

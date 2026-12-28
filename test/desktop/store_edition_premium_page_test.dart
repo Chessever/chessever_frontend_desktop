@@ -7,6 +7,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
 import 'package:chessever/desktop/services/engine/macos_release_arch.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/site_page_registry.dart';
 import 'package:chessever/desktop/site_pages/site_page_view.dart';
@@ -260,6 +261,36 @@ void main() {
     expect(
       SettingsImportantLinks.shownGroups,
       same(SettingsImportantLinks.groups),
+    );
+  });
+
+  test('the Microsoft Store edition offers no other download or updater', () {
+    debugIsMacAppStoreOverride = false;
+    debugIsMicrosoftStoreOverride = true;
+    addTearDown(() => debugIsMicrosoftStoreOverride = null);
+
+    for (final page in SitePage.values) {
+      final links = [
+        for (final block in sitePageDocument(page).blocks)
+          ...switch (block) {
+            SiteCallToAction(:final href) => [href],
+            SiteLinks(:final items) => items.map((link) => link.href),
+            _ => const <String>[],
+          },
+      ];
+      expect(links.where(microsoftStoreHidesHref), isEmpty, reason: page.path);
+    }
+    final settings = [
+      for (final (_, links) in SettingsImportantLinks.shownGroups)
+        for (final (_, href) in links) href,
+    ];
+    expect(settings.where(microsoftStoreHidesHref), isEmpty);
+    expect(settingsShowsUpdates, isFalse);
+    // Premium is still bought on the website, unlike in the Mac edition.
+    expect(settings, contains('/premium'));
+    expect(
+      microsoftStoreHides(Uri.parse('https://chessever.com/pricing')),
+      isFalse,
     );
   });
 

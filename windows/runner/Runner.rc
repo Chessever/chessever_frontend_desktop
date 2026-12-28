@@ -81,6 +81,12 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 #define CHESSEVER_INTERNAL_NAME "ChesseverDevelopment"
 #define CHESSEVER_ORIGINAL_FILENAME "Chessever.exe"
 #define CHESSEVER_PRODUCT_NAME "ChessEver Development"
+#elif defined(CHESSEVER_MICROSOFT_STORE)
+// path_provider names the data folder after the product name.
+#define CHESSEVER_FILE_DESCRIPTION "ChessEver"
+#define CHESSEVER_INTERNAL_NAME "ChessEverStore"
+#define CHESSEVER_ORIGINAL_FILENAME "ChessEverStore.exe"
+#define CHESSEVER_PRODUCT_NAME "ChessEver Store"
 #else
 #define CHESSEVER_FILE_DESCRIPTION "ChessEver"
 #define CHESSEVER_INTERNAL_NAME "Chessever"

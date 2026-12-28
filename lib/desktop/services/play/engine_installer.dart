@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/services/play/engine_catalog.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/utils/host_platform.dart';
@@ -143,18 +144,33 @@ class EngineInstallNotifier extends StateNotifier<EngineInstallState> {
 
   Future<void> _seed() async {
     if (kIsWeb) return;
-    if (isMacAppStore) {
-      final path = switch (kind) {
-        BotEngineKind.stockfish => macAppStoreBundledPath(
-          'Helpers',
-          'stockfish',
-        ),
-        BotEngineKind.leela => macAppStoreBundledPath('Helpers', 'lc0'),
-        BotEngineKind.maia => macAppStoreBundledPath(
-          'Resources/Engines',
-          'maia3_simplified.onnx',
-        ),
-      };
+    if (isMacAppStore || isMicrosoftStore) {
+      final path =
+          isMacAppStore
+              ? switch (kind) {
+                BotEngineKind.stockfish => macAppStoreBundledPath(
+                  'Helpers',
+                  'stockfish',
+                ),
+                BotEngineKind.leela => macAppStoreBundledPath('Helpers', 'lc0'),
+                BotEngineKind.maia => macAppStoreBundledPath(
+                  'Resources/Engines',
+                  'maia3_simplified.onnx',
+                ),
+              }
+              : switch (kind) {
+                BotEngineKind.stockfish => await findStockfishBinary() ?? '',
+                BotEngineKind.leela => microsoftStoreBundledPath(const [
+                  'engines',
+                  'leela',
+                  'lc0.exe',
+                ]),
+                BotEngineKind.maia => microsoftStoreBundledPath(const [
+                  'engines',
+                  'maia',
+                  'maia3_simplified.onnx',
+                ]),
+              };
       final exists = await File(path).exists();
       if (!mounted) return;
       state = state.copyWith(
@@ -204,7 +220,7 @@ class EngineInstallNotifier extends StateNotifier<EngineInstallState> {
   /// Kick off a download. Idempotent — re-entrant calls during an in-progress
   /// download are ignored.
   Future<void> install() async {
-    if (isMacAppStore) {
+    if (isMacAppStore || isMicrosoftStore) {
       await _seed();
       return;
     }

@@ -1,0 +1,174 @@
+# Microsoft Store edition of the Windows app: builds the MSIX, then installs a
+# test copy on a clean Windows runner and uses it. It uploads nothing to
+# Microsoft; the finished package is a run artifact for Partner Center.
+# The website's Windows download stays in desktop-release.yml.
+name: Microsoft Store package
+
+on:
+  workflow_dispatch:
+    inputs:
+      submission:
+        description: Also build the package for Partner Center (main only; needs the MICROSOFT_STORE_* variables)
+        type: boolean
+        default: false
+  # Until this file is on main GitHub cannot start it by hand.
+  push:
+    branches:
+      - t3/windows-app-into-the-microsoft-store
+    paths:
+      - .github/workflows/microsoft-store.yml
+      - scripts/**microsoft_store**
+      - windows/**
+      - lib/desktop/services/microsoft_store.dart
+
+permissions:
+  contents: read
+
+concurrency:
+  group: microsoft-store-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    name: Build the package
+    runs-on: windows-2022
+    timeout-minutes: 60
+    # The protected values (Google sign-in) exist only there, and only for main.
+    environment: ${{ inputs.submission && 'release' || '' }}
+    env:
+      CHESSEVER_CLOUDFLARE_API_BASE: ${{ vars.CHESSEVER_CLOUDFLARE_API_BASE }}
+    steps:
+      - name: Require the production branch for a submission
+        if: inputs.submission && github.ref != 'refs/heads/main'
+        run: throw 'A package for Partner Center must be built from main.'
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enable Git long paths for the Flutter source checkout
+        run: git config --global core.longpaths true
+
+      # The same pinned engine as the website's Windows release.
+      - name: Set up Flutter (Windows PiP fix)
+        background: true
+        uses: ./.github/actions/setup-flutter
+        with:
+          channel: main
+          flutter-version: c9a30373097b0edcf38844db8e7fddd87534f46e
+
+      - name: Set up Python
+        background: true
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Wait for toolchains
+        wait-all:
+
+      - name: Validate public client configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: python scripts/ci/validate_client_config.py
+
+      - name: Get Flutter packages
+        run: flutter pub get
+
+      - name: Mask encoded build values
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SENTRY_FLUTTER: ${{ secrets.SENTRY_FLUTTER }}
+        run: |
+          bash ./scripts/ci/mask_dart_defines.sh SUPABASE_URL SUPABASE_ANON_KEY \
+            GOOGLE_DESKTOP_CLIENT_ID GOOGLE_DESKTOP_CLIENT_SECRET SENTRY_FLUTTER
+
+      - name: Build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+          # A test copy reports no crashes, so the checks never reach Sentry.
+          SENTRY_FLUTTER: ${{ inputs.submission && secrets.SENTRY_FLUTTER || '' }}
+          MICROSOFT_STORE_IDENTITY_NAME: ${{ inputs.submission && vars.MICROSOFT_STORE_IDENTITY_NAME || '' }}
+          MICROSOFT_STORE_IDENTITY_PUBLISHER: ${{ inputs.submission && vars.MICROSOFT_STORE_IDENTITY_PUBLISHER || '' }}
+          MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME: ${{ inputs.submission && vars.MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME || '' }}
+          SUBMISSION: ${{ inputs.submission }}
+        run: ./scripts/build_microsoft_store.ps1 -Submission:($env:SUBMISSION -eq 'true')
+
+      - name: Keep the package for Partner Center
+        if: inputs.submission
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: microsoft-store-submission
+          path: build/microsoft-store/*.msix
+          retention-days: 14
+          if-no-files-found: error
+
+      # Windows installs only signed packages. This certificate lives for one
+      # run and is trusted on the test runners alone.
+      - name: Sign a test copy
+        if: ${{ !inputs.submission }}
+        run: |
+          New-Item -ItemType Directory build/store-test | Out-Null
+          $certificate = New-SelfSignedCertificate -Type Custom -Subject 'CN=ChessEver Store Test' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(3) -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+          Export-Certificate -Cert $certificate -FilePath build/store-test/test.cer | Out-Null
+          Copy-Item build/microsoft-store/*.msix build/store-test/ChessEver-test.msix
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          & $signtool.FullName sign /fd SHA256 /sha1 $certificate.Thumbprint build/store-test/ChessEver-test.msix
+          exit $LASTEXITCODE
+
+      - name: Keep the test copy
+        if: ${{ !inputs.submission }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: microsoft-store-test
+          path: build/store-test
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  test:
+    name: Check ${{ matrix.scenario }}
+    needs: build
+    if: ${{ !inputs.submission }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [app, alongside, certification]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Get the test copy
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: microsoft-store-test
+          path: store-test
+
+      - name: Install and use it
+        run: ./scripts/ci/test_microsoft_store_package.ps1 -Scenario ${{ matrix.scenario }} -Package store-test/ChessEver-test.msix -Certificate store-test/test.cer
+
+      - name: Keep pictures and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-test-${{ matrix.scenario }}
+          path: store-test-results
+          retention-days: 7
+          if-no-files-found: warn

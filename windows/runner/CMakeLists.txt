@@ -31,6 +31,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE
   "$<$<NOT:$<CONFIG:Release>>:CHESSEVER_DEVELOPMENT>")
 if(CHESSEVER_DEV_ISOLATED)
   target_compile_definitions(${BINARY_NAME} PRIVATE "CHESSEVER_DEV_ISOLATED")
+elseif(CHESSEVER_MICROSOFT_STORE)
+  target_compile_definitions(${BINARY_NAME} PRIVATE "CHESSEVER_MICROSOFT_STORE")
 endif()
 
 # Disable Windows macros that collide with C++ standard library functions.
