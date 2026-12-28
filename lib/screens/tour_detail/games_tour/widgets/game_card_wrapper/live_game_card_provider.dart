@@ -7,6 +7,7 @@ import 'package:dartchess/dartchess.dart' show Chess, PgnGame;
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -465,6 +466,7 @@ _LiveUpdateArrival? _watchLiveUpdate(
   final batchKey = params.batchKey;
   if (batchKey != null) {
     if (!batchKey.contains(params.gameId)) return null;
+    ref.watch(liveGameOnScreenProvider(params.gameId));
     final projectedArrivalAsync = ref.watch(
       gameUpdatesBatchArrivalStreamProvider(batchKey).select(
         (async) => async.whenData((arrival) {
@@ -1197,6 +1199,13 @@ void _ensureBaseGame(WidgetRef ref, GamesTourModel game) {
         allowEqualFreshnessUpdate: false,
       ) ||
       _isSupersededByStepBack(ref, game)) {
+    // The list knows another result, but its row is refused: the position is
+    // older, or only the result differs. The live row can bring both.
+    if (game.gameStatus.isFinished &&
+        current != null &&
+        current.gameStatus != game.gameStatus) {
+      ref.read(liveFeedCatchUpProvider).expectResult(game.gameId);
+    }
     return;
   }
   Future.microtask(() {

@@ -133,6 +133,7 @@ import 'package:chessever/screens/chessboard/notation/notation_tree.dart'
     show exportGameToPgn;
 import 'package:chessever/screens/chessboard/utils/pgn_external_compat.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart'
     show BroadcastVideoPreference, broadcastVideoSessionPreferencesProvider;
@@ -3799,6 +3800,8 @@ class _BoardPaneContent extends HookConsumerWidget {
       }
       final gameId = activeGameId!;
       var cancelled = false;
+      var sawRunning = false;
+      DateTime? finishedAt;
       final unregister = ref
           .read(liveBoardSafetyPollerProvider)
           .register(
@@ -3808,7 +3811,20 @@ class _BoardPaneContent extends HookConsumerWidget {
               if (!focusedGameIsStillActive(gameId)) return false;
               final current =
                   ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
-              if (current?.gameStatus.isFinished ?? false) return false;
+              if (current?.gameStatus.isFinished ?? false) {
+                // The result can arrive while the last move was lost: look
+                // once more, 15 s later.
+                if (!sawRunning) return false;
+                finishedAt ??= DateTime.now();
+                if (DateTime.now().difference(finishedAt!) <
+                    LiveFeedCatchUp.afterResult) {
+                  return false;
+                }
+                sawRunning = false;
+                return true;
+              }
+              sawRunning = true;
+              finishedAt = null;
               final last = lastLiveUpdateAt.value;
               if (last != null &&
                   DateTime.now().difference(last) <

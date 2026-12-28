@@ -134,7 +134,7 @@ const String _gameSummarySelectColumns = '''
 /// Positions, players and clocks arrive per visible board instead.
 const String _gameUpdateSelectColumns =
     'id,round_id,round_slug,tour_id,tour_slug,name,search,board_nr,'
-    'date_start,status';
+    'date_start,status,last_move_time';
 
 /// Who played whom and how it ended, for `GameRepository.getEventResults`.
 const String _gameResultSelectColumns =
