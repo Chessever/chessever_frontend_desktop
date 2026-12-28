@@ -65,6 +65,26 @@ class EscapableDraggable<T extends Object> extends Draggable<T> {
   ) => super.createRecognizer(escapable(onStart));
 }
 
+/// The same for a drag that starts after a short rest, as on the game cards.
+class EscapableLongPressDraggable<T extends Object>
+    extends LongPressDraggable<T> {
+  const EscapableLongPressDraggable({
+    super.key,
+    required super.child,
+    required super.feedback,
+    super.data,
+    super.childWhenDragging,
+    super.dragAnchorStrategy,
+    super.hapticFeedbackOnStart,
+    super.delay,
+  });
+
+  @override
+  DelayedMultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => super.createRecognizer(escapable(onStart));
+}
+
 /// For a recognizer of our own: Escape cancels the drag that [start] begins,
 /// so its feedback is gone at once, and letting go afterwards does nothing.
 GestureMultiDragStartCallback escapable(GestureMultiDragStartCallback start) =>

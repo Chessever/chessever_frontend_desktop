@@ -15,8 +15,10 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
@@ -747,6 +749,92 @@ void main() {
     expect(dropped, hasLength(2));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     expect(closed, 1);
+  });
+
+  testWidgets('Escape puts a dragged game card back, too', (tester) async {
+    var closed = 0;
+    final dropped = <Object>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () => closed++,
+            },
+            child: Focus(
+              autofocus: true,
+              child: Material(
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: 250,
+                      height: 280,
+                      child: DesktopGameCard(
+                        data: const GameCardData(
+                          id: 'game',
+                          title: 'Game',
+                          whiteName: 'Carlsen, Magnus',
+                          blackName: 'Pranav, V',
+                          whiteFederation: '',
+                          blackFederation: '',
+                          whiteTitle: '',
+                          blackTitle: '',
+                          whiteRating: 0,
+                          blackRating: 0,
+                          fen: null,
+                          status: GameStatus.draw,
+                          hasStarted: true,
+                        ),
+                        layout: DesktopCardLayout.grid,
+                        allowStockfishFallback: false,
+                        onTap: () {},
+                        dragPayload: GameTabDragPayload(
+                          id: 'game',
+                          label: 'Carlsen vs Pranav',
+                          spawn: (_, {required focus}) async {},
+                        ),
+                      ),
+                    ),
+                    DragTarget<GameTabDragPayload>(
+                      onAcceptWithDetails: (details) => dropped.add(details),
+                      builder:
+                          (_, _, _) => const SizedBox(width: 100, height: 40),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final chip = find.textContaining('Carlsen vs Pranav');
+    for (final give in [true, false]) {
+      final mouse = await tester.startGesture(
+        tester.getCenter(find.byType(DesktopGameCard)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await mouse.moveTo(
+        tester.getCenter(find.byType(DragTarget<GameTabDragPayload>)),
+      );
+      await tester.pump();
+      expect(chip, findsOneWidget);
+      if (give) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(chip, findsNothing);
+      }
+      await mouse.up();
+      await tester.pump();
+      expect(closed, 0);
+      expect(dropped, hasLength(give ? 0 : 1));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(closed, 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('the main board keeps its folded games list alive', (
