@@ -56,18 +56,6 @@ final rightRailActivePageProvider = StateProvider.family<int, String>(
   (ref, _) => 0,
 );
 
-/// Where [rightRailActivePageProvider] keeps a tab's page. While boards share
-/// the screen the tab uses a second place, so its own page is never touched
-/// and is simply there again afterwards.
-String rightRailPageKey(String? tabId, {bool besideBoards = false}) =>
-    '${tabId ?? '__none__'}${besideBoards ? '#boards' : ''}';
-
-/// Whether each of those places has the Explorer open, and the choice made
-/// there while boards share the screen. Read as the panel builds, so nothing
-/// rebuilds for it.
-final _explorerPlacesProvider =
-    Provider<Map<String, ({bool built, bool? chosen})>>((ref) => {});
-
 /// Whether a wide Board opens with the Explorer when the reader has never
 /// shown or hidden it. A signed-out visitor of the browser app starts on the
 /// notation instead (Trello #1537): the Explorer is one click (or `O`) away,
@@ -238,7 +226,6 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.showExplorer = true,
     this.inFront = true,
     this.explorerOpenByDefault = false,
-    this.keepsExplorerChoice = true,
     this.explorerDefaultVisible = true,
     this.onRestoreEngine,
     this.phoneLayout = false,
@@ -345,10 +332,6 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   final bool inFront;
   final bool explorerOpenByDefault;
 
-  /// Off while boards share the screen: showing or hiding the Explorer then
-  /// counts for that screen alone, and the panel goes back to how it was.
-  final bool keepsExplorerChoice;
-
   /// What [explorerOpenByDefault] opens to while the reader has no stored
   /// show/hide choice ([boardExplorerVisibleByDefault]).
   final bool explorerDefaultVisible;
@@ -451,11 +434,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   late int _page = _readStoredPage();
 
-  late final _places = ref.read(_explorerPlacesProvider);
-
-  bool get _buildExplorerPage => _places[_storeKey]?.built ?? false;
-  set _buildExplorerPage(bool built) =>
-      _places[_storeKey] = (built: built, chosen: _explorerHere);
+  bool _buildExplorerPage = false;
 
   /// The Explorer as last built in front; null while it is closed or dropped.
   bool _explorerShown = false;
@@ -496,8 +475,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   int _pageRestoreToken = 0;
 
-  String get _storeKey =>
-      rightRailPageKey(widget.tabId, besideBoards: !widget.keepsExplorerChoice);
+  String get _storeKey => widget.tabId ?? '__none__';
 
   int _readStoredPage() {
     final raw = ref.read(rightRailActivePageProvider(_storeKey));
@@ -512,7 +490,6 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   @override
   void initState() {
     super.initState();
-    if (widget.keepsExplorerChoice) _buildExplorerPage = false;
     _rememberBuiltPage(_page);
     _syncEngineRailAfterLayout();
     _phoneExplorerRequests = widget.explorerLink?.requests ?? 0;
@@ -751,12 +728,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     // Tab id changed → hop to the page that was active for the new board
     // tab (or 0 if it hasn't been visited before). Without this the panel
     // would carry over `_page` from the previously-shown board tab.
-    if (oldWidget.keepsExplorerChoice != widget.keepsExplorerChoice) {
-      // Boards came to share the screen, or no longer do: on to the page kept
-      // for that. Nothing is written on the way.
-      _cancelPageRestoreLock();
-      _setCurrentPage(_readStoredPage());
-    } else if (oldWidget.tabId != widget.tabId) {
+    if (oldWidget.tabId != widget.tabId) {
       if (widget.explorerOpenByDefault || oldWidget.explorerOpenByDefault) {
         _buildExplorerPage = false;
       }
@@ -892,14 +864,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   /// The wide Board's Explorer preference: null until the stored choice is
   /// read, then the reader's choice or [explorerDefaultVisible].
   bool? _explorerPreference(({bool? chosen})? stored) =>
-      _explorerHere ??
-      (stored == null
-          ? null
-          : (stored.chosen ?? widget.explorerDefaultVisible));
-
-  /// The choice made while [NotationOpeningPanel.keepsExplorerChoice] is off.
-  bool? get _explorerHere =>
-      widget.keepsExplorerChoice ? null : _places[_storeKey]?.chosen;
+      stored == null ? null : (stored.chosen ?? widget.explorerDefaultVisible);
 
   bool _isExplorerVisible(bool? preferred) =>
       widget.showExplorer &&
@@ -914,12 +879,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   void _toggleExplorerVisibility() {
     if (!widget.showExplorer) return;
     final explorerVisible = _explorerVisibleNow;
-    if (!widget.keepsExplorerChoice) {
-      _places[_storeKey] = (
-        built: _buildExplorerPage,
-        chosen: !explorerVisible,
-      );
-    } else if (widget.explorerOpenByDefault) {
+    if (widget.explorerOpenByDefault) {
       ref
           .read(_boardExplorerVisibilityProvider.notifier)
           .setVisible(!explorerVisible);
@@ -2134,18 +2094,31 @@ class BoardMoveNavigationStrip extends StatelessWidget {
     this.previousMoveShortcutLabel,
     this.nextMoveShortcutLabel,
     this.lastMoveShortcutLabel,
+    this.autoReplayShortcutLabel,
+    this.canStepForward,
+    this.hasUnseenLiveMove = false,
+    this.beside = false,
   });
 
-  final bool canGoBack, canGoForward, isPlaying;
+  final bool canGoBack, canGoForward, isPlaying, hasUnseenLiveMove;
+  final bool? canStepForward;
+
+  /// As high as the [BoardToolbarButton]s next to it.
+  final bool beside;
   final VoidCallback onFirst, onPrevious, onNext, onLast;
   final VoidCallback? onPlayPause;
   final String? firstMoveShortcutLabel,
       previousMoveShortcutLabel,
       nextMoveShortcutLabel,
-      lastMoveShortcutLabel;
+      lastMoveShortcutLabel,
+      autoReplayShortcutLabel;
 
   @override
   Widget build(BuildContext context) => _ExplorerNavigationCluster(
+    compact: beside,
+    canStepForward: canStepForward,
+    hasUnseenLiveMove: hasUnseenLiveMove,
+    autoReplayShortcutLabel: autoReplayShortcutLabel,
     canGoBack: canGoBack,
     canGoForward: canGoForward,
     onFirstMove: onFirst,
@@ -2158,6 +2131,37 @@ class BoardMoveNavigationStrip extends StatelessWidget {
     previousMoveShortcutLabel: previousMoveShortcutLabel,
     nextMoveShortcutLabel: nextMoveShortcutLabel,
     lastMoveShortcutLabel: lastMoveShortcutLabel,
+  );
+}
+
+/// The board toolbar's large button, as the Explorer has it, for a row beside
+/// [BoardMoveNavigationStrip].
+class BoardToolbarButton extends StatelessWidget {
+  const BoardToolbarButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.selected = false,
+    this.width = 46,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool selected;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => _RailIconButton(
+    icon: icon,
+    tooltip: tooltip,
+    onTap: onTap,
+    selected: selected,
+    width: width,
+    height: 40,
+    glyphSize: 21,
+    boxed: true,
   );
 }
 

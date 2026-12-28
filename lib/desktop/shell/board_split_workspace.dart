@@ -233,19 +233,12 @@ class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
             : last;
     final beside = group != null || drop != null || waiting != null;
     final railOpen = ref.watch(multiBoardRailOpenProvider);
-    final toolsOpen = ref.watch(multiBoardToolsOpenProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
         final pane =
             beside
-                ? multiBoardPaneWidth(
-                  size,
-                  hasRail: true,
-                  railOpen: railOpen,
-                  // Without a group there is no such panel yet.
-                  toolsOpen: toolsOpen && (group ?? waiting) != null,
-                )
+                ? multiBoardPaneWidth(size, hasRail: true, railOpen: railOpen)
                 : size.width;
         return Stack(
           children: [
