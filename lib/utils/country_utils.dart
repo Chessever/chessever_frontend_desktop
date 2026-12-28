@@ -646,12 +646,10 @@ class CountryUtils {
   /// Whether a player with this [federation] value has no country: FIDE lists
   /// them under its own flag (FID) or under none (NON). Both are shown with
   /// the FIDE mark.
-  static bool isWithoutCountry(String? federation) => const {
-    'FID',
-    'FIDE',
-    'NON',
-    'NONE',
-  }.contains(federation?.trim().toUpperCase());
+  ///
+  /// "none" is not among them: it says that the country is unknown.
+  static bool isWithoutCountry(String? federation) =>
+      const {'FID', 'FIDE', 'NON'}.contains(federation?.trim().toUpperCase());
 
   static String? getCountryCode(String? location) {
     if (location == null || location.isEmpty) return null;
