@@ -39,10 +39,9 @@ const memo = new Map();
 // A move that ten games or more have played is theory, as in the app. So are
 // the guide's own lines and every position with a name.
 const replies = new Map();
-const common = 100000;
-const strong = 2600;
-// Lists with filters that leave fewer than a page of strong games.
-const scarce = new Set();
+// Lists with fewer than ten games of strong players.
+const rare = new Set();
+const common = 200000;
 export async function isTheory(line) {
   const path = line.u + ' ';
   if ([page.line, ...(page.main || [])].some((l) => l && (l.u + ' ').startsWith(path))) return true;
@@ -125,7 +124,7 @@ export class Explorer {
     this.book = {};
     this.table = [];
     this.offset = 0;
-    this.gameSort = 'avgElo';
+    this.gameSort = 'top';
     this.kind = page.models ? 'model' : 'all';
     this.total = $('#total-games');
     this.rows = $('#stats-rows');
@@ -229,7 +228,7 @@ export class Explorer {
     }
     this.recent.innerHTML = '';
     this.wait(() =>
-      this.showGames(this.recent, seq, { sort: 'avgElo', offset: 0, few: true }, signal).then(
+      this.showGames(this.recent, seq, { sort: 'top', offset: 0, few: true }, signal).then(
         (ok) => {
           if (ok) box.hidden = !this.recent.querySelector('.game-line');
         },
@@ -261,21 +260,25 @@ export class Explorer {
     $('#model-list').hidden = list !== 'model';
     $('#all-games').hidden = list === 'model';
   }
-  // Ordering every game of a very common position by rating takes the database
-  // too long. The first pages are the same among the games of strong players.
+  // Top games are classical games of strong players, the highest rated first.
+  // In the most common positions they are the newest ones: the database would
+  // need up to half a minute to order those by rating. A position with only a
+  // few of them shows its highest rated games, or with filters all that match.
   async games(seq, sort, offset, signal) {
     const params = this.query(seq);
-    const ask = (more) => listGames(seq, { sort, offset, params: { ...params, ...more } }, signal);
+    const ask = (order) => listGames(seq, { sort: order, offset, params }, signal);
+    if (sort !== 'top' || fileMode) return ask(sort);
     const list = JSON.stringify(params);
-    if (sort !== 'avgElo' || params.minRating >= strong || scarce.has(list)) return ask();
-    if ((await this.size(seq, signal)) < common) return ask();
-    const top = await ask({ minRating: strong });
-    if (offset || top.games.length === 10) return top;
-    scarce.add(list);
-    return ask();
+    if (!rare.has(list)) {
+      const recent = params.yearFrom || (await this.size(seq, signal)) >= common;
+      const top = await ask(recent ? 'recent' : 'top');
+      if (offset || top.games.length >= 10) return top;
+      rare.add(list);
+    }
+    return ask(this.narrowed ? 'date' : 'avgElo');
   }
+  // The number of games from a position, without filters.
   async size(seq, signal) {
-    if (fileMode) return 0;
     const line = new URLSearchParams({ line: seq.replaceAll(' ', '.') });
     const rows = replies.get(seq) || (await read('/openings/api/moves?' + line, signal)).rows;
     return rows.reduce((n, r) => n + r.n, 0);
