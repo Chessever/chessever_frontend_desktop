@@ -90,25 +90,26 @@ typedef SideBoardsTiles = ({List<Rect> boards, Rect cards, Rect? video});
 /// the stream's provider allows, or null without a stream.
 ///
 /// [share] is the size the viewer pulled the stream to, as a share of the
-/// largest stream this area could hold. The boards then get the largest size
-/// the room around it allows.
+/// largest stream this area could hold, and [place] the corner it was moved
+/// to. The boards then get the largest size the room around it allows.
 SideBoardsTiles packSideBoards(
   Size size,
   int boards, {
   Size? video,
   double? share,
+  Alignment? place,
 }) {
   final tiles = _packSideBoards(size, boards, video: video);
-  if (share == null || video == null) return tiles;
-  final stream = SideStream.of(size, boards, tiles, video);
+  if (share == null && place == null || video == null) return tiles;
+  final stream = SideStream.of(size, boards, tiles, video, place: place);
   if (stream == null) return tiles;
-  return _boardsAround(size, boards, stream.rectAt(stream.widthOf(share))) ??
-      tiles;
+  final width = share == null ? tiles.video!.width : stream.widthOf(share);
+  return _boardsAround(size, boards, stream.rectAt(width)) ?? tiles;
 }
 
 /// Which sizes the stream beside [packSideBoards]' boards can be pulled to,
-/// and where it stands at each. It stays in the corner of the area where it
-/// stands by itself, so it never jumps while it is pulled.
+/// and where it stands at each. It stays in one corner of the area, so it
+/// never jumps while it is pulled.
 class SideStream {
   SideStream._(
     this._area,
@@ -118,8 +119,20 @@ class SideStream {
     this.widest, {
     required bool right,
     required bool beside,
+    required this.place,
+    ({bool x, bool y})? held,
   }) : _right = right,
-       _beside = beside;
+       _beside = beside,
+       _held = held;
+
+  /// The corner of the area the viewer moved it to, null for its own place.
+  /// Another corner is the same arrangement in a mirror. Its own place may be
+  /// anywhere, and move past the middle as it grows, so which of the two is
+  /// the left one, or the upper one, is only known at a width.
+  final Alignment? place;
+  final ({bool x, bool y})? _held;
+
+  bool get canGrow => widest - narrowest >= 1;
 
   final Size _area;
   final Rect _start;
@@ -131,14 +144,15 @@ class SideStream {
   /// All boards stand next to it, none over it.
   final bool _beside;
 
-  /// Null when there is no stream, or no other size for it: an area too low
-  /// for one whole card keeps the arrangement it gets by itself.
+  /// Null when there is no stream, or when the area is too low for one whole
+  /// card: it keeps the arrangement it gets by itself then.
   static SideStream? of(
     Size area,
     int boards,
     SideBoardsTiles tiles,
-    Size least,
-  ) {
+    Size least, {
+    Alignment? place,
+  }) {
     final start = tiles.video;
     if (start == null ||
         boards == 0 ||
@@ -164,7 +178,11 @@ class SideStream {
       start.width,
       math.max(least.width, least.height * 16 / 9),
     );
-    if (widest - narrowest < 1) return null;
+    final right =
+        beside ||
+        tiles.boards.any(
+          (board) => board.right <= start.left && board.bottom > start.top,
+        );
     return SideStream._(
       area,
       start,
@@ -172,12 +190,65 @@ class SideStream {
       narrowest,
       widest,
       beside: beside,
-      right:
-          beside ||
-          tiles.boards.any(
-            (board) => board.right <= start.left && board.bottom > start.top,
-          ),
+      right: right,
+      place: place,
     );
+  }
+
+  /// This stream for one pull from [width]: it stays on the side of the mirror
+  /// it is on, so the corner under the pointer is the same one all the way.
+  SideStream heldAt(double width) => SideStream._(
+    _area,
+    _start,
+    _least,
+    narrowest,
+    widest,
+    right: _right,
+    beside: _beside,
+    place: place,
+    held: _mirrored(width, place),
+  );
+
+  ({bool x, bool y}) _mirrored(double width, Alignment? place) {
+    if (_held case final held?) return held;
+    if (place == null) return (x: false, y: false);
+    final own = _ownRectAt(width);
+    return (
+      x: (_area.width - own.right - own.left) * place.x > .01,
+      y: (_area.height - own.bottom - own.top) * place.y > .01,
+    );
+  }
+
+  /// The place to keep for where it stands at [width].
+  Alignment? placeAt(double width) {
+    final place = this.place;
+    if (place == null) return null;
+    final rect = rectAt(width);
+    double side(double before, double after, double now) =>
+        (before - after).abs() < .01 ? now : (before - after).sign;
+    return Alignment(
+      side(rect.left, _area.width - rect.right, place.x),
+      side(rect.top, _area.height - rect.bottom, place.y),
+    );
+  }
+
+  /// The place nearest to a stream of [width] let go at [topLeft]. Two corners
+  /// that come to the same spot are one: it keeps the place it has then.
+  Alignment? placeNear(Offset topLeft, double width) {
+    double away(Alignment? place) =>
+        (_rectAt(width, place).topLeft - topLeft).distance;
+    var best = place;
+    final now = _rectAt(width, place);
+    final side = place?.x ?? (now.left < _area.width - now.right ? -1.0 : 1.0);
+    for (final corner in [
+      for (final x in [side, -side]) ...[Alignment(x, -1), Alignment(x, 1)],
+    ]) {
+      if (away(corner) < away(best) - .5) best = corner;
+    }
+    if (best == place) return place;
+    // Back at its own place it is free to follow the arrangement again.
+    final own = _ownRectAt(width).topLeft;
+    return (_rectAt(width, best).topLeft - own).distance < .01 ? null : best;
   }
 
   double get _whole => _videoWidth(_area.width, _area.height, _least);
@@ -185,9 +256,24 @@ class SideStream {
   double widthOf(double share) => (share * _whole).clamp(narrowest, widest);
 
   /// The corner the viewer pulls: the one towards the boards.
-  Alignment get corner => Alignment(_right ? -1 : 1, _beside ? 1 : -1);
+  Alignment cornerAt(double width) {
+    final (:x, :y) = _mirrored(width, place);
+    return Alignment(_right == x ? 1 : -1, _beside == y ? -1 : 1);
+  }
 
-  Rect rectAt(double width) {
+  Rect rectAt(double width) => _rectAt(width, place);
+
+  Rect _rectAt(double width, Alignment? place) {
+    final own = _ownRectAt(width);
+    final (:x, :y) = _mirrored(width, place);
+    return Offset(
+          x ? _area.width - own.right : own.left,
+          y ? _area.height - own.bottom : own.top,
+        ) &
+        own.size;
+  }
+
+  Rect _ownRectAt(double width) {
     final height = _videoHeight(width, _least);
     // The empty strips around the arrangement are used up on the way: half of
     // what the stream grows goes there, or more where the boards need it.
@@ -220,7 +306,7 @@ class SideStream {
     var nearest = double.infinity;
     for (var width = narrowest; ; width = math.min(width + 1, widest)) {
       final distance =
-          (corner.withinRect(rectAt(width)) - pointer).distanceSquared;
+          (cornerAt(width).withinRect(rectAt(width)) - pointer).distanceSquared;
       if (distance < nearest) (nearest, best) = (distance, width);
       if (width >= widest) return best;
     }
@@ -230,6 +316,12 @@ class SideStream {
 /// The largest cards that find room around [stream]: over or under it, beside
 /// it, or both. Null where no whole card finds room.
 SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
+  // Worked out with the stream below, whichever end it stands at.
+  final above = stream.top < size.height - stream.bottom;
+  final low =
+      above
+          ? stream.translate(0, size.height - stream.bottom - stream.top)
+          : stream;
   final left = stream.left - _gap;
   final right = size.width - stream.right - _gap;
   final beside =
@@ -247,7 +339,7 @@ SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
       places < boards && y + card <= size.height;
       y += card + _gap
     ) {
-      final meets = y + card + _gap > stream.top && y < stream.bottom + _gap;
+      final meets = y + card + _gap > low.top && y < low.bottom + _gap;
       rows.add((beside: meets, fits: fits(meets ? beside.room : size.width)));
       places += math.max(0, rows.last.fits);
     }
@@ -263,14 +355,9 @@ SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
     final inBeside = rows.where((row) => row.beside).length;
     final free = rows.length - inBeside;
     final spare = size.height - high(rows.length);
-    final under = rows.first.beside && free > 0;
     // Next to the stream, not at the far end of the free room.
     final down =
-        free == 0
-            ? spare / 2
-            : under
-            ? 0.0
-            : math.min(spare, stream.top - _gap - high(free));
+        free == 0 ? spare / 2 : math.min(spare, low.top - _gap - high(free));
     // All rows share one set of columns: those beside the stream use the ones
     // that find room there, and the others stand over them.
     final narrow = math.min(columns, fits(beside.room));
@@ -290,13 +377,17 @@ SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
             ? (least + most) / 2
             : math.max(least, math.min(most, (size.width - wide(columns)) / 2));
     final tiles = <Rect>[];
-    for (final (index, row) in rows.indexed) {
+    for (final (index, row) in (above ? rows.reversed : rows).indexed) {
       final cards = math.min(columns, row.fits);
       final from =
           start + (row.beside && onRight ? columns - narrow : 0) * step;
       for (var i = 0; i < cards && tiles.length < boards; i++) {
         tiles.add(
-          Offset(from + i * (width + _gap), down + index * (card + _gap)) &
+          Offset(
+                from + i * (width + _gap),
+                (above ? size.height - down - high(rows.length) : down) +
+                    index * (card + _gap),
+              ) &
               Size(width, card),
         );
       }
@@ -555,7 +646,7 @@ class SideBoards extends ConsumerWidget {
         (source) => source?.tabId == main ? source : null,
       ),
     );
-    final kept = ref.watch(sideStreamShareProvider);
+    final kept = ref.watch(sideStreamChoiceProvider);
     return ColoredBox(
       color: context.chessColors.background,
       child: _SideVideoScope(
@@ -563,14 +654,17 @@ class SideBoards extends ConsumerWidget {
         builder:
             (video, shown) => SideStreamPull(
               margin: _gap,
-              builder: (context, size, pulled) {
+              kept: kept,
+              builder: (context, size, choice, lifted) {
                 final boards = tabIds.length + (drop == null ? 0 : 1);
                 final tiles = packSideBoards(
                   size,
                   boards,
                   video: shown,
-                  share: pulled ?? kept,
+                  share: choice.share,
+                  place: choice.place,
                 );
+                final rect = tiles.video;
                 final stream =
                     shown == null || drop != null
                         ? null
@@ -579,6 +673,7 @@ class SideBoards extends ConsumerWidget {
                           boards,
                           packSideBoards(size, boards, video: shown),
                           shown,
+                          place: choice.place,
                         );
                 return (
                   child: Stack(
@@ -590,14 +685,16 @@ class SideBoards extends ConsumerWidget {
                           tabIds: tabIds,
                           drop: drop,
                           places: tiles.boards,
+                          onMove: ref.read(boardSplitProvider.notifier).move,
                         ),
                       ),
                       if (video != null)
                         Positioned.fromRect(
                           key: const ValueKey('side-boards-video'),
                           rect:
-                              tiles.video ??
-                              const Rect.fromLTWH(0, 0, 320, 240),
+                              rect == null
+                                  ? const Rect.fromLTWH(0, 0, 320, 240)
+                                  : (lifted ?? rect.topLeft) & rect.size,
                           // Out of sight it stays in place: a player that
                           // leaves the page starts over.
                           child: Offstage(
@@ -615,8 +712,8 @@ class SideBoards extends ConsumerWidget {
                         ),
                     ],
                   ),
-                  stream: stream,
-                  rect: tiles.video,
+                  stream: rect == null ? null : stream,
+                  rect: rect,
                 );
               },
             ),
@@ -630,7 +727,10 @@ class _Cards extends StatefulWidget {
     required this.tabIds,
     required this.drop,
     required this.places,
+    required this.onMove,
   });
+
+  final void Function(String tabId, int place) onMove;
 
   final List<String> tabIds;
   final BoardDropPreview? drop;
@@ -646,6 +746,44 @@ class _CardsState extends State<_Cards> {
   /// The same widgets while the stream is pulled: a card is laid out again,
   /// not built again.
   final Map<String, Widget> _cards = {};
+
+  /// A card on its way to another place, and the place under the pointer.
+  ({String tabId, int place})? _moving;
+  final _placesKey = GlobalKey();
+
+  List<String> get _order {
+    final moving = _moving;
+    if (moving == null || !widget.tabIds.contains(moving.tabId)) {
+      return widget.tabIds;
+    }
+    final others = [...widget.tabIds]..remove(moving.tabId);
+    // A board may close while another one is on its way.
+    return others..insert(math.min(moving.place, others.length), moving.tabId);
+  }
+
+  bool _mine(BoardTabDragPayload payload) =>
+      payload.fromSide && widget.tabIds.contains(payload.tabId);
+
+  void _hover(DragTargetDetails<BoardTabDragPayload> details) {
+    final box = _placesKey.currentContext?.findRenderObject();
+    if (!_mine(details.data) || box is! RenderBox) return;
+    if (details.data.isCancelled) return _settle(keep: false);
+    final pointer = box.globalToLocal(details.offset);
+    var place = 0;
+    for (var i = 1; i < widget.tabIds.length; i++) {
+      double away(int i) => (widget.places[i].center - pointer).distanceSquared;
+      if (away(i) < away(place)) place = i;
+    }
+    final next = (tabId: details.data.tabId, place: place);
+    if (next != _moving) setState(() => _moving = next);
+  }
+
+  void _settle({required bool keep}) {
+    final moving = _moving;
+    if (moving == null) return;
+    setState(() => _moving = null);
+    if (keep) widget.onMove(moving.tabId, moving.place);
+  }
 
   @override
   void didUpdateWidget(_Cards oldWidget) {
@@ -670,29 +808,54 @@ class _CardsState extends State<_Cards> {
   @override
   Widget build(BuildContext context) {
     final places = widget.places;
-    final tabIds = widget.tabIds;
-    return SingleChildScrollView(
-      controller: _controller,
-      child: SizedBox(
-        height: places.isEmpty ? 0 : places.last.bottom,
-        child: Stack(
-          children: [
-            for (var i = 0; i < places.length; i++)
-              if (i < tabIds.length)
-                Positioned.fromRect(
-                  key: ValueKey(tabIds[i]),
-                  rect: places[i],
-                  child: _cards[tabIds[i]] ??= _SideBoardCard(tabId: tabIds[i]),
-                )
-              else if (widget.drop case final drop?)
-                Positioned.fromRect(
-                  key: const ValueKey('side-boards-drop'),
-                  rect: places[i],
-                  child: _DropSlot(drop: drop),
-                ),
-          ],
-        ),
-      ),
+    final tabIds = _order;
+    return DragTarget<BoardTabDragPayload>(
+      onWillAcceptWithDetails: (details) {
+        _hover(details);
+        return _mine(details.data);
+      },
+      onMove: _hover,
+      onLeave: (_) => _settle(keep: false),
+      onAcceptWithDetails:
+          (details) => _settle(keep: !details.data.isCancelled),
+      builder:
+          (context, _, _) => SingleChildScrollView(
+            controller: _controller,
+            child: SizedBox(
+              key: _placesKey,
+              height: places.isEmpty ? 0 : places.last.bottom,
+              child: Stack(
+                children: [
+                  for (var i = 0; i < places.length; i++)
+                    if (i < tabIds.length)
+                      AnimatedPositioned.fromRect(
+                        key: ValueKey(tabIds[i]),
+                        rect: places[i],
+                        // Only cards that make room glide; a pulled stream moves
+                        // them with the pointer.
+                        duration:
+                            _moving == null
+                                ? Duration.zero
+                                : const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        child: Opacity(
+                          opacity: _moving?.tabId == tabIds[i] ? .4 : 1,
+                          child:
+                              _cards[tabIds[i]] ??= _SideBoardCard(
+                                tabId: tabIds[i],
+                              ),
+                        ),
+                      )
+                    else if (widget.drop case final drop?)
+                      Positioned.fromRect(
+                        key: const ValueKey('side-boards-drop'),
+                        rect: places[i],
+                        child: _DropSlot(drop: drop),
+                      ),
+                ],
+              ),
+            ),
+          ),
     );
   }
 }
@@ -955,9 +1118,35 @@ class _SideBoardCardState extends ConsumerState<_SideBoardCard> {
             ? _title(id)
             : gameDragLabel(white, black);
     return BoardTabDragSource(
-      payload: BoardTabDragPayload(tabId: id, label: label, fromSide: true),
+      payload: BoardTabDragPayload(
+        tabId: id,
+        label: label,
+        fromSide: true,
+        cancelled: _cancelled,
+      ),
+      onDragStarted: () {
+        _cancelled.value = false;
+        _escape.start();
+      },
+      onDragEnd: (_) => _escape.stop(),
       child: card,
     );
+  }
+
+  /// Not disposed with the card: a drag under way outlives it and still asks.
+  final _cancelled = ValueNotifier(false);
+
+  /// Escape gives the drag up; the card is back at once, not at the next
+  /// move of the pointer.
+  late final _escape = DragEscape(() {
+    _cancelled.value = true;
+    context.findAncestorStateOfType<_CardsState>()?._settle(keep: false);
+  });
+
+  @override
+  void dispose() {
+    _escape.stop();
+    super.dispose();
   }
 
   String _title(String id) => ref.watch(
