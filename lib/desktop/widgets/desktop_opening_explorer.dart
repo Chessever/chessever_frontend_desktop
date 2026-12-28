@@ -454,6 +454,10 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
   /// The move rows in the order they are displayed, from the latest build.
   List<MoveAggregate> _displayedAggregates = const <MoveAggregate>[];
 
+  /// The last moves shown. They stay, dimmed and out of reach, until the next
+  /// position's counts are there.
+  GamebaseExplorerState? _lastShown;
+
   /// Held from the start: `ref` is gone by the time [dispose] runs.
   late final ExplorerGamesPrefetcher _prefetcher;
 
@@ -675,11 +679,13 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
   @override
   Widget build(BuildContext context) {
     _lastFenKey ??= _positionKey(widget.state.currentFen);
-    final state = widget.state;
+    final loading =
+        widget.state.isLoading && widget.state.moveAggregates.isEmpty;
+    final state = loading ? _lastShown ?? widget.state : widget.state;
     final onMove = widget.onMove;
     final onShowGames = widget.onShowGames;
     final bottomSlot = widget.bottomSlot;
-    if (state.isLoading && state.moveAggregates.isEmpty) {
+    if (loading && _lastShown == null) {
       return Center(
         child: SizedBox(
           width: 18,
@@ -691,6 +697,9 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
         ),
       );
     }
+    if (!loading) {
+      _lastShown = state.moveAggregates.isEmpty ? null : state;
+    }
     if (state.error != null && state.moveAggregates.isEmpty) {
       return _ExplorerEmpty(
         icon: Icons.cloud_off_outlined,
@@ -700,13 +709,13 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
     }
     final aggs = _applySort(state.moveAggregates, _sort, state.currentFen);
     _pruneMoveKeys(aggs.length);
-    _displayedAggregates = aggs;
+    _displayedAggregates = loading ? const <MoveAggregate>[] : aggs;
     _scheduleWarmVisibleRows();
     // Report move-count up to the host before render so the keyboard-nav
     // cursor can extend through this rebuild's range without lagging a
     // frame behind the visible rows.
-    widget.moveCountCallback?.call(aggs.length);
-    widget.sortedAggregatesCallback?.call(aggs);
+    widget.moveCountCallback?.call(_displayedAggregates.length);
+    widget.sortedAggregatesCallback?.call(_displayedAggregates);
     if (aggs.isEmpty && bottomSlot == null) {
       return _ExplorerEmpty(
         icon: Icons.menu_book_outlined,
@@ -797,41 +806,43 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
             ],
           );
         } else {
-          movesArea = Expanded(
-            child: ListView.separated(
-              controller: _scrollController,
-              physics: const DesktopScrollPhysics(),
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              itemCount: aggs.length,
-              separatorBuilder:
-                  (_, __) => Divider(
-                    color: context.chessColors.divider,
-                    height: 1,
-                    indent: 14,
-                  ),
-              itemBuilder: (_, i) {
-                final agg = aggs[i];
-                return _MoveRow(
-                  key: _moveKeyFor(i),
-                  aggregate: agg,
-                  fen: state.currentFen,
-                  dims: dims,
-                  selected: widget.focusedMoveIndex == i,
-                  enableHoverFeedback: widget.enableRowHover,
-                  onFocus: () => _focusMoveFromPointer(i),
-                  onTap: () {
-                    widget.onFocusMoveIndex?.call(i);
-                    onMove(agg.uci);
-                  },
-                  onShowGames:
-                      onShowGames == null ? null : () => onShowGames(agg.uci),
-                  onWarmMove: _warmMoveGames(agg.uci),
-                  onWarmGames: _warmPinnedGames(agg.uci),
-                );
-              },
-            ),
+          movesArea = ListView.separated(
+            controller: _scrollController,
+            physics: const DesktopScrollPhysics(),
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            itemCount: aggs.length,
+            separatorBuilder:
+                (_, __) => Divider(
+                  color: context.chessColors.divider,
+                  height: 1,
+                  indent: 14,
+                ),
+            itemBuilder: (_, i) {
+              final agg = aggs[i];
+              return _MoveRow(
+                key: _moveKeyFor(i),
+                aggregate: agg,
+                fen: state.currentFen,
+                dims: dims,
+                selected: widget.focusedMoveIndex == i,
+                enableHoverFeedback: widget.enableRowHover,
+                onFocus: () => _focusMoveFromPointer(i),
+                onTap: () {
+                  widget.onFocusMoveIndex?.call(i);
+                  onMove(agg.uci);
+                },
+                onShowGames:
+                    onShowGames == null ? null : () => onShowGames(agg.uci),
+                onWarmMove: _warmMoveGames(agg.uci),
+                onWarmGames: _warmPinnedGames(agg.uci),
+              );
+            },
           );
         }
+        movesArea = IgnorePointer(
+          ignoring: loading,
+          child: Opacity(opacity: loading ? 0.45 : 1, child: movesArea),
+        );
 
         return built = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -839,7 +850,7 @@ class _ExplorerBodyState extends ConsumerState<_ExplorerBody> {
           children: [
             if (header != null) ...[header, const FDivider()],
             columnHeader,
-            movesArea,
+            if (widget.shrinkWrap) movesArea else Expanded(child: movesArea),
             if (bottomSlot != null) bottomSlot,
           ],
         );

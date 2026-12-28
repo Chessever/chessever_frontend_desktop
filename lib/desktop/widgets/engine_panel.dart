@@ -49,6 +49,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart'
     show TobyHeaderLabel, TobyLeadHosted, TobyViewTabs, WhatTobyThinks;
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -462,7 +463,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     _reportController =
         widget.reportController ??
         GameAnalysisReportController(
-          bookLookup: gamebaseBookLookup(ref.read(gamebaseRepositoryProvider)),
+          bookLookup: gamebaseBookLookup(
+            ref.read(gamebaseRepositoryProvider),
+            ref.read(moveCountQueueProvider),
+          ),
           // Analysis runs on the server when it can. The service runs a
           // checksummed copy of this app's own classifier on the same engine,
           // so the report is unchanged — it just does not cost the user minutes
