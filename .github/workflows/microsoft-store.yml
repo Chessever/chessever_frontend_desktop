@@ -11,15 +11,6 @@ on:
         description: Also build the package for Partner Center (main only; needs the MICROSOFT_STORE_* variables)
         type: boolean
         default: false
-  # Until this file is on main GitHub cannot start it by hand.
-  push:
-    branches:
-      - t3/windows-app-into-the-microsoft-store
-    paths:
-      - .github/workflows/microsoft-store.yml
-      - scripts/**microsoft_store**
-      - windows/**
-      - lib/desktop/services/microsoft_store.dart
 
 permissions:
   contents: read
