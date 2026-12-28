@@ -175,6 +175,7 @@ class PlayActiveGameView extends ConsumerStatefulWidget {
 }
 
 class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
+  late final PointerRoute _dismissThreatPointerRoute;
   final _splitController = ResizableSplitViewController();
 
   /// The Toby Predicts tab's state for this board: hover, pin and the
@@ -210,6 +211,10 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
   @override
   void initState() {
     super.initState();
+    _dismissThreatPointerRoute = _onGlobalPointerDown;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(
+      _dismissThreatPointerRoute,
+    );
     unawaited(_loadBoardSizePreference());
     ref.listenManual<bool>(
       desktopTabsProvider.select((s) => s.activeId == widget.tabId),
@@ -275,9 +280,24 @@ class _PlayActiveGameViewState extends ConsumerState<PlayActiveGameView> {
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _dismissThreatPointerRoute,
+    );
     ChessconnectBridge.instance.detach(_chessconnectOwner);
     _tobyPanel.dispose();
     super.dispose();
+  }
+
+  /// Left-clicking anywhere other than the Show Threat toggle dismisses
+  /// Play's threat arrows, just like right-clicking the surround again.
+  void _onGlobalPointerDown(PointerEvent event) {
+    if (event is! PointerDownEvent) return;
+    if (event.buttons & kPrimaryMouseButton == 0) return;
+    if (playThreatButtonHandled(event)) return;
+    if (!mounted) return;
+    if (ref.read(desktopTabsProvider).activeId != widget.tabId) return;
+    if (!ref.read(playThreatShownProvider)) return;
+    ref.read(playThreatShownProvider.notifier).set(false);
   }
 
   Future<void> _loadBoardSizePreference() async {
@@ -1236,171 +1256,195 @@ class _PlayBoardColumn extends ConsumerWidget {
 
     return BoardSurfaceLayout(
       compact: compact,
-      board: Padding(
-        padding: EdgeInsets.all(
-          compact ? kPhoneBoardPadding : _playBoardPadding,
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // Player rows eat fixed vertical space; the board takes the
-            // square of whatever is left, bounded by the column width.
-            final metrics = computePlayBoardMetrics(
-              width: constraints.maxWidth,
-              height: constraints.maxHeight,
-              boardSizePreference:
-                  compact ? kDesktopBoardMaxSize : boardSizePreference,
-              reservedWidth: evalBarReserved,
-              headerHeight: headerHeight,
-              headerGap: headerGap,
-            );
-            final boardSize = metrics.boardSize;
-            if (boardSize <= 0) return const SizedBox.shrink();
+      board: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          if (!state.isGameOver)
+            Positioned.fill(
+              child: GestureDetector(
+                key: const ValueKey('play-board-surround-threat-trigger'),
+                behavior: HitTestBehavior.opaque,
+                onSecondaryTapUp: (_) => togglePlayThreat(ref, tabId),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.all(
+              compact ? kPhoneBoardPadding : _playBoardPadding,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Player rows eat fixed vertical space; the board takes the
+                // square of whatever is left, bounded by the column width.
+                final metrics = computePlayBoardMetrics(
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                  boardSizePreference:
+                      compact ? kDesktopBoardMaxSize : boardSizePreference,
+                  reservedWidth: evalBarReserved,
+                  headerHeight: headerHeight,
+                  headerGap: headerGap,
+                );
+                final boardSize = metrics.boardSize;
+                if (boardSize <= 0) return const SizedBox.shrink();
 
-            return Center(
-              heightFactor: compact ? 1 : null,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (showEvalBar) ...[
-                    Padding(
-                      // Line the bar up with the board square, between
-                      // the two player rows.
-                      padding: EdgeInsets.only(top: headerHeight + headerGap),
-                      child:
-                          shownBars.eval
-                              ? _PlayEvalBar(
-                                fen: review.position.fen,
-                                width: barWidth,
-                                height: boardSize,
-                                isFlipped: orientation == Side.black,
-                              )
-                              : PlayHeldBackBar(
-                                width: barWidth,
-                                height: boardSize,
-                              ),
-                    ),
-                    SizedBox(width: barGap),
-                  ],
-                  SizedBox(
-                    width: boardSize,
-                    child: Stack(
-                      clipBehavior: Clip.none,
+                return Center(
+                  heightFactor: compact ? 1 : null,
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              height: headerHeight,
-                              child: _PlayerRow(
-                                state: state,
-                                side: topSide,
-                                tabId: tabId,
-                                compact: compact,
-                              ),
+                        if (showEvalBar) ...[
+                          Padding(
+                            // Line the bar up with the board square, between
+                            // the two player rows.
+                            padding: EdgeInsets.only(
+                              top: headerHeight + headerGap,
                             ),
-                            SizedBox(height: headerGap),
-                            SizedBox(
-                              width: boardSize,
-                              height: boardSize,
-                              child: _BoardInteractive(
-                                state: state,
-                                tabId: tabId,
-                                orientation: orientation,
-                                tobyPanel: tobyPanel,
-                                reviewPly: reviewPly,
-                                onReviewPlyChanged: onReviewPlyChanged,
-                                onFlip: onFlipBoard,
-                                analysis: analysis,
-                                onAnalysisChanged: onAnalysisChanged,
+                            child:
+                                shownBars.eval
+                                    ? _PlayEvalBar(
+                                      fen: review.position.fen,
+                                      width: barWidth,
+                                      height: boardSize,
+                                      isFlipped: orientation == Side.black,
+                                    )
+                                    : PlayHeldBackBar(
+                                      width: barWidth,
+                                      height: boardSize,
+                                    ),
+                          ),
+                          SizedBox(width: barGap),
+                        ],
+                        SizedBox(
+                          width: boardSize,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    height: headerHeight,
+                                    child: _PlayerRow(
+                                      state: state,
+                                      side: topSide,
+                                      tabId: tabId,
+                                      compact: compact,
+                                    ),
+                                  ),
+                                  SizedBox(height: headerGap),
+                                  SizedBox(
+                                    width: boardSize,
+                                    height: boardSize,
+                                    child: _BoardInteractive(
+                                      state: state,
+                                      tabId: tabId,
+                                      orientation: orientation,
+                                      tobyPanel: tobyPanel,
+                                      reviewPly: reviewPly,
+                                      onReviewPlyChanged: onReviewPlyChanged,
+                                      onFlip: onFlipBoard,
+                                      analysis: analysis,
+                                      onAnalysisChanged: onAnalysisChanged,
+                                    ),
+                                  ),
+                                  SizedBox(height: headerGap),
+                                  SizedBox(
+                                    height: headerHeight,
+                                    child: _PlayerRow(
+                                      state: state,
+                                      side: bottomSide,
+                                      tabId: tabId,
+                                      compact: compact,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            SizedBox(height: headerGap),
-                            SizedBox(
-                              height: headerHeight,
-                              child: _PlayerRow(
-                                state: state,
-                                side: bottomSide,
-                                tabId: tabId,
-                                compact: compact,
-                              ),
-                            ),
-                          ],
+                              // Same placement as the Board pane: a 16px target in
+                              // the board's extreme bottom-right corner, clear of
+                              // the piece centre and out of the player row.
+                              if (!compact)
+                                Positioned(
+                                  right: 0,
+                                  bottom: headerHeight + headerGap,
+                                  child: SizedBox.square(
+                                    dimension: _playResizeGripTarget,
+                                    child: BoardResizeHandle(
+                                      boardSize: boardSize,
+                                      minSize: metrics.minBoardSize,
+                                      maxSize: metrics.growLimit,
+                                      onResize: onBoardSizeChanged,
+                                      onResizeEnd: onBoardSizeChangeEnd,
+                                      onReset: onBoardSizeReset,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                        // Same placement as the Board pane: a 16px target in
-                        // the board's extreme bottom-right corner, clear of
-                        // the piece centre and out of the player row.
-                        if (!compact)
-                          Positioned(
-                            right: 0,
-                            bottom: headerHeight + headerGap,
-                            child: SizedBox.square(
-                              dimension: _playResizeGripTarget,
-                              child: BoardResizeHandle(
-                                boardSize: boardSize,
-                                minSize: metrics.minBoardSize,
-                                maxSize: metrics.growLimit,
-                                onResize: onBoardSizeChanged,
-                                onResizeEnd: onBoardSizeChangeEnd,
-                                onReset: onBoardSizeReset,
-                              ),
+                        if (bars.toby) ...[
+                          SizedBox(width: barGap),
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: headerHeight + headerGap,
+                            ),
+                            child: SizedBox(
+                              width: barWidth,
+                              height: boardSize,
+                              child:
+                                  !shownBars.toby
+                                      ? PlayHeldBackBar(
+                                        width: barWidth,
+                                        height: boardSize,
+                                      )
+                                      : TobyBarSurface(
+                                        target: _playTobyTarget(
+                                          ref,
+                                          state,
+                                          review,
+                                          tabId: tabId,
+                                        ),
+                                        controller: tobyPanel,
+                                        result: _playTobyResult(state, review),
+                                        positionKey: review.position.fen,
+                                        flipped: orientation == Side.black,
+                                        width: barWidth,
+                                        height: boardSize,
+                                      ),
                             ),
                           ),
+                        ],
+                        if (!compact) ...[
+                          const SizedBox(width: _playToolRailGap),
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: _playHeaderHeight + _playHeaderGap,
+                            ),
+                            child: PlayToolRail(
+                              tabId: tabId,
+                              height: boardSize,
+                              showThreat: !state.isGameOver,
+                              footer:
+                                  state.isGameOver
+                                      ? const <Widget>[]
+                                      : _playGameRailActions(
+                                        context,
+                                        ref,
+                                        tabId,
+                                      ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                  if (bars.toby) ...[
-                    SizedBox(width: barGap),
-                    Padding(
-                      padding: EdgeInsets.only(top: headerHeight + headerGap),
-                      child: SizedBox(
-                        width: barWidth,
-                        height: boardSize,
-                        child:
-                            !shownBars.toby
-                                ? PlayHeldBackBar(
-                                  width: barWidth,
-                                  height: boardSize,
-                                )
-                                : TobyBarSurface(
-                                  target: _playTobyTarget(
-                                    ref,
-                                    state,
-                                    review,
-                                    tabId: tabId,
-                                  ),
-                                  controller: tobyPanel,
-                                  result: _playTobyResult(state, review),
-                                  positionKey: review.position.fen,
-                                  flipped: orientation == Side.black,
-                                  width: barWidth,
-                                  height: boardSize,
-                                ),
-                      ),
-                    ),
-                  ],
-                  if (!compact) ...[
-                    const SizedBox(width: _playToolRailGap),
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        top: _playHeaderHeight + _playHeaderGap,
-                      ),
-                      child: PlayToolRail(
-                        tabId: tabId,
-                        height: boardSize,
-                        showThreat: !state.isGameOver,
-                        footer:
-                            state.isGameOver
-                                ? const <Widget>[]
-                                : _playGameRailActions(context, ref, tabId),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
       navigation: Column(
         mainAxisSize: MainAxisSize.min,
