@@ -1,0 +1,359 @@
+import 'dart:async';
+
+import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
+import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever/utils/fide_time_control_pool.dart';
+import 'package:collection/collection.dart'
+    show DeepCollectionEquality, ListExtensions;
+import 'package:flutter/foundation.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// A round with fewer boards than this is read at a glance.
+const whatToWatchMinimumBoards = 12;
+
+/// How often the boards in time trouble are put in order again. Following
+/// every second would move boards while somebody looks at them.
+const _clockOrderLasts = Duration(seconds: 5);
+
+/// The runs without a loss are only about now: an event that ended says
+/// nothing about them.
+const _unbeatenIsAbout = Duration(days: 3);
+
+typedef WhatToWatchKey = ({String tabId, String tourId});
+
+/// The players of an event, as FIDE ids in order with commas between them, in
+/// one kind of game (`standard`, `rapid` or `blitz`).
+typedef UnbeatenKey = ({String pool, String players});
+
+/// The shields of an event's players: FIDE id to games without a loss, over all
+/// events. The server lists only runs it checked against FIDE's own games.
+final unbeatenShieldsProvider = FutureProvider.autoDispose
+    .family<Map<int, int>, UnbeatenKey>((ref, key) async {
+      final again = Timer(const Duration(minutes: 20), ref.invalidateSelf);
+      ref.onDispose(again.cancel);
+      final ids = [
+        for (final id in key.players.split(','))
+          if (int.tryParse(id) case final id?) id,
+      ];
+      try {
+        return {
+          // The ids go into the address, so not all of a big open at once.
+          for (final some in ids.slices(200))
+            for (final row in await Supabase.instance.client
+                .from('player_unbeaten_shield')
+                .select('fide_id,games')
+                .eq('time_class', key.pool)
+                .inFilter('fide_id', some)
+                .timeout(const Duration(seconds: 10)))
+              if ((row['fide_id'], row['games']) case (
+                final num id,
+                final num games,
+              ))
+                id.toInt(): games.toInt(),
+        };
+      } catch (error) {
+        // One filter fewer; the rest do not need it.
+        debugPrint('What to watch: shields not read: $error');
+        return const {};
+      }
+    });
+
+/// The reader's own side of the filters: who they follow, and their country.
+final _watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
+  final favorites = ref.watch(favoritePlayersProviderNew).valueOrNull;
+  return WatchReader(
+    favorites: {
+      for (final player in favorites ?? const <FavoritePlayer>[])
+        watchPlayerKey(
+          fideId: int.tryParse(player.fideId ?? ''),
+          name: player.playerName,
+        ),
+    },
+    country: ref.watch(countryDropdownProvider).valueOrNull?.countryCode ?? '',
+  );
+});
+
+@immutable
+class WhatToWatchState {
+  const WhatToWatchState({
+    this.pool = 'standard',
+    this.selected,
+    this.matches = const {},
+    this.shortestClocks = const [],
+    this.onFire = const {},
+    this.unbeaten = const {},
+  });
+
+  /// `standard`, `rapid` or `blitz`: the event's time control.
+  final String pool;
+  final WatchFilter? selected;
+
+  /// Game ids of every filter, across the event's rounds.
+  final Map<WatchFilter, Set<String>> matches;
+
+  /// The boards in time trouble, shortest clock first.
+  final List<String> shortestClocks;
+
+  /// As [playersOnFire] gives it.
+  final Map<String, Map<String, int>> onFire;
+
+  /// As [unbeatenPlayers] gives it.
+  final Map<int, int> unbeaten;
+
+  Set<String> gamesOf(WatchFilter filter) => matches[filter] ?? const {};
+
+  @override
+  bool operator ==(Object other) =>
+      other is WhatToWatchState &&
+      other.pool == pool &&
+      other.selected == selected &&
+      listEquals(other.shortestClocks, shortestClocks) &&
+      identical(other.onFire, onFire) &&
+      identical(other.unbeaten, unbeaten) &&
+      WatchFilter.values.every(
+        (filter) => setEquals(other.gamesOf(filter), gamesOf(filter)),
+      );
+
+  @override
+  int get hashCode => Object.hash(
+    pool,
+    selected,
+    Object.hashAll(shortestClocks),
+    identityHashCode(onFire),
+    identityHashCode(unbeaten),
+    Object.hashAll([
+      for (final filter in WatchFilter.values)
+        Object.hashAllUnordered(gamesOf(filter)),
+    ]),
+  );
+}
+
+final whatToWatchProvider = StateNotifierProvider.autoDispose
+    .family<WhatToWatchNotifier, WhatToWatchState, WhatToWatchKey>((ref, key) {
+      final notifier = WhatToWatchNotifier();
+      ProviderSubscription<AsyncValue<Map<int, int>>>? unbeaten;
+      UnbeatenKey? unbeatenKey;
+      void readUnbeaten(List<Games> games) {
+        final players = {
+          for (final game in games)
+            for (final player in game.players ?? const <Player>[])
+              if (player.fideId > 0) player.fideId,
+        };
+        final next = (
+          pool: _poolOf(games.first),
+          players: (players.toList()..sort()).join(','),
+        );
+        if (players.isEmpty || next == unbeatenKey) return;
+        unbeatenKey = next;
+        unbeaten?.close();
+        unbeaten = ref.listen(unbeatenShieldsProvider(next), (_, shields) {
+          if (shields.valueOrNull case final found?) notifier.setShields(found);
+        }, fireImmediately: true);
+      }
+
+      ref
+        ..listen(
+          _watchReaderProvider,
+          (_, reader) => notifier.setReader(reader),
+          fireImmediately: true,
+        )
+        ..listen(gamesTourProvider(key.tourId), (_, next) {
+          final games = next.valueOrNull ?? const <Games>[];
+          notifier.setGames(
+            games,
+            // The first look at an event may hold one round of it.
+            complete:
+                ref
+                    .read(gamesTourProvider(key.tourId).notifier)
+                    .isCatalogComplete,
+          );
+          if (games.isNotEmpty && notifier.isCurrent) readUnbeaten(games);
+        }, fireImmediately: true);
+      return notifier;
+    });
+
+class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
+  WhatToWatchNotifier({DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      super(const WhatToWatchState());
+
+  final DateTime Function() _now;
+  final WatchTracker _tracker = WatchTracker();
+  Timer? _ticker;
+
+  List<WatchGame> _games = const [];
+  bool _complete = false;
+  String _pool = 'standard';
+  WatchReader _reader = const WatchReader();
+  Map<int, int> _shields = const {};
+  Map<int, int> _unbeaten = const {};
+  Map<WatchFilter, Set<String>> _gameMatches = const {};
+  Map<String, Map<String, int>> _onFire = const {};
+  List<String> _shortestClocks = const [];
+  DateTime? _orderedAt;
+
+  void setGames(List<Games> games, {bool complete = true}) {
+    _tracker.updateBoards(games.map(watchBoardOf).nonNulls);
+    _games = games.map(watchGameOf).nonNulls.toList();
+    _complete = complete;
+    if (games.isNotEmpty) _pool = _poolOf(games.first);
+    _readGames();
+  }
+
+  void setReader(WatchReader reader) {
+    _reader = reader;
+    _readGames();
+  }
+
+  void setShields(Map<int, int> shields) {
+    _shields = shields;
+    _readGames();
+  }
+
+  /// Puts the clocks in order again now and then while the tab is on screen.
+  void setActive(bool active) {
+    if (active == (_ticker != null)) return;
+    _ticker?.cancel();
+    _ticker =
+        active ? Timer.periodic(_clockOrderLasts, (_) => _publish()) : null;
+  }
+
+  /// Picks [filter], or shows every board when it is picked already.
+  void toggle(WatchFilter filter) {
+    state = _next(selected: state.selected == filter ? null : filter);
+  }
+
+  void _readGames() {
+    if (!mounted) return;
+    final onFire =
+        _complete ? playersOnFire(_games) : const <String, Map<String, int>>{};
+    // The cards below follow this map, so it changes only with its content.
+    if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
+      _onFire = onFire;
+    }
+    final unbeaten =
+        isCurrent ? unbeatenPlayers(_games, _shields) : const <int, int>{};
+    if (!mapEquals(unbeaten, _unbeaten)) _unbeaten = unbeaten;
+    _gameMatches = watchMatchesOfGames(
+      _games,
+      reader: _reader,
+      onFire: _onFire,
+      unbeaten: _unbeaten,
+    );
+    _publish();
+  }
+
+  /// Whether the event is on, or ended within the last days.
+  bool get isCurrent {
+    final latest = _games
+        .map((game) => game.roundStart)
+        .nonNulls
+        .fold<DateTime?>(
+          null,
+          (last, start) => last == null || start.isAfter(last) ? start : last,
+        );
+    return latest != null && _now().difference(latest) < _unbeatenIsAbout;
+  }
+
+  void _publish() {
+    if (!mounted) return;
+    final next = _next(
+      // Nothing can match a filter about running boards once they are over.
+      selected:
+          _tracker.liveCount == 0 && (state.selected?.liveOnly ?? false)
+              ? null
+              : state.selected,
+    );
+    if (next != state) state = next;
+  }
+
+  WhatToWatchState _next({required WatchFilter? selected}) {
+    final now = _now();
+    final clocks = _tracker.timeTrouble(now);
+    final orderedAt = _orderedAt;
+    if (orderedAt == null || now.difference(orderedAt) >= _clockOrderLasts) {
+      _shortestClocks = clocks;
+      _orderedAt = now;
+    }
+    return WhatToWatchState(
+      pool: _pool,
+      selected: selected,
+      matches: {..._gameMatches, WatchFilter.timeTrouble: clocks.toSet()},
+      shortestClocks: _shortestClocks,
+      onFire: _onFire,
+      unbeaten: _unbeaten,
+    );
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _ticker = null;
+    super.dispose();
+  }
+}
+
+String _poolOf(Games game) => resolveTourFidePool(
+  declared: game.fideTimeControl,
+  clockText: game.timeControlText,
+  eventLabel: game.timeControl,
+  sectionName: game.sectionName,
+);
+
+/// The running board [game] describes, or null when it is not being played.
+@visibleForTesting
+WatchBoard? watchBoardOf(Games game) {
+  final players = game.players;
+  final fen = game.fen?.trim() ?? '';
+  if (!GameStatus.fromString(game.status).isOngoing ||
+      (game.lastMove?.trim() ?? '').isEmpty ||
+      fen.isEmpty ||
+      players == null ||
+      players.length < 2) {
+    return null;
+  }
+  return WatchBoard(
+    gameId: game.id,
+    fen: fen,
+    pool: _poolOf(game),
+    whiteClock: game.lastClockWhite,
+    blackClock: game.lastClockBlack,
+    lastMoveAt: game.lastMoveTime,
+  );
+}
+
+/// [game] as the filters about players and results read it, or null without
+/// two players.
+@visibleForTesting
+WatchGame? watchGameOf(Games game) {
+  final players = game.players;
+  if (players == null || players.length < 2) return null;
+  WatchSide side(Player player) => WatchSide(
+    name: player.name,
+    fideId: player.fideId,
+    rating: player.rating,
+    federation: player.fed,
+  );
+  return WatchGame(
+    id: game.id,
+    roundId: game.roundId,
+    roundStart: game.roundStartsAt,
+    white: side(players[0]),
+    black: side(players[1]),
+    whitePoints: switch (GameStatus.fromString(game.status)) {
+      GameStatus.whiteWins => 1,
+      GameStatus.blackWins => 0,
+      GameStatus.draw => 0.5,
+      _ => null,
+    },
+    played: (game.lastMove?.trim() ?? '').isNotEmpty,
+    lastMoveAt: game.lastMoveTime,
+  );
+}

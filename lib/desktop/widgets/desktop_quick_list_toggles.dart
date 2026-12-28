@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/live_first_mark.dart';
+import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/png_asset.dart';
+import 'package:chessever/widgets/federation_flag.dart';
 
 /// One-click "Live first" toggle for every list of events or games.
 ///
@@ -109,6 +112,154 @@ class DesktopLiveGamesButton extends StatelessWidget {
       onPress: onPress,
     ),
   );
+}
+
+/// Narrows a round to the boards that match one [WatchFilter], with how many
+/// do right now. Every filter is a mark; its name and meaning are in the
+/// tooltip, and beside the row once it is picked.
+class DesktopWatchFilterButton extends StatelessWidget {
+  const DesktopWatchFilterButton({
+    super.key,
+    required this.filter,
+    required this.meaning,
+    required this.count,
+    required this.pressed,
+    required this.onPress,
+    this.country = '',
+    this.height = desktopToolbarControlHeight,
+    this.horizontalPadding = DesktopButtonMetrics.horizontalPadding,
+  });
+
+  final WatchFilter filter;
+
+  /// What the filter shows, for the tooltip.
+  final String meaning;
+
+  /// Null for a filter that opens something instead of counting games.
+  final int? count;
+  final bool pressed;
+  final VoidCallback onPress;
+
+  /// The reader's country, for the flag of [WatchFilter.countrymen].
+  final String country;
+  final double height;
+  final double horizontalPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final (name, mark) = switch (filter) {
+      WatchFilter.favorites => (
+        'Favorites',
+        Icon(
+          Icons.favorite_rounded,
+          color: context.chessColors.error,
+          semanticLabel: 'Favorites',
+        ),
+      ),
+      WatchFilter.countrymen => (
+        'Countrymen',
+        Semantics(
+          label: 'Countrymen',
+          child: FederationFlag(
+            federation: country,
+            width: 20,
+            height: 14,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      ),
+      WatchFilter.onFire => ('On fire', const OnFireMark(size: 18)),
+      WatchFilter.unbeaten => ('Unbeaten', const UnbeatenMark(size: 18)),
+      WatchFilter.timeTrouble => (
+        'Time trouble',
+        // The red a low clock has on the boards.
+        Icon(
+          Icons.timer_rounded,
+          size: 18,
+          color: context.chessColors.error,
+          semanticLabel: 'Time trouble',
+        ),
+      ),
+      WatchFilter.upsets => (
+        'Upsets',
+        Semantics(
+          label: 'Upsets',
+          child: const CustomPaint(
+            size: Size.square(18),
+            painter: _UpsetMarkPainter(),
+          ),
+        ),
+      ),
+    };
+    return _QuickToggleChrome(
+      pressed: pressed,
+      onPress: onPress,
+      child: DesktopToolbarPillButton(
+        label: count == null ? '' : '$count',
+        leading: mark,
+        height: height,
+        horizontalPadding: horizontalPadding,
+        tabularFigures: true,
+        tone:
+            pressed
+                ? DesktopToolbarPillTone.primary
+                : DesktopToolbarPillTone.neutral,
+        tooltip: '$name: $meaning',
+        onPress: onPress,
+      ),
+    );
+  }
+}
+
+/// A crown with a crack through it: the favorite fell.
+class _UpsetMarkPainter extends CustomPainter {
+  const _UpsetMarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final crown =
+        Path()
+          ..moveTo(2.2, 6.5)
+          ..lineTo(7.5, 10.8)
+          ..lineTo(12, 3.5)
+          ..lineTo(16.5, 10.8)
+          ..lineTo(21.8, 6.5)
+          ..lineTo(19.5, 20.5)
+          ..lineTo(4.5, 20.5)
+          ..close();
+    final crack =
+        Path()
+          ..moveTo(12.6, 2)
+          ..lineTo(10.3, 9)
+          ..lineTo(13.7, 12.3)
+          ..lineTo(10.4, 16)
+          ..lineTo(12.2, 22.5);
+    final gold = Paint()..color = const Color(0xFFF7C23C);
+    // The crack is cut out, so it shows whatever the button stands on.
+    canvas
+      ..saveLayer(Offset.zero & size, Paint())
+      ..scale(size.width / 24)
+      ..drawPath(crown, gold)
+      ..drawPath(
+        crown,
+        gold
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeJoin = StrokeJoin.round,
+      )
+      ..drawPath(
+        crack,
+        Paint()
+          ..blendMode = BlendMode.clear
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..strokeJoin = StrokeJoin.round,
+      )
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_UpsetMarkPainter oldDelegate) => false;
 }
 
 /// One-click Classical-only filter, wearing the classical time-control mark

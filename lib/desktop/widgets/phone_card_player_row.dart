@@ -2,11 +2,13 @@ import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'package:chessever/desktop/events/event_player_marks.dart';
 import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_game_points.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/match_play_color_mark.dart';
+import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
@@ -93,6 +95,12 @@ class PhoneCardPlayerRow extends StatelessWidget {
               rating: isWhite ? data.whiteRating : data.blackRating,
               style: nameStyle,
               locked: locked,
+              form: EventPlayerMarks.formOf(
+                context,
+                gameId: data.id,
+                fideId: fideId,
+                name: isWhite ? data.whiteName : data.blackName,
+              ),
             );
     return MediaQuery.withNoTextScaling(
       child: SizedBox(
@@ -245,6 +253,9 @@ class PhoneCardClock extends StatelessWidget {
                 ? context.chessColors.accent
                 : context.chessColors.foreground,
       ),
+      lowSeconds:
+          data.status.isOngoing ? EventPlayerMarks.lowClockOf(context) : null,
+      lowColor: context.chessColors.error,
     );
     final text = ticking ? RepaintBoundary(child: clock) : clock;
     final pill = Container(
@@ -278,8 +289,10 @@ class _PlayerLabel extends StatelessWidget {
     required this.rating,
     required this.style,
     required this.locked,
+    required this.form,
   });
 
+  final PlayerForm? form;
   final bool grid;
   final String federation;
   final int? fideId;
@@ -336,7 +349,11 @@ class _PlayerLabel extends StatelessWidget {
         final showFlag =
             constraints.maxWidth >= 56 &&
             (federation.isNotEmpty || (fideId ?? 0) > 0);
-        final available = constraints.maxWidth - (showFlag ? 20 : 0);
+        final available =
+            constraints.maxWidth -
+            (showFlag ? 20 : 0) -
+            (form?.pointsAboveRating == null ? 0 : 13) -
+            (form?.unbeatenGames == null ? 0 : 13);
         final ratingWidth = _widthOf(ratingSuffix, ratingStyle);
         final titleWidth = _widthOf(titlePrefix, titleStyle);
         final showTitle =
@@ -358,12 +375,25 @@ class _PlayerLabel extends StatelessWidget {
                   ? abbreviated
                   : parts.lastName;
         }
+        // Beside a mark the rating yields before the surname loses a letter.
         final showRating =
             rating > 0 &&
-            (remaining >= 30 || _widthOf(display, style) <= remaining);
+            (remaining >= 30 && form == null ||
+                _widthOf(display, style) <= remaining);
+        final ratingText =
+            showRating
+                ? Text(
+                  ratingSuffix,
+                  style: ratingStyle,
+                  maxLines: 1,
+                  softWrap: false,
+                )
+                : null;
         return Semantics(
           excludeSemantics: true,
-          label: '$titlePrefix$fullName$ratingSuffix',
+          label:
+              '$titlePrefix$fullName$ratingSuffix'
+              '${form == null ? '' : ', ${form!.meaning}'}',
           child: Row(
             children: [
               if (showFlag) ...[
@@ -391,13 +421,18 @@ class _PlayerLabel extends StatelessWidget {
                   overflow: TextOverflow.fade,
                 ),
               ),
-              if (showRating)
-                Text(
-                  ratingSuffix,
-                  style: ratingStyle,
-                  maxLines: 1,
-                  softWrap: false,
-                ),
+              if (form case final form?)
+                PlayerFormMarks(
+                  form: form,
+                  size: 12,
+                  gap: 1,
+                  leading: SizedBox(
+                    height: PhoneCardPlayerRow.gridHeight,
+                    child: Center(child: ratingText),
+                  ),
+                )
+              else if (ratingText != null)
+                ratingText,
             ],
           ),
         );

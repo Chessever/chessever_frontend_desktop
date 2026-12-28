@@ -123,6 +123,22 @@ class SelectedCountryNotifier extends StateNotifier<AsyncValue<Country>> {
   void clearLocalOnly() {
     state = AsyncValue.data(_defaultCountry());
     unawaited(ref.read(countryManRepository).clearLocalCacheOnly());
+    unawaited(_detect());
+  }
+
+  /// The country the reader is in, until they choose one.
+  Future<void> _detect() async {
+    final choices = _choices;
+    try {
+      final country = CountryService().findByCode(
+        await ref.read(locationRepositoryProvider).getCountryCode(),
+      );
+      if (mounted && choices == _choices && country != null) {
+        state = AsyncValue.data(country);
+      }
+    } catch (_) {
+      // The default stays.
+    }
   }
 
   /// Reload country selection from Supabase (source of truth)
