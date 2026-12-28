@@ -18,11 +18,11 @@ globalThis.HTMLRewriter = class {
     const handlers = this.handlers;
     return new Response(new ReadableStream({
       async start(controller) {
-        const { title, heading, canonical, fields, schema } = await response.json();
+        const { title, heading, canonical, fields, schema, paragraphs } = await response.json();
         function send(selector, attrs, text) {
           let end;
           const handler = handlers.get(selector);
-          handler.element({ tagName: selector.split('[')[0], getAttribute: key => attrs[key] ?? null,
+          handler.element({ tagName: selector.startsWith('main h2,') ? 'p' : selector.split('[')[0], getAttribute: key => attrs[key] ?? null,
             onEndTag: fn => { end = fn; } });
           if (text) {
             handler.text({ text: text.slice(0, 2) });
@@ -35,6 +35,8 @@ globalThis.HTMLRewriter = class {
         send('link[rel="canonical"]', { href: canonical });
         send('link[rel="alternate"]', { href: '/rss.xml', type: 'application/rss+xml' });
         for (const field of fields) send('meta[content]', field);
+        const body = [...handlers.keys()].find(key => key.startsWith('main h2,'));
+        if (body) for (const text of paragraphs ?? []) send(body, {}, text);
         if (schema) send('script[type="application/ld+json"]', {}, JSON.stringify(schema));
         controller.close();
       },
@@ -51,6 +53,10 @@ async function render(path, data, ua = 'Mozilla/5.0', status = 200) {
     ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
     RANKINGS_SITE: { fetch: request => {
       reads.push(request);
+      if (new URL(request.url).pathname === '/api/news/42/events') {
+        if (!data.events) throw new Error('Event lookup unavailable');
+        return Response.json({ events: data.events });
+      }
       return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'text/html' } });
     } },
   });
@@ -402,4 +408,71 @@ test('public aliases use the public record without propagating private filters o
     assert.equal(headers.get('X-Robots-Tag'), null, path);
     assert.doesNotMatch(html, /noindex|name="googlebot" content="none"|saved-name|source=local/);
   }
+});
+
+test('news adds one article with public tournament, round and publication details', async () => {
+  const canonical = '/news/42/final';
+  const heading = 'Winter Cup, Round 4: A &amp; B';
+  const data = {
+    title: 'Winter Cup | ChessEver', heading, canonical,
+    fields: [
+      { property: 'og:type', content: 'website' },
+      { name: 'author', content: 'Jane Smith' },
+      { name: 'description', content: 'A close finish' },
+      { property: 'article:published_time', content: '2026-12-18T10:00:00Z' },
+      { property: 'article:modified_time', content: '2026-12-19T11:00:00Z' },
+      { property: 'article:tag', content: 'Blitz' },
+    ],
+    paragraphs: Array.from({ length: 80 }, (_, i) => 'Game report ' + i),
+    events: [
+      { title: 'Winter Cup', href: '/events/winter-cup' },
+      { title: 'Winter Cup', href: '/events/winter-cup' },
+      { title: 'Invalid link', href: '/events/cup?private-query' },
+    ],
+  };
+  for (const ua of ['Mozilla/5.0', 'Mozilla/5.0 Google-InspectionTool/1.0']) {
+    const { html } = await render(canonical, data, ua);
+    const graph = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph'];
+    assert.equal(graph.length, 1);
+    const [story] = graph;
+    assert.equal(story['@type'], 'NewsArticle');
+    assert.equal(story.headline, 'Winter Cup, Round 4: A & B');
+    assert.equal(story.mainEntityOfPage, site + canonical);
+    assert.equal(story.image, site + '/api/og/news?id=42');
+    assert.equal(story.datePublished, '2026-12-18T10:00:00Z');
+    assert.equal(story.dateModified, '2026-12-19T11:00:00Z');
+    assert.equal(story.author.name, 'Jane Smith');
+    assert.deepEqual(story.keywords, ['Blitz']);
+    assert.deepEqual(story.about, [
+      { '@type': 'Thing', name: 'Winter Cup', url: site + '/events/winter-cup' },
+      { '@type': 'Thing', name: 'Round 4' },
+    ]);
+    assert.match(html, /property="og:type" content="article"/);
+    assert.doesNotMatch(html, /Invalid link|private-query/);
+    if (ua.includes('InspectionTool')) {
+      assert.match(html, /<body data-news-document>/);
+      assert.match(html, /<p>Game report 79<\/p>/);
+      assert.match(html, /href="events\/winter-cup">Winter Cup/);
+      assert.doesNotMatch(html, /flutter_bootstrap_js/);
+    } else {
+      assert.match(html, /flutter_bootstrap_js/);
+      assert.doesNotMatch(html, /<body data-news-document>/);
+    }
+  }
+});
+
+test('a failed tournament lookup retains upstream article details and breadcrumbs', async () => {
+  const canonical = '/news/42/final';
+  const schema = { '@context': 'https://schema.org', '@graph': [
+    { '@type': 'BreadcrumbList' },
+    { '@type': 'Article', headline: 'Day 2', author: { '@type': 'Person', name: 'J. Doe' } },
+  ] };
+  const { html } = await render(canonical, { title: 'Day 2', canonical, fields: [], schema }, 'Googlebot');
+  const graph = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph'];
+  assert.deepEqual(graph.map(node => node['@type']), ['BreadcrumbList', 'NewsArticle']);
+  assert.equal(graph[1].author.name, 'J. Doe');
+  assert.equal(graph[1].about[0].name, 'Day 2');
+  assert.match(html, /flutter_bootstrap_js/);
+  const index = await render('/news', { title: 'News', canonical: '/news', fields: [] }, 'Googlebot');
+  assert.doesNotMatch(index.html, /"NewsArticle"/);
 });
