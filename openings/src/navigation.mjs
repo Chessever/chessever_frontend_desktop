@@ -3,6 +3,7 @@ import {
   searchIndex,
   codeResult,
   findMatches,
+  correction,
   resultLink,
   resultType,
   levels,
@@ -14,6 +15,8 @@ import {
   dailyTrap,
   trapGallery,
   trapGroups,
+  openingGroups,
+  openingSections,
 } from './library.mjs';
 import {
   $,
@@ -188,7 +191,10 @@ function finder(value = '', scope = 'openings') {
     }
     const fen = /^[prnbqk1-8]+\/[prnbqk1-8/]+/i.test(query);
     const key = fen ? asKey(query) : '';
-    const list = fen ? [] : findMatches(data, lookup, query, 30);
+    let list = fen ? [] : findMatches(data, lookup, query, 30);
+    // A slip of the keyboard, "sicilain", still finds what was meant.
+    const meant = !fen && !list.length && !parseMoves(query) ? correction(lookup, query) : '';
+    if (meant) list = findMatches(data, lookup, meant, 30);
     if (fen) {
       if (!key) {
         results.innerHTML = empty(
@@ -227,7 +233,9 @@ function finder(value = '', scope = 'openings') {
     selected = 0;
     const caption = fen
       ? 'Exact position'
-      : query
+      : meant && list.length
+        ? `Results for “${h(meant)}”`
+        : query
         ? list.length >= 30
           ? 'Top matches'
           : list.length + (list.length === 1 ? ' match' : ' matches')
@@ -328,10 +336,11 @@ function shortcuts() {
 }
 export function navigation() {
   const rail = $('[data-rail]');
-  const room = matchMedia('(min-width: 1130px)');
+  const room = matchMedia('(min-width: 1130px)'),
+    wide = matchMedia('(min-width: 1500px)');
   function resizeRail() {
-    // Collapsed until someone opens it, as on the rest of the site.
-    const expanded = room.matches && read('sidebar', false);
+    // As on the rest of the site: open on a wide window, until someone picks.
+    const expanded = room.matches && read('sidebar', wide.matches);
     const narrow = !room.matches;
     document.documentElement.classList.toggle('rail-wide', expanded);
     rail.setAttribute('aria-expanded', String(expanded));
@@ -361,6 +370,7 @@ export function navigation() {
   }
   resizeRail();
   room.addEventListener('change', resizeRail);
+  wide.addEventListener('change', resizeRail);
   on('[data-rail]', toggleRail);
   refreshSaved();
   on('[data-save]', (b) => toggleSaved(b.dataset.save));
@@ -429,16 +439,18 @@ export function library() {
     tactics: params.get('traps') === '1',
     videos: params.get('videos') === '1',
   };
-  const grid = $('#cards');
+  const grid = $('#cards'),
+    sections = $('#opening-sections'),
+    chips = $('#families');
   let limit = Math.max(24, Math.min(495, Number(history.state?.limit) || 24));
   function sync() {
     const url = new URL(location.href);
     for (const [k, v] of Object.entries({
       ...state,
       tactics: undefined,
-      show: showing === 'traps' ? 'traps' : '',
+      show: showing === 'popular' ? '' : showing,
       wins: showing === 'traps' ? state.wins : '',
-      group: showing === 'traps' ? state.group : '',
+      group: state.group,
       lessons: '',
       videos: state.videos ? '1' : '',
       traps: state.tactics ? '1' : '',
@@ -483,6 +495,7 @@ export function library() {
       $('#trap-total').textContent = list.length + (list.length === 1 ? ' trap' : ' traps');
       return;
     }
+    if (showing !== 'all') return;
     $('[data-videos]').setAttribute('aria-pressed', String(state.videos));
     $('[data-videos]').classList.toggle('on', state.videos);
     sort.value = state.sort;
@@ -495,20 +508,44 @@ export function library() {
     $('[data-lib-filters]').classList.toggle('on', !!filters.length);
     const videos = $('#video-collection');
     videos.hidden = !state.videos;
-    grid.hidden = state.videos;
+    for (const el of [grid, sections, chips]) el.hidden = state.videos;
     $('.more-guides').hidden = state.videos;
     $('.library-body').classList.toggle('video-view', state.videos);
     renderLibraryVideos(videos);
     if (state.videos) return;
     try {
       const book = await catalog(),
-        list = filtered(book.items, state);
-      const action = state.tactics ? 'traps' : '';
-      grid.innerHTML = renderCards(list, limit, action);
+        found = filtered(book.items, state),
+        action = state.tactics ? 'traps' : '';
+      const groups = openingGroups(found);
+      if (!groups.some(([name]) => name === state.group)) state.group = '';
+      sync();
+      const chip = (name, label, n) =>
+        `<button type="button" class="chip" data-family="${h(name)}" aria-pressed="${name === state.group}">${h(label)} <small>${n}</small></button>`;
+      chips.innerHTML =
+        chip('', 'All openings', found.length) +
+        groups.map(([name, all]) => chip(name, name, all.length)).join('');
+      const chosen = groups.filter(([name]) => name === state.group);
+      const list = state.group ? filtered(chosen[0][1], state) : found;
+      // By opening: a first look at each one, or all of the one that is chosen.
+      const byOpening = state.sort === 'start' && list.length > 0;
+      sections.hidden = !byOpening;
+      grid.hidden = byOpening;
+      const across = Math.max(1, Math.floor((main.clientWidth - 48) / 314));
+      sections.innerHTML = byOpening
+        ? openingSections(
+            state.group ? chosen : groups,
+            state.group ? Infinity : across === 1 ? 4 : across === 2 || across === 3 ? 6 : across * 2,
+            action,
+          )
+        : '';
+      grid.innerHTML = byOpening ? '' : renderCards(list, limit, action);
       refreshSaved();
-      $('#lib-total').textContent =
-        Math.min(limit, list.length) + ' of ' + resultCount(list.length);
-      $('[data-more-guides]').hidden = limit >= list.length;
+      $('#lib-total').textContent = byOpening
+        ? resultCount(list.length)
+        : Math.min(limit, list.length) + ' of ' + resultCount(list.length);
+      $('.more-guides').classList.toggle('sr-only', byOpening);
+      $('[data-more-guides]').hidden = byOpening || limit >= list.length;
     } catch {
       toast('Couldn’t load the library. Try the A to Z directory below.');
     }
@@ -566,6 +603,7 @@ export function library() {
   on('[data-show]', (b) => {
     showing = b.dataset.show;
     Object.assign(state, {
+      sort: 'start',
       move: '',
       wins: '',
       group: '',
@@ -580,6 +618,18 @@ export function library() {
   on('[data-wins]', (b) => {
     state.wins = b.dataset.wins;
     paint();
+  });
+  on('[data-family]', async (b) => {
+    const chip = b.matches('.chip');
+    state.group = b.dataset.family;
+    await paint();
+    if (chip) $('[aria-pressed="true"]', chips)?.focus({ preventScroll: true });
+    else {
+      const heading = $('h2', sections);
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      scrollTo({ top: 0, behavior: 'instant' });
+    }
   });
   on('[data-trap-group]', (b) => {
     state.group = b.dataset.trapGroup;
@@ -598,7 +648,7 @@ export function library() {
   });
   on('[data-more-guides]', async (b) => {
     const prev = limit;
-    limit += 24;
+    limit += 48;
     await paint(false);
     if (b.matches(':focus-visible') || b.hidden)
       grid.children[prev]?.querySelector('a')?.focus({ preventScroll: true });
