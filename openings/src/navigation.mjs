@@ -1,4 +1,4 @@
-import { escape as h, icon, ib } from './format.mjs';
+import { escape as h, icon, ib, fileMode } from './format.mjs';
 import {
   searchIndex,
   codeResult,
@@ -419,30 +419,44 @@ export function navigation() {
     (window.requestIdleCallback || ((cb) => setTimeout(cb, 180)))(warm);
 }
 export function library() {
-  const params = new URLSearchParams(location.search),
-    sort = $('#sort-by');
+  const sort = $('#sort-by');
+  let params;
   const param = (q, values, def = '') => (values.includes(params.get(q)) ? params.get(q) : def);
-  const state = {
-    move: param(
-      'move',
-      $$('[data-first]').map((b) => b.dataset.first),
-    ),
-    sort: param(
-      'sort',
-      $$('option', sort).map((o) => o.value),
-      'start',
-    ),
-    level: param('level', ['0', '1', '2']),
-    style: param('style', styles),
-    wins: param('wins', ['w', 'b']),
-    group: params.get('group') || '',
-    tactics: params.get('traps') === '1',
-    videos: params.get('videos') === '1',
-  };
+  const state = {};
+  // Popular shows a few picks. The other choices show the full list.
+  let showing, limit;
+  // The address holds the view, also when Back returns to it.
+  function restore() {
+    params = new URLSearchParams(location.search);
+    limit = Math.max(24, Math.min(495, Number(history.state?.limit) || 24));
+    showing =
+      params.get('show') === 'traps'
+        ? 'traps'
+        : params.size || location.hash === '#directory'
+          ? 'all'
+          : 'popular';
+    Object.assign(state, {
+      move: param(
+        'move',
+        $$('[data-first]').map((b) => b.dataset.first),
+      ),
+      sort: param(
+        'sort',
+        $$('option', sort).map((o) => o.value),
+        'start',
+      ),
+      level: param('level', ['0', '1', '2']),
+      style: param('style', styles),
+      wins: param('wins', ['w', 'b']),
+      group: params.get('group') || '',
+      tactics: params.get('traps') === '1',
+      videos: params.get('videos') === '1',
+    });
+  }
+  restore();
   const grid = $('#cards'),
     sections = $('#opening-sections'),
     chips = $('#families');
-  let limit = Math.max(24, Math.min(495, Number(history.state?.limit) || 24));
   function sync() {
     const url = new URL(location.href);
     for (const [k, v] of Object.entries({
@@ -460,14 +474,12 @@ export function library() {
     }
     history.replaceState({ limit }, '', url);
   }
-  // Popular shows a few picks. The other choices show the full list.
   const main = $('.library');
-  let showing =
-    params.get('show') === 'traps'
-      ? 'traps'
-      : params.size || location.hash === '#directory'
-        ? 'all'
-        : 'popular';
+  // Another view is a new step in the history, with the place in this one.
+  function step() {
+    history.replaceState({ limit, y: Math.round(scrollY) }, '', location.href);
+    history.pushState({ limit: 24 }, '', location.href);
+  }
   function paintShowing() {
     main.dataset.showing = showing;
     activeGroup('.segmented [data-show]', 'show', showing);
@@ -544,7 +556,8 @@ export function library() {
       $('#lib-total').textContent = byOpening
         ? resultCount(list.length)
         : Math.min(limit, list.length) + ' of ' + resultCount(list.length);
-      $('.more-guides').classList.toggle('sr-only', byOpening);
+      $('.more-guides').classList.toggle('sr-only', byOpening || !list.length);
+      chips.hidden = !found.length;
       $('[data-more-guides]').hidden = byOpening || limit >= list.length;
     } catch {
       toast('Couldn’t load the library. Try the A to Z directory below.');
@@ -601,6 +614,7 @@ export function library() {
       .join('');
   }
   on('[data-show]', (b) => {
+    if (showing !== b.dataset.show) step();
     showing = b.dataset.show;
     Object.assign(state, {
       sort: 'start',
@@ -621,6 +635,7 @@ export function library() {
   });
   on('[data-family]', async (b) => {
     const chip = b.matches('.chip');
+    if (state.group !== b.dataset.family) step();
     state.group = b.dataset.family;
     await paint();
     if (chip) $('[aria-pressed="true"]', chips)?.focus({ preventScroll: true });
@@ -632,6 +647,7 @@ export function library() {
     }
   });
   on('[data-trap-group]', (b) => {
+    if (state.group !== b.dataset.trapGroup) step();
     state.group = b.dataset.trapGroup;
     paint();
     $('#trap-groups [aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -669,7 +685,6 @@ export function library() {
     paint();
   });
   // Back from an opening returns to the same place in a list that is built here.
-  const place = Number(history.state?.y) || 0;
   addEventListener(
     'click',
     (e) => {
@@ -678,11 +693,21 @@ export function library() {
     },
     true,
   );
-  const ready = params.size || limit > 24 ? paint(false) : paintShowing();
-  if (place)
+  function open() {
+    const place = Number(history.state?.y) || 0;
+    const ready = params.size || limit > 24 ? paint(false) : paintShowing();
     Promise.resolve(ready).then(() => {
+      if (!place) return;
       scrollTo({ top: place, behavior: 'instant' });
       history.replaceState({ limit }, '', location.href);
+    });
+  }
+  open();
+  if (!fileMode)
+    window.addEventListener('popstate', () => {
+      if (location.hash === '#directory') return;
+      restore();
+      open();
     });
   const openDirectory = () => {
     if (location.hash !== '#directory') return;

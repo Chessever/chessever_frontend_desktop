@@ -123,8 +123,7 @@ export function study(book, opts, params = {}) {
     )
     .join('')}${
     article
-      ? `<span class="tab-tools"><button type="button" role="switch" aria-checked="true" class="icon-button follow" data-follow aria-label="Board follows the text" title="Board follows the text">${icon('sync', 19)}</button>
-      <button type="button" class="icon-button" data-contents aria-label="Guide contents" title="Guide contents" aria-haspopup="dialog">${icon('list', 19)}</button></span>`
+      ? `<span class="tab-tools"><button type="button" data-contents aria-label="Guide contents" title="Guide contents" aria-haspopup="dialog">${icon('list', 18)}<span>Contents</span></button></span>`
       : ''
   }</nav>`;
   const main = article?.main.map((l) => ({ u: l.u, label: l.label }));
@@ -144,7 +143,11 @@ export function study(book, opts, params = {}) {
       (alternative
         ? `<div class="extra-order"><div><strong>${h(altTitle)}</strong>${altAction}</div>${scoreline(alternative)}</div>`
         : ''),
-    guide: article ? guideContent(article, entry, book, isRef, isRef ? entry.eco : badge) : '',
+    guide: article ? guideContent(article, entry, book, isRef, isRef ? entry.eco : badge, {
+      lines: article.main.length,
+      traps: stories?.filter((t) => t.own).length,
+      games: models?.length,
+    }) : '',
     lines: article ? linePanel(article, entry, linked, book, route) : starterPanel(book),
     traps: stories?.length ? storyPanel(stories, book.traps.all.length) : '',
     games: gamePanel(models),

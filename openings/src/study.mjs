@@ -498,16 +498,21 @@ export class Study {
       e.preventDefault();
       if (this.shows(link.dataset.tab)) {
         if (link.dataset.tab === 'games' && this.games.origin && !this.split) {
-          this.games.close(true);
-          this.explorer.refresh();
+          this.games.back();
           return;
         }
         if (link.dataset.tab === 'traps' && this.traps.active) {
-          this.traps.close(true);
+          this.traps.back();
           return;
         }
       }
       this.select(link.dataset.tab);
+    });
+    // "Keep going" at the end of a guide.
+    on('[data-next]', (b) => {
+      if (b.dataset.next === 'games') this.explorer.showKind('model');
+      this.select(b.dataset.next);
+      this.showTop(true);
     });
     on('[data-all-games]', (b) => {
       this.explorer.showKind(b.dataset.kind);
@@ -580,6 +585,13 @@ export class Study {
       }
       board.replay(b.dataset.replay, Number(b.dataset.from) || 0);
     });
-    window.addEventListener('hashchange', () => this.route());
+    window.addEventListener('hashchange', () => {
+      // Back to the place where a game or a trap was opened.
+      const { hash } = location;
+      if (this.games.origin && this.games.below === hash) this.games.return();
+      else if (this.traps.active && !this.games.origin && this.traps.below === hash)
+        this.traps.close(true);
+      else this.route();
+    });
   }
 }

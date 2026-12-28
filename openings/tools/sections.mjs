@@ -69,7 +69,7 @@ function sceneAttributes(scene) {
     (scene?.l ? ` data-scene-line="${scene.l}"` : '')
   );
 }
-export function guideContent(article, entry, data, context, eco = entry.eco) {
+export function guideContent(article, entry, data, context, eco = entry.eco, more = {}) {
   const sources = new Map();
   const history = article.history
     .map((s) => {
@@ -127,6 +127,7 @@ export function guideContent(article, entry, data, context, eco = entry.eco) {
     ${people ? `<section class="prose" data-section id="players"><h2>Notable players</h2><ul class="players">${people}</ul></section>` : ''}
     ${questions ? `<section class="prose faq" data-section id="questions"><h2>Common questions</h2>${questions}</section>` : ''}
     ${article.alternative_names.length ? `<section class="prose" data-section id="also-called"><h2>Also called</h2><p>${h(article.alternative_names.join(', '))}</p></section>` : ''}
+    ${keepGoing(more)}
     ${relatives.length ? `<section class="prose" data-section id="related"><h2>Related openings</h2>${entriesList(relatives)}</section>` : ''}
     <details class="references" id="sources">
       <summary>Sources${sources.size ? ` <span>${sources.size}</span>` : ''}${icon('chevron-down', 14)}</summary>
@@ -137,6 +138,17 @@ export function guideContent(article, entry, data, context, eco = entry.eco) {
   </div>`;
 }
 
+// What to do with the opening after reading about it.
+function keepGoing({ lines, traps, games }) {
+  const step = (tab, image, title, text) =>
+    `<button type="button" data-next="${tab}">${icon(image, 20)}<span><strong>${title}</strong><small>${text}</small></span>${icon('chevron-right', 16)}</button>`;
+  const steps = [
+    lines && step('lines', 'play', `Play through the ${lines === 1 ? 'main line' : lines + ' main lines'}`, 'Move by move on the board'),
+    traps && step('traps', 'swords', traps === 1 ? 'Watch the trap' : `Watch ${traps} traps`, 'What tempts, and how it ends'),
+    games && step('games', 'chess-knight', games === 1 ? 'See the model game' : `See ${games} model games`, 'How strong players handled it'),
+  ].filter(Boolean);
+  return steps.length ? `<section class="prose keep-going"><h2>Keep going</h2>${steps.join('')}</section>` : '';
+}
 // The code of the opening, who it is for and how it plays, right under its name.
 export const suits = (article, eco) =>
   `<p class="suits"><span><i>ECO</i> <b class="eco">${h(eco)}</b></span>${
@@ -241,7 +253,6 @@ export function explorerPanel(line, snapshot, code, name, models) {
   const n = words(line.u).length;
   const count = snapshot?.rows.reduce((sum, r) => sum + r.n, 0);
   return `<div class="here"><div id="here">${hereLine(code, name)}</div>
-      <button type="button" class="icon-button" data-action="reset" id="here-back" aria-label="Back to the opening" title="Back to the opening" hidden>${icon('rotate-ccw', 17)}</button>
       <button type="button" class="icon-button filter" data-filters aria-label="Game filters" title="Game filters">${icon('sliders-horizontal', 17)}</button></div>
     <button type="button" class="here-count" id="total-games" data-breakdown ${count ? '' : 'disabled'}>${count ? fmtInt(count) + ' games' : ''}</button>
     <div id="filters-used" hidden></div>

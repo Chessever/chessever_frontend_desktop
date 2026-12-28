@@ -141,6 +141,13 @@ export function hash(value) {
   if (location.hash !== next)
     history.replaceState(history.state, '', location.pathname + location.search + next);
 }
+// A game or a trap opens on top of the page. It gets its own step in the
+// history, so Back closes it and stays on the guide. Returns the place below.
+export function stack() {
+  const below = location.hash;
+  history.pushState({ over: true }, '', location.pathname + location.search + below);
+  return below;
+}
 export function activeGroup(selector, key, value) {
   for (const el of $$(selector)) el.setAttribute('aria-pressed', String(el.dataset[key] === value));
 }

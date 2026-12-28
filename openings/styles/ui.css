@@ -65,7 +65,11 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 .tabs a[aria-current] { color: var(--heading); }
 .tabs a[aria-current]:after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); border-radius: 2px 2px 0 0; }
 .tab-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.tab-tools .follow[aria-checked='true'] { color: var(--sky); }
+.tab-tools button { display: flex; align-items: center; gap: 7px; height: 100%; padding: 0 2px 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.tab-tools button:hover { color: var(--heading); }
+/* Five tabs leave no room for the word. */
+body:not(.three-panes) .tab-tools span { display: none; }
+body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: flex-end; }
 
 /* ---------- Games, as in the site's own lists ---------- */
 .game-line { display: grid; width: calc(100% + 16px); margin-inline: -8px; padding: 9px 8px 10px; gap: 3px; text-align: left; border-radius: 0; font-size: 14px; line-height: 1.35; }
@@ -254,7 +258,6 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 .here > .icon-button { flex: none; width: 32px; height: 32px; color: var(--muted); }
 .here > .icon-button:last-child { margin-right: -7px; }
 .here > .icon-button:hover, .here > .filter.on { color: var(--sky); }
-#here-back { color: var(--sky); }
 .here-count { display: block; margin: -9px 0 9px; color: var(--muted); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .here-count:empty { display: none; }
 .here-count:not(:disabled):hover { color: var(--sky); }
@@ -297,6 +300,7 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 .waiting .ghost-game i { background: var(--edge); }
 @keyframes waiting { to { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .waiting .ghost-game { animation: none; } }
+.stale :is(#stats-rows, #total-games, #all-moves), #recent-games.stale { opacity: 0.45; pointer-events: none; transition: opacity 0.12s 0.12s; }
 .looking { margin: 12px 0 6px; color: var(--muted); font-size: 13.5px; }
 .ghost-game { display: grid; gap: 9px; padding: 10px 0 12px; }
 .ghost-game i:nth-child(-n + 2) { height: 13px; background: #c9ccd2; }
@@ -790,6 +794,22 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 
 /* Lists of openings */
 .relative-link .code { flex: none; width: 66px; justify-content: flex-start; padding: 0; background: none; color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.keep-going button { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 12px 14px 12px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; white-space: normal; }
+.keep-going button + button { margin-top: 8px; }
+.keep-going button:hover { border-color: var(--edge); background: var(--hover); }
+.keep-going .icon { color: var(--muted); }
+.keep-going .icon:first-child { color: var(--accent); }
+.keep-going strong { display: block; color: var(--heading); font-size: 15px; font-weight: 650; }
+.keep-going small { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; }
+/* Small links keep their look and get a finger's worth of room. */
+@media (pointer: coarse) {
+  :is(.text-link, .link-button, .pane-title button, .here-count, .citation, .site-footer a, .unbroken > .citation) { position: relative; }
+  :is(.text-link, .link-button, .pane-title button, .here-count, .site-footer a)::after { content: ''; position: absolute; inset: -12px -5px; }
+  /* Two of them can stand side by side. */
+  .citation { padding-inline: 4px; }
+  .citation::after { content: ''; position: absolute; inset: -14px 0; }
+}
+#opening-sections:empty { min-height: 70vh; }
 .starters h2 { margin: 4px 0 8px; font-size: 18px; letter-spacing: -0.015em; }
 .starter { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 15px; align-items: center; padding: 8px 0; }
 .starter .mini-board { width: 78px; }

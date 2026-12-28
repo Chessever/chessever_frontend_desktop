@@ -1,5 +1,5 @@
 import { escape as h, icon, num, moveText, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
-import { $, $$, on, page, hash, readJSON, empty } from './ui.mjs';
+import { $, $$, on, page, hash, stack, readJSON, empty } from './ui.mjs';
 import { Line } from './chess.mjs';
 import { profile } from './player.mjs';
 import { players, playerLine, gameLine } from './game-row.mjs';
@@ -168,15 +168,16 @@ export class GameView {
   }
   async route(token) {
     const [id, ply] = String(token).split('/');
-    if (id.length < 81 && /^[A-Za-z\d][\w-]*(?:(?:\.[\w-]+)*:[\w-]+)?$/.test(id)) await this.open(id, /^\d{1,3}$/.test(ply) ? Number(ply) : undefined);
+    if (id.length < 81 && /^[A-Za-z\d][\w-]*(?:(?:\.[\w-]+)*:[\w-]+)?$/.test(id)) await this.open(id, /^\d{1,3}$/.test(ply) ? Number(ply) : undefined, true);
   }
-  async open(id, ply) {
+  async open(id, ply, routed = false) {
     const { board, study } = this;
     const trap = study.traps?.trap?.i;
     study.traps?.leave();
     board.stop();
     const here = positionKey(board.fen);
-    if (!this.origin)
+    if (!this.origin) {
+      this.below = routed ? null : stack();
       this.origin = {
         u: board.line.moves.join(' '),
         ply: board.line.ply,
@@ -186,6 +187,7 @@ export class GameView {
         tab: study.tab,
         trap,
       };
+    }
     const request = (this.request = Symbol());
     document.body.classList.add('game-open');
     if (!study.split) study.select('games', { keep: true });
@@ -369,12 +371,21 @@ export class GameView {
     if (!quiet && location.hash.startsWith('#game=')) study.writeTab();
     if (restore && origin.trap !== undefined) {
       if (study.tab !== 'traps') study.select('traps', { keep: true });
-      study.traps.open(origin.trap);
+      study.traps.open(origin.trap, false, true);
     } else if (restore) {
       if (study.split) scrollTo({ top: origin.scroll, behavior: 'instant' });
       else study.scrollBack('games', origin.scroll);
     }
     study.onVideoContext?.();
+  }
+  // The way back in the page is the same step as Back in the browser.
+  back() {
+    if (history.state?.over && this.below !== null) history.back();
+    else this.return();
+  }
+  return() {
+    this.close(true);
+    this.study.explorer.refresh(true);
   }
   // Another line takes over the board. Do not go back to where the game began.
   leave() {
@@ -388,14 +399,10 @@ export class GameView {
     this.board.onSymbols = () => this.symbols();
     this.board.onReset = () => {
       if (!this.origin) return false;
-      this.close(true);
-      this.study.explorer.refresh(true);
+      this.back();
       return true;
     };
-    on('[data-games-back]', () => {
-      this.close(true);
-      this.study.explorer.refresh(true);
-    });
+    on('[data-games-back]', () => this.back());
     on('[data-game-return]', () => this.board.load(this.game.u, this.left));
     on('[data-game-ply]', (b) => {
       const ply = Number(b.dataset.gamePly);
