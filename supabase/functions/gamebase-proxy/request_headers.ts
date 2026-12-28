@@ -27,6 +27,11 @@ export function upstreamHeaders(
     const value = incoming.get(name);
     if (value) headers.set(name, value);
   }
+  // The opening pages on chessever.com mark their questions, so that Gamebase
+  // can end a slow filtered count early. No other value is passed on.
+  if (incoming.get("x-chessever-source") === "openings") {
+    headers.set("x-chessever-source", "openings");
+  }
   const authorization = incoming.get("authorization") ?? "";
   if (route.member || (route.viewer && bearerNamesAccount(authorization))) {
     headers.set("Authorization", authorization);
