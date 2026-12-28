@@ -20,6 +20,16 @@ def click(fx, fy, wait=4):
     if not b: return print('no window to click', flush=True)
     for t in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, t, (b['X'] + fx, b['Y'] + fy), Q.kCGMouseButtonLeft)); time.sleep(.15)
     time.sleep(wait)
+def drag_and_escape(fx, fy, tx, ty):
+    """Picks a card up, presses Escape on the way and lets go."""
+    b = window()
+    if not b: return print('no window to drag in', flush=True)
+    p = lambda k: (b['X'] + b['Width'] * (fx + (tx - fx) * k), b['Y'] + b['Height'] * (fy + (ty - fy) * k)); post = lambda t, k: (Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, t, p(k), Q.kCGMouseButtonLeft)), time.sleep(.04))
+    post(Q.kCGEventMouseMoved, 0); post(Q.kCGEventLeftMouseDown, 0); time.sleep(.3)
+    for i in range(1, 16): post(Q.kCGEventLeftMouseDragged, i / 20)
+    time.sleep(.6); shot('dragging')
+    for down in (True, False): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateKeyboardEvent(None, 53, down)); time.sleep(.05)
+    time.sleep(1); shot('escape-while-dragging'); post(Q.kCGEventLeftMouseUp, .75); time.sleep(2); shot('let-go')
 def opened(name):
     """The app remembers each opened file in its own database."""
     d = pathlib.Path.home() / 'Library/Application Support/com.chessever.desktop'
@@ -60,6 +70,7 @@ two = [pgn('first of two.pgn', 'First'), pgn('second of two.pgn', 'Second')]; st
 quit_app(); start(); time.sleep(20); dismiss(); e0 = engine(); at(.52, .80, 14); shot('board')
 if engine()[0] - e0[0] < 1: at(.52, .80, 12); shot('board-second-click')
 time.sleep(6); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 3, f'{e0} -> {e1}')
+quit_app(); start(); time.sleep(18); dismiss(); at(.22, .87, 11); shot('event'); drag_and_escape(.25, .82, .60, .55)
 quit_app(); forget(); server(blocked=True); w1 = pgn('welcome.pgn', 'Welcome'); start(w1); time.sleep(45); dismiss(); shot('welcome-with-file'); say('file waits behind the welcome screen', not opened('welcome.pgn'))
 server(blocked=False); time.sleep(2)
 at(.5, .70, 10); shot('continued-as-guest')
