@@ -6,9 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chessever/chat/botvinnik_provider.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/auth/visitor_gate_card.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/setup/library_visitor_page.dart';
 import 'package:chessever/desktop/setup/visitor_picks.dart';
+import 'package:chessever/desktop/setup/visitor_player_picks.dart';
+import 'package:chessever/desktop/setup/web_setup.dart';
+import 'package:chessever/desktop/setup/web_setup_dialog.dart';
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
 import 'package:chessever/desktop/shell/compact_web_chrome.dart';
@@ -28,6 +32,9 @@ import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart'
     show loadPremiumSerif;
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 import 'support/collections_fakes.dart';
 
@@ -46,6 +53,10 @@ void main() {
     debugVisitorGateNeedsAccount = null;
     debugBotvinnikUsesVisitorGate = false;
   });
+
+  Finder cardOf(VisitorGateAction action) => find.byWidgetPredicate(
+    (widget) => widget is VisitorGateCard && widget.action == action,
+  );
 
   void wide(WidgetTester tester) {
     tester.view.physicalSize = const Size(1440, 900);
@@ -105,7 +116,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.login_rounded));
       await tester.pumpAndSettle();
 
-      expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
+      expect(cardOf(VisitorGateAction.generic), findsOneWidget);
       expect(
         find.byKey(const ValueKey('visitor-free-account-benefits')),
         findsOneWidget,
@@ -115,7 +126,7 @@ void main() {
 
       await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();
-      expect(find.text(VisitorGateAction.generic.title), findsNothing);
+      expect(cardOf(VisitorGateAction.generic), findsNothing);
       expect(profiles, isEmpty);
       expect(tester.takeException(), isNull);
     });
@@ -127,7 +138,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(profiles, ['profile']);
-      expect(find.text(VisitorGateAction.generic.title), findsNothing);
+      expect(cardOf(VisitorGateAction.generic), findsNothing);
       // forui's tappable keeps a short press timer after the tap.
       await tester.pump(const Duration(seconds: 1));
     });
@@ -191,7 +202,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(profiles, isEmpty);
-    expect(find.text(VisitorGateAction.generic.title), findsOneWidget);
+    expect(cardOf(VisitorGateAction.generic), findsOneWidget);
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
     expect(profiles, isEmpty);
@@ -240,7 +251,7 @@ void main() {
       final press = pressCollectionStar(context, freeBook);
       await tester.pumpAndSettle();
 
-      expect(find.text(VisitorGateAction.starCollection.title), findsOneWidget);
+      expect(cardOf(VisitorGateAction.starCollection), findsOneWidget);
       expect(find.text('Sign in to star collections.'), findsNothing);
 
       await tester.tap(find.text('Not now'));
@@ -294,7 +305,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text(VisitorGateAction.myLikes.title), findsOneWidget);
+      expect(cardOf(VisitorGateAction.myLikes), findsOneWidget);
       expect(find.text('Sign in to see your liked games'), findsOneWidget);
       expect(find.byType(LibraryVisitorPage), findsNothing);
 
@@ -330,8 +341,8 @@ void main() {
     ) async {
       wide(tester);
       const previews = {
-        TabKind.referrals: VisitorGateAction.openProfile,
-        TabKind.points: VisitorGateAction.openProfile,
+        TabKind.referrals: VisitorGateAction.inviteFriends,
+        TabKind.points: VisitorGateAction.inviteFriends,
       };
       for (final MapEntry(:key, :value) in previews.entries) {
         await tester.pumpWidget(
@@ -344,9 +355,113 @@ void main() {
             ),
           ),
         );
-        expect(find.text(value.title), findsOneWidget, reason: key.name);
+        expect(cardOf(value), findsOneWidget, reason: key.name);
       }
     });
+  });
+
+  test('the heart above a round lists its players, compatriots first', () {
+    PlayerCard card(String name, int id, String country, int rating) =>
+        PlayerCard(
+          name: name,
+          federation: country,
+          title: '',
+          rating: rating,
+          countryCode: country,
+          team: null,
+          fideId: id,
+        );
+    GamesTourModel game(
+      String id,
+      PlayerCard white,
+      PlayerCard black, {
+      GameStatus status = GameStatus.ongoing,
+      String? lastMove,
+    }) => GamesTourModel(
+      gameId: id,
+      whitePlayer: white,
+      blackPlayer: black,
+      whiteTimeDisplay: '',
+      blackTimeDisplay: '',
+      whiteClockCentiseconds: 0,
+      blackClockCentiseconds: 0,
+      gameStatus: status,
+      lastMove: lastMove,
+      roundId: 'r',
+      tourId: 't',
+    );
+    final players = roundPlayers([
+      game(
+        'a',
+        card('Peng', 1, 'CN', 2514),
+        card('Lu', 2, 'US', 2203),
+        lastMove: 'e2e4',
+      ),
+      game(
+        'b',
+        card('Iniyan', 3, 'IN', 2590),
+        // Nobody can follow a player FIDE does not know.
+        card('Guest', 0, 'US', 0),
+        status: GameStatus.whiteWins,
+        lastMove: 'e2e4',
+      ),
+      // Paired, not played yet.
+      game('c', card('Zhao', 4, 'AU', 2415), card('Peng', 1, 'CN', 2514)),
+    ], 'us');
+    expect(
+      [for (final row in players) row.player.name],
+      ['Lu', 'Iniyan', 'Peng', 'Zhao'],
+    );
+    expect([for (final row in players) row.live], [true, false, true, false]);
+    expect(players[1].note, 'Won this round');
+    expect(players[3].note, isNull);
+  });
+
+  testWidgets('Not now takes back the players picked above a round', (
+    tester,
+  ) async {
+    wide(tester);
+    final kept = <String, String>{};
+    late BuildContext context;
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playerPhotoProvider.overrideWith((ref, id) async => null),
+          webSetupStoreProvider.overrideWith(
+            (_) => WebSetupStore(
+              read: (key) => kept[key],
+              write: (key, value) => kept[key] = value,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (c, r, _) {
+              context = c;
+              ref = r;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    const player = WebSetupPlayer(fideId: '3', name: 'Iniyan, Pa');
+    var closed = false;
+    final result = showVisitorPlayerPicks(context, const [
+      (player: player, note: null, live: false),
+    ], onKeep: (_) {}).whenComplete(() => closed = true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(WebSetupPlayerLine));
+    await tester.pumpAndSettle();
+    expect(ref.read(webVisitorPicksProvider).single.fideId, '3');
+    expect(closed, isFalse);
+
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(await result, isFalse);
+    expect(ref.read(webVisitorPicksProvider), isEmpty);
+    expect(ref.read(webSetupStoreProvider.notifier).takePicks(), isNull);
   });
 
   testWidgets('Botvinnik in the browser uses the visitor sheet', (
@@ -372,8 +487,7 @@ void main() {
     );
     final result = showBotvinnikSignIn(context);
     await tester.pumpAndSettle();
-    expect(find.text(VisitorGateAction.botvinnik.title), findsOneWidget);
-    expect(find.text('Your draft stays in the composer'), findsOneWidget);
+    expect(cardOf(VisitorGateAction.botvinnik), findsOneWidget);
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
     expect(await result, isFalse);

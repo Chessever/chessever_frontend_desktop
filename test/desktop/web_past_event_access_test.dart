@@ -419,7 +419,8 @@ void main() {
     };
     await tester.pumpAndSettle();
     expect(find.text('Broadcast board'), findsNothing);
-    expect(find.text('Opening archived games is Premium'), findsOneWidget);
+    expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+    expect(find.text('See Premium'), findsOneWidget);
   });
 
   testWidgets('replacing an archived game ends its preview in the same tab', (

@@ -12,8 +12,9 @@ import 'package:flutter/widgets.dart';
 Future<bool> showAuthUpgradeSheet({
   required BuildContext context,
   VisitorGateAction? gate,
+  VisitorGateAbout? about,
 }) {
-  if (gate != null) return showVisitorGateSheet(context, gate);
+  if (gate != null) return showVisitorGateSheet(context, gate, about: about);
   return showDesktopAccountSignIn(
     context,
     surface: 'auth_upgrade',

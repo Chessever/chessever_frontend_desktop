@@ -1084,7 +1084,7 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
                         (p) => p.fideId == player.fideId,
                       );
                       final toggle = widget.onToggle;
-                      return _PlayerLine(
+                      return WebSetupPlayerLine(
                         player,
                         picked: on,
                         onTap:
@@ -1118,10 +1118,23 @@ class _WebSetupPlayerListState extends ConsumerState<WebSetupPlayerList> {
   }
 }
 
-class _PlayerLine extends ConsumerWidget {
-  const _PlayerLine(this.player, {required this.picked, required this.onTap});
+class WebSetupPlayerLine extends ConsumerWidget {
+  const WebSetupPlayerLine(
+    this.player, {
+    super.key,
+    this.note,
+    this.live = false,
+    required this.picked,
+    required this.onTap,
+  });
 
   final WebSetupPlayer player;
+
+  /// How the player is doing, after the rating.
+  final String? note;
+
+  /// [note] is about a game being played.
+  final bool live;
   final bool picked;
   final VoidCallback? onTap;
 
@@ -1195,6 +1208,19 @@ class _PlayerLine extends ConsumerWidget {
                           color: colors.secondary,
                           fontSize: 13,
                           height: 1.2,
+                        ),
+                      ),
+                    if (note case final note?)
+                      Flexible(
+                        child: Text(
+                          note,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: live ? colors.accent : colors.secondary,
+                            fontSize: 13,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                   ],

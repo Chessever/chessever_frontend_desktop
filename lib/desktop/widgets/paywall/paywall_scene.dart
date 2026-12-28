@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:chessground/chessground.dart';
 import 'package:country_flags/country_flags.dart';
-import 'package:dartchess/dartchess.dart' show NormalMove, Side;
+import 'package:dartchess/dartchess.dart' show Move, Side;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -15,6 +15,9 @@ import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
 import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart'
+    show isValidGameFen;
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
 
@@ -51,6 +54,72 @@ enum PaywallSubject {
 
   /// Several games, kept together.
   stack,
+
+  /// The two players of the game that was pressed.
+  versus,
+}
+
+/// A player as the pictures' cards take one.
+FavoritePlayer paywallPlayer({
+  required String name,
+  String? title,
+  String? federation,
+  int? rating,
+  int? fideId,
+}) => FavoritePlayer(
+  id: '${fideId ?? name}',
+  userId: '',
+  fideId: fideId == null ? null : '$fideId',
+  playerName: name,
+  metadata: {
+    'title': title,
+    'countryCode': federation,
+    'rating': (rating ?? 0) > 0 ? rating : null,
+  },
+  createdAt: _never,
+  updatedAt: _never,
+);
+
+final _never = DateTime.utc(2000);
+
+/// The game somebody pressed: its players, and its board where one is at hand.
+@immutable
+class PaywallGame {
+  const PaywallGame(this.white, this.black, {this.fen, this.move});
+
+  factory PaywallGame.of(GamesTourModel game) {
+    FavoritePlayer side(PlayerCard card) => paywallPlayer(
+      name: card.displayName,
+      title: card.title,
+      federation:
+          card.countryCode.isNotEmpty ? card.countryCode : card.federation,
+      rating: card.rating,
+      fideId: card.fideId,
+    );
+    return PaywallGame(
+      side(game.whitePlayer),
+      side(game.blackPlayer),
+      fen: isValidGameFen(game.fen ?? '') ? game.fen : null,
+      move: game.lastMove,
+    );
+  }
+
+  final FavoritePlayer white;
+  final FavoritePlayer black;
+  final String? fen;
+
+  /// The last move, as "e2e4".
+  final String? move;
+
+  String get names =>
+      '${playerSurname(white.playerName)} – ${playerSurname(black.playerName)}';
+
+  /// "Bok against So,", over an italic second line.
+  String get headline =>
+      '${playerSurname(white.playerName)} against '
+      '${playerSurname(black.playerName)},';
+
+  List<FavoritePlayer> get players => [white, black];
 }
 
 /// What one paywall shows beside its offer.
@@ -61,7 +130,7 @@ class PaywallScene {
     this.subject, {
     this.title,
     this.line,
-    this.position = _first,
+    this.position = kPaywallMoment,
     this.stack = _savedGames,
   });
 
@@ -71,6 +140,7 @@ class PaywallScene {
     DesktopAccessReason reason,
     DesktopAccessContext? context, {
     bool ownCountry = true,
+    PaywallGame? game,
   }) {
     final paid = reason == DesktopAccessReason.premiumPaidSource;
     // "Copy" and "Save" name the action instead (desktop_paywall_copy.dart).
@@ -98,6 +168,15 @@ class PaywallScene {
         position: _emptyFavorites,
         title: opens ? ('Every game your', 'favorites play.') : null,
         line: opens ? 'Open any of them, live or finished.' : null,
+      );
+    }
+    if (game != null &&
+        (paid || reason == DesktopAccessReason.premiumEventDiscovery)) {
+      return PaywallScene(
+        PaywallArt.night,
+        PaywallSubject.versus,
+        title: (game.headline, 'move by move.'),
+        line: 'And every other game in the database.',
       );
     }
     return switch (reason) {
@@ -354,6 +433,10 @@ class PaywallPicture extends StatelessWidget {
                 players,
                 room,
               ),
+              PaywallSubject.versus when players.length == 2 => PaywallVersus(
+                players,
+                room,
+              ),
               PaywallSubject.replay => _Replay(side),
               PaywallSubject.stack => _Stack(room, scene.stack),
               _ => _Game(scene.position, side),
@@ -419,6 +502,39 @@ class _Lineup extends StatelessWidget {
             for (final player in fewer) PaywallPlayerCard(player, 126),
           ],
         },
+      ),
+    ),
+  );
+}
+
+/// The two players of a game, facing each other.
+class PaywallVersus extends StatelessWidget {
+  const PaywallVersus(this.players, this.room, {super.key});
+
+  final List<FavoritePlayer> players;
+  final Size room;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: math.min(room.width - 48, 440),
+    height: math.min(room.height - 32, 250),
+    child: FittedBox(
+      child: Row(
+        spacing: 20,
+        children: [
+          PaywallPlayerCard(players.first, 150),
+          Text(
+            'vs',
+            style: TextStyle(
+              fontFamily: 'InstrumentSerif',
+              fontStyle: FontStyle.italic,
+              fontSize: 34,
+              height: 1,
+              color: PremiumTone.scene.emphasis,
+            ),
+          ),
+          PaywallPlayerCard(players.last, 150),
+        ],
       ),
     ),
   );
@@ -556,14 +672,15 @@ typedef PaywallStack =
     ({PaywallMoment left, PaywallMoment front, PaywallMoment right});
 
 /// The shared setup illustration. Carlsen - Mamedyarov, Total Chess 2026.
-const PaywallMoment _first = (
+
+const PaywallMoment kPaywallMoment = (
   fen: '3r2k1/6bp/p3p1p1/5q2/3n1B2/Pr5P/1P2BPP1/1R1QR1K1 w - - 1 25',
   move: 'c5f5',
   cp: 144,
 );
 
 /// Game 12 of the 2026 World Championship, Gukesh - Sindarov: its last moves.
-const List<PaywallMoment> _finale = [
+const List<PaywallMoment> kPaywallFinale = [
   (
     fen: '1k2r3/1ppbrpR1/p2pq3/7p/2PB1b1P/1PPB1P2/P1K2Q2/7R w - - 2 32',
     move: 'c6d7',
@@ -592,20 +709,23 @@ const List<PaywallMoment> _finale = [
 ];
 
 /// The website's own board, to look at only.
-class _Board extends StatelessWidget {
-  const _Board(this.at, this.size);
+class PaywallBoard extends StatelessWidget {
+  const PaywallBoard(this.fen, this.move, this.size, {super.key});
 
   static const _look = BoardSettingsNew();
 
-  final PaywallMoment at;
+  final String fen;
+
+  /// The last move, as "e2e4", or null for none.
+  final String? move;
   final double size;
 
   @override
   Widget build(BuildContext context) => StaticChessboard(
     size: size,
     orientation: Side.white,
-    fen: at.fen,
-    lastMove: NormalMove.fromUci(at.move),
+    fen: fen,
+    lastMove: Move.parse(move ?? ''),
     settings: StaticChessboardSettings(
       enableCoordinates: false,
       colorScheme: _look.colorScheme,
@@ -649,7 +769,7 @@ class _Game extends StatelessWidget {
                 ),
               ),
             ),
-            _Board(at, size),
+            PaywallBoard(at.fen, at.move, size),
           ],
         ),
       ),
@@ -657,7 +777,7 @@ class _Game extends StatelessWidget {
   }
 }
 
-/// Plays [_finale] once and rests on the final position, which is there from
+/// Plays [kPaywallFinale] once and rests on the final position, which is there from
 /// the start for a reader who wants less motion.
 class _Replay extends StatefulWidget {
   const _Replay(this.size);
@@ -677,11 +797,11 @@ class _ReplayState extends State<_Replay> {
     super.didChangeDependencies();
     if (MediaQuery.disableAnimationsOf(context)) {
       _timer?.cancel();
-      _at = _finale.length - 1;
+      _at = kPaywallFinale.length - 1;
     } else {
       _timer ??= Timer.periodic(const Duration(milliseconds: 1400), (timer) {
         setState(() => _at++);
-        if (_at == _finale.length - 1) timer.cancel();
+        if (_at == kPaywallFinale.length - 1) timer.cancel();
       });
     }
   }
@@ -693,10 +813,21 @@ class _ReplayState extends State<_Replay> {
   }
 
   @override
-  Widget build(BuildContext context) => _Game(_finale[_at], widget.size);
+  Widget build(BuildContext context) => _Game(kPaywallFinale[_at], widget.size);
 }
 
 /// Three games, kept together.
+class PaywallFan extends StatelessWidget {
+  const PaywallFan(this.size, {super.key, this.databases = false});
+
+  final double size;
+  final bool databases;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Stack(Size(size / .34, size + 48), databases ? _databases : _savedGames);
+}
+
 class _Stack extends StatelessWidget {
   const _Stack(this.room, this.games);
 
@@ -716,7 +847,7 @@ class _Stack extends StatelessWidget {
               padding: const EdgeInsets.all(7),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(5),
-                child: _Board(at, size),
+                child: PaywallBoard(at.fen, at.move, size),
               ),
             ),
           ),
