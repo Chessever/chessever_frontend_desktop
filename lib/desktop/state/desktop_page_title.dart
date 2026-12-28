@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/news/news_providers.dart';
 import 'package:chessever/desktop/rankings/federation_identities.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -12,6 +13,9 @@ import 'package:chessever/desktop/state/prepare_location.dart';
 final desktopPageTitleProvider = Provider.autoDispose<String?>((ref) {
   final tab = ref.watch(desktopTabsProvider.select((tabs) => tabs.active));
   if (tab == null || tab.id == desktopHomeTabId) return null;
+  if (tab.kind == TabKind.news) {
+    return ref.watch(desktopNewsSelectedArticleProvider)?.title ?? tab.title;
+  }
   if (tab.kind == TabKind.events) {
     final filter = ref.watch(
       eventDirectoryByTabProvider.select((values) => values[tab.id]?.filter),
