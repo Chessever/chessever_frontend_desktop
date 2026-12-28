@@ -427,6 +427,70 @@ void main() {
     }
   });
 
+  test('the stream moves to any corner and the boards flow around it', () {
+    for (final area in const [Size(650, 802), Size(686, 896), Size(950, 982)]) {
+      for (final boards in const [1, 2, 4, 9]) {
+        for (final share in const [null, .4, .7, 1.0]) {
+          for (final place in const [
+            Alignment.topLeft,
+            Alignment.topRight,
+            Alignment.bottomLeft,
+            Alignment.bottomRight,
+          ]) {
+            final tiles = packSideBoards(
+              area,
+              boards,
+              video: const Size(200, 200),
+              share: share,
+              place: place,
+            );
+            final reason = '$area, $boards boards, $share at $place: $tiles';
+            final video = tiles.video!;
+            final free = Offset(area.width, area.height) - video.bottomRight;
+            expect(
+              place.y < 0 ? video.top - free.dy : free.dy - video.top,
+              lessThan(.01),
+              reason: reason,
+            );
+            expect(tiles.boards, hasLength(boards));
+            final first = tiles.boards
+                .map((board) => board.left)
+                .reduce((a, b) => a < b ? a : b);
+            for (final board in tiles.boards) {
+              final column = (board.left - first) / (board.width + 8);
+              expect(
+                column,
+                closeTo(column.roundToDouble(), .001),
+                reason: reason,
+              );
+              final seen = board
+                  .shift(tiles.cards.topLeft)
+                  .intersect(tiles.cards);
+              if (seen.width <= 0 || seen.height <= 0) continue;
+              expect(seen.deflate(.1).overlaps(video), isFalse, reason: reason);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('a card takes another place; the main board and its tab stay', () {
+    final notifier = BoardSplitNotifier();
+    addTearDown(notifier.dispose);
+    for (final id in ['a', 'b', 'c', 'd']) {
+      notifier.watch(targetTabId: 'main', incomingTabId: id);
+    }
+    List<String> order() => notifier.current.groupOf('main')!.tabIds;
+    notifier.move('a', 2);
+    expect(order(), ['main', 'b', 'c', 'a', 'd']);
+    notifier.move('d', 0);
+    expect(order(), ['main', 'd', 'b', 'c', 'a']);
+    notifier.move('main', 2);
+    expect(order().first, 'main');
+    expect(notifier.current.groupOf('main')!.anchorTabId, 'main');
+  });
+
   test('a stream nobody pulled, or pulled to its own size, stays put', () {
     const area = Size(950, 982), least = Size(200, 200);
     final own = packSideBoards(area, 4, video: least);

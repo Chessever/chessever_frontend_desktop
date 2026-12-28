@@ -62,6 +62,20 @@ class BoardSplitLayout {
     );
   }
 
+  /// A watched board takes [place] among the watched ones.
+  BoardSplitLayout move(String tabId, int place) {
+    if (!isWatched(tabId)) return this;
+    final watched = watchedTabIds.toList()..remove(tabId);
+    return BoardSplitLayout(
+      id: id,
+      anchorTabId: anchorTabId,
+      tabIds: [
+        mainTabId,
+        ...watched..insert(place.clamp(0, watched.length), tabId),
+      ],
+    );
+  }
+
   BoardSplitLayout? without(String tabId) {
     if (!contains(tabId)) return this;
     if (tabIds.length <= 2) return null;
@@ -186,6 +200,18 @@ class BoardSplitNotifier extends StateNotifier<BoardSplitState> {
       groups: [
         for (final current in state.groups)
           if (current.id == group.id) current.promote(tabId) else current,
+      ],
+    );
+  }
+
+  /// Puts a watched board at another [place] on its screen.
+  void move(String tabId, int place) {
+    final group = state.groupOf(tabId);
+    if (group == null) return;
+    state = BoardSplitState(
+      groups: [
+        for (final current in state.groups)
+          if (current.id == group.id) current.move(tabId, place) else current,
       ],
     );
   }

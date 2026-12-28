@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
 /// A Board tab pulled from the tab strip, or a card beside the active board
@@ -26,11 +27,16 @@ class BoardTabDragPayload {
     required this.tabId,
     required this.label,
     this.fromSide = false,
+    this.cancelled,
   });
 
   final String tabId;
   final String label;
   final bool fromSide;
+
+  /// Set when Escape gives the drag up; letting go then does nothing.
+  final ValueListenable<bool>? cancelled;
+  bool get isCancelled => cancelled?.value ?? false;
 }
 
 /// Drags an open Board tab by [child]. A drag starts only on deliberate
@@ -50,7 +56,10 @@ class BoardTabDragSource extends Draggable<BoardTabDragPayload> {
          data: payload,
          maxSimultaneousDrags: 1,
          dragAnchorStrategy: pointerDragAnchorStrategy,
-         feedback: GameDragChip(label: payload.label),
+         feedback: GameDragChip(
+           label: payload.label,
+           cancelled: payload.cancelled,
+         ),
        );
 
   /// Starts only on a downward pull (the tab strip sits at the top, the
@@ -259,6 +268,18 @@ class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
                     group != null && index == activeIndex ? pane : size.width,
                 child: _slot(pages[index], visible: index == activeIndex),
               ),
+            if (group != null)
+              Positioned(
+                // The board and its lines, not the games list beside it.
+                key: const ValueKey<String>('workspace-main-drop'),
+                left:
+                    railOpen ? multiBoardRailWidth : multiBoardClosedRailWidth,
+                top: 0,
+                bottom: 0,
+                right:
+                    size.width - pane + (toolsOpen ? multiBoardToolsWidth : 0),
+                child: const _MainBoardDrop(),
+              ),
             // The first board on its way in covers the part of the screen
             // the boards will stand in; nothing moves until it is dropped.
             if (beside)
@@ -303,6 +324,42 @@ class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
             ),
           ),
         ),
+      );
+}
+
+/// Takes a card pulled over from the side: its board becomes the main one, as
+/// a click on the card makes it. It lies over the main board and lets every
+/// other pointer through.
+class _MainBoardDrop extends ConsumerWidget {
+  const _MainBoardDrop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      DragTarget<BoardTabDragPayload>(
+        hitTestBehavior: HitTestBehavior.translucent,
+        onWillAcceptWithDetails:
+            (details) => details.data.fromSide && !details.data.isCancelled,
+        onAcceptWithDetails: (details) {
+          if (details.data.isCancelled) return;
+          ref.read(desktopTabsProvider.notifier).pick(details.data.tabId);
+        },
+        builder: (context, over, _) {
+          final cancelled = over.firstOrNull?.cancelled;
+          final fill = ColoredBox(
+            color: context.chessColors.accent.withValues(alpha: .14),
+            child: const SizedBox.expand(),
+          );
+          return IgnorePointer(
+            child:
+                cancelled == null
+                    ? const SizedBox.expand()
+                    : ValueListenableBuilder(
+                      valueListenable: cancelled,
+                      builder:
+                          (_, gone, _) => gone ? const SizedBox.expand() : fill,
+                    ),
+          );
+        },
       );
 }
 
