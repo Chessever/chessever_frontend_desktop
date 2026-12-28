@@ -22,19 +22,24 @@ Current SHA-256 values of the committed or fetched engines:
 - Windows (`stockfish-windows-x86-64-universal.exe`): `45bc8e4969147db9c2eb533810637994619bff0eacc81ccfd9854394901bcbd0`
 - Linux (`stockfish-linux-x86-64-universal`): `0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19`
 
-The Intel macOS package ships the whole universal file instead of a thinned
-slice, because the x86_64 slice reads its network from the arm64 slice.
+The Intel macOS package and the Mac App Store edition ship the whole universal
+file, because a thinned x86_64 slice crashes. They also carry the network as
+`nn-<sha>.nnue`: the x86_64 slice reads it from a fixed place inside the arm64
+slice, and signing the app moves that slice. `UciEngine.initialize` names the
+file to the engine (`EvalFile`), and `scripts/check_mac_stockfish.sh` makes each
+signed half play a move before a release goes on.
 
 ## Updating bundled binaries
 
 1. Run `bash scripts/fetch_stockfish.sh` from the repo root (it verifies each
-   archive against a pinned SHA-256; set `STOCKFISH_VERSION`, `MAC_SHA256`
-   and `WIN_SHA256` for another release).
+   archive against a pinned SHA-256; set `STOCKFISH_VERSION`, `MAC_SHA256`,
+   `WIN_SHA256` and `NETWORK_SHA256` for another release).
 2. Replace `assets/engine/linux/stockfish` with the Linux x86-64 build.
 3. Bump `kBundledStockfishVersion` in `uci_engine.dart`, so installed apps
    extract the new engine instead of reusing their old copy.
 4. Update the Play catalog (`engine_catalog.dart`), the Mac App Store pin
-   (`scripts/prepare_mac_app_store_engines.py`) and the checksums above.
+   (`scripts/prepare_mac_app_store_engines.py`, engine and network) and the
+   checksums above.
 
 ## Why subprocess instead of FFI
 
