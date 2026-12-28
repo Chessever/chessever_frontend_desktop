@@ -40,6 +40,7 @@ import 'package:chessever/desktop/services/board_save_boundary.dart';
 import 'package:chessever/desktop/services/retained_local_pgn.dart';
 
 import 'package:chessground/chessground.dart' as cg;
+import 'package:clock/clock.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/gestures.dart';
@@ -454,6 +455,20 @@ bool liveUpdateCarriesNewGameData(
   return false;
 }
 
+/// Whether a light read says that the game moved on from what the Board has.
+@visibleForTesting
+bool liveGameStateIsNews(GamesTourModel? current, LiveGameState state) {
+  if (current == null) return true;
+  if ((state.lastMove?.trim() ?? '') != (current.lastMove?.trim() ?? '')) {
+    return true;
+  }
+  if (DateTime.tryParse(state.lastMoveTime ?? '') != current.lastMoveTime) {
+    return true;
+  }
+  final status = GameStatus.fromString(state.status);
+  return status != GameStatus.unknown && status != current.gameStatus;
+}
+
 /// Whether the focused Board's REST safety poll may run for these args.
 ///
 /// Broadcast rows only: a local database or saved-analysis tab owns its
@@ -472,8 +487,9 @@ bool shouldRunLiveBoardSafetyPoll({
   return source == null || source == GameSource.supabase;
 }
 
-/// Coalesces the 5 s safety read of every on-screen live board into one
-/// batched query instead of one request per board.
+/// Coalesces the safety read of every on-screen live board into one batched
+/// query instead of one request per board: a light one 5 s after a board
+/// opens and then every 10 s, and the whole row only of games that moved on.
 @visibleForTesting
 class LiveBoardSafetyPoller {
   LiveBoardSafetyPoller(this._readRepository);
@@ -484,10 +500,12 @@ class LiveBoardSafetyPoller {
     ({
       String gameId,
       bool Function() isDue,
+      bool Function(LiveGameState) isNews,
       void Function(LiveGameUpdate) onUpdate,
     })
   >
   _entries = {};
+  final Map<String, DateTime> _askedAt = {};
   Timer? _timer;
   bool _disposed = false;
 
@@ -497,14 +515,21 @@ class LiveBoardSafetyPoller {
   final Map<String, Object> _reading = {};
 
   static const Duration _readLimit = Duration(seconds: 10);
+  static const Duration every = Duration(seconds: 10);
 
   VoidCallback register({
     required String gameId,
     required bool Function() isDue,
+    required bool Function(LiveGameState) isNews,
     required void Function(LiveGameUpdate) onUpdate,
   }) {
     final token = Object();
-    _entries[token] = (gameId: gameId, isDue: isDue, onUpdate: onUpdate);
+    _entries[token] = (
+      gameId: gameId,
+      isDue: isDue,
+      isNews: isNews,
+      onUpdate: onUpdate,
+    );
     _timer ??= Timer.periodic(
       const Duration(seconds: 5),
       (_) => unawaited(_tick()),
@@ -513,6 +538,7 @@ class LiveBoardSafetyPoller {
       _entries.remove(token);
       if (!_entries.values.any((entry) => entry.gameId == gameId)) {
         _reading.remove(gameId);
+        _askedAt.remove(gameId);
       }
       if (_entries.isEmpty) {
         _timer?.cancel();
@@ -525,8 +551,12 @@ class LiveBoardSafetyPoller {
     if (_disposed || _entries.isEmpty) return;
     final due = <Object, String>{};
     final gameIds = <String>{};
+    final now = clock.now();
     for (final entry in _entries.entries) {
-      if (_reading.containsKey(entry.value.gameId) || !entry.value.isDue()) {
+      final asked = _askedAt[entry.value.gameId];
+      if (_reading.containsKey(entry.value.gameId) ||
+          (asked != null && now.difference(asked).abs() < every) ||
+          !entry.value.isDue()) {
         continue;
       }
       due[entry.key] = entry.value.gameId;
@@ -536,10 +566,23 @@ class LiveBoardSafetyPoller {
     final read = Object();
     for (final id in gameIds) {
       _reading[id] = read;
+      _askedAt[id] = now;
     }
     try {
-      final updates = await _readRepository()
-          .fetchCurrentLiveGameUpdates(gameIds.toList(growable: false))
+      final repository = _readRepository();
+      final states = await repository
+          .fetchLiveGameStates(gameIds)
+          .timeout(_readLimit);
+      if (_disposed) return;
+      final changed = <String>{
+        for (final entry in due.entries)
+          if (states[entry.value] case final state?
+              when _entries[entry.key]?.isNews(state) ?? false)
+            entry.value,
+      };
+      if (changed.isEmpty) return;
+      final updates = await repository
+          .fetchCurrentLiveGameUpdates(changed.toList(growable: false))
           .timeout(_readLimit);
       if (_disposed || updates.isEmpty) return;
       for (final entry in due.entries) {
@@ -565,6 +608,7 @@ class LiveBoardSafetyPoller {
     _disposed = true;
     _entries.clear();
     _reading.clear();
+    _askedAt.clear();
     _timer?.cancel();
     _timer = null;
   }
@@ -3656,13 +3700,15 @@ class _BoardPaneContent extends HookConsumerWidget {
       void Function(String, LiveGameUpdate, {required String origin})?
     >(null);
     final lastLiveUpdateAt = useRef<DateTime?>(null);
+    final lastHandled = useRef<LiveGameUpdate?>(null);
 
     void handleLiveUpdate(
       String gameId,
       LiveGameUpdate update, {
       required String origin,
     }) {
-      lastLiveUpdateAt.value = DateTime.now();
+      lastLiveUpdateAt.value = clock.now();
+      lastHandled.value = update;
       if (!syncLiveGameRowWithDesktopSurfaces(gameId, update)) {
         confirmRejectedLiveRegression(gameId, update);
         return;
@@ -3813,32 +3859,48 @@ class _BoardPaneContent extends HookConsumerWidget {
                   ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
               if (current?.gameStatus.isFinished ?? false) {
                 // The result can arrive while the last move was lost: look
-                // once more, 15 s later.
+                // once more, 15 s later, until a read has answered.
                 if (!sawRunning) return false;
-                finishedAt ??= DateTime.now();
-                if (DateTime.now().difference(finishedAt!) <
+                finishedAt ??= clock.now();
+                if (clock.now().difference(finishedAt!) <
                     LiveFeedCatchUp.afterResult) {
                   return false;
                 }
-                sawRunning = false;
                 return true;
               }
               sawRunning = true;
               finishedAt = null;
               final last = lastLiveUpdateAt.value;
               if (last != null &&
-                  DateTime.now().difference(last) <
-                      const Duration(seconds: 4)) {
+                  clock.now().difference(last) < LiveBoardSafetyPoller.every) {
                 return false;
               }
               return true;
+            },
+            // A card can have written the shared row first: what counts is
+            // what this board has taken itself.
+            isNews: (state) {
+              if (!context.mounted) return false;
+              final handled = lastHandled.value;
+              final news =
+                  handled?.gameId != gameId ||
+                  state.differsFrom(handled!) ||
+                  liveGameStateIsNews(
+                    ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame,
+                    state,
+                  );
+              if (!news && finishedAt != null) sawRunning = false;
+              return news;
             },
             onUpdate: (update) {
               if (cancelled || !context.mounted) return;
               if (!focusedGameIsStillActive(gameId)) return;
               final latest =
                   ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
-              if (!liveUpdateCarriesNewGameData(latest, update)) return;
+              if (lastHandled.value == update &&
+                  !liveUpdateCarriesNewGameData(latest, update)) {
+                return;
+              }
               livePollHandler.value?.call(
                 gameId,
                 update,
