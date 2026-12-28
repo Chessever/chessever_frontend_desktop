@@ -17,6 +17,7 @@ import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/multi_board_strip.dart';
 import 'package:chessever/desktop/widgets/game_card_data.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart';
@@ -51,14 +52,12 @@ double _videoHeight(double width, Size least) =>
 
 /// How wide the active board's own part of the screen is: its left panel, the
 /// board with its lines, and the analysis panel while it is open. The other
-/// boards get the rest, half of what the two share or more. [strip] is the
-/// height of the lines and buttons under the board.
+/// boards get the rest, half of what the two share or more.
 double multiBoardPaneWidth(
   Size size, {
   required bool hasRail,
   required bool railOpen,
   required bool toolsOpen,
-  required double strip,
 }) {
   final rail =
       !hasRail
@@ -67,7 +66,7 @@ double multiBoardPaneWidth(
           ? multiBoardRailWidth
           : multiBoardClosedRailWidth;
   // Wider than this the board could not grow any more: its height is used up.
-  final useful = math.max(320.0, size.height - strip - 26);
+  final useful = math.max(320.0, size.height - MultiBoardStrip.height - 26);
   if (!toolsOpen) {
     final shared = math.max(0.0, size.width - rail);
     // On a narrow window the active board takes the larger share: it must not

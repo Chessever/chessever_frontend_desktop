@@ -320,8 +320,7 @@ class BoardSurfaceLayout extends StatelessWidget {
     if (hugsBoard && controls != null) {
       return LayoutBuilder(
         builder: (context, constraints) {
-          final room =
-              constraints.maxHeight - MultiBoardStrip.heightOf(context);
+          final room = constraints.maxHeight - MultiBoardStrip.height;
           return Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [

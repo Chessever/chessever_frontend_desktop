@@ -44,16 +44,8 @@ class MultiBoardStrip extends StatelessWidget {
   /// Raw PGN: the moves as played, without the lines branching off.
   final bool mainlineOnly;
 
-  /// What the strip takes from the board above it. On a low window its buttons
-  /// stay small, so that the board does not.
-  static double heightOf(BuildContext context) =>
-      _large(context) ? _lines + 56 + 8 : _lines + 44 + 8;
-
-  static bool _large(BuildContext context) =>
-      MediaQuery.sizeOf(context).height >= 680;
-
-  /// The moves and the engine, one line each.
-  static const double _lines = 40 + 34;
+  /// What the strip takes from the board above it.
+  static const double height = 126;
 
   final ChessGame game;
   final ChessMovePointer pointer;
@@ -78,9 +70,9 @@ class MultiBoardStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: heightOf(context),
+    height: height,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: context.chessColors.panel,
@@ -102,7 +94,14 @@ class MultiBoardStrip extends StatelessWidget {
               child: _EngineOnOneLine(fen: fen, allowed: engineAllowed),
             ),
             Expanded(
-              child: _large(context) ? _largeControls() : _smallControls(),
+              child: LayoutBuilder(
+                builder:
+                    (context, constraints) =>
+                        // Room for five moves of 30 pixels and four buttons.
+                        constraints.maxWidth < 342
+                            ? _smallControls()
+                            : _largeControls(constraints.maxWidth),
+              ),
             ),
           ],
         ),
@@ -111,52 +110,50 @@ class MultiBoardStrip extends StatelessWidget {
   );
 
   /// The same row the board has under its notation when it is alone.
-  Widget _largeControls() => Padding(
-    padding: const EdgeInsets.all(8),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth < 380 ? 38.0 : 46.0;
-        return Row(
-          spacing: 6,
-          children: [
-            Expanded(
-              child: BoardMoveNavigationStrip(
-                beside: true,
-                canGoBack: onFirst != null,
-                canGoForward: onLast != null,
-                canStepForward: onNext != null,
-                onFirst: () => onFirst?.call(),
-                onPrevious: () => onPrevious?.call(),
-                onNext: () => onNext?.call(),
-                onLast: () => onLast?.call(),
-                onPlayPause: onPlayPause,
-                isPlaying: isPlaying,
-                hasUnseenLiveMove: hasUnseenLiveMove,
-              ),
+  Widget _largeControls(double room) {
+    final width = room < 400 ? 38.0 : 46.0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+      child: Row(
+        spacing: 6,
+        children: [
+          Expanded(
+            child: BoardMoveNavigationStrip(
+              beside: true,
+              canGoBack: onFirst != null,
+              canGoForward: onLast != null,
+              canStepForward: onNext != null,
+              onFirst: () => onFirst?.call(),
+              onPrevious: () => onPrevious?.call(),
+              onNext: () => onNext?.call(),
+              onLast: () => onLast?.call(),
+              onPlayPause: onPlayPause,
+              isPlaying: isPlaying,
+              hasUnseenLiveMove: hasUnseenLiveMove,
             ),
-            _ShowVideoButton(width: width),
-            BoardToolbarButton(
-              icon: Icons.flip_camera_android_rounded,
-              tooltip: 'Flip board',
-              onTap: onFlip,
-              width: width,
-            ),
-            if (more case final more?) more(width),
-            _AnalysisButton(
-              builder:
-                  (label, open, toggle) => BoardToolbarButton(
-                    icon: Icons.menu_book_outlined,
-                    tooltip: label,
-                    selected: open,
-                    onTap: toggle,
-                    width: width,
-                  ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
+          ),
+          _ShowVideoButton(width: width),
+          BoardToolbarButton(
+            icon: Icons.flip_camera_android_rounded,
+            tooltip: 'Flip board',
+            onTap: onFlip,
+            width: width,
+          ),
+          if (more case final more?) more(width),
+          _AnalysisButton(
+            builder:
+                (label, open, toggle) => BoardToolbarButton(
+                  icon: Icons.menu_book_outlined,
+                  tooltip: label,
+                  selected: open,
+                  onTap: toggle,
+                  width: width,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _smallControls() {
     Widget button(

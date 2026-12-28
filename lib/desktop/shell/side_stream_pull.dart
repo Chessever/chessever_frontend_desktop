@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -130,6 +131,14 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
         edge.deflateSize(constraints.biggest),
         _pulled,
       );
+      if (_pulled != null && (stream == null || rect == null)) {
+        // The stream went away under the pointer, and the grip with it: nobody
+        // will report the end of this pull.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _cover(false);
+          if (mounted) setState(() => _pulled = null);
+        });
+      }
       return Stack(
         children: [
           Positioned.fill(child: Padding(padding: edge, child: child)),
@@ -169,6 +178,24 @@ class _SideStreamGripState extends State<SideStreamGrip>
     with DeferredPointerStateMixin<SideStreamGrip> {
   bool _hovered = false;
   bool _pulling = false;
+  Timer? _still;
+
+  /// The browser does not say when the pointer goes on into the player, so
+  /// the grip fades once nothing has moved over it for a second.
+  void _hover(bool over) {
+    _still?.cancel();
+    _still =
+        over ? Timer(const Duration(seconds: 1), () => _hover(false)) : null;
+    if (over != _hovered) {
+      setStateAfterPointerEvent(() => _hovered = over);
+    }
+  }
+
+  @override
+  void dispose() {
+    _still?.cancel();
+    super.dispose();
+  }
 
   _SideStreamPullState? get _pull =>
       context.findAncestorStateOfType<_SideStreamPullState>();
@@ -183,8 +210,9 @@ class _SideStreamGripState extends State<SideStreamGrip>
     rect: place,
     child: MouseRegion(
       cursor: cursor,
-      onEnter: (_) => setStateAfterPointerEvent(() => _hovered = true),
-      onExit: (_) => setStateAfterPointerEvent(() => _hovered = false),
+      onEnter: (_) => _hover(true),
+      onHover: (_) => _hover(true),
+      onExit: (_) => _hover(false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
