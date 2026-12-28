@@ -40,5 +40,12 @@
   "old": "Chessever.dmg",
   "art": "macos-arm64-dmg",
   "key": "macos"
+ },
+ {
+  "name": "Mac Silicon package 26",
+  "os": "macos-26",
+  "old": "Chessever.dmg",
+  "art": "macos-arm64-dmg",
+  "key": "macos"
  }
 ]

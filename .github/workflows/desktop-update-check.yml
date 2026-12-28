@@ -82,6 +82,7 @@ jobs:
           OLD: ${{ matrix.old }}
         run: |
           if [ "$RUNNER_OS" = macOS ]; then pip install -q pillow pyobjc-framework-Quartz; else pip install -q pillow; fi
+          if [ "${TOUR:-}" = quit ]; then python tool/update_check/mac_quit.py "new/new.${OLD##*.}" out arm64; exit 0; fi
           if [ "${TOUR:-}" = mac ]; then if [ "$RUNNER_OS" = Windows ]; then python tool/update_check/win_tour.py "new/new.${OLD##*.}" out; exit 0; fi; python tool/update_check/mac_tour.py "new/new.${OLD##*.}" out arm64; [ "$UPDATE_KEY" = macos-x64 ] && python tool/update_check/mac_tour.py "new/new.${OLD##*.}" out x86_64; exit 0; fi
           if [ "${TOUR:-}" = 1 ]; then python tool/update_check/tour.py "new/new.${OLD##*.}" out "old/$OLD"; exit; fi
           python tool/update_check/update_check.py "old/$OLD" "new/new.${OLD##*.}" "$VERSION" tool/update_check/feed.json out
