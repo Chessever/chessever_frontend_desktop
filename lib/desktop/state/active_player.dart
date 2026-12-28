@@ -147,12 +147,14 @@ String openPlayerScoreCard(
 String openPlayerScoreCardFromContainer(
   ProviderContainer container,
   PlayerStandingModel player, {
+  String? tourId,
   bool fromTournamentContext = true,
   bool focus = true,
   DesktopAccessContext? accessContext,
 }) => _openPlayerScoreCard(
   container.read,
   player,
+  tourId: tourId,
   fromTournamentContext: fromTournamentContext,
   focus: focus,
   accessContext: accessContext,
@@ -161,6 +163,7 @@ String openPlayerScoreCardFromContainer(
 String _openPlayerScoreCard(
   T Function<T>(ProviderListenable<T> provider) read,
   PlayerStandingModel player, {
+  String? tourId,
   required bool fromTournamentContext,
   required bool focus,
   DesktopAccessContext? accessContext,
@@ -174,6 +177,7 @@ String _openPlayerScoreCard(
       eventContext ??
       PlayerScoreCardTabContext(
         gamesContext: read(scoreCardGamesContextProvider),
+        tourId: fromTournamentContext ? tourId : null,
         hasEventContext: fromTournamentContext,
         profileDataSource: read(scoreCardPlayerProfileDataSourceProvider),
         selectedBroadcast:

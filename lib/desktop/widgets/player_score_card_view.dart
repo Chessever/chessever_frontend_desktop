@@ -3147,19 +3147,14 @@ class _GameRowState extends State<_GameRow> {
                         if (widget.record != TournamentGameRecord.played) ...[
                           const SizedBox(width: 6),
                           _PlainTooltip(
-                            message:
-                                widget.record == TournamentGameRecord.resultOnly
-                                    ? 'Moves were not broadcast. The result counts as a played game.'
-                                    : 'Not played. It scores in the event and is not rated.',
-                            child: Text(
-                              widget.record == TournamentGameRecord.resultOnly
-                                  ? (compact ? 'NB' : 'Not broadcast')
-                                  : 'NP',
-                              style: TextStyle(
-                                color: context.chessColors.muted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            message: ScoreCardResultLabel.explanation(
+                              widget.record == TournamentGameRecord.unplayed,
+                            ),
+                            child: ScoreCardResultLabel(
+                              compact: compact,
+                              nonPlayed:
+                                  widget.record ==
+                                  TournamentGameRecord.unplayed,
                             ),
                           ),
                         ],
