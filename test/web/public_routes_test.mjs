@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker, { RankingsMatch } from '../../web_worker/apex.js';
 import { isApexAppPage, isCrawlerRequest, publicRedirect } from '../../web_worker/public_routes.js';
+import { openings } from '../../openings/server/worker.mjs';
+import { createGuard } from '../../openings/server/guard.mjs';
+import { question, requestFor } from '../../openings/server/gamebase.mjs';
 
 const apex = 'https://chessever.com';
 const app = 'https://app.chessever.com';
@@ -891,4 +894,116 @@ test('the video sitemap only lists unique public playback destinations', async (
     '<url><loc>' + apex + path + '</loc><video:video/></url>').join('') + '</urlset>', { headers: { 'Content-Type': 'text/xml' } }) });
   assert.equal(await (await worker.fetch(request('/video-sitemap.xml'), env)).text(),
     '<urlset><url><loc>' + apex + rows[0] + '</loc><video:video/></url></urlset>');
+});
+
+// Gamebase stops no count, so a visitor with a filter must not start many.
+function openingReads({ limiter = async () => ({ success: true }) } = {}) {
+  const upstream = [];
+  const env = {
+    SUPABASE_URL: 'https://guest.invalid', SUPABASE_ANON_KEY: 'public',
+    ASSETS: { fetch: async () => new Response('<h1>Guide</h1>') },
+    BOOK_CACHE: { store: new Map(), match(key) { return this.store.get(key.url)?.clone(); }, async put(key, value) { this.store.set(key.url, value); } },
+    OPENINGS_FILTER_LIMITER: { limit: limiter },
+    BOOK_FETCH: (url, options) => new Promise((resolve, reject) => upstream.push({ url, headers: options.headers, body: JSON.parse(options.body), reject,
+      answer: status => resolve(status ? new Response(null, { status }) : Response.json({ data: url.includes('aggregates') ? { moves: [] } : [] })) })),
+  };
+  const ask = (query, ip = '1', kind = 'moves') => openings(new Request('https://chessever.com/openings/api/' + kind + '?' + query, { headers: { 'CF-Connecting-IP': ip } }),
+    env, { waitUntil: job => { job.catch(() => {}); } });
+  return { upstream, env, ask };
+}
+const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('fifty visitors on one opening position are one Gamebase read', async () => {
+  for (const [i, query] of ['line=a2a3', 'line=a2a3&minRating=2200'].entries()) {
+    const { upstream, ask } = openingReads();
+    const asked = Array.from({ length: 50 }, (_, ip) => ask(query, String(ip)));
+    await settled();
+    assert.equal(upstream.length, 1, query);
+    assert.equal(upstream[0].headers['x-chessever-source'], 'openings');
+    assert.equal(upstream[0].body.prewarmGames, false);
+    upstream[0].answer();
+    for (const response of await Promise.all(asked)) assert.deepEqual((await response.json()).rows, []);
+    assert.equal((await ask(query)).status, 200);
+    assert.equal(upstream.length, 1, 'kept: ' + i);
+  }
+});
+
+test('filtered opening reads run two at a time and six a minute for a visitor', async () => {
+  let minute = 0;
+  const { upstream, ask } = openingReads({ limiter: async () => ({ success: ++minute <= 6 }) });
+  const line = i => 'line=b2b3.' + 'abcdefgh'[i % 8] + '7' + 'abcdefgh'[i % 8] + (i < 8 ? '6' : '5') + '&yearFrom=2020';
+  const first = [ask(line(0)), ask(line(1))];
+  await settled();
+  // Both places are taken, whoever asks. Other reads are not concerned.
+  assert.equal((await ask(line(2), '2')).status, 429);
+  assert.equal(upstream.length, 2);
+  // Nor are the lists of strong players, whose rating the Worker sets.
+  const plain = [ask('line=b2b3'), ...['top', 'recent', 'avgElo'].map(sort => ask('line=b2b3&sort=' + sort, '2', 'games'))];
+  await settled();
+  assert.equal(upstream.length, 6);
+  upstream.forEach(read => read.answer());
+  assert.deepEqual((await Promise.all([...first, ...plain])).map(r => r.status), Array(6).fill(200));
+  const statuses = [];
+  for (let i = 2; i < 10; i++) {
+    const response = ask(line(i));
+    await settled();
+    upstream.at(-1).answer();
+    statuses.push((await response).status);
+  }
+  assert.deepEqual(statuses, [200, 200, 200, 200, 429, 429, 429, 429]);
+});
+
+test('a filtered opening read keeps its place until Gamebase has answered', async () => {
+  let time = 0;
+  const read = createGuard(() => time);
+  const asked = [];
+  const ask = key => read(key, { filtered: true, admit: async () => true, keep: () => {} },
+    () => new Promise((resolve, reject) => asked.push({ resolve, reject })));
+  const timeout = new DOMException('late', 'TimeoutError');
+  const lost = [ask('a'), ask('b')];
+  await settled();
+  asked[0].reject(timeout);
+  asked[1].reject(Object.assign(Error(), { code: 504 }));
+  for (const answer of lost) await assert.rejects(answer);
+  // The Worker gave up, Gamebase did not.
+  await assert.rejects(ask('c'), { code: 429 });
+  await assert.rejects(ask('a'), timeout);
+  time = 179000;
+  await assert.rejects(ask('a'), { code: 429 });
+  time = 180000;
+  const next = ask('a');
+  await settled();
+  asked[2].reject(Object.assign(Error(), { code: 500 }));
+  await assert.rejects(next);
+  // A failed question is not asked again for a minute, others are.
+  await assert.rejects(ask('a'), { code: 500 });
+  const other = [ask('d'), ask('e')];
+  await settled();
+  assert.equal(asked.length, 5);
+  asked.slice(3).forEach(({ resolve }) => resolve(1));
+  assert.deepEqual(await Promise.all(other), [1, 1]);
+});
+
+test('a broken filter limit closes only the filtered opening reads', async () => {
+  const { upstream, env, ask } = openingReads({ limiter: async () => { throw Error('down'); } });
+  assert.equal((await ask('minRating=2000')).status, 503);
+  const plain = ask('');
+  await settled();
+  upstream[0].answer();
+  assert.equal((await plain).status, 200);
+  assert.equal((await openings(new Request('https://chessever.com/openings/B90'), env, {})).status, 200);
+});
+
+test('counts with a filter leave out the moves while Gamebase has them ready', () => {
+  const line = 'g1f3.g8f6.f3g1.f6g8.'.repeat(5).split('.').filter(Boolean);
+  const sent = (plies, query = '', kind = 'moves') => {
+    const body = requestFor(kind, new URLSearchParams('line=' + line.slice(0, plies).join('.') + query));
+    const asked = question(kind, body);
+    assert.deepEqual({ ...asked, moves: body.moves }, body);
+    return asked.moves.length;
+  };
+  for (const filter of ['&yearFrom=2020', '&minRating=2200', '&minRating=2200&timeControl=RAPID']) {
+    assert.deepEqual([sent(4, filter), sent(19, filter), sent(20, filter)], [0, 0, 20], filter);
+  }
+  assert.deepEqual([sent(4), sent(20), sent(4, '&timeControl=RAPID'), sent(4, '&yearFrom=2020', 'games')], [4, 20, 4, 4]);
 });
