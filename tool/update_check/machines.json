@@ -7,8 +7,8 @@
   "key": "macos"
  },
  {
-  "name": "Mac Intel",
-  "os": "macos-14",
+  "name": "Mac Intel 15",
+  "os": "macos-15",
   "old": "Chessever-intel.dmg",
   "art": "macos-x64-dmg",
   "key": "macos-x64"
@@ -33,5 +33,12 @@
   "old": "Chessever.deb",
   "art": "linux-deb",
   "key": "linux"
+ },
+ {
+  "name": "Mac Intel 26",
+  "os": "macos-26",
+  "old": "Chessever-intel.dmg",
+  "art": "macos-x64-dmg",
+  "key": "macos-x64"
  }
 ]
