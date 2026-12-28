@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2044,6 +2046,100 @@ void main() {
     'entering a game before the URL resolves keeps Back on the event',
     (tester) => verifyEarlyBoards(tester, phone: false, enterGame: true),
   );
+
+  testWidgets('streams play only inside the preview and a whole row selects', (
+    tester,
+  ) async {
+    BroadcastVideoStream stream(String id, String country) =>
+        BroadcastVideoStream(
+          id: id,
+          label: id,
+          sourceId: id,
+          countryCode: country,
+          language: country == 'GB' ? 'en' : 'es',
+          provider: BroadcastVideoProvider.youtube,
+          url: 'https://example.com/$id',
+        );
+    final streams = [
+      stream('one', 'GB'),
+      stream('two', 'GB'),
+      stream('solo', 'ES'),
+    ];
+    final selected = <String>[];
+    final pins = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 180,
+              child: BroadcastVideoToolbar(
+                streams: streams,
+                selectedId: 'one',
+                visible: true,
+                pins: const [],
+                openMenusBelow: true,
+                onSelect: (s) => selected.add(s.id),
+                onToggle: () => fail('hover toggled the main player'),
+                onPin: pins.add,
+                previewBuilder:
+                    (stream, _) =>
+                        SizedBox.expand(key: ValueKey('playing-${stream.id}')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(760, 560));
+    addTearDown(mouse.removePointer);
+    Future<void> move(Offset point) async {
+      await mouse.moveTo(point);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    Finder keyed(String key) => find.byKey(ValueKey(key));
+    Future<void> preview(String id, Offset trigger) async {
+      await move(trigger);
+      expect(keyed('playing-$id'), findsNothing);
+      await move(tester.getCenter(keyed('preview-$id')));
+      expect(keyed('playing-$id'), findsOneWidget);
+      expect(selected, isEmpty);
+      await move(trigger);
+      expect(keyed('playing-$id'), findsNothing);
+    }
+
+    await preview('solo', tester.getCenter(keyed('solo')));
+    final group = toolbarBroadcastVideoGroups(
+      streams,
+      const [],
+      2,
+    ).firstWhere((g) => g.streams.length == 2);
+    final icon = keyed('desktop-broadcast-video-language-${group.key}');
+    await move(tester.getCenter(icon));
+    final blank =
+        tester.getRect(keyed('two')).centerRight - const Offset(65, 0);
+    await preview('two', blank);
+    await mouse.down(blank);
+    await tester.pump(const Duration(milliseconds: 30));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(selected, ['two']);
+    await move(tester.getCenter(icon));
+    await tester.tap(
+      find.descendant(
+        of: keyed('one'),
+        matching: find.byIcon(Icons.push_pin_outlined),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(pins, ['one']);
+    expect(selected, ['two']);
+    await move(const Offset(760, 560));
+  });
 
   // Scrolling the games used to fold a playing stream away with the header.
   testWidgets('a playing stream stays on screen while the games scroll', (

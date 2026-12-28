@@ -46,6 +46,34 @@ class StreamSoundReader {
   void nextStream() => _playing = _hasPlayed = false;
 }
 
+/// Snapshot taken before the first temporary mute report. Only undo changes
+/// made for this preview. A paused player must never be started on exit.
+class StreamPreviewPlayback {
+  StreamPreviewPlayback(
+    this.provider,
+    StreamSound? sound, {
+    required bool? playing,
+  }) : audible = sound == StreamSound.audible,
+       resume = provider == BroadcastVideoProvider.youtube && playing == true;
+
+  final BroadcastVideoProvider provider;
+  final bool audible;
+  final bool resume;
+
+  List<Map<String, Object?>> get enter => [
+    if (audible)
+      ...streamMuteCommands(provider, muted: true, turnedDown: false),
+    // Keep one autoplaying YouTube player per screen.
+    if (resume) youtubeCommand('pauseVideo', const []),
+  ];
+
+  List<Map<String, Object?>> leave({required bool restoreSound}) => [
+    if (audible && restoreSound)
+      ...streamMuteCommands(provider, muted: false, turnedDown: false),
+    if (resume) ...streamPlayCommands(provider),
+  ];
+}
+
 const twitchPlayerProxy = 'twitch-embed-player-proxy';
 
 // Twitch's own command numbers (player.twitch.tv/js/embed/v1.js).
