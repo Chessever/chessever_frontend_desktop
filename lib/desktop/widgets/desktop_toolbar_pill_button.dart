@@ -48,19 +48,19 @@ class DesktopToolbarPillButton extends StatefulWidget {
     this.tabularFigures = false,
     this.busy = false,
     this.height = DesktopButtonMetrics.height,
+    this.horizontalPadding = DesktopButtonMetrics.horizontalPadding,
     this.trailing,
-  }) : assert(
-         icon != null || leading != null,
-         'Provide either an icon or a leading widget',
-       );
+  });
 
-  /// Text shown on the pill. Keep it a verb + object ("Save to cloud").
+  /// Text shown on the pill. Keep it a verb + object ("Save to cloud"). Empty
+  /// for a mark alone, which then needs a [tooltip].
   final String label;
 
   /// `null` renders the disabled (muted) state and swallows taps.
   final VoidCallback? onPress;
 
-  /// Leading glyph. Ignored when [leading] is supplied.
+  /// Leading glyph. Ignored when [leading] is supplied. Without either, the
+  /// pill is words only.
   final IconData? icon;
 
   /// Overrides [icon] when non-null — used for a progress spinner while [busy].
@@ -80,6 +80,9 @@ class DesktopToolbarPillButton extends StatefulWidget {
 
   /// Override for rows whose peer controls use another established height.
   final double height;
+
+  /// Override for a row that has to fit a phone.
+  final double horizontalPadding;
 
   /// Optional content after the label, such as an active-filter count badge.
   final Widget? trailing;
@@ -151,9 +154,7 @@ class _DesktopToolbarPillButtonState extends State<DesktopToolbarPillButton>
 
       return Container(
         height: widget.height,
-        padding: const EdgeInsets.symmetric(
-          horizontal: DesktopButtonMetrics.horizontalPadding,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(DesktopButtonMetrics.radius),
@@ -178,22 +179,21 @@ class _DesktopToolbarPillButtonState extends State<DesktopToolbarPillButton>
                   ),
                   child: leading,
                 )
-              else
-                Icon(
-                  widget.icon,
-                  size: DesktopButtonMetrics.iconSize,
-                  color: fg,
+              else if (widget.icon case final icon?)
+                Icon(icon, size: DesktopButtonMetrics.iconSize, color: fg),
+              if (widget.label.isNotEmpty) ...[
+                if (widget.leading != null || widget.icon != null)
+                  const SizedBox(width: DesktopButtonMetrics.gap),
+                Text(
+                  widget.label,
+                  style: DesktopButtonMetrics.label(fg).copyWith(
+                    fontFeatures:
+                        widget.tabularFigures
+                            ? const [FontFeature.tabularFigures()]
+                            : null,
+                  ),
                 ),
-              const SizedBox(width: DesktopButtonMetrics.gap),
-              Text(
-                widget.label,
-                style: DesktopButtonMetrics.label(fg).copyWith(
-                  fontFeatures:
-                      widget.tabularFigures
-                          ? const [FontFeature.tabularFigures()]
-                          : null,
-                ),
-              ),
+              ],
               if (widget.trailing != null) ...[
                 const SizedBox(width: DesktopButtonMetrics.gap),
                 widget.trailing!,

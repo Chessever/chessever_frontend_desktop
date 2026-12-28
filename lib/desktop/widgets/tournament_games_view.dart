@@ -20,12 +20,17 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+import 'package:chessever/desktop/auth/web_account.dart'
+    show VisitorGateAction, requestVisitorGate, webVisitorProvider;
 import 'package:chessever/desktop/rankings/rankings_location.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:chessever/desktop/events/event_board_timing.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart';
+import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
@@ -77,6 +82,7 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/desktop_toolbar_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
@@ -101,6 +107,7 @@ import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_de
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
+import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
     show selectedBroadcastModelProvider;
@@ -745,6 +752,40 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     });
   }
 
+  /// Follows the clocks while the tab is on screen.
+  void _syncWhatToWatch(WhatToWatchKey? key, {required bool active}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || key == null) return;
+      ref
+          .read(whatToWatchProvider(key).notifier)
+          .setActive(active && TickerMode.valuesOf(context).enabled);
+    });
+  }
+
+  /// [games] of the round that match [filter], in the order they stand on the
+  /// page; in time trouble the shortest clock comes first.
+  static List<GamesTourModel> _watchedGames(
+    WhatToWatchState watch,
+    WatchFilter filter,
+    List<GamesTourModel> games,
+  ) {
+    final ids = watch.gamesOf(filter);
+    final matching = [
+      for (final game in games)
+        if (ids.contains(game.gameId)) game,
+    ];
+    if (filter != WatchFilter.timeTrouble) return matching;
+    final place = {
+      for (final (index, id) in watch.shortestClocks.indexed) id: index,
+    };
+    // A board that came in since the last order waits at the end.
+    return [
+      ...matching.where((game) => place.containsKey(game.gameId)).toList()
+        ..sort((a, b) => place[a.gameId]!.compareTo(place[b.gameId]!)),
+      ...matching.where((game) => !place.containsKey(game.gameId)),
+    ];
+  }
+
   void _runSearch(String q) {
     ref
         .read(tournamentDetailGamesSearchByTabIdProvider(widget.tabId).notifier)
@@ -989,6 +1030,21 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       );
     }
     final cardStreamingEnabled = !widget.preview && streamingEnabled;
+    // What to watch in a big round. A knockout or team round is read match by
+    // match.
+    final watchKey =
+        widget.preview ||
+                combinedSelected ||
+                isTeamEvent ||
+                grouped.isKnockoutTournament ||
+                canonicalTourId == null ||
+                canonicalTourId.isEmpty
+            ? null
+            : (tabId: widget.tabId, tourId: canonicalTourId);
+    final watch =
+        watchKey == null
+            ? const WhatToWatchState()
+            : ref.watch(whatToWatchProvider(watchKey));
     // Source of truth: the persisted board-settings store. Toggling here
     // (or anywhere else — Settings, Library, etc.) writes to the same
     // record, so every desktop pane stays in sync. See `desktop_game_card.dart`
@@ -1066,8 +1122,26 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // A live round may still be in the catalog before it has any boards.
     // A search should only show rounds that contain actual matches.
     final searching = persistedQuery.isNotEmpty;
+    // The filters are about one round: the one picked, else the one on top.
+    final watchRound =
+        watchKey == null || searching
+            ? null
+            : orderedRounds.where(hasRoundGames).firstOrNull;
+    final watchRoundGames =
+        grouped.gamesByRound[watchRound?.id] ?? const <GamesTourModel>[];
+    final offerWatch = watchRoundGames.length >= whatToWatchMinimumBoards;
+    _syncWhatToWatch(watchKey, active: streamingEnabled && offerWatch);
+    final watchFilter = offerWatch ? watch.selected : null;
+    final watchedGames =
+        watchFilter == null
+            ? null
+            : _watchedGames(watch, watchFilter, watchRoundGames);
     final visibleRounds =
-        searching ? orderedRounds.where(hasRoundGames).toList() : orderedRounds;
+        watchedGames != null
+            ? [if (watchedGames.isNotEmpty) watchRound!]
+            : searching
+            ? orderedRounds.where(hasRoundGames).toList()
+            : orderedRounds;
     final displayRounds =
         compact
             ? phoneRoundOrder(
@@ -1163,7 +1237,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     for (final round in displayRounds) {
       final expanded = isRoundExpanded(round);
       final original =
-          grouped.gamesByRound[round.id] ?? const <GamesTourModel>[];
+          watchedGames ??
+          grouped.gamesByRound[round.id] ??
+          const <GamesTourModel>[];
       // Sorting a match's games would change its anchors and board order.
       // Match sections already put in-play matchups first.
       final sortLive = liveFirst && expanded && !combinedSelected;
@@ -1461,6 +1537,25 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
         _lastStableGrouped != null) {
       _reportDrawn();
     }
+    final watchBar =
+        watchKey != null && offerWatch
+            ? _WhatToWatchBar(
+              watch: watch,
+              selected: watchFilter,
+              games: watchRoundGames,
+              gutter: gutter,
+              onPress: (filter) {
+                ref.read(whatToWatchProvider(watchKey).notifier).toggle(filter);
+                if (_scrollController.hasClients) {
+                  _scrollController.jumpTo(0);
+                }
+              },
+            )
+            : null;
+    // A list under an event header starts behind that header, so what stands
+    // above the boards has to scroll with them.
+    final watchBarScrolls =
+        header != null && !compact && displayRounds.isNotEmpty;
     // An event header folds away while the boards scroll (the shared Home
     // fold); any other header stacks above them as before.
     final content = CollapsingHeaderLayout.wrap(
@@ -1502,7 +1597,25 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               ),
               const SizedBox(height: 4),
             ],
-            if (displayRounds.isEmpty &&
+            if (watchBar != null && !watchBarScrolls) watchBar,
+            if (watchFilter != null && displayRounds.isEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    switch (watchFilter) {
+                      WatchFilter.timeTrouble =>
+                        'Nobody is in time trouble right now',
+                      WatchFilter.upsets => 'No upset in this round yet',
+                      _ => 'No such game in this round',
+                    },
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              )
+            else if (displayRounds.isEmpty &&
                 (searching || grouped.matchFormatHeader == null))
               Expanded(
                 child: switch ((
@@ -1595,112 +1708,127 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                             selectGame,
                             keyForGroup,
                             keyForGame,
-                          ) => _TournamentGamesScope(
-                            keysByGameId: liveBatchKeyByGameId,
-                            eventId:
-                                widget.preview ? null : widget.tournamentId,
-                            onBoardPaint:
-                                timing != null && timing.isPending(tabId)
-                                    ? () => timing.boardBuilt(tabId)
+                          ) => EventPlayerMarks(
+                            onFire: watch.onFire,
+                            unbeaten: watch.unbeaten,
+                            pool: watch.pool,
+                            lowClock:
+                                offerWatch
+                                    ? timeTroubleSeconds(watch.pool)
                                     : null,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: _handleScrollNotification,
-                              child: CustomScrollView(
-                                key: PageStorageKey<String>(
-                                  compact ? phonePage : page,
-                                ),
-                                controller: _scrollController,
-                                physics: const DesktopScrollPhysics(),
-                                // A small overscan keeps wheel/trackpad scrolling
-                                // smooth without mounting an entire 1,000-board
-                                // broadcast and its realtime subscriptions.
-                                // Flutter's sliver builder is the RecyclerView
-                                // equivalent. Keep a small prefetch band so a
-                                // fast wheel scroll stays smooth without eagerly
-                                // mounting several extra rows of chessboards.
-                                scrollCacheExtent:
-                                    const ScrollCacheExtent.viewport(0.15),
-                                slivers: [
-                                  if (header != null && !compact)
-                                    const CollapsingHeaderSpacer(),
-                                  SliverPadding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      gutter,
-                                      0,
-                                      gutter,
-                                      compact ? (offerLive ? 144 : 84) : 24,
-                                    ),
-                                    sliver: SliverMainAxisGroup(
-                                      slivers: [
-                                        // Match-format tournaments (e.g. "12-game Match" —
-                                        // Carlsen vs Nepo) get one summary above the rounds.
-                                        if (grouped.matchFormatHeader != null &&
-                                            knockoutPresentation ==
-                                                DesktopKnockoutGamesPresentation
-                                                    .matchSeries)
-                                          SliverToBoxAdapter(
-                                            child: _MatchHeaderBanner(
-                                              match: grouped.matchFormatHeader!,
-                                            ),
-                                          ),
-                                        for (final round in displayRounds)
-                                          _RoundSliverSection(
-                                            key: ValueKey<String>(round.id),
-                                            scopeId: tournamentScopeId,
-                                            selectedGameId:
-                                                compact
-                                                    ? recentGame?.gameId
-                                                    : selection?.groupId ==
-                                                        round.id
-                                                    ? selection?.gameId
-                                                    : null,
-                                            onSelectGame:
-                                                (gameId) => selectGame(
-                                                  round.id,
-                                                  gameId,
-                                                ),
-                                            keyForGame:
-                                                (gameId) => keyForGame(
-                                                  round.id,
-                                                  gameId,
-                                                ),
-                                            selectedHeader:
-                                                selection?.isGroup == true &&
-                                                selection?.groupId == round.id,
-                                            onSelectHeader: selectGroup,
-                                            headerKey: keyForGroup(round.id),
-                                            round: round,
-                                            expanded: isRoundExpanded(round),
-                                            onToggle:
-                                                compact &&
-                                                        persistedQuery
-                                                            .isNotEmpty
-                                                    ? null
-                                                    : () =>
-                                                        toggleRound(round.id),
-                                            games: orderedGames[round.id]!,
-                                            sources:
-                                                sources[round.id] ?? const [],
-                                            eventGames: grouped.allGames,
-                                            tournamentTitle: tournamentTitle,
-                                            layout: layout,
-                                            columns: cardColumns,
-                                            isKnockout:
-                                                grouped.isKnockoutTournament &&
-                                                knockoutPresentation ==
-                                                    DesktopKnockoutGamesPresentation
-                                                        .matchSeries,
-                                            isTeamEvent: isTeamEvent,
-                                            roundStartsAtById:
-                                                roundStartsAtById,
-                                            roundNameById: roundNameById,
-                                            streamingEnabled:
-                                                cardStreamingEnabled,
-                                          ),
-                                      ],
-                                    ),
+                            child: _TournamentGamesScope(
+                              keysByGameId: liveBatchKeyByGameId,
+                              eventId:
+                                  widget.preview ? null : widget.tournamentId,
+                              onBoardPaint:
+                                  timing != null && timing.isPending(tabId)
+                                      ? () => timing.boardBuilt(tabId)
+                                      : null,
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: _handleScrollNotification,
+                                child: CustomScrollView(
+                                  key: PageStorageKey<String>(
+                                    compact ? phonePage : page,
                                   ),
-                                ],
+                                  controller: _scrollController,
+                                  physics: const DesktopScrollPhysics(),
+                                  // A small overscan keeps wheel/trackpad scrolling
+                                  // smooth without mounting an entire 1,000-board
+                                  // broadcast and its realtime subscriptions.
+                                  // Flutter's sliver builder is the RecyclerView
+                                  // equivalent. Keep a small prefetch band so a
+                                  // fast wheel scroll stays smooth without eagerly
+                                  // mounting several extra rows of chessboards.
+                                  scrollCacheExtent:
+                                      const ScrollCacheExtent.viewport(0.15),
+                                  slivers: [
+                                    if (header != null && !compact)
+                                      const CollapsingHeaderSpacer(),
+                                    if (watchBar != null && watchBarScrolls)
+                                      SliverToBoxAdapter(child: watchBar),
+                                    SliverPadding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        gutter,
+                                        0,
+                                        gutter,
+                                        compact ? (offerLive ? 144 : 84) : 24,
+                                      ),
+                                      sliver: SliverMainAxisGroup(
+                                        slivers: [
+                                          // Match-format tournaments (e.g. "12-game Match" —
+                                          // Carlsen vs Nepo) get one summary above the rounds.
+                                          if (grouped.matchFormatHeader !=
+                                                  null &&
+                                              knockoutPresentation ==
+                                                  DesktopKnockoutGamesPresentation
+                                                      .matchSeries)
+                                            SliverToBoxAdapter(
+                                              child: _MatchHeaderBanner(
+                                                match:
+                                                    grouped.matchFormatHeader!,
+                                              ),
+                                            ),
+                                          for (final round in displayRounds)
+                                            _RoundSliverSection(
+                                              key: ValueKey<String>(round.id),
+                                              scopeId: tournamentScopeId,
+                                              selectedGameId:
+                                                  compact
+                                                      ? recentGame?.gameId
+                                                      : selection?.groupId ==
+                                                          round.id
+                                                      ? selection?.gameId
+                                                      : null,
+                                              onSelectGame:
+                                                  (gameId) => selectGame(
+                                                    round.id,
+                                                    gameId,
+                                                  ),
+                                              keyForGame:
+                                                  (gameId) => keyForGame(
+                                                    round.id,
+                                                    gameId,
+                                                  ),
+                                              selectedHeader:
+                                                  selection?.isGroup == true &&
+                                                  selection?.groupId ==
+                                                      round.id,
+                                              onSelectHeader: selectGroup,
+                                              headerKey: keyForGroup(round.id),
+                                              round: round,
+                                              expanded: isRoundExpanded(round),
+                                              onToggle:
+                                                  compact &&
+                                                          persistedQuery
+                                                              .isNotEmpty
+                                                      ? null
+                                                      : () =>
+                                                          toggleRound(round.id),
+                                              games: orderedGames[round.id]!,
+                                              sources:
+                                                  sources[round.id] ?? const [],
+                                              eventGames: grouped.allGames,
+                                              tournamentTitle: tournamentTitle,
+                                              layout: layout,
+                                              columns: cardColumns,
+                                              isKnockout:
+                                                  grouped
+                                                      .isKnockoutTournament &&
+                                                  knockoutPresentation ==
+                                                      DesktopKnockoutGamesPresentation
+                                                          .matchSeries,
+                                              isTeamEvent: isTeamEvent,
+                                              roundStartsAtById:
+                                                  roundStartsAtById,
+                                              roundNameById: roundNameById,
+                                              streamingEnabled:
+                                                  cardStreamingEnabled,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1922,6 +2050,136 @@ class TournamentGamesCountLabel extends ConsumerWidget {
         color: context.chessColors.secondary,
         fontSize: 12,
         fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+}
+
+/// One line of filters above a big round. A filter that matches nothing is not
+/// there, unless it is the one picked; what the picked one means stands beside
+/// it.
+class _WhatToWatchBar extends ConsumerWidget {
+  const _WhatToWatchBar({
+    required this.watch,
+    required this.selected,
+    required this.games,
+    required this.gutter,
+    required this.onPress,
+  });
+
+  final WhatToWatchState watch;
+  final WatchFilter? selected;
+  final List<GamesTourModel> games;
+  final double gutter;
+  final ValueChanged<WatchFilter> onPress;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final counts = {
+      for (final filter in WatchFilter.values)
+        filter:
+            games
+                .where((game) => watch.gamesOf(filter).contains(game.gameId))
+                .length,
+    };
+    // Where most of the field shares a country it says nothing.
+    if (counts[WatchFilter.countrymen]! * 2 > games.length) {
+      counts[WatchFilter.countrymen] = 0;
+    }
+    final selected = this.selected;
+    // Somebody without an account follows nobody yet. The heart is there all
+    // the same and says how to begin.
+    final visitor = ref.watch(webVisitorProvider);
+    bool invites(WatchFilter filter) =>
+        visitor && filter == WatchFilter.favorites;
+    final shown = [
+      for (final filter in WatchFilter.values)
+        if (counts[filter]! > 0 || filter == selected || invites(filter))
+          filter,
+    ];
+    if (shown.isEmpty) return const SizedBox.shrink();
+    final compact = isCompactWebLayout(context);
+    final buttons = [
+      for (final filter in shown)
+        DesktopWatchFilterButton(
+          key: ValueKey<String>('what-to-watch:${filter.name}'),
+          filter: filter,
+          meaning:
+              invites(filter)
+                  ? 'Sign up to follow your players'
+                  : watchFilterMeaning(filter, pool: watch.pool),
+          count: invites(filter) ? null : counts[filter],
+          pressed: selected == filter,
+          height: compact ? 44 : desktopToolbarControlHeight,
+          horizontalPadding: compact ? 8 : 11,
+          country:
+              filter == WatchFilter.countrymen
+                  ? ref
+                          .watch(countryDropdownProvider)
+                          .valueOrNull
+                          ?.countryCode ??
+                      ''
+                  : '',
+          onPress:
+              () =>
+                  invites(filter)
+                      ? unawaited(
+                        requestVisitorGate(
+                          context,
+                          VisitorGateAction.favoritePlayer,
+                          title: 'Follow your favorite players, free',
+                        ),
+                      )
+                      : onPress(filter),
+        ),
+    ];
+    if (compact) {
+      // One line that always fits, and nothing more: a phone has no room for
+      // what the picked one means.
+      return Padding(
+        padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 6),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(spacing: 5, children: buttons),
+        ),
+      );
+    }
+    final meaning =
+        selected == null
+            ? null
+            : Text(
+              watchFilterMeaning(selected, pool: watch.pool),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.chessColors.secondary,
+                fontSize: 13,
+              ),
+            );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 8),
+      // Always one line, so that picking a filter does not move the boards.
+      child: LayoutBuilder(
+        builder:
+            (context, constraints) => Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(spacing: 6, children: buttons),
+                  ),
+                ),
+                if (meaning != null)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: meaning,
+                    ),
+                  ),
+              ],
+            ),
       ),
     );
   }
