@@ -36,6 +36,7 @@ double_click(pgn('closed app.pgn', 'Closed')); time.sleep(26); shot('file-first-
 double_click(pgn('Größe ünd  spaces é.pgn', 'Accents')); time.sleep(10); shot('file-app-open'); say('file with accents and spaces, app open', opened('spaces'), f'{running()} running')
 h = window(); u.ShowWindow(h, 6); time.sleep(3); away = bool(u.IsIconic(h)); shot('minimised')
 double_click(pgn('minimised.pgn', 'Minimised')); time.sleep(10); shot('file-app-minimised'); say('window comes back', away and not u.IsIconic(h), f'was away {away}'); say('file opened while minimised', opened('minimised.pgn'))
+if u.IsIconic(h): u.ShowWindow(h, 9); time.sleep(3)
 a, b = pgn('first of two.pgn', 'First'), pgn('second of two.pgn', 'Second'); double_click(a); double_click(b); time.sleep(13); shot('two-files'); say('two files at once', opened('first of two.pgn') and opened('second of two.pgn'), f'{running()} running')
 quit_app(); double_click(a); time.sleep(22); shot('file-app-closed'); say('app still runs', running() == 1)
 quit_app()
