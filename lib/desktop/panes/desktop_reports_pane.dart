@@ -42,6 +42,7 @@ import 'package:chessever/screens/chessboard/provider/chess_board_screen_provide
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 part 'phone_reports.dart';

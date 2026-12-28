@@ -96,7 +96,7 @@ class SharePoster extends StatelessWidget {
                               else
                                 Text(
                                   kickerText,
-                                  maxLines: 2,
+                                  maxLines: 3,
                                   overflow: TextOverflow.ellipsis,
                                   style: sharePosterText(
                                     p.textMid,

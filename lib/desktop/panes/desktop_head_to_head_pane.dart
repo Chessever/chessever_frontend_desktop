@@ -37,6 +37,7 @@ import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/widgets/player_initials_avatar.dart';
@@ -239,7 +240,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
       await openTournamentGameTab(
         ref,
         game,
-        game.eventName ?? game.tourName ?? game.tourSlug ?? routeTitle,
+        game.eventName ?? gameEventTitle(game) ?? routeTitle,
         routeTitle: routeTitle,
         routeGames: shown,
         viewSource: ChessboardView.tour,
@@ -485,10 +486,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
                 child: LiveDesktopGameCard(
                   game: game,
                   tournamentTitle:
-                      game.eventName ??
-                      game.tourName ??
-                      game.tourSlug ??
-                      'Head to Head',
+                      game.eventName ?? gameEventTitle(game) ?? 'Head to Head',
                   layout: layout,
                   selected: selectedId == game.gameId,
                   viewSource: ChessboardView.tour,

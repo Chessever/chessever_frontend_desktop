@@ -14,6 +14,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/game_list_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 import 'package:chessever/providers/country_dropdown_provider.dart';
@@ -1412,7 +1413,7 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                     onSelect: selectGame,
                     child: LiveDesktopGameCard(
                       game: game,
-                      tournamentTitle: game.tourSlug ?? 'Countrymen',
+                      tournamentTitle: gameEventTitle(game) ?? 'Countrymen',
                       routeTitle: widget.routeTitle,
                       routeGames: widget.games,
                       routeGamesContinuation: continuation,
@@ -1464,7 +1465,7 @@ void _openCountrymenGame(
   openTournamentGameTab(
     ref,
     game,
-    game.tourSlug ?? 'Countrymen',
+    gameEventTitle(game) ?? 'Countrymen',
     routeTitle: routeTitle,
     routeGames: routeGames,
     routeGamesContinuation: continuation,
