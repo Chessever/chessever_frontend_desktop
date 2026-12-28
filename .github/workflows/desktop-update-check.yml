@@ -82,7 +82,7 @@ jobs:
           OLD: ${{ matrix.old }}
         run: |
           if [ "$RUNNER_OS" = macOS ]; then pip install -q pillow pyobjc-framework-Quartz; else pip install -q pillow; fi
-          if [ "${TOUR:-}" = 1 ]; then python tool/update_check/tour.py "new/new.${OLD##*.}" out; exit; fi
+          if [ "${TOUR:-}" = 1 ]; then python tool/update_check/tour.py "new/new.${OLD##*.}" out "old/$OLD"; exit; fi
           python tool/update_check/update_check.py "old/$OLD" "new/new.${OLD##*.}" "$VERSION" tool/update_check/feed.json out
       - name: Install over the old version (Linux)
         if: runner.os == 'Linux'

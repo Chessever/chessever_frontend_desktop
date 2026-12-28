@@ -1,17 +1,31 @@
 """Opens the main views of the trial build and keeps pictures. Mac: opens a game file and shows whether the engine calculates."""
 import os, pathlib, subprocess, sys, time
 if sys.platform == 'darwin':
-    new, out = os.path.abspath(sys.argv[1]), pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
+    import Quartz as Q
+    out = pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
     def sh(*a): return subprocess.run(a, capture_output=True, text=True).stdout.strip()
-    app = '/Applications/Chessever.app'; sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', '/tmp/tour', new); sh('ditto', '/tmp/tour/Chessever.app', app); sh('hdiutil', 'detach', '/tmp/tour', '-force')
-    print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), flush=True)
-    game = '/tmp/test-game.pgn'; pathlib.Path(game).write_text('[Event "Engine check"]\n[White "One"]\n[Black "Two"]\n[Result "*"]\n\n1. e4 c5 2. Nf3 a6 3. g3 d6 4. Bg2 e5 *\n')
-    sh('open', '-a', app); time.sleep(15); sh('screencapture', '-x', str(out / '1-home.png')); sh('open', '-a', app, game); most = 0.0
-    for i in range(12):
-        time.sleep(4); rows = [r for r in sh('ps', '-axo', 'pid,time,%cpu,command').splitlines() if 'engine/stockfish' in r]; print(i, rows, flush=True)
-        for r in rows: m, sec = r.split()[1].split(':')[-2:]; most = max(most, int(m) * 60 + float(sec))
-        if i in (2, 6, 11): sh('screencapture', '-x', str(out / f'game-{i}.png'))
-    print('PASS' if most > 1 else 'FAIL', 'engine calculated for', most, 'seconds of processor time', flush=True); sys.exit(0 if most > 1 else 1)
+    def shot(n): sh('screencapture', '-x', str(out / f'{n}.png'))
+    def engine():
+        t = 0.0
+        for r in sh('ps', '-axo', 'pid,time,command').splitlines():
+            if 'engine/stockfish' in r: m, s = r.split()[1].split(':')[-2:]; t += int(m) * 60 + float(s)
+        return t
+    def click(x, y):
+        for t in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, t, (x, y), Q.kCGMouseButtonLeft)); time.sleep(.15)
+    def window():
+        for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly, 0):
+            b = w['kCGWindowBounds']
+            if w['kCGWindowOwnerName'].lower() == 'chessever' and b['Width'] > 600: return b
+    game = '/Users/runner/test-game.pgn'; pathlib.Path(game).write_text('[Event "Engine check"]\n[White "One"]\n[Black "Two"]\n[Result "*"]\n\n1. e4 c5 2. Nf3 a6 3. g3 d6 4. Bg2 e5 *\n')
+    app = '/Applications/Chessever.app'; good = {}
+    for name, dmg in (('old', sys.argv[3]), ('new', sys.argv[1])):
+        sh('pkill', '-f', 'Chessever.app'); time.sleep(3); sh('rm', '-rf', app)
+        sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', '/tmp/tour', os.path.abspath(dmg)); sh('ditto', '/tmp/tour/Chessever.app', app); sh('hdiutil', 'detach', '/tmp/tour', '-force')
+        sh('open', '-a', app); time.sleep(16); w = window(); print(name, sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), dict(w or {}), 'engine', engine(), flush=True); shot(name + '-1-home')
+        if w: click(w['X'] + w['Width'] * .62, w['Y'] + w['Height'] * .85)
+        time.sleep(12); e1 = engine(); shot(name + '-2-board'); time.sleep(6); e2 = engine(); print(name, 'board clicked, engine', e1, e2, flush=True)
+        r = subprocess.run(['open', '-a', app, game], capture_output=True, text=True); time.sleep(10); print(name, 'game file', r.returncode, r.stderr.strip()[:200], 'engine', engine(), flush=True); shot(name + '-3-file'); good[name] = max(e2, engine())
+    print('seconds of engine time', good, flush=True); sys.exit(0 if good['new'] > 3 else 1)
 import ctypes
 from PIL import ImageGrab
 new, out = os.path.abspath(sys.argv[1]), pathlib.Path(sys.argv[2]); out.mkdir(exist_ok=True)
