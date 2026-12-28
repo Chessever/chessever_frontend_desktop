@@ -287,6 +287,7 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
     final generation = ++sourceGeneration;
     final currentSessionEpoch = ++sessionEpoch;
     final startedAt = DateTime.now();
+    catchUp?.active = true;
     var sequence = 0;
     try {
       final subscription = createSource().listen(

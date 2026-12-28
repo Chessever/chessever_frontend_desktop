@@ -80,6 +80,13 @@ class LiveFeedCatchUp {
     }
   }
 
+  /// Another source knows that the game has begun.
+  void expectStart(String gameId) {
+    for (final channel in _channels) {
+      channel._games[gameId]?.expectStart();
+    }
+  }
+
   Future<void> _look() async {
     if (_disposed || _asking) return;
     final now = clock.now();
@@ -135,8 +142,8 @@ class LiveFeedCatchUp {
 
 /// What a feed subscription tells its catch-up.
 abstract interface class LiveFeedListener<T> {
-  /// False while the app is hidden: the feed is off then, and reads all rows
-  /// again on return.
+  /// False while the app is hidden: the feed is off then. True again on
+  /// return and whenever the feed opens anew: it reads all rows then.
   set active(bool value);
 
   /// Takes what the feed brought and returns what to show.
@@ -156,8 +163,14 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
 
   bool _active = true;
 
+  /// The next rows are read, not played just now.
+  bool _readAgain = true;
+
   @override
-  set active(bool value) => _active = value;
+  set active(bool value) {
+    _active = value;
+    if (value) _readAgain = true;
+  }
 
   /// The feed repeats every row it holds with each change, also those a repair
   /// has overtaken.
@@ -168,9 +181,10 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
     _games.removeWhere((id, _) => !rows.containsKey(id));
     for (final MapEntry(key: id, value: row) in rows.entries) {
       final game = _games.putIfAbsent(id, () => _Watched(row, _owner))
-        ..hear(row);
+        ..hear(row, readAgain: _readAgain);
       shown[id] = game.row;
     }
+    _readAgain = false;
     return shown;
   }
 
@@ -246,13 +260,14 @@ class _Watched {
   DateTime _nextClockLook;
   bool _checkResult = false;
   bool _expected = false;
+  bool _startExpected = false;
 
   /// When the running clock reaches zero; null when that says nothing.
   DateTime? _zeroAt;
 
   bool get _finished => GameStatus.fromString(row.status).isFinished;
 
-  void hear(LiveGameUpdate next) {
+  void hear(LiveGameUpdate next, {required bool readAgain}) {
     if (next == fromFeed) return;
     final overtaken = row != fromFeed;
     fromFeed = next;
@@ -260,9 +275,9 @@ class _Watched {
     if (overtaken && _isOlder(next, row)) return;
     final now = clock.now();
     _take(next, now, now);
-    // The move was made just now. Its time stamp is the server's, and the
+    // A live move was made just now. Its time stamp is the server's, and the
     // reader's own clock can be minutes off.
-    _startClock(now);
+    _startClock(readAgain ? DateTime.tryParse(next.lastMoveTime ?? '') : now);
   }
 
   void repair(LiveGameUpdate next) {
@@ -319,6 +334,16 @@ class _Watched {
   }
 
   void expectResult() => _expected = true;
+
+  /// Pairings are not asked for, so a dead feed would leave them at the start
+  /// position for good.
+  void expectStart() {
+    if (_finished || row.lastMoveTime != null) return;
+    _expected = true;
+    if (_startExpected) return;
+    _startExpected = true;
+    _nextLook = clock.now().add(LiveFeedCatchUp._shortestGap * _owner._spread);
+  }
 
   bool isDue(DateTime now, {required bool silent}) {
     if (_finished) {
