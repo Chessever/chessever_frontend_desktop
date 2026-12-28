@@ -1,0 +1,34 @@
+# Throwaway: how long the web app waits for its database worker, before and after. No secrets, publishes nothing.
+name: Start wait
+on:
+  push:
+    branches: ["release-check/start-wait"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    defaults:
+      run:
+        shell: bash
+        working-directory: tool/start_wait
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          . ./run.env
+          gh run download "$OLD" -R "$GITHUB_REPOSITORY" -n web-build -D old
+          gh run download "$NEW" -R "$GITHUB_REPOSITORY" -n web-build -D b198
+          python3 next.py b198 b199
+          cat old/version.json b198/version.json; ls b198/assets/sqlite3*; grep -o 'assets/sqlite3[^"]*' b198/sqflite_sw.js | sort | uniq -c
+      - run: npm init -y > /dev/null && npm install --no-audit --no-fund --ignore-scripts playwright@1.61.1 playwright-core@1.61.1 && npx playwright install --with-deps ${{ matrix.browser }} > /dev/null
+      - run: bash run.sh ${{ matrix.browser }}
