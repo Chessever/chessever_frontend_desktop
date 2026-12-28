@@ -87,6 +87,7 @@ export function boardTools(board) {
           `<button class="theme-choice" type="button" data-theme="${name}" aria-pressed="${name === prefs.theme}"><i style="--a:${a};--b:${b}"></i>${name}</button>`,
       )
       .join('')}</div>
+      ${board.reading ? `<label class="option">Board follows the guide<input type="checkbox" name="follow" ${board.reading.on ? 'checked' : ''}></label>` : ''}
       ${flags.map(([key, name]) => `<label class="option">${name}<input type="checkbox" name="${key}" ${prefs[key] ? 'checked' : ''}></label>`).join('')}
       ${selector(
         'speed',
@@ -120,6 +121,10 @@ export function boardTools(board) {
     on(
       '[name]',
       (b) => {
+        if (b.name === 'follow') {
+          board.reading.follow(b.checked);
+          return;
+        }
         prefs[b.name] = b.name === 'speed' ? +b.value : b.checked;
         update();
       },

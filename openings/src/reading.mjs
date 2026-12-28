@@ -11,15 +11,8 @@ export class Reading {
     this.on = read('follow', true);
     this.active = null;
     this.held = null;
-    this.paint();
-    on('[data-follow]', () => {
-      this.on = !this.on;
-      save('follow', this.on);
-      this.paint();
-      if (this.on) this.board.mine = false;
-      this.release(!this.board.mine);
-      if (this.on) this.update();
-    });
+    // In the board settings.
+    this.board.reading = this;
     let frame = 0;
     const queue = () => {
       frame ||= requestAnimationFrame(() => {
@@ -38,9 +31,11 @@ export class Reading {
   hold() {
     this.held = scrollY;
   }
-  paint() {
-    const button = $('[data-follow]');
-    if (button) button.setAttribute('aria-checked', String(this.on));
+  follow(on) {
+    this.on = on;
+    save('follow', on);
+    this.release(!this.board.mine);
+    if (on) this.update();
   }
   release(reset = false) {
     this.active?.classList.remove('reading');
