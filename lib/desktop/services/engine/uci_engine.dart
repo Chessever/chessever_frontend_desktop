@@ -560,9 +560,30 @@ String? bundledStockfishNetwork(String name, {String? appContents}) {
     'Resources/Engines',
   ]) {
     final file = File(p.join(contents, folder, name));
-    if (file.existsSync()) return file.path;
+    if (file.existsSync()) return _readableForEngine(file);
   }
   return null;
+}
+
+/// UCI splits an option's value at white space and joins it with single
+/// spaces, so a folder named with two of them in a row would not be found.
+/// Such a file is reached through a link; null when that cannot be made.
+String? _readableForEngine(File file) {
+  bool survives(String path) => !RegExp(r'\s\s|[^\S ]').hasMatch(path);
+  if (survives(file.path)) return file.path;
+  final link = Link(p.join(Directory.systemTemp.path, p.basename(file.path)));
+  if (!survives(link.path)) return null;
+  try {
+    if (link.existsSync()) {
+      // Another engine may be reading through it.
+      if (link.targetSync() == file.path) return link.path;
+      link.deleteSync();
+    }
+    link.createSync(file.path);
+    return link.path;
+  } on FileSystemException {
+    return null;
+  }
 }
 
 /// Removes engine copies left by earlier releases (`stockfish`,

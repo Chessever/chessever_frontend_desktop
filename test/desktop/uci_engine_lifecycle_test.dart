@@ -99,6 +99,28 @@ void main() {
         expect(find(), file.path);
       }
     });
+
+    test('is reachable from a folder the engine could not name', () async {
+      final temp = await Directory.systemTemp.createTemp('network');
+      addTearDown(() => temp.delete(recursive: true));
+      const name = 'nn-0000test.nnue';
+      final file = File('${temp.path}/Chess  Ever/Resources/Engines/$name');
+      await file.create(recursive: true);
+      await file.writeAsString('net');
+      for (var start = 0; start < 2; start++) {
+        final path =
+            bundledStockfishNetwork(
+              name,
+              appContents: '${temp.path}/Chess  Ever',
+            )!;
+        addTearDown(() {
+          final link = Link(path);
+          if (link.existsSync()) link.deleteSync();
+        });
+        expect(path, isNot(contains('  ')));
+        expect(await File(path).readAsString(), 'net');
+      }
+    });
   });
 
   test('an engine that quits at once keeps nobody waiting', () async {
