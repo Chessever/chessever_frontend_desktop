@@ -104,6 +104,16 @@ class _BatchPollRepository extends GameStreamRepository {
   Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
     List<String> gameIds,
   ) async => onBatch(gameIds);
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    lightReads++;
+    return {for (final id in gameIds) id: const LiveGameState()};
+  }
+
+  int lightReads = 0;
 }
 
 class _PollRepository extends GameStreamRepository {
@@ -114,8 +124,23 @@ class _PollRepository extends GameStreamRepository {
 
   @override
   Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
-    reads++;
     return update;
+  }
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    reads++;
+    final update = this.update;
+    return {
+      if (update != null)
+        update.gameId: LiveGameState(
+          status: update.status,
+          lastMove: update.lastMove,
+          lastMoveTime: update.lastMoveTime,
+        ),
+    };
   }
 }
 
@@ -345,16 +370,19 @@ void main() {
       final removeA = poller.register(
         gameId: 'g1',
         isDue: () => true,
+        isNews: (_) => true,
         onUpdate: (u) => received.add('a:${u.gameId}'),
       );
       final removeB = poller.register(
         gameId: 'g2',
         isDue: () => true,
+        isNews: (_) => true,
         onUpdate: (u) => received.add('b:${u.gameId}'),
       );
       final removeQuiet = poller.register(
         gameId: 'g3',
         isDue: () => false,
+        isNews: (_) => true,
         onUpdate: (u) => received.add('q:${u.gameId}'),
       );
 
@@ -369,6 +397,35 @@ void main() {
       batches.clear();
       async.elapse(const Duration(seconds: 15));
       expect(batches, isEmpty);
+      poller.dispose();
+    });
+  });
+
+  test('a quiet board costs a light read every 10 s, the whole game only '
+      'after news', () {
+    fakeAsync((async) {
+      var fullReads = 0;
+      var news = false;
+      final repo = _BatchPollRepository(
+        onBatch: (ids) {
+          fullReads++;
+          news = false;
+          return {for (final id in ids) id: LiveGameUpdate(gameId: id)};
+        },
+      );
+      final poller = LiveBoardSafetyPoller(() => repo)..register(
+        gameId: 'g1',
+        isDue: () => true,
+        isNews: (_) => news,
+        onUpdate: (_) {},
+      );
+      async.elapse(const Duration(seconds: 5));
+      expect(repo.lightReads, 1);
+      async.elapse(const Duration(minutes: 10));
+      expect((repo.lightReads, fullReads), (61, 0));
+      news = true;
+      async.elapse(const Duration(seconds: 10));
+      expect(fullReads, 1);
       poller.dispose();
     });
   });
@@ -388,8 +445,12 @@ void main() {
           },
         ),
       );
-      VoidCallback board(String id) =>
-          poller.register(gameId: id, isDue: () => true, onUpdate: (_) {});
+      VoidCallback board(String id) => poller.register(
+        gameId: id,
+        isDue: () => true,
+        isNews: (_) => true,
+        onUpdate: (_) {},
+      );
 
       final removeG1 = board('g1');
       async.elapse(const Duration(seconds: 5));
@@ -401,7 +462,7 @@ void main() {
       // Opened again, the stalled game does not wait for its old read either.
       board('g1');
       async.elapse(const Duration(seconds: 5));
-      expect(batches.last, unorderedEquals(['g1', 'g2']));
+      expect(batches.last, ['g1']);
       poller.dispose();
     });
   });
@@ -416,7 +477,12 @@ void main() {
             return Completer<Map<String, LiveGameUpdate>>().future;
           },
         ),
-      )..register(gameId: 'g1', isDue: () => true, onUpdate: (_) {});
+      )..register(
+        gameId: 'g1',
+        isDue: () => true,
+        isNews: (_) => true,
+        onUpdate: (_) {},
+      );
 
       async.elapse(const Duration(seconds: 14));
       expect(reads, 1);
