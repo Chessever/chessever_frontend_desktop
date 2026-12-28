@@ -44,6 +44,16 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:chessever/web/broadcast_video_frame.dart';
 
+/// Builds a panel's stream list, given the room to leave at its start.
+typedef BroadcastVideoToolbarBuilder = Widget Function(double leadingInset);
+
+/// Hands a panel's stream list to the page around it. Null while the event
+/// has no streams.
+class BroadcastVideoToolbarHost
+    extends ValueNotifier<BroadcastVideoToolbarBuilder?> {
+  BroadcastVideoToolbarHost() : super(null);
+}
+
 /// Inline stream picker and player for the Board workspace.
 ///
 /// Parity port of the web broadcast Board screen's `VideoStreams`: the
@@ -84,6 +94,12 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.localVideosSendForReview = false,
     this.toolbarLeadingInset,
     this.compactToolbar = false,
+    this.toolbarHost,
+    this.onPlayerShown,
+    this.opensItself = false,
+    this.streamsExpected = false,
+    this.waits = false,
+    this.onOpenChosen,
     this.watch,
   });
 
@@ -94,6 +110,28 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   /// Non-null stands the stream list at the end of its line, past this much
   /// room, for a page whose own tabs share the line.
   final double? toolbarLeadingInset;
+
+  /// Non-null leaves the stream list to the page, which shows it apart from
+  /// the player (in its header, say). The panel then builds the player alone.
+  final BroadcastVideoToolbarHost? toolbarHost;
+
+  /// Whether an event's stream opens without a click, always without sound.
+  /// Null while the page does not know yet; the first answer counts.
+  final bool? opensItself;
+
+  /// The event is known to have streams, so an opening player keeps its place
+  /// on the page while the list of them is still on its way.
+  final bool streamsExpected;
+
+  /// The page still has something more important to load. A stream nobody has
+  /// clicked in the meantime keeps its place and starts after it.
+  final bool waits;
+
+  /// The viewer opened or closed an event's stream themselves.
+  final ValueChanged<bool>? onOpenChosen;
+
+  /// Whether the player's place is on the page, after every change of it.
+  final ValueChanged<bool>? onPlayerShown;
 
   /// A public Watch route owns its stream selection, independently of the
   /// Board pane's per-event playback preferences.
@@ -169,6 +207,19 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   /// visibility, independent of the current round or inherited source.
   final String tournamentStorageId;
 
+  static String _eventLeftKey(String? tabId, String tournamentStorageId) =>
+      '$tabId|event|ce-video.v1:$tournamentStorageId';
+
+  /// Whether an event's page left a stream open in this tab. Its panel opens
+  /// that stream again, so the page can make room for it from the start.
+  static bool eventStreamLeftOpen(
+    BuildContext context,
+    Map<String, StreamLeft> streamsLeft,
+    String tournamentStorageId,
+  ) => streamsLeft.containsKey(
+    _eventLeftKey(DesktopTabScope.maybeOf(context), tournamentStorageId),
+  );
+
   @override
   ConsumerState<BroadcastVideoPanel> createState() =>
       _BroadcastVideoPanelState();
@@ -186,6 +237,16 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   ResolvedBroadcastVideoStreams? _lastResolvedBroadcast;
   String? _lastResolvedTourId;
   bool _overviewVideoVisible = false;
+
+  /// [BroadcastVideoPanel.opensItself] was answered, or the viewer was faster.
+  bool _openingDecided = false;
+
+  /// Nobody asked for this stream yet, so it starts without sound.
+  bool _openedItself = false;
+
+  /// The viewer has clicked a stream or the camera on this page.
+  bool _asked = false;
+  bool get _waits => widget.waits && !_asked;
   bool _watchVideoVisible = true;
 
   /// A stream / pin menu is painted over the player. The web player is a
@@ -265,7 +326,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   bool _askedToPlay = true;
 
   void _onReport(Map<Object?, Object?> report) {
-    _onSound(_player.read(report));
+    final sound = _player.read(report);
+    if (_quietUntil case final until? when _player.muted == false) {
+      _quietUntil = null;
+      if (_playerProvider case final provider?
+          when DateTime.now().isBefore(until)) {
+        _send(
+          streamMuteCommands(provider, muted: true, turnedDown: false),
+          forAnotherStream: true,
+        );
+        return;
+      }
+    }
+    _onSound(sound);
     // Muted or unmuted from its tab while hidden: that is how to go on.
     final left = _streamsLeft[_leftKey];
     final muted = _player.muted;
@@ -278,14 +351,21 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     }
   }
 
-  void _newPlayer(BroadcastVideoProvider? provider) {
+  /// Until then an app's player that turns its remembered sound on is muted.
+  DateTime? _quietUntil;
+
+  void _newPlayer(BroadcastVideoProvider? provider, {bool quiet = false}) {
+    _quietUntil =
+        quiet && !kIsWeb
+            ? DateTime.now().add(const Duration(seconds: 15))
+            : null;
     final previous = _playerProvider;
     _player = StreamSoundReader();
     _playerProvider = provider;
     _onSound(null);
     final tabs = _tabSound;
     // Kick starts with sound and never says so.
-    if (provider == BroadcastVideoProvider.kick) {
+    if (provider == BroadcastVideoProvider.kick && !quiet) {
       scheduleMicrotask(() => tabs.soundStarted(this, _quiet));
     } else if (previous == BroadcastVideoProvider.kick) {
       scheduleMicrotask(() => tabs.soundStopped(this));
@@ -314,7 +394,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// An event page and a board of the same event can take turns in one tab;
   /// each keeps its own.
   String get _leftKey =>
-      '$_tabId|${widget.eventOverview ? 'event' : 'board'}|$_storageKey';
+      widget.eventOverview
+          ? BroadcastVideoPanel._eventLeftKey(
+            _tabId,
+            widget.tournamentStorageId,
+          )
+          : '$_tabId|board|$_storageKey';
 
   /// Called as the stream's page leaves the screen, before the player hears
   /// of it: Twitch pauses itself as soon as it is hidden.
@@ -501,6 +586,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void didUpdateWidget(covariant BroadcastVideoPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _decideOpening();
     if (oldWidget.active && !widget.active) {
       _rememberLeft();
       if (_leftForAnotherPage) {
@@ -581,8 +667,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     if (widget.eventOverview &&
         _controller == null &&
         _streamsLeft.containsKey(_leftKey)) {
-      _overviewVideoVisible = true;
+      _overviewVideoVisible = _openingDecided = true;
     }
+    _decideOpening();
     final covered = BroadcastVideoFrameCover.coveredOf(context);
     if (covered == _coveredByOverlay) return;
     _coveredByOverlay = covered;
@@ -605,6 +692,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         }),
       );
     }
+  }
+
+  void _decideOpening() {
+    final opens = widget.opensItself;
+    if (!widget.eventOverview || _openingDecided || opens == null) return;
+    _openingDecided = true;
+    if (!opens) return;
+    _overviewVideoVisible = _openedItself = true;
   }
 
   static Future<void> _ensureWindowsEnvironment() {
@@ -735,7 +830,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       final controller = _ensureController();
       var left = _streamsLeft.remove(_leftKey);
       if (left?.streamId != stream?.id) left = null;
-      final play = _askedToPlay = left?.playing ?? widget.watch == null;
+      final quiet = _openedItself && left == null;
+      // Kick has sound from the start, and the app cannot turn it off.
+      final play =
+          _askedToPlay =
+              left?.playing ??
+              widget.watch == null &&
+                  !(quiet &&
+                      !kIsWeb &&
+                      stream?.provider == BroadcastVideoProvider.kick);
       final shown =
           stream == null ||
                   stream.isAnalysis ||
@@ -748,7 +851,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                 play: play,
                 sound: switch (left?.muted) {
                   final muted? => !muted,
-                  null => null,
+                  null => quiet ? false : null,
                 },
                 onShown: _playerShown,
                 onReport: _onReport,
@@ -762,11 +865,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       }
       _showLoading(stream?.label);
       if (shown == BrowserBroadcastVideoShow.loading) {
-        _newPlayer(stream?.provider);
+        _newPlayer(stream?.provider, quiet: quiet);
         return;
       }
       _releasePlayer(controller);
-      _newPlayer(stream?.provider);
+      _newPlayer(stream?.provider, quiet: quiet);
       await controller.loadRequest(
         url.queryParameters.containsKey('autoplay')
             ? url.replace(
@@ -1139,7 +1242,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       return;
     }
     if (widget.eventOverview) {
+      _openingDecided = _asked = true;
+      _openedItself = false;
       setState(() => _overviewVideoVisible = visible);
+      widget.onOpenChosen?.call(visible);
       return;
     }
     unawaited(
@@ -1292,8 +1398,36 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   bool get _hasPreservedPlayer =>
       _controller != null && _loadedEmbedUrl != null && !_frameFailed;
 
+  /// What this build hands to the page: its stream list, and whether there is
+  /// a player.
+  BroadcastVideoToolbarBuilder? _hostedToolbar;
+  bool _playerInPage = false;
+  bool? _reportedPlayer;
+
+  /// The stream left open here is still being looked up.
+  bool _playerExpected = false;
+
   @override
   Widget build(BuildContext context) {
+    _hostedToolbar = null;
+    _playerInPage = _playerExpected = false;
+    final panel = _buildPanel(context);
+    if (widget.toolbarHost != null || widget.onPlayerShown != null) {
+      final toolbar = _hostedToolbar;
+      final player = _playerInPage || _playerExpected;
+      // The page around the panel is already built in this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.toolbarHost?.value = toolbar;
+        if (_reportedPlayer == player) return;
+        _reportedPlayer = player;
+        widget.onPlayerShown?.call(player);
+      });
+    }
+    return panel;
+  }
+
+  Widget _buildPanel(BuildContext context) {
     // Always watch the stream list while this panel's State is mounted,
     // including background Board tabs. The family is autoDispose: an early
     // return that skipped the watch used to drop the listener, refetch on
@@ -1399,6 +1533,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
               source: broadcast?.source,
             );
     final streams = _supportedStreams(data);
+    _playerExpected =
+        widget.eventOverview &&
+        _overviewVideoVisible &&
+        data == null &&
+        streamsState.isLoading &&
+        (!_openedItself || widget.streamsExpected);
     if (streams.isNotEmpty ||
         (!streamsState.isLoading && !analyses.isLoading)) {
       _reportAvailability(streams.isNotEmpty);
@@ -1653,7 +1793,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
       );
     }
-    return BroadcastVideoToolbar(
+    Widget build(double? leadingInset) => BroadcastVideoToolbar(
       streams: streams,
       selectedId: selected?.id ?? '',
       visible: expanded,
@@ -1672,9 +1812,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       },
       onFollowAuthor: _toggleAuthorFollow,
       openMenusBelow: widget.maxPlayerHeight != null || widget.onClose != null,
-      leadingInset: widget.toolbarLeadingInset,
+      groupLikeBoard: widget.eventOverview,
+      leadingInset: leadingInset,
       onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
     );
+    if (widget.toolbarHost == null) return build(widget.toolbarLeadingInset);
+    _hostedToolbar = build;
+    return const SizedBox.shrink();
   }
 
   /// The one stable shape every non-hide frame renders: the language rail
@@ -1697,11 +1841,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     // toolbar), matching Twitch / YouTube overlay rules.
     final player =
         showPlayer ? _playerSlot(stream, source, mayLoad: mayLoad) : null;
+    _playerInPage = player != null;
     return DecoratedBox(
       decoration: BoxDecoration(
         // In a page's own header the player ends where the header does.
         border:
-            widget.toolbarLeadingInset == null && !widget.compactToolbar
+            widget.toolbarLeadingInset == null &&
+                    widget.toolbarHost == null &&
+                    !widget.compactToolbar
                 ? Border(bottom: BorderSide(color: context.chessColors.divider))
                 : null,
       ),
@@ -1796,7 +1943,10 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         // webview must not autoplay (provider policy), a background tab
         // must not start a newly selected stream, and a loading gap has no
         // URL yet. The loaded page of a kept player is left untouched.
-        final embedUrl = hidePlayer || !mayLoad ? null : embedPage;
+        final embedUrl =
+            hidePlayer || !mayLoad || (_waits && !_hasPreservedPlayer)
+                ? null
+                : embedPage;
         if (embedUrl != null) {
           final streamIdentity =
               stream == null
@@ -1835,9 +1985,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (_fullscreenEntry == null)
+                      // The player is mounted once and never taken out.
+                      if (_fullscreenEntry == null &&
+                          (!_waits || _controller != null))
                         _playerView(_ensureController()),
-                      if (_loadingLabel case final label?)
+                      if (_loadingLabel ??
+                              (_waits && _controller == null
+                                  ? stream?.label
+                                  : null)
+                          case final label?)
                         _PlayerLoading(label: label),
                     ],
                   ),

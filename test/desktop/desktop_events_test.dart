@@ -23,6 +23,7 @@ import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -2040,6 +2041,88 @@ void main() {
     (tester) => verifyEarlyBoards(tester, phone: false, enterGame: true),
   );
 
+  // Scrolling the games used to fold a playing stream away with the header.
+  testWidgets('a playing stream stays on screen while the games scroll', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final tail = CollapsingHeaderTailExtent();
+    final list = ScrollController();
+    addTearDown(list.dispose);
+    var players = 0;
+    Future<void> show({required bool playing}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CollapsingHeaderLayout.wrap(
+            header: CollapsibleHeader(
+              collapsed: const SizedBox(height: 60, child: Text('Bar')),
+              expanded: Column(
+                children: [
+                  const SizedBox(height: 200, child: Text('Header')),
+                  CollapsingHeaderTail(
+                    extent: tail,
+                    child: const SizedBox(height: 54, child: Text('Pickers')),
+                  ),
+                ],
+              ),
+              aside: CollapsingHeaderAside(
+                open: playing,
+                widthFor: (_) => 460,
+                tail: tail,
+                child: _Player(created: () => players++),
+              ),
+            ),
+            body: CustomScrollView(
+              controller: list,
+              slivers: [
+                const CollapsingHeaderSpacer(),
+                SliverList.builder(
+                  itemCount: 100,
+                  itemBuilder:
+                      (_, i) => SizedBox(height: 50, child: Text('Game $i')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final player = find.byType(_Player);
+    bool onScreen(Finder finder) =>
+        (Offset.zero & const Size(1400, 800)).contains(
+          tester.getRect(finder).topLeft,
+        ) &&
+        finder.hitTestable().evaluate().isNotEmpty;
+
+    await show(playing: false);
+    await show(playing: true);
+    await tester.pumpAndSettle();
+    expect(onScreen(find.text('Game 0')), isTrue);
+    // The header leaves with the games, not all at once.
+    final game = tester.getTopLeft(find.text('Game 0'));
+    list.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Game 0')).dy, game.dy - 40);
+    expect(onScreen(find.text('Pickers')), isTrue);
+    list.jumpTo(2000);
+    await tester.pumpAndSettle();
+    expect(onScreen(player), isTrue);
+    expect(onScreen(find.text('Bar')), isTrue);
+    expect(find.text('Pickers').hitTestable(), findsNothing);
+    // Closing the stream keeps the reader at the same game.
+    final reading = find.text('Game 40');
+    final at = tester.getTopLeft(reading);
+    await show(playing: false);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(reading), at);
+    await show(playing: true);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(reading), at);
+    // A player that is built again starts its stream over.
+    expect(players, 1);
+  });
+
   test('only an event that began two UTC days ago is started by date', () {
     EventCardData card(String? start) => EventCardData.preview(
       slug: 'event',
@@ -2149,4 +2232,23 @@ class _RecordedEventBoards extends GamesLocalStorage {
     if (delay != null) await Future<void>.delayed(delay!);
     return boards.where((game) => game.tourId == tourId).toList();
   }
+}
+
+class _Player extends StatefulWidget {
+  const _Player({required this.created});
+  final VoidCallback created;
+
+  @override
+  State<_Player> createState() => _PlayerState();
+}
+
+class _PlayerState extends State<_Player> {
+  @override
+  void initState() {
+    super.initState();
+    widget.created();
+  }
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(color: Colors.black);
 }
