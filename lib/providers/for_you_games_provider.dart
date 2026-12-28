@@ -1154,7 +1154,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     _queuedTopGameEventIds.addAll(eventIds);
     if (!_onScreen || (_queuedTopGamesTimer?.isActive ?? false)) return;
     final wait = _topGamesWait(clock.now());
-    if (wait > Duration.zero || _isRefreshingVisibleTopGameSnapshots) {
+    if (wait > Duration.zero ||
+        _isFetching ||
+        _isRefreshingVisibleTopGameSnapshots) {
       _queuedTopGamesTimer = Timer(
         wait > Duration.zero ? wait : const Duration(seconds: 1),
         () {
@@ -1177,10 +1179,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Duration _topGamesWait(DateTime now) {
     final last = _topGamesRequestedAt;
     if (last == null) return Duration.zero;
+    // Also a moment after [now]; further off, the computer's clock was set.
     final since = now.difference(last);
-    return since.isNegative || since >= kForYouTopGamesGap
+    return since.abs() >= kForYouTopGamesGap
         ? Duration.zero
-        : kForYouTopGamesGap - since;
+        : kForYouTopGamesGap - since.abs();
   }
 
   /// Whether the server answered.
@@ -1722,9 +1725,10 @@ final forYouLiveBoardCheckProvider = Provider.autoDispose<void>((ref) {
     final notifier = ref.read(forYouEventsProvider.notifier);
     feed = notifier;
     if (!notifier.mounted) return;
-    notifier.onScreen = true;
+    // The list first: its read covers the boards that waited.
     unawaited(notifier.keepListCurrent());
     unawaited(notifier.checkLiveBoards());
+    notifier.onScreen = true;
   }
 
   final first = Timer(Duration.zero, check);
