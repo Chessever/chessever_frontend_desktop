@@ -44,6 +44,11 @@ def at(fx, fy, wait=4):
     b = window()
     if b: click(b['Width'] * fx, b['Height'] * fy, wait)
     else: print('no window to click', flush=True)
+def until(done, longest):
+    """The very first start prepares a database; on an Intel Mac that takes longer."""
+    t = time.time()
+    while not done() and time.time() - t < longest: time.sleep(2)
+    print('waited', round(time.time() - t), 's more', flush=True)
 def on_home():
     """Home is marked in the side bar as long as no board stands in front."""
     from PIL import Image
@@ -69,7 +74,7 @@ def quit_app():
 sh('defaults', 'write', 'com.apple.CrashReporter', 'DialogType', 'none')
 sh('rm', '-rf', app); sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', '/tmp/tour', dmg, t=200); sh('ditto', '/tmp/tour/Chessever.app', app, t=200); sh('hdiutil', 'detach', '/tmp/tour', '-force')
 print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), 'on', sh('uname', '-m'), 'as', arch, flush=True)
-forget(); a = pgn('closed app.pgn', 'Closed'); start(a); time.sleep(24); dismiss(); shot('file-first-start'); say('file starts the app for the first time', opened('closed app.pgn')); pid = sh('pgrep', '-f', exe).split()[:1]; print('code type', [l for l in sh('vmmap', '-summary', pid[0]).splitlines() if 'Code Type' in l] if pid else 'NOT RUNNING', flush=True)
+forget(); a = pgn('closed app.pgn', 'Closed'); start(a); time.sleep(24); dismiss(); until(lambda: opened('closed app.pgn'), 60); shot('file-first-start'); say('file starts the app for the first time', opened('closed app.pgn')); pid = sh('pgrep', '-f', exe).split()[:1]; print('code type', [l for l in sh('vmmap', '-summary', pid[0]).splitlines() if 'Code Type' in l] if pid else 'NOT RUNNING', flush=True)
 b = pgn('Größe ünd  spaces é.pgn', 'Accents'); start(b); time.sleep(9); shot('file-app-open'); say('file with accents and spaces, app open', opened('spaces'))
 print(sh('osascript', '-e', 'tell application "System Events" to set value of attribute "AXMinimized" of window 1 of process "ChessEver" to true')[:160], flush=True); time.sleep(3); shot('minimised'); away = window() is None
 c = pgn('minimised.pgn', 'Minimised'); start(c); time.sleep(9); shot('file-app-minimised'); say('window comes back from the Dock', away and window() is not None, f'was away {away}'); say('file opened while minimised', opened('minimised.pgn'))
