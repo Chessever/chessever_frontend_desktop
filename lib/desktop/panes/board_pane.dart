@@ -1,4 +1,5 @@
 import 'package:chessever/web/web_analytics.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/auth/web_account.dart';
 import 'package:chessever/desktop/state/desktop_window_role.dart';
@@ -4081,6 +4082,11 @@ class _BoardPaneContent extends HookConsumerWidget {
       setPointerFromNavigation(target);
     }
 
+    void chooseMove(ChessMovePointer target) {
+      ref.read(moveCountQueueProvider).moveChosen();
+      jumpToPointer(target);
+    }
+
     void goFirst() {
       if (pointer.value.isEmpty) return;
       pointer.value = const <int>[];
@@ -4309,6 +4315,12 @@ class _BoardPaneContent extends HookConsumerWidget {
       });
       return timer.cancel;
     }, [autoReplay.value, isOnScreenSurface, chessGame.value, pointer.value]);
+    // The move counts wait longer than a replay's step.
+    useEffect(() {
+      if (!autoReplay.value) return null;
+      final counts = ref.read(moveCountQueueProvider)..replaying = true;
+      return () => counts.replaying = false;
+    }, [autoReplay.value]);
 
     void pushUndoSnapshot({Map<int, List<int>>? userNags}) {
       final stack = undoStack.value;
@@ -8320,7 +8332,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     ) => MultiBoardStrip(
                                       game: chessGame.value,
                                       pointer: pointer.value,
-                                      onJump: jumpToPointer,
+                                      onJump: chooseMove,
                                       fen:
                                           boardViewAt(
                                             previewStep,
@@ -8445,7 +8457,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                 child: buildNotationLadder(
                                   scrollController: notationScrollController,
                                   activePointer: pointer.value,
-                                  onJump: jumpToPointer,
+                                  onJump: chooseMove,
                                   layoutModeController:
                                       notationLayoutController,
                                   footer: notationFooter,

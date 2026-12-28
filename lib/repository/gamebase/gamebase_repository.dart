@@ -1201,13 +1201,7 @@ class GamebaseRepository {
   Future<GamebaseResponse> getEngineMoveAggregates({
     required String fen,
     required List<String> moves,
-    required CancelToken cancelToken,
-  }) => _getMoveAggregates(
-    fen: fen,
-    moves: moves,
-    prewarmGames: false,
-    cancelToken: cancelToken,
-  );
+  }) => _getMoveAggregates(fen: fen, moves: moves, prewarmGames: false);
 
   Future<GamebaseResponse> _getMoveAggregates({
     required String fen,
@@ -1222,7 +1216,6 @@ class GamebaseRepository {
     int? yearTo,
     bool? isOnline,
     bool prewarmGames = true,
-    CancelToken? cancelToken,
   }) async {
     try {
       final body = buildMoveAggregatesQueryBody(
@@ -1239,7 +1232,9 @@ class GamebaseRepository {
         isOnline: isOnline,
       );
 
-      if (!prewarmGames) body['prewarmGames'] = false;
+      // Deep in a game the next moves' game lists cost the server too much to
+      // prepare ahead.
+      if (!prewarmGames || moves.length > 20) body['prewarmGames'] = false;
 
       if (kDebugMode) {
         debugPrint('[GamebaseRepository] getMoveAggregates:');
@@ -1263,7 +1258,6 @@ class GamebaseRepository {
           response = await _dio.post(
             '$_baseUrl/api/game-position/aggregates/query',
             data: body,
-            cancelToken: cancelToken,
             options: _requestOptions(receiveTimeout: _aggregateReceiveTimeout),
           );
           break;
@@ -1278,7 +1272,6 @@ class GamebaseRepository {
           }
 
           if (e.type == DioExceptionType.receiveTimeout &&
-              cancelToken?.isCancelled != true &&
               attempt < _aggregateReceiveTimeoutRetries) {
             if (kDebugMode) {
               debugPrint(

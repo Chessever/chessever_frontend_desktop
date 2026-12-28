@@ -41,6 +41,7 @@ import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/screens/gamebase/models/move_aggregate.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -2728,6 +2729,9 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
     } else if (old.activeSection != widget.activeSection && widget.active) {
       _focusRequestedSection(requestFocus: false);
     }
+    if (old.positionAutoplaying && !widget.positionAutoplaying) {
+      ref.read(gamebaseExplorerProvider.notifier).replayStopped();
+    }
     final oldScopeKey = old.explorerScope?.identityKey;
     final nextScopeKey = widget.explorerScope?.identityKey;
     final oldLocalTreeKey = old.localOpeningTreeIndex?.treeId;
@@ -2878,6 +2882,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
   void _activateExplorerMove(String uci) {
     _keepExplorerFocus();
     widget.onClearPreviewUciMove?.call();
+    ref.read(moveCountQueueProvider).moveChosen();
     widget.onPlayUciMove(uci);
     _keepExplorerFocusAfterFrame();
   }
@@ -3454,6 +3459,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
       localOpeningTreeIndex: effectiveLocalTree,
       localOpeningTreeTitle: widget.localOpeningTreeTitle,
       positionAutoplaying: widget.positionAutoplaying,
+      afterMoveCounts: true,
       controller: _gamesController,
       referenceLayout: true,
       compactRows: true,
