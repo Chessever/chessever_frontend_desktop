@@ -388,8 +388,9 @@ export class Study {
     }
     return null;
   }
-  // A bar under the tabs while someone's own moves are on the board: they stay
-  // there while the guide scrolls, and this is the way back.
+  // A bar under the tabs when someone's own moves reached another opening, with
+  // its guide and the way back. While the board follows the guide it also says
+  // that these moves stay.
   paintMine() {
     const box = $('#own-moves');
     const mine = !!this.board.mine && !this.games.origin && !this.traps.active;
@@ -401,7 +402,7 @@ export class Study {
         })
         .catch(() => {});
     const guide = mine && this.book && this.reachedGuide();
-    box.hidden = !mine || (!guide && !page.id);
+    box.hidden = !mine || (!guide && !(page.id && this.reading?.on));
     if (box.hidden) {
       box.replaceChildren();
       return;

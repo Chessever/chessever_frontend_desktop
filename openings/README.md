@@ -115,7 +115,7 @@ A move gets ChessEver's own symbol (blunder, mistake, inaccuracy, great, top mov
 
 `data/popularity.json` orders the search and the sections of "All openings": twice the logarithm of the number of games that reached a named opening in the public game collections used for the guides. Nothing on the pages shows it. A name without a value counts as rare.
 
-Moves someone plays stay on the board (`board.mine`): the guide does not take the board back while it scrolls until it is reset. `Study.paintMine` shows the way back under the tabs.
+Scrolling a guide never moves a piece. It changes the arrows on the position of the opening, and nothing else. "Board follows the guide" in the board settings (off at first) takes the board to the line of each paragraph; moves someone plays (`board.mine`) stay also then, until the board is reset. `Study.paintMine` shows the guide they reached and the way back under the tabs.
 
 The board color a reader picks is set on the page (`src/theme.mjs`), so every small board follows it.
 
