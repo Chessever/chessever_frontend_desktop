@@ -33,10 +33,13 @@ def at(fx, fy, wait=4):
     if b: click(b['Width'] * fx, b['Height'] * fy, wait)
     else: print('no window to click', flush=True)
 def dismiss(): at(.5, .02, 2)  # beside the note that this package is for another kind of Mac
-def forget(signed_out=False):
-    """A Mac that never had ChessEver, or one whose reader signed out: then the welcome screen comes first."""
+def forget():
+    """A Mac that never had ChessEver."""
     d = pathlib.Path.home() / 'Library'; sh('rm', '-rf', str(d / 'Application Support/com.chessever.desktop')); sh('defaults', 'delete', 'com.chessever.desktop')
-    if signed_out: sh('defaults', 'write', 'com.chessever.desktop', 'flutter.desktop_offline_access_verified_at_ms', '-int', '1')
+def server(blocked):
+    """Without the account server no guest account can be made, and the welcome screen comes first."""
+    line = '127.0.0.1 oelbsuggrzyqwzmvidju.supabase.co'
+    sh('sudo', 'sh', '-c', f"echo '{line}' >> /etc/hosts" if blocked else "sed -i '' '/supabase.co/d' /etc/hosts"); sh('sudo', 'dscacheutil', '-flushcache'); sh('sudo', 'killall', '-HUP', 'mDNSResponder')
 def quit_app(): sh('osascript', '-e', 'tell application "ChessEver" to quit'); time.sleep(4); sh('pkill', '-f', exe); time.sleep(2)
 sh('rm', '-rf', app); sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', '/tmp/tour', dmg, t=200); sh('ditto', '/tmp/tour/Chessever.app', app, t=200); sh('hdiutil', 'detach', '/tmp/tour', '-force')
 print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), 'on', sh('uname', '-m'), 'as', arch, flush=True)
@@ -46,7 +49,12 @@ print(sh('osascript', '-e', 'tell application "System Events" to set value of at
 c = pgn('minimised.pgn', 'Minimised'); start(c); time.sleep(9); shot('file-app-minimised'); say('window comes back from the Dock', away and window() is not None, f'was away {away}'); say('file opened while minimised', opened('minimised.pgn'))
 if window() is None: sh('osascript', '-e', 'tell application "System Events" to set value of attribute "AXMinimized" of window 1 of process "ChessEver" to false'); time.sleep(3)
 two = [pgn('first of two.pgn', 'First'), pgn('second of two.pgn', 'Second')]; start(*two); time.sleep(11); shot('two-files'); say('two files at once', opened('first of two.pgn') and opened('second of two.pgn'))
-quit_app(); start(); time.sleep(20); dismiss(); e0 = engine(); at(.52, .80, 14); shot('board'); time.sleep(8); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 3, f'{e0} -> {e1}')
-at(.038, .727, 8); shot('play')
-quit_app(); forget(signed_out=True); w1 = pgn('welcome.pgn', 'Welcome'); start(w1); time.sleep(20); dismiss(); shot('file-welcome-screen'); say('file waits behind the welcome screen', not opened('welcome.pgn'))
+quit_app(); start(); time.sleep(20); dismiss(); e0 = engine(); at(.52, .80, 14); shot('board')
+if engine()[0] - e0[0] < 1: at(.52, .80, 12); shot('board-second-click')
+time.sleep(6); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 3, f'{e0} -> {e1}')
+at(.038, .727, 6); at(.44, .754, 2); shot('play-as-black'); p0 = engine(); at(.811, .905, 12); shot('play-first-move'); time.sleep(4); say('play engine is running', engine()[1] > 0, f'{p0} -> {engine()}')
+quit_app(); forget(); server(blocked=True); w1 = pgn('welcome.pgn', 'Welcome'); start(w1); time.sleep(45); dismiss(); shot('welcome-with-file'); say('file waits behind the welcome screen', not opened('welcome.pgn'))
+server(blocked=False); time.sleep(2)
+for y in (.70, .75, .80): at(.5, y, 6); shot(f'welcome-click-{int(y*100)}')
+time.sleep(6); shot('after-welcome'); say('file opens after the welcome screen', opened('welcome.pgn'))
 quit_app(); print('results', arch, good, flush=True)
