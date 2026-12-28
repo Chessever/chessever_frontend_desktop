@@ -315,7 +315,7 @@ async function standingsPreview(site, event, data, render) {
   };
 }
 
-async function tabContent(site, event, data, selection) {
+async function tabContent(site, event, data, selection, ctx) {
   const { view } = event;
   const path = eventPath(data.card.slug);
   const render = rows => eventRows(rows, path, selection);
@@ -361,19 +361,21 @@ async function tabContent(site, event, data, selection) {
       if (!upcoming) html = boardPrizes(data.boardPrizes);
       break;
     case 'player-standings':
-      if (!upcoming && !event.combined && list(data.coverage).includes('players')) html = await playerStandings(data.tour);
+      if (!upcoming && !event.combined && list(data.coverage).includes('players')) {
+        html = await playerStandings(data.tour, ctx);
+      }
       break;
     case 'bracket':
-      if (list(data.coverage).includes('bracket')) html = await pairings(data, event);
+      if (list(data.coverage).includes('bracket')) html = await pairings(data, event, ctx);
       break;
     case 'games':
-      html = await liveBoards(site, data, event) || await pairings(data, event);
+      html = await liveBoards(site, data, event) || await pairings(data, event, ctx);
       break;
   }
   return { html: html ?? '' };
 }
 
-async function detail(data, event, site) {
+async function detail(data, event, site, ctx) {
   const path = eventPath(data?.card?.slug);
   if (!path || typeof data.card.title !== 'string' || !Array.isArray(data.sections)) return {};
   const sections = data.sections.filter(key => Object.hasOwn(SECTIONS, key));
@@ -399,7 +401,7 @@ async function detail(data, event, site) {
   const hasGames = sections.includes('games');
   // The landing page can name just some panels. Supplement those links
   // from the same edition and tour without changing the visible tabs.
-  const content = tabContent(site, event, data, selection);
+  const content = tabContent(site, event, data, selection, ctx);
   const available = new Set(coverage);
   let gamesData;
   if (hasGames && event.section !== 'games' &&
@@ -476,7 +478,7 @@ async function detail(data, event, site) {
   return { body, seo };
 }
 
-export async function loadEventDocument(site, event, document) {
+export async function loadEventDocument(site, event, document, ctx) {
   try {
     const response = await site.fetch(new Request(event.endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000),
@@ -487,7 +489,7 @@ export async function loadEventDocument(site, event, document) {
     }
     const data = await boundedJson(response, 4_000_000);
     const preview = event.endpoint.pathname.endsWith('/directory')
-      ? { body: directory(data, event.endpoint.searchParams) } : await detail(data, event, site);
+      ? { body: directory(data, event.endpoint.searchParams) } : await detail(data, event, site, ctx);
     if (!preview.body) return {};
 
     // Filtered directories intentionally omit JSON-LD. Only synthesize
