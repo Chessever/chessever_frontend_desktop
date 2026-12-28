@@ -102,3 +102,17 @@ Deno.test("viewer cache recheck and member identity are preserved", () => {
   equal(headers.get("cache-control"), "no-cache");
   equal(headers.get("pragma"), "no-cache");
 });
+
+Deno.test("only the opening pages' own mark reaches Gamebase", () => {
+  const source = (value?: string) =>
+    upstreamHeaders(
+      new Headers(value === undefined ? {} : { "X-Chessever-Source": value }),
+      { method: "POST", pattern: /./ },
+      "server-only-key",
+    ).get("x-chessever-source");
+  equal(source("openings"), "openings");
+  equal(source(), null);
+  for (const value of ["", "Openings", "openings, admin", "phone"]) {
+    equal(source(value), null);
+  }
+});
