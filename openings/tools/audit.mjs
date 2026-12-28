@@ -563,6 +563,22 @@ const valid = normalize(
 assert.equal(valid.rows.length, 1);
 assert.equal(valid.rows[0].s, 'O-O');
 assert.equal(valid.rows[0].n, 30);
+// A player's country arrives as a code, as a name or not at all.
+const flagged = normalize('games', {
+  data: [
+    ['United States of America', 'RUS'],
+    ['FIDE', 'Unknown'],
+  ].map(([whiteFed, blackFed]) => ({
+    id: '00000000-0000-4000-8000-000000000000',
+    result: 'W',
+    white: 'White',
+    black: 'Kasparov, G',
+    blackFideId: '4100018',
+    whiteFed,
+    blackFed,
+  })),
+});
+assert.deepEqual(flagged.games.map((g) => [g.w.fed, g.b.fed]), [['USA', 'RUS'], ['FID', 'RUS']]);
 assert(!isBookPath('/app/openings/B90'));
 assert(!isBookPath('/explorer'));
 const records = new Map();

@@ -1,6 +1,7 @@
 // Only the same public opening reads offered to guests by the desktop client.
 // A replay from the initial position owns every FEN and every move counter.
 import { Chess } from './rules.mjs';
+import { country, playerCountry } from './countries.mjs';
 
 export const FREE_PLIES = 20;
 export const NORMAL_SIZE = 10;
@@ -101,7 +102,6 @@ function label(value, limit = 110) {
     .trim()
     .slice(0, limit);
 }
-const country = (v) => (/^[A-Z]{3}$/.test(v) ? v : '');
 function player(g, side) {
   const name = label(g[side + 'CanonicalName']) || label(g[side]);
   const id = String(g[side + 'FideId'] ?? '');
@@ -111,7 +111,7 @@ function player(g, side) {
     ...(/^[1-9]\d{5,9}$/.test(id) ? { fide: id } : {}),
     elo: Number.isInteger(elo) && elo > 0 && elo < 4000 ? elo : null,
     title: label(g[side + 'Title'], 5),
-    fed: country(g[side + 'FedCode']) || country(g[side + 'Fed']),
+    fed: country(g[side + 'FedCode']) || country(g[side + 'Fed']) || playerCountry(id, name),
   };
 }
 export function normalize(kind, data, fen, top = false) {
