@@ -7,16 +7,16 @@ import 'package:chessever/repository/library/models/library_folder.dart';
 
 /// Columns that are never copied from a guest row into the destination.
 ///
-/// Identity and ownership are re-derived for the destination, timestamps are
-/// the database's, and `share_token` is unique per shared folder so a copy
-/// must never claim the guest's public link.
+/// Identity and ownership are re-derived for the destination, and `share_token` is unique per shared folder so a copy
+/// must never claim the guest's public link. `primary_tag` is computed by the
+/// database, which refuses every row that names it.
 const Set<String> kGuestMergeNeverCopiedColumns = {
   'id',
   'user_id',
   'subscriber_id',
-  'created_at',
   'updated_at',
   'share_token',
+  'primary_tag',
 };
 
 typedef GuestMergeRow = Map<String, dynamic>;
@@ -96,18 +96,21 @@ class GuestAccountRows {
 }
 
 /// Guest data captured BEFORE the auth switch. After the switch, row level
-/// security hides the guest's rows, so this snapshot is the only way to carry
-/// them. It is persisted until a replay is confirmed, and the guest's own rows
-/// are never deleted by the client.
+/// security hides the guest's rows, so this copy is the only way to carry
+/// them. The guest's own rows are never deleted by the client.
 @immutable
 class GuestAccountSnapshot {
   const GuestAccountSnapshot({
     required this.guestUserId,
     required this.capturedAt,
-    required this.rows,
+    this.rows = const GuestAccountRows(),
+    this.leavesPage = false,
+    this.targetUserId,
+    this.rest,
   });
 
   factory GuestAccountSnapshot.fromJson(Map<String, dynamic> json) {
+    final rest = json['rest'];
     return GuestAccountSnapshot(
       guestUserId: _text(json['guest_user_id']),
       capturedAt:
@@ -116,17 +119,57 @@ class GuestAccountSnapshot {
       rows: GuestAccountRows.fromJson(
         (json['rows'] as Map?)?.cast<String, dynamic>() ?? const {},
       ),
+      leavesPage: json['leaves_page'] == true,
+      targetUserId: json['target_user_id'] as String?,
+      rest:
+          rest is Map
+              ? GuestMergePlan.fromTables({
+                for (final entry in rest.entries)
+                  entry.key.toString(): _rowsFromJson(entry.value),
+              })
+              : null,
     );
   }
 
   final String guestUserId;
   final DateTime capturedAt;
+
+  /// All the guest had. Empty once [rest] is planned.
   final GuestAccountRows rows;
+
+  /// The website's sign-in leaves the page, and the next page does not know
+  /// which guest started it.
+  final bool leavesPage;
+
+  /// The account the guest signed in to. Set once, when that is certain;
+  /// without it nobody gets this copy.
+  final String? targetUserId;
+
+  /// The rows still to write into [targetUserId]'s account. It only shrinks:
+  /// what was written and removed by the person since does not come back.
+  final GuestMergePlan? rest;
+
+  GuestAccountSnapshot ownedBy(String userId) => GuestAccountSnapshot(
+    guestUserId: guestUserId,
+    capturedAt: capturedAt,
+    rows: rows,
+    targetUserId: userId,
+  );
+
+  GuestAccountSnapshot withRest(GuestMergePlan rest) => GuestAccountSnapshot(
+    guestUserId: guestUserId,
+    capturedAt: capturedAt,
+    targetUserId: targetUserId,
+    rest: rest,
+  );
 
   Map<String, dynamic> toJson() => {
     'guest_user_id': guestUserId,
     'captured_at': capturedAt.toUtc().toIso8601String(),
+    'leaves_page': leavesPage,
+    'target_user_id': targetUserId,
     'rows': rows.toJson(),
+    'rest': rest?.tables,
   };
 
   String encode() => jsonEncode(toJson());
@@ -176,6 +219,36 @@ class GuestMergePlan {
   final GuestMergeRow? engineSettings;
   final GuestMergeRow? notificationPreferences;
 
+  factory GuestMergePlan.fromTables(Map<String, List<GuestMergeRow>> tables) {
+    List<GuestMergeRow> of(String table) => tables[table] ?? const [];
+    return GuestMergePlan(
+      favoritePlayers: of('user_favorite_players'),
+      favoriteEvents: of('user_favorite_events'),
+      bookSubscriptions: of('book_subscriptions'),
+      engineSettings: of('user_engine_settings').firstOrNull,
+      notificationPreferences: of('user_notification_preferences').firstOrNull,
+      folders: of('user_folders'),
+      savedAnalyses: of('user_saved_analyses'),
+    );
+  }
+
+  /// The rows by table, in the order they are written: a game needs its
+  /// folder.
+  Map<String, List<GuestMergeRow>> get tables => {
+    'user_favorite_players': favoritePlayers,
+    'user_favorite_events': favoriteEvents,
+    'book_subscriptions': bookSubscriptions,
+    'user_engine_settings': [if (engineSettings case final row?) row],
+    'user_notification_preferences': [
+      if (notificationPreferences case final row?) row,
+    ],
+    'user_folders': folders,
+    'user_saved_analyses': savedAnalyses,
+  };
+
+  GuestMergePlan withRows(String table, List<GuestMergeRow> rows) =>
+      GuestMergePlan.fromTables({...tables, table: rows});
+
   int get writeCount =>
       favoritePlayers.length +
       favoriteEvents.length +
@@ -187,6 +260,9 @@ class GuestMergePlan {
 
   bool get isEmpty => writeCount == 0;
 }
+
+/// What of a plan the account still lacks, and the first thing that went wrong.
+typedef GuestMergeWrite = ({GuestMergePlan left, Object? error});
 
 /// Deterministic, RFC 4122 shaped (name-based, v5 style) id for the copy of a
 /// guest row in [targetUserId]'s account. The same guest row always maps to
@@ -208,6 +284,106 @@ String deriveGuestMergeRowId({
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
+/// How long the website's sign-in, which leaves the page, may take.
+const kGuestMergeRedirectWindow = Duration(minutes: 15);
+
+/// How long a copy without an owner is kept. It is never delivered.
+const kGuestMergeUnownedLifetime = Duration(days: 30);
+
+/// [copies] once [targetUserId] is signed in: the copy that is certainly theirs
+/// gets them as its owner, and what nobody can claim any more is dropped.
+///
+/// Certain is only the sign-in that started from that very guest. In the same
+/// run of the app that is [fromGuestId]. After the website's redirect it is the
+/// guest who left the page last, for [kGuestMergeRedirectWindow].
+List<GuestAccountSnapshot> assignGuestCopies(
+  List<GuestAccountSnapshot> copies, {
+  required String targetUserId,
+  required String? fromGuestId,
+  required DateTime now,
+}) {
+  Duration age(GuestAccountSnapshot copy) => now.difference(copy.capturedAt);
+  var guestId = fromGuestId;
+  if (guestId == null) {
+    final left = [
+      for (final copy in copies)
+        if (copy.leavesPage &&
+            copy.targetUserId == null &&
+            !age(copy).isNegative &&
+            age(copy) < kGuestMergeRedirectWindow)
+          copy,
+    ]..sort((a, b) => b.capturedAt.compareTo(a.capturedAt));
+    guestId = left.firstOrNull?.guestUserId;
+  }
+  return [
+    for (final copy in copies)
+      // Linked in place: the guest is the account, and has it all.
+      if (copy.guestUserId != targetUserId)
+        if (copy.targetUserId != null)
+          copy
+        else if (copy.guestUserId == guestId)
+          copy.ownedBy(targetUserId)
+        else if (age(copy).abs() < kGuestMergeUnownedLifetime)
+          copy,
+  ];
+}
+
+/// [plan] after the account turned out to have a folder like [folder] already,
+/// made since the plan was: its own Likes take the guest's likes, and any
+/// other folder gets a free name.
+GuestMergePlan resolveGuestFolderClash(
+  GuestMergePlan plan,
+  GuestMergeRow folder,
+  List<GuestMergeRow> accountFolders,
+) {
+  final likes = accountFolders.where(_isLikedGamesFolder).firstOrNull;
+  if (_isLikedGamesFolder(folder) && likes != null) {
+    List<GuestMergeRow> moved(List<GuestMergeRow> rows, String column) => [
+      for (final row in rows)
+        row[column] == folder['id'] ? {...row, column: likes['id']} : row,
+    ];
+    return plan
+        .withRows(
+          'user_folders',
+          moved([
+            for (final row in plan.folders)
+              if (row['id'] != folder['id']) row,
+          ], 'parent_id'),
+        )
+        .withRows(
+          'user_saved_analyses',
+          moved(plan.savedAnalyses, 'folder_id'),
+        );
+  }
+  final taken = {
+    for (final row in accountFolders) _text(row['name']),
+    for (final row in plan.folders)
+      if (row['id'] != folder['id']) _text(row['name']),
+  };
+  return plan.withRows('user_folders', [
+    for (final row in plan.folders)
+      row['id'] == folder['id']
+          ? {...row, 'name': _unusedFolderName(_text(row['name']), taken)}
+          : row,
+  ]);
+}
+
+/// Whether the guest worked on [game] beyond keeping it.
+bool _hasOwnWork(GuestMergeRow game) {
+  bool filled(Object? value) => switch (value) {
+    final String text => text.trim().isNotEmpty,
+    final Map map => map.isNotEmpty,
+    final List list => list.isNotEmpty,
+    _ => false,
+  };
+  final chess = game['chess_game'];
+  final moves = chess is Map ? chess['m'] : null;
+  return filled(game['notes']) ||
+      filled(game['variation_comments']) ||
+      filled(game['move_nags']) ||
+      (moves is List && moves.any((m) => m is Map && filled(m['v'])));
+}
+
 bool _isLikedGamesFolder(GuestMergeRow row) => row['is_liked_games'] == true;
 
 /// [name] when nobody holds it yet, else the first free "[name] N" from 2.
@@ -218,6 +394,58 @@ String _unusedFolderName(String name, Set<String> taken) {
     final candidate = '$name $n';
     if (taken.add(candidate)) return candidate;
   }
+}
+
+/// Where games go whose own folder cannot come along: "My Database", or else
+/// any database. Never one that others follow, for they would hear of every
+/// game.
+String? _homeFor(List<GuestMergeRow> accountFolders) {
+  final byId = {for (final row in accountFolders) _text(row['id']): row};
+  bool isShared(GuestMergeRow folder) {
+    final seen = <String>{};
+    for (GuestMergeRow? at = folder; at != null;) {
+      if (_text(at['share_token']).isNotEmpty) return true;
+      final parent = _text(at['parent_id']);
+      at = seen.add(parent) ? byId[parent] : null;
+    }
+    return false;
+  }
+
+  final open = [
+    for (final row in accountFolders)
+      if (!_isLikedGamesFolder(row) && !isShared(row)) row,
+  ];
+  final home =
+      open
+          .where((row) => _text(row['name']).toLowerCase() == 'my database')
+          .firstOrNull ??
+      open.where((row) => row['node_type'] == 'database').firstOrNull;
+  return home == null ? null : _text(home['id']);
+}
+
+/// [plan] without [folder], which the server refuses for good: its games go to
+/// the account's "My Database", and folders in it to the top. Null when the
+/// account has no place for the games.
+GuestMergePlan? moveOutOfGuestFolder(
+  GuestMergePlan plan,
+  GuestMergeRow folder,
+  List<GuestMergeRow> accountFolders,
+) {
+  final id = folder['id'];
+  final home = _homeFor(accountFolders);
+  if (home == null && plan.savedAnalyses.any((row) => row['folder_id'] == id)) {
+    return null;
+  }
+  return plan
+      .withRows('user_folders', [
+        for (final row in plan.folders)
+          if (row['id'] != id)
+            row['parent_id'] == id ? {...row, 'parent_id': null} : row,
+      ])
+      .withRows('user_saved_analyses', [
+        for (final row in plan.savedAnalyses)
+          row['folder_id'] == id ? {...row, 'folder_id': home} : row,
+      ]);
 }
 
 GuestMergeRow _copyColumns(GuestMergeRow row) => {
@@ -392,6 +620,18 @@ GuestMergePlan planGuestAccountMerge({
       final mappedToDestLikes = folderIdMap[guestFolder] == destLikedId;
       if (mappedToDestLikes && !destLikedGameIds.add(sourceGameId)) continue;
     }
+    if (!isLike && sourceGameId.isNotEmpty && !_hasOwnWork(row)) {
+      // Saved again by hand since, in the same place.
+      final folder = folderIdMap[guestFolder];
+      if (destination.savedAnalyses.any(
+        (own) =>
+            folder != null &&
+            _text(own['folder_id']) == folder &&
+            _text(own['source_game_id']) == sourceGameId,
+      )) {
+        continue;
+      }
+    }
     final derived = deriveGuestMergeRowId(
       targetUserId: target,
       guestRowId: guestId,
@@ -401,7 +641,8 @@ GuestMergePlan planGuestAccountMerge({
       ..._copyColumns(row),
       'id': derived,
       'user_id': target,
-      'folder_id': guestFolder.isEmpty ? null : folderIdMap[guestFolder],
+      // The guest's folders could not be read: their games still come along.
+      'folder_id': folderIdMap[guestFolder] ?? _homeFor(destination.folders),
       // Lists sort by these times: a file's games keep their order.
       for (final column in const ['created_at', 'updated_at'])
         if (row[column] != null) column: row[column],

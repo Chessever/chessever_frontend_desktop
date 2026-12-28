@@ -43,23 +43,22 @@ void main() {
 
   test('a pending snapshot survives a round trip and clears', () async {
     final store = AppDatabaseGuestMergePendingStore();
-    expect(await store.read(), isNull);
+    expect(await store.read(), isEmpty);
 
     final capturedAt = DateTime.utc(2026, 10, 28, 12);
-    await store.write(
+    await store.write([
       GuestAccountSnapshot(
         guestUserId: 'guest-1',
         capturedAt: capturedAt,
         rows: const GuestAccountRows(),
       ),
-    );
+    ]);
 
     final restored = await store.read();
-    expect(restored, isNotNull);
-    expect(restored!.guestUserId, 'guest-1');
-    expect(restored.capturedAt, capturedAt);
+    expect(restored.single.guestUserId, 'guest-1');
+    expect(restored.single.capturedAt, capturedAt);
 
-    await store.clear();
-    expect(await store.read(), isNull);
+    await store.write(const []);
+    expect(await store.read(), isEmpty);
   });
 }
