@@ -146,14 +146,14 @@ Check 'runs from the package' ($app.Path -like "$($installed.InstallLocation)*")
 Start-Sleep 10
 Save-Picture '1-start'
 
-$data = Join-Path $private 'LocalCache\Roaming\ChessEver\ChessEver Store'
+$data = Join-Path $private 'LocalCache\Roaming\ChessEver LLC\ChessEver'
 $databases = Wait-Until { Get-ChildItem $data -Filter '*.db*' -ErrorAction SilentlyContinue } 20
 Check 'data lands in the package''s own folder' ([bool]$databases) (@($databases).Where({ $_ }).ForEach({ $_.Name }) -join ', ')
 # Where this edition really writes, for the log.
-foreach ($place in "$private\LocalCache\Roaming", "$private\LocalCache\Local", $roaming, "$env:LOCALAPPDATA\ChessEver", "$env:LOCALAPPDATA\webview_all_windows") {
+foreach ($place in "$private\LocalCache", $roaming, "$env:APPDATA\ChessEver LLC", "$env:LOCALAPPDATA\ChessEver", "$env:LOCALAPPDATA\webview_all_windows") {
     if (Test-Path $place) { Get-ChildItem $place -Recurse -Depth 2 -Directory | ForEach-Object { Write-Host "  folder $($_.FullName)" } } else { Write-Host "  none   $place" }
 }
-Check 'nothing written to the real AppData' (-not (Test-Path (Join-Path $roaming 'ChessEver Store')))
+Check 'nothing written to the real AppData' (-not (Test-Path (Join-Path $env:APPDATA 'ChessEver LLC')))
 
 if ($Scenario -eq 'alongside') {
     $site = Get-Process Chessever -ErrorAction SilentlyContinue
@@ -177,7 +177,7 @@ Remove-AppxPackage $installed.PackageFullName
 [void](Wait-Until { -not (Test-Path $private) } 20)
 Check 'uninstall removes the program' (-not (Get-AppxPackage | Where-Object PackageFamilyName -eq $family) -and -not (Test-Path (Join-Path $installed.InstallLocation 'ChessEverStore.exe')))
 Check 'uninstall removes its data' (-not (Test-Path $private))
-Check 'nothing left in the real AppData' (-not (Test-Path (Join-Path $roaming 'ChessEver Store')) -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'webview_all_windows\ChessEverStore')))
+Check 'nothing left in the real AppData' (-not (Test-Path (Join-Path $env:APPDATA 'ChessEver LLC')) -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'webview_all_windows\ChessEverStore')))
 if ($Scenario -eq 'alongside') {
     Check 'the website edition still runs' ([bool](Get-Process Chessever -ErrorAction SilentlyContinue))
     $link = (Get-ItemProperty 'HKCU:\Software\Classes\chessever\shell\open\command' -ErrorAction SilentlyContinue).'(default)'

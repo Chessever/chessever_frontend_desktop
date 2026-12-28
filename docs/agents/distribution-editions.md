@@ -54,10 +54,13 @@ run by `microsoft-store.yml`, sets `MICROSOFT_STORE=true` and the native
 (`lib/desktop/services/microsoft_store.dart`), after `kIsWeb`. It behaves like
 the website's Windows app except:
 
-- **Data:** its own executable (`ChessEverStore.exe`) and product name, so its
-  own data folders. Never give it the website edition's names: Windows lets a
-  packaged app write an existing file in the real AppData but redirects new
-  files, so SQLite's database and its `-wal` would end up in different places.
+- **Data:** its own executable (`ChessEverStore.exe`) and company name
+  (`ChessEver LLC`), so its own data folders. Windows redirects a folder into
+  the package only when its first part does not exist in the real AppData.
+  Under `ChessEver` the data of a reader who also has the website edition would
+  outlive an uninstall, and with the same product name both programs would
+  write one database. Web views keep their files in the package too
+  (`main.cpp`).
   Data of an installed website edition therefore does not carry over.
 - **Updates:** the Store; no updater, no Updates card.
 - **Engines:** Stockfish, Leela and Maia start inside the read-only package.

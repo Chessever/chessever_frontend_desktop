@@ -24,17 +24,29 @@ Start-Sleep 5
 Save-Picture '2-pgn'
 Check 'a PGN goes to the window that is already open' (@(Get-Process ChessEverStore).Count -eq 1) 'picture 2-pgn'
 
-# A chessever:// link reaches the open window. As Black, the bot moves first.
+# The app's own engine plays a move on the analysis board. Its result is read
+# back through the clipboard, so a running engine process alone proves nothing.
+Start-Process 'chessever://analysis'
+Start-Sleep 5
+[void][Screen32]::SetForegroundWindow($app.MainWindowHandle)
+$game = ''
+foreach ($attempt in 'as it opens', 'after E (engine on or off)') {
+    if ($attempt -like 'after*') { [System.Windows.Forms.SendKeys]::SendWait('e') }
+    Start-Sleep 6
+    Save-Picture "3-analysis-$($attempt.Split(' ')[0])"
+    Set-Clipboard -Value 'empty'
+    [System.Windows.Forms.SendKeys]::SendWait(' ')
+    Start-Sleep 2
+    [System.Windows.Forms.SendKeys]::SendWait('^c')
+    Start-Sleep 2
+    $game = "$(Get-Clipboard -Raw)".Trim()
+    if ($game -match '(?m)^1\.\s*[a-hNBRQKO]\S+') { break }
+}
+Save-Picture '3b-engine-moved'
+Check 'the engine plays a move on the board' ($game -match '(?m)^1\.\s*[a-hNBRQKO]\S+') "$attempt`: $(($game -split "`n")[-1])"
 Start-Process 'chessever://play'
 Start-Sleep 4
-Get-Process stockfish, lc0 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  engine before the game: $($_.Path)" }
-Press 922 480
-Save-Picture '3-play'
-Press 1738 602 1
-$engine = Wait-Until { Get-Process stockfish -ErrorAction SilentlyContinue | Where-Object Path -like $inPackage | Select-Object -First 1 } 20
-Check 'Play runs an engine from the package' ([bool]$engine) "$(if ($engine) { $engine.Path })"
-Start-Sleep 8
-Save-Picture '3b-bot-moved'
+Save-Picture '3c-play'
 
 # Every engine must answer with a move, not only start. Windows starts the
 # programs of a package only from inside it.
@@ -70,3 +82,5 @@ Check 'the Maia model is in the package' ((Get-Item (Join-Path $installed.Instal
 Start-Process 'chessever://settings'
 Start-Sleep 4
 Save-Picture '4-settings'
+Press 324 394
+Save-Picture '5-account'
