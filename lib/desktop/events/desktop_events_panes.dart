@@ -24,6 +24,8 @@ import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_month_filter.dart';
 import 'package:chessever/desktop/events/event_artwork.dart';
 import 'package:chessever/desktop/events/event_tint.dart';
+import 'package:chessever/desktop/events/event_video_aside.dart';
+import 'package:chessever/desktop/state/event_aside_state.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/desktop/events/event_news.dart';
@@ -935,7 +937,11 @@ class _EventHeaderFrame extends StatelessWidget {
     this.streams,
     this.controls,
     this.holdsControls = false,
+    this.aside,
   });
+
+  /// A playing stream beside the page, which the controls leave room for.
+  final CollapsingHeaderAside? aside;
 
   /// Space either side of the page. The rounds below use the same.
   static const double gutter = PageGrid.gutter;
@@ -966,6 +972,25 @@ class _EventHeaderFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.chessColors;
     final line = Border(bottom: BorderSide(color: colors.divider));
+    final aside = this.aside;
+    final Widget? tail = switch (controls) {
+      final controls? => LayoutBuilder(
+        builder:
+            (context, bounds) => Padding(
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                12,
+                gutter + (aside?.roomFor(bounds.maxWidth) ?? 0),
+                4,
+              ),
+              child: controls,
+            ),
+      ),
+      null =>
+        holdsControls
+            ? const SizedBox(height: 12 + desktopToolbarControlHeight + 4)
+            : null,
+    };
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1015,13 +1040,10 @@ class _EventHeaderFrame extends StatelessWidget {
             ],
           ),
         ),
-        if (controls case final controls?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 4),
-            child: controls,
-          )
-        else if (holdsControls)
-          const SizedBox(height: 12 + desktopToolbarControlHeight + 4),
+        if (aside != null)
+          CollapsingHeaderTail(extent: aside.tail, child: tail)
+        else if (tail != null)
+          tail,
       ],
     );
   }
@@ -1853,6 +1875,7 @@ class _EventPage extends HookConsumerWidget {
       Widget? search,
       Widget? roundActions,
       Widget Function(double leadingInset)? streams,
+      CollapsingHeaderAside? aside,
     ) {
       final selectors = [
         if (details.editions.isNotEmpty &&
@@ -1928,6 +1951,7 @@ class _EventPage extends HookConsumerWidget {
           round: roundOption,
           search: search is DesktopSearchField ? search : null,
         ),
+        aside: aside,
         expanded: _EventHeaderFrame(
           image: card.image ?? broadcast?.image,
           navigation: sectionNavigation(),
@@ -1936,6 +1960,7 @@ class _EventPage extends HookConsumerWidget {
               tab.label.isEmpty ? 'Standings' : tab.label,
           ]),
           streams: streams,
+          aside: aside,
           holdsControls: isGames && !normalized.combined,
           controls:
               hasControls
@@ -1967,9 +1992,10 @@ class _EventPage extends HookConsumerWidget {
       Widget? search,
       Widget? roundActions,
       Widget Function(double leadingInset)? streams,
+      CollapsingHeaderAside? aside,
     ) {
       if (!phone) {
-        return desktopHeader(controls, search, roundActions, streams);
+        return desktopHeader(controls, search, roundActions, streams, aside);
       }
       if (opening != null) {
         return PhoneEventHeader(
@@ -2004,9 +2030,10 @@ class _EventPage extends HookConsumerWidget {
       Widget? search,
       Widget? roundActions, {
       Widget Function(double leadingInset)? streams,
+      CollapsingHeaderAside? aside,
       bool showNotice = true,
     }) => CollapsibleHeader.map(
-      eventHeader(controls, search, roundActions, streams),
+      eventHeader(controls, search, roundActions, streams, aside),
       (header) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2025,6 +2052,7 @@ class _EventPage extends HookConsumerWidget {
         openingGroupId: opening?.groupId,
         directoryGroupId: directoryGroupId,
         tour: tour,
+        offersStandings: started && details.hasStandings,
         location: showStandings ? standingsPanel(normalized) : normalized,
         buildHeader: buildHeader,
         onRound:
@@ -2496,7 +2524,20 @@ class _EventOptionFieldState extends State<_EventOptionField>
   }
 
   void _popoverChanged() {
-    if (!_select.popover.status.isDismissed) _hideTooltip();
+    final open = !_select.popover.status.isDismissed;
+    if (open) _hideTooltip();
+    _reportOpen(open);
+  }
+
+  EventMenusOpen? _menus;
+  bool _reportedOpen = false;
+
+  /// The list can hang over a playing stream, which would take its clicks.
+  void _reportOpen(bool open) {
+    if (open == _reportedOpen) return;
+    _reportedOpen = open;
+    if (open) _menus = EventVideoAside.menusOf(context);
+    _menus?.changed(open);
   }
 
   void _hideTooltip() {
@@ -2507,6 +2548,14 @@ class _EventOptionFieldState extends State<_EventOptionField>
   @override
   void dispose() {
     _hoverDelay?.cancel();
+    _select.popover.removeListener(_popoverChanged);
+    if (_reportedOpen) {
+      final menus = _menus;
+      // The tree is locked while this field leaves it.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => menus?.changed(false),
+      );
+    }
     _select.dispose();
     _tooltip.dispose();
     super.dispose();
@@ -2629,10 +2678,14 @@ class _EventGames extends HookConsumerWidget {
     required this.openingGroupId,
     required this.directoryGroupId,
     required this.tour,
+    required this.offersStandings,
     required this.location,
     required this.onRound,
     required this.buildHeader,
   });
+
+  /// The catalog lists standings for this section, and it has begun.
+  final bool offersStandings;
   final String tabId;
   final String? openingGroupId;
   final String? directoryGroupId;
@@ -2644,6 +2697,7 @@ class _EventGames extends HookConsumerWidget {
     Widget? search,
     Widget? roundActions, {
     Widget Function(double leadingInset)? streams,
+    CollapsingHeaderAside? aside,
   })
   buildHeader;
 
@@ -2700,6 +2754,29 @@ class _EventGames extends HookConsumerWidget {
     final matchingTour =
         selectedGroup == group?.id && detail?.aboutTourModel.id == tour;
     final segment = _coverageSegment(location);
+    final platform =
+        kIsWeb
+            ? BroadcastVideoClientPlatform.web
+            : BroadcastVideoClientPlatform.desktop;
+    // Asked beside the event itself: a stream that opens with the page is
+    // best known before the games are drawn.
+    final streamsExpected =
+        active &&
+        segment == TournamentDetailSegment.games &&
+        !isCompactWebLayout(context) &&
+        (ref.watch(eventAsideChoiceProvider).valueOrNull?.video ?? false) &&
+        (ref
+                .watch(
+                  eventHasStreamsProvider((
+                    scope: BroadcastVideoScope(
+                      tourId: tour,
+                      roundId: location.round,
+                    ),
+                    platform: platform,
+                  )),
+                )
+                .valueOrNull ??
+            false);
     final ready = useState<EventLocation?>(null);
     // Keep the same requests alive through the handoff, including when a
     // multi-section catalog confirms this tour before its group arrives.
@@ -2873,10 +2950,6 @@ class _EventGames extends HookConsumerWidget {
               .firstOrNull;
       final videoRound =
           location.round ?? defaultRound?.sourceRoundIds.singleOrNull;
-      final platform =
-          kIsWeb
-              ? BroadcastVideoClientPlatform.web
-              : BroadcastVideoClientPlatform.desktop;
       final canUseRecentVideo =
           location.round == null &&
           defaultRound?.roundStatus != RoundStatus.live &&
@@ -2905,63 +2978,114 @@ class _EventGames extends HookConsumerWidget {
           ),
         ),
       );
-      return TournamentDetailPane(
-        key: ValueKey((tour, segment)),
-        tabId: tabId,
-        embedded: true,
-        embeddedSegment: switchingPanel ? segment : null,
-        embeddedHeaderBuilder: (controls, search, roundActions) {
-          final phone = isCompactWebLayout(context);
-          Widget videos(double? leadingInset) => BroadcastVideoPanel(
-            tourId: tour,
-            tournamentStorageId: group.id,
-            roundId: coverageScope.roundId,
-            active: active,
-            eventOverview: true,
-            clientPlatform: platform,
-            maxPlayerWidth: 850,
-            maxPlayerHeight: eventPlayerMaxHeight(
-              MediaQuery.sizeOf(context).height,
-            ),
-            toolbarLeadingInset: leadingInset,
-          );
-          if (!phone) {
-            return buildHeader(
-              controls,
-              search,
-              roundActions,
-              // The tabs' line is always there, so a list of streams that
-              // arrives after the games moves nothing.
-              streams:
-                  controls == null
-                      ? null
-                      : (inset) => KeyedSubtree(
-                        key: ValueKey(tour),
-                        child: videos(inset),
+      Widget page(double? besideHeight, EventVideoAside? beside) =>
+          TournamentDetailPane(
+            key: ValueKey((tour, segment)),
+            tabId: tabId,
+            embedded: true,
+            embeddedSegment: switchingPanel ? segment : null,
+            embeddedHeaderBuilder: (controls, search, roundActions) {
+              final phone = isCompactWebLayout(context);
+              if (beside != null && besideHeight != null && controls != null) {
+                final standings = beside.standingsButton;
+                return buildHeader(
+                  standings == null
+                      ? controls
+                      : Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [controls, standings],
                       ),
-            );
-          }
-          return CollapsibleHeader.map(
-            buildHeader(controls, search, roundActions),
-            (header) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                if (controls != null)
-                  Padding(
-                    padding: PageGrid.sides(context),
-                    child: EventVideoRow(
+                  search,
+                  roundActions,
+                  streams: beside.toolbar,
+                  aside: beside.around(
+                    BroadcastVideoPanel(
                       key: ValueKey(tour),
-                      scope: coverageScope,
-                      platform: platform,
-                      child: videos(null),
+                      tourId: tour,
+                      tournamentStorageId: group.id,
+                      roundId: coverageScope.roundId,
+                      active: active,
+                      eventOverview: true,
+                      clientPlatform: platform,
+                      maxPlayerHeight: besideHeight,
+                      toolbarHost: beside.toolbarHost,
+                      onPlayerShown: beside.onPlayerShown,
+                      opensItself: beside.opensStream,
+                      streamsExpected: beside.streamsExpected,
+                      waits: beside.playerWaits,
+                      onOpenChosen: beside.streamChosen,
+                    ),
+                    table: EventAsideTable(
+                      key: ValueKey(('standings', tour)),
+                      tabId: tabId,
+                      tourId: tour,
+                      eventTitle: group.name,
                     ),
                   ),
-              ],
-            ),
+                );
+              }
+              Widget videos(double? leadingInset) => BroadcastVideoPanel(
+                tourId: tour,
+                tournamentStorageId: group.id,
+                roundId: coverageScope.roundId,
+                active: active,
+                eventOverview: true,
+                clientPlatform: platform,
+                maxPlayerWidth: 850,
+                maxPlayerHeight: eventPlayerMaxHeight(
+                  MediaQuery.sizeOf(context).height,
+                ),
+                toolbarLeadingInset: leadingInset,
+              );
+              if (!phone) {
+                return buildHeader(
+                  controls,
+                  search,
+                  roundActions,
+                  // The tabs' line is always there, so a list of streams that
+                  // arrives after the games moves nothing.
+                  streams:
+                      controls == null
+                          ? null
+                          : (inset) => KeyedSubtree(
+                            key: ValueKey(tour),
+                            child: videos(inset),
+                          ),
+                );
+              }
+              return CollapsibleHeader.map(
+                buildHeader(controls, search, roundActions),
+                (header) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    if (controls != null)
+                      Padding(
+                        padding: PageGrid.sides(context),
+                        child: EventVideoRow(
+                          key: ValueKey(tour),
+                          scope: coverageScope,
+                          platform: platform,
+                          child: videos(null),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+            initialRoundId: location.round,
           );
-        },
-        initialRoundId: location.round,
+      if (isCompactWebLayout(context)) return page(null, null);
+      return EventVideoAsideHost(
+        eventId: group.id,
+        tour: tour,
+        // One section's table says little about several of them.
+        tableTour: location.combined ? '' : tour,
+        offersStandings: offersStandings,
+        streamsExpected: streamsExpected,
+        builder: page,
       );
     }
     final content = broadcast.when(

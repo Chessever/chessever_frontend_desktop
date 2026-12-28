@@ -39,7 +39,15 @@ class BroadcastVideoToolbar extends StatefulWidget {
     this.onMenuVisibilityChanged,
     this.openMenusBelow = false,
     this.leadingInset,
+    this.groupLikeBoard = false,
   });
+
+  /// True groups the streams by language as soon as the board page would,
+  /// also on a line with room for every one of them.
+  final bool groupLikeBoard;
+
+  /// About what the board page's own line holds.
+  static const int boardSlots = 8;
 
   /// Non-null keeps this much room free at the start of the line and stands
   /// the streams at its end.
@@ -342,7 +350,14 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                                           BroadcastVideoToolbar.gap))
                                   .floor();
                       final addLead = onAddVideo == null ? 0 : 1;
-                      final groupCapacity = math.max(0, capacity - addLead);
+                      final slots = math.max(0, capacity - addLead);
+                      final groupCapacity =
+                          widget.groupLikeBoard
+                              ? math.min(
+                                slots,
+                                BroadcastVideoToolbar.boardSlots,
+                              )
+                              : slots;
                       final grouped =
                           hasStreams
                               ? toolbarBroadcastVideoGroups(

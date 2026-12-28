@@ -581,7 +581,23 @@ class TournamentGamesView extends ConsumerStatefulWidget {
       _TournamentGamesViewState();
 }
 
+/// Sent up once an event's first games are drawn, or it turns out that there
+/// are none to wait for.
+class EventGamesDrawn extends Notification {
+  const EventGamesDrawn();
+}
+
 class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
+  bool _drawn = false;
+
+  void _reportDrawn() {
+    if (_drawn || widget.preview) return;
+    _drawn = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) const EventGamesDrawn().dispatch(context);
+    });
+  }
+
   static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
 
   late final TextEditingController _searchController;
@@ -1440,6 +1456,11 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
             ? ref.read(eventBoardTimingProvider)
             : null;
     final tabId = widget.tabId;
+    if (grouped.loadError != null ||
+        !(watchedGrouped.isLoading || isRestoringSearch) ||
+        _lastStableGrouped != null) {
+      _reportDrawn();
+    }
     // An event header folds away while the boards scroll (the shared Home
     // fold); any other header stacks above them as before.
     final content = CollapsingHeaderLayout.wrap(
@@ -1600,6 +1621,8 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                                 scrollCacheExtent:
                                     const ScrollCacheExtent.viewport(0.15),
                                 slivers: [
+                                  if (header != null && !compact)
+                                    const CollapsingHeaderSpacer(),
                                   SliverPadding(
                                     padding: EdgeInsets.fromLTRB(
                                       gutter,

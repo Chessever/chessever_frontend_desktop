@@ -230,7 +230,8 @@ class _ProviderPlayer {
     web.window.addEventListener('message', _listener);
     _frame.addEventListener('load', _loadListener);
     _listening = true;
-    _frame.src = _url(provider, sourceId, play: play).toString();
+    _frame.src =
+        _url(provider, sourceId, play: play, quiet: sound == false).toString();
     // As the browser writes it, to notice when something else is loaded.
     _src = _frame.src;
     if (provider == BroadcastVideoProvider.youtube) {
@@ -275,6 +276,7 @@ class _ProviderPlayer {
     BroadcastVideoProvider provider,
     String sourceId, {
     required bool play,
+    required bool quiet,
   }) => switch (provider) {
     // Both start muted, which browsers allow; the remembered sound follows
     // once they play.
@@ -292,10 +294,11 @@ class _ProviderPlayer {
         'origin': Uri.base.origin,
         'mute': '1',
       }),
-    // Kick has no way to unmute from here, so it asks for sound.
+    // Kick has no way to unmute from here, so it asks for sound, unless the
+    // stream was left without it or opened by itself.
     BroadcastVideoProvider.kick => Uri.https('player.kick.com', '/$sourceId', {
       'autoplay': '$play',
-      'muted': 'false',
+      'muted': '$quiet',
     }),
   };
 
