@@ -6,6 +6,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show PaywallGame;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_like_tag_offer.dart';
 import 'package:chessever/providers/auth_state_provider.dart';
@@ -56,7 +58,11 @@ Future<bool?> _toggleDesktopGameLike({
     // prompt keeps its own.
     final signedIn =
         kIsWeb
-            ? await requestVisitorGate(context, VisitorGateAction.likeGame)
+            ? await requestVisitorGate(
+              context,
+              VisitorGateAction.likeGame,
+              about: VisitorGateAbout(game: PaywallGame.of(game)),
+            )
             : await showDesktopAccountSignIn(
               context,
               surface: 'like_game',

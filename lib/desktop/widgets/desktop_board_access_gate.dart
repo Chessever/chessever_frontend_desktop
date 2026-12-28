@@ -19,7 +19,9 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/phone_game_layout.dart'
-    show PhoneGameBackFrame;
+    show PhoneGameBackFrame, goBackFromPhoneGame;
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show PaywallGame, paywallPlayer;
 import 'package:chessever/theme/app_theme.dart';
 
 /// Browser clean boards recheck membership; admitted native sessions retain
@@ -83,6 +85,7 @@ class _DesktopBoardAccessGateState
     String key,
     DesktopAccessDecision decision,
     DesktopAccessContext accessContext,
+    PaywallGame? game,
   ) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_endOffer(key)) return;
@@ -91,6 +94,7 @@ class _DesktopBoardAccessGateState
           context,
           decision,
           accessContext: accessContext,
+          game: game,
           surface: 'game_link',
         ),
       );
@@ -203,17 +207,47 @@ class _DesktopBoardAccessGateState
       _latch(key);
       return widget.child;
     }
+    final game = _pressedGame(args);
     if (ref.watch(pickedGameOfferProvider) == (tabId: tabId, key: key) &&
         (decision.mayOfferPurchase ||
             decision.outcome == DesktopAccess.accountRequired)) {
-      _openPaywallOnce(key, decision, accessContext);
+      _openPaywallOnce(key, decision, accessContext, game);
     }
     return DesktopAccessLockedSurface(
       decision: decision,
       accessContext: accessContext,
       surface: 'board_locked',
+      game: game,
+      // A phone game keeps Back in its own bar.
+      onBack:
+          isCompactWebLayout(context) ? null : () => goBackFromPhoneGame(ref),
     );
   }
+}
+
+/// The game behind [args], when both players are known by name.
+PaywallGame? _pressedGame(BoardTabGameArgs args) {
+  final source = args.sourceGame;
+  if (source != null) return PaywallGame.of(source);
+  bool unknown(String name) =>
+      const {'', '?', 'White', 'Black'}.contains(name.trim());
+  if (unknown(args.whiteName) || unknown(args.blackName)) return null;
+  return PaywallGame(
+    paywallPlayer(
+      name: args.whiteName,
+      title: args.whiteTitle,
+      federation: args.whiteFederation,
+      rating: args.whiteRating,
+      fideId: args.whiteFideId,
+    ),
+    paywallPlayer(
+      name: args.blackName,
+      title: args.blackTitle,
+      federation: args.blackFederation,
+      rating: args.blackRating,
+      fideId: args.blackFideId,
+    ),
+  );
 }
 
 /// Progress for a board that is still being admitted.

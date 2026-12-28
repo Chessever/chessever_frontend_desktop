@@ -1762,7 +1762,7 @@ Widget resolveDesktopTabContent(
       if (!contestWebEnabled) return const SizedBox.shrink();
       return const WebAccountSignInPane(
         action: 'join the referral contest',
-        gate: VisitorGateAction.openProfile,
+        gate: VisitorGateAction.inviteContest,
         preview: ReferralContest(visitor: true),
         child: ReferralContest(),
       );
@@ -1771,7 +1771,7 @@ Widget resolveDesktopTabContent(
       if (!kIsWeb && isMacAppStore) return const SitePageUnavailable();
       return WebAccountSignInPane(
         action: 'view your referrals and points',
-        gate: VisitorGateAction.openProfile,
+        gate: VisitorGateAction.inviteFriends,
         child: RewardDetails(points: tab.kind == TabKind.points),
       );
     case TabKind.userProfile:

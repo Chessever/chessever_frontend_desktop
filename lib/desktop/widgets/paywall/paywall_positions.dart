@@ -220,7 +220,7 @@ PaywallMoment _positionFor(
     move: 'g2c6',
     cp: 367,
   ),
-  _ => _first,
+  _ => kPaywallMoment,
 };
 
 PaywallMoment _sourcePosition(DesktopAccessContext? context) {

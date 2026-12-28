@@ -1342,16 +1342,17 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _toggleAuthorFollow(String streamId) async {
+    final raw =
+        _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
     if (needsWebAccount &&
         (!await requestVisitorGate(
               context,
               VisitorGateAction.followVideoAuthor,
+              about: VisitorGateAbout(name: raw?['authorName'] as String?),
             ) ||
             !mounted)) {
       return;
     }
-    final raw =
-        _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
     if (raw?['authorId'] case final String authorId) {
       unawaited(
         ref

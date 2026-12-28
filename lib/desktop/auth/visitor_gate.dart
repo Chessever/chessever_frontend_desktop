@@ -1,17 +1,55 @@
-import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
 import 'package:chessever/desktop/auth/web_account.dart' show needsWebAccount;
-import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart';
+import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/web/visitor_gate_memory.dart';
 import 'package:chessever/web/web_analytics.dart';
+
+/// The pictures of the visitor sheet (`visitor_gate_picture.dart`): the thing
+/// that was pressed, or an example of it.
+enum VisitorPicture {
+  player,
+  players,
+  links,
+  event,
+  creator,
+  filters,
+  game,
+  games,
+  likedGames,
+  book,
+  opening,
+  lastMoves,
+  report,
+  toby,
+  chat,
+  video,
+  contest,
+}
+
+/// What a visitor pressed, for the sheet's words and picture. Without it the
+/// sheet shows an example.
+@immutable
+class VisitorGateAbout {
+  const VisitorGateAbout({this.player, this.game, this.event, this.name});
+
+  final FavoritePlayer? player;
+  final PaywallGame? game;
+  final GroupEventCardModel? event;
+
+  /// A creator's, a book's or a collection's name.
+  final String? name;
+}
 
 /// Every account-only action a signed-out chessever.com visitor can reach.
 ///
 /// Each entry carries the copy of the one visitor sign-in sheet (and of the
-/// full-pane preview in [WebAccountSignInPane]): an icon, a contextual title,
-/// one sentence on why it is worth it and optional free-account benefits.
+/// card in [WebAccountSignInPane]): a scene and a picture, a headline in two
+/// lines and what the free account gives. What it promises has to hold for a
+/// free account: reports, for one, are Premium in the browser.
 /// [placement] is the fixed GA4 area for its `visitor_gate_*` events.
 /// Only fixed labels cross the browser boundary.
 ///
@@ -19,133 +57,145 @@ import 'package:chessever/web/web_analytics.dart';
 /// [requestVisitorGate] resolves `true` at once for them.
 enum VisitorGateAction {
   likeGame(
-    icon: DesktopNavIcons.likes,
-    title: 'Like this game, free',
-    value:
-        'Likes keep the games you loved in one place and count toward the '
-        'community ranking.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.game,
+    headline: ('Like it,', 'keep it.'),
     bullets: [
-      'My Likes on every device',
-      'Vote in the community Likes ranking',
-      'Find any liked game again in seconds',
+      'All your likes in one list',
+      'Your vote in the community ranking',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.board,
     surface: 'like_game',
     legacy: ['like games'],
   ),
   saveToCloudLibrary(
-    icon: Icons.cloud_upload_outlined,
-    title: 'Save this game to your Library, free',
-    value:
-        'Cloud folders keep your games and analysis safe and in sync on every '
-        'device.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.game,
+    headline: ('Save it with', 'your notes.'),
     bullets: [
-      'Unlimited cloud folders',
-      'Your notes and lines, saved with the game',
-      'Open them on desktop, phone and web',
+      'Ten saved games free',
+      'Your lines and comments kept',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.library,
     surface: 'save_cloud_library',
     legacy: ['save to your cloud library', 'save games to the cloud'],
   ),
   createCloudFolder(
-    icon: Icons.create_new_folder_outlined,
-    title: 'Create a cloud folder, free',
-    value: 'Organise the games you study and find them on any device.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.games,
+    headline: ('Give your games', 'a home.'),
     bullets: [
-      'Folders that sync everywhere',
-      'Save games straight from any board',
-      'Local databases keep working too',
+      'As many folders as you like',
+      'Save straight from any board',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.library,
     surface: 'create_cloud_folder',
     legacy: ['create a cloud folder'],
   ),
   publishBook(
-    icon: DesktopNavIcons.collections,
-    title: 'Publish your book, free',
-    value: 'Share annotated games as a book other players can read.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.book,
+    headline: ('Your games,', 'as a book.'),
     bullets: [
-      'Turn a folder into a published book',
       'Readers see your notes and lines',
-      'Edit and republish whenever you like',
+      'Change it whenever you like',
+      'One link to share',
     ],
     placement: WebPlacement.library,
     surface: 'publish_book',
     legacy: ['publish a book'],
   ),
   addSharedBook(
-    icon: DesktopNavIcons.collections,
-    title: 'Add this book to your Library, free',
-    value: 'Keep shared books next to your own games on every device.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.book,
+    headline: ('Keep this book', 'on your shelf.'),
     bullets: [
-      'Shared books in your Library',
-      'Updates from the author arrive on their own',
-      'Read on desktop, phone and web',
+      'Next to your own games',
+      'Changes from the author arrive on their own',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.library,
     surface: 'add_shared_book',
     legacy: ['add this book', 'add a shared book'],
   ),
   favoritePlayer(
-    icon: DesktopNavIcons.favorites,
-    title: 'Follow this player, free',
-    value: 'Their live games, results and news come to you.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.player,
+    headline: ('Follow your', 'favorites.'),
+    line: 'Know when their next game starts.',
     bullets: [
-      'Live games of the players you follow',
-      'Their results and rating changes',
-      'News about your favorites',
+      'Live games in one place',
+      'Results and rating changes',
+      'Three players free',
     ],
     placement: WebPlacement.player,
     surface: 'favorite_player',
     legacy: ['save favorite players', 'follow players'],
   ),
-  favoriteEvent(
-    icon: Icons.star_border_rounded,
-    title: 'Save this event, free',
-    value: 'Keep the events you follow one tap away, on every device.',
+  playerLinks(
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.links,
+    headline: ('Find players', 'online.'),
     bullets: [
-      'Your events at the top of the list',
+      'Chess.com and Lichess accounts',
+      'Social media profiles',
+      'Free to see for every player',
+    ],
+    placement: WebPlacement.player,
+    surface: 'player_links',
+    legacy: ['see player accounts'],
+  ),
+  favoriteEvent(
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.event,
+    headline: ('Keep this event', 'close.'),
+    line: 'One tap away until the last round.',
+    bullets: [
+      'At the top of your events',
       'Rounds and results as they happen',
-      'Synced across desktop, phone and web',
+      'As many events as you like',
     ],
     placement: WebPlacement.event,
     surface: 'favorite_event',
     legacy: ['save favorite events', 'save this event'],
   ),
   followVideoAuthor(
-    icon: DesktopNavIcons.creators,
-    title: 'Follow this creator, free',
-    value: 'See when the streamers and analysts you like cover a game.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.creator,
+    headline: ('Follow this', 'creator.'),
+    line: 'See when a stream covers your game.',
     bullets: [
-      'Their videos next to the board',
+      'Videos right beside the board',
       'Live streams of the events you watch',
-      'One list of creators on every device',
+      'One list of creators everywhere',
     ],
     placement: WebPlacement.board,
     surface: 'follow_video_author',
     legacy: ['follow video authors'],
   ),
   starRepertoire(
-    icon: DesktopNavIcons.repertoire,
-    title: 'Star this opening, free',
-    value: 'Your Repertoire collects new games in the lines you play.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.opening,
+    headline: ('Follow the lines', 'you play.'),
     bullets: [
-      'A feed of fresh games in your lines',
-      'Alerts when top players play them',
-      'The same Repertoire on every device',
+      'New games in your openings',
+      'Know when strong players play them',
+      'Also in the phone app',
     ],
     placement: WebPlacement.board,
     surface: 'repertoire_star',
     legacy: ['star your repertoire'],
   ),
   openLibrary(
-    icon: DesktopNavIcons.library,
-    title: 'Your Library, everywhere',
-    value: 'Every game you save, like or import, in one place on any device.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.games,
+    headline: ('Your Library,', 'everywhere.'),
     bullets: [
-      'Cloud folders for the games you study',
-      'My Likes and your saved analysis',
+      'Folders for the games you study',
+      'Your likes and saved analysis',
       'Books and databases next to your games',
     ],
     placement: WebPlacement.library,
@@ -153,48 +203,49 @@ enum VisitorGateAction {
     legacy: ['open your library'],
   ),
   openCloudLibrary(
-    icon: Icons.cloud_outlined,
-    title: 'Your cloud Library',
-    value: 'This folder lives on a ChessEver account. Sign in to open it.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.games,
+    headline: ('Your cloud', 'Library.'),
+    line: 'This folder is kept in a ChessEver account.',
     bullets: [
-      'Cloud folders on every device',
-      'Your notes and lines saved with each game',
-      'Local databases keep working without an account',
+      'Your folders on every device',
+      'Your lines and comments, kept with each game',
+      'Files on this computer need no account',
     ],
     placement: WebPlacement.library,
     surface: 'web_account_pane',
     legacy: ['open your cloud library'],
   ),
   openRepertoire(
-    icon: DesktopNavIcons.repertoire,
-    title: 'Your Repertoire',
-    value: 'Save the openings and positions you play and follow their games.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.opening,
+    headline: ('Follow the lines', 'you play.'),
     bullets: [
-      'A feed of new games in your lines',
-      'Alerts when strong players play them',
-      'Synced with the ChessEver phone app',
+      'New games in your openings',
+      'Know when strong players play them',
+      'Also in the phone app',
     ],
     placement: WebPlacement.library,
     surface: 'web_account_pane',
     legacy: ['open your repertoire'],
   ),
   viewFavorites(
-    icon: DesktopNavIcons.favorites,
-    title: 'Your Favorites',
-    value: 'Follow players and events and get their games here.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.players,
+    headline: ('Your players,', 'in one place.'),
     bullets: [
       'Live games of the players you follow',
       'Your saved events, rounds and results',
-      'The same list on every device',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.player,
     surface: 'web_account_pane',
     legacy: ['view your favorites', 'view your saved event'],
   ),
   openProfile(
-    icon: DesktopNavIcons.myProfile,
-    title: 'Your games and profile',
-    value: 'Every game you play on ChessEver, with a rating for each clock.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.lastMoves,
+    headline: ('Your games', 'and ratings.'),
     bullets: [
       'Your ratings for bullet, blitz and rapid',
       'Your results over time',
@@ -204,205 +255,249 @@ enum VisitorGateAction {
     surface: 'web_account_pane',
     legacy: ['open your profile', 'see your games'],
   ),
+  inviteFriends(
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.players,
+    headline: ('Bring your', 'chess friends.'),
+    bullets: [
+      'A link of your own',
+      '100 points for each friend who joins',
+      'See who has joined',
+    ],
+    placement: WebPlacement.account,
+    surface: 'friend_rewards',
+    legacy: ['view your referrals and points'],
+  ),
+  inviteContest(
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.contest,
+    headline: ('Get your', 'invite link.'),
+    bullets: [
+      'One link for all your chess friends',
+      'Each friend who joins counts as one',
+      'Your place on the leaderboard',
+    ],
+    placement: WebPlacement.account,
+    surface: 'referral_contest',
+    legacy: ['join the referral contest'],
+  ),
   viewInbox(
-    icon: DesktopNavIcons.inbox,
-    title: 'Your Inbox',
-    value: 'News from ChessEver and tips for your chess.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.chat,
+    headline: ('Your', 'Inbox.'),
     bullets: [
       'What’s new on ChessEver',
       'Tips for getting more out of it',
-      'Read them wherever you sign in',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.account,
     surface: 'web_account_pane',
     legacy: ['view your inbox'],
   ),
   myLikes(
-    icon: DesktopNavIcons.likes,
-    title: 'Your liked games',
-    value: 'Every game you like, saved to My Likes on every device.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.likedGames,
+    headline: ('The games', 'you loved.'),
     bullets: [
-      'One tap to save a game you loved',
-      'Find it again from any device',
-      'Your votes count in the community ranking',
+      'All your likes in one list',
+      'Your vote in the community ranking',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.library,
     surface: 'my_likes',
     legacy: ['see your liked games'],
   ),
-  newsFavorites(
-    icon: DesktopNavIcons.news,
-    title: 'News about your favorites',
-    value: 'Stories about the players and events you follow, first.',
+  likesRanking(
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.likedGames,
+    headline: ('The games', 'everyone loves.'),
     bullets: [
-      'A news feed built from your favorites',
-      'Follow players and events in one tap',
-      'The same favorites on every device',
+      'The whole ranking, not only the top',
+      'Your own votes count',
+      'All your likes in one list',
+    ],
+    placement: WebPlacement.library,
+    surface: 'likes_ranking',
+    legacy: ['see the full likes ranking'],
+  ),
+  newsFavorites(
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.players,
+    headline: ('News about', 'your favorites.'),
+    bullets: [
+      'The players and events you follow, first',
+      'Follow anyone in one tap',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.news,
     surface: 'news_favorites',
     legacy: ['see news about your favorites'],
   ),
   toby(
-    icon: Icons.psychology_outlined,
-    title: 'See what Toby predicts, free',
-    value: 'Toby reads the position and tells you the move it expects next.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.toby,
+    headline: ('What would', 'humans play?'),
     bullets: [
-      'Predictions on live and finished games',
-      'Works on any position you set up',
-      'Free with a ChessEver account',
+      'The moves people choose, not engines',
+      'Works in any position',
+      'Live and finished games',
     ],
     placement: WebPlacement.board,
     surface: 'engine_toby_tab',
     legacy: ['see toby predicts', 'use toby'],
   ),
   botvinnik(
-    icon: Icons.forum_outlined,
-    title: 'Talk to Botvinnik, free',
-    value: 'Ask your chess coach about any position, game or opening.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.chat,
+    headline: ('Ask', 'Botvinnik.'),
     bullets: [
-      'Your chats saved on your account',
-      'A daily allowance of questions',
-      'Your draft stays in the composer',
+      'Any position, game or opening',
+      'Free questions every day',
+      'Your chats are saved',
     ],
     placement: WebPlacement.board,
     surface: 'botvinnik',
     legacy: ['use botvinnik', 'talk to botvinnik'],
   ),
   exploreOpenings(
-    icon: DesktopNavIcons.openingExplorer,
-    title: 'Explore openings, free',
-    value: 'See how masters continue from this position, move by move.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.opening,
+    headline: ('Every move', 'from here.'),
     bullets: [
-      'Move statistics from master games',
+      'How often each move is played',
       'The games behind every move',
-      'Your own trees from local databases',
+      'Trees from your own databases',
     ],
     placement: WebPlacement.board,
     surface: 'explore_openings',
     legacy: ['explore openings'],
   ),
   browseDatabaseGames(
-    icon: DesktopNavIcons.database,
-    title: 'Browse the games database, free',
-    value: 'Find every master game that reached this position.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.games,
+    headline: ('Every game', 'with this position.'),
     bullets: [
       'Millions of games, searchable by position',
       'Open any game on the board',
-      'Save the ones you study to your Library',
+      'Save the ones you study',
     ],
     placement: WebPlacement.board,
     surface: 'browse_database_games',
     legacy: ['browse database games'],
   ),
   filterEvents(
-    icon: Icons.tune_rounded,
-    title: 'Filter events your way, free',
-    value: 'Narrow the calendar to the formats, ratings and videos you want.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.filters,
+    headline: ('Only the events', 'you want.'),
     bullets: [
-      'Filters that stay set on every visit',
-      'Events with video in one tap',
-      'Favorites at the top of the list',
+      'Format, rating and video',
+      'Your filters stay set',
+      'Your favorites come first',
     ],
     placement: WebPlacement.event,
     surface: 'filter_events',
     legacy: ['filter events', 'filter events with video'],
   ),
   continueStudy(
-    icon: Icons.school_outlined,
-    title: 'Keep studying this line, free',
-    value: 'Your analysis continues right where you are, with nothing lost.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.opening,
+    headline: ('Your line', 'goes on.'),
+    line: 'You are right where you stopped.',
     bullets: [
-      'Unlimited moves on the analysis board',
-      'Save lines and notes to your Library',
-      'Pick up on any device',
+      'No limit on moves',
+      'Nothing you played is lost',
+      'Save it with your notes',
     ],
     placement: WebPlacement.board,
     surface: 'continue_study',
     legacy: ['continue your study'],
   ),
   analyzeGame(
-    icon: DesktopNavIcons.reports,
-    title: 'Analyze this game, free',
-    value: 'A Game Report finds the key moments, mistakes and best moves.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.report,
+    headline: ('See where it', 'was decided.'),
     bullets: [
-      'Accuracy and key moments for both players',
-      'Best moves explained on the board',
-      'Reports saved to your account',
+      'Every key moment and best move',
+      'Accuracy for both players',
+      'Reports are part of Premium',
     ],
     placement: WebPlacement.board,
     surface: 'analyze_game',
     legacy: ['analyze this game', 'create reports'],
   ),
   generateGif(
-    icon: Icons.gif_box_outlined,
-    title: 'Make a GIF of this game, free',
-    value: 'Turn the moves into an animation you can post anywhere.',
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.lastMoves,
+    headline: ('Turn it into', 'a GIF.'),
     bullets: [
-      'Animated boards in seconds',
-      'Share on social media or in chats',
-      'Your board theme and pieces',
+      'Ready in seconds',
+      'Post it anywhere',
+      'Your own board and pieces',
     ],
     placement: WebPlacement.board,
     surface: 'generate_gif',
     legacy: ['generate a gif'],
   ),
   shareVideo(
-    icon: Icons.video_library_outlined,
-    title: 'Share your video, free',
-    value: 'Put your stream or analysis next to the game for every viewer.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.video,
+    headline: ('Your video,', 'beside the board.'),
     bullets: [
-      'Your video beside the board',
-      'Credited to your account',
-      'Readers find it from the game',
+      'Everyone at this game can watch',
+      'Your name is on it',
+      'Streams and finished videos',
     ],
     placement: WebPlacement.board,
     surface: 'share_video',
     legacy: ['share your video'],
   ),
   starCollection(
-    icon: DesktopNavIcons.collections,
-    title: 'Star this collection, free',
-    value: 'Keep the collections you like one tap away.',
+    art: PaywallArt.night,
+    picture: VisitorPicture.likedGames,
+    headline: ('Keep this', 'collection close.'),
     bullets: [
-      'Starred collections in your Library',
-      'New games from them as they arrive',
-      'The same stars on every device',
+      'In your Library, one tap away',
+      'New games as they arrive',
+      'The same on phone, computer and web',
     ],
     placement: WebPlacement.collection,
     surface: 'star_collection',
     legacy: ['star collections'],
   ),
   watchMoreGames(
-    icon: DesktopNavIcons.board,
-    title: 'Keep watching, free',
-    value: "You've watched plenty as a guest. A free account keeps it going.",
+    art: PaywallArt.dusk,
+    picture: VisitorPicture.lastMoves,
+    headline: ('Keep', 'watching.'),
+    line: 'You have seen plenty as a guest.',
     bullets: [
-      'Unlimited live and finished games',
-      'Engine analysis on every board',
-      'Your likes and favorites saved',
+      'Every live event, free',
+      'The engine on every board',
+      'Your likes and favorites kept',
     ],
     placement: WebPlacement.board,
     surface: 'watch_more_games',
     legacy: ['watch more games'],
   ),
   upgrade(
-    icon: DesktopNavIcons.premium,
-    title: 'Sign in for Premium',
-    value: 'You’ll review your purchase before confirming.',
-    bullets: [],
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.games,
+    headline: ('Sign in,', 'then Premium.'),
+    bullets: [
+      'Your plan follows you to every device',
+      'You see the price before you pay',
+    ],
     placement: WebPlacement.premium,
     surface: 'premium_checkout',
     legacy: ['upgrade', 'subscribe'],
   ),
   generic(
-    icon: Icons.person_outline_rounded,
-    title: 'Keep your chess, everywhere',
-    value: 'A free account keeps your favorites, library and analysis safe.',
+    art: PaywallArt.dawn,
+    picture: VisitorPicture.players,
+    headline: ('Your chess,', 'everywhere.'),
     bullets: [
       'Favorites, likes and saved games',
-      'Your Library and Repertoire on every device',
-      'Follow players and events, get their games first',
+      'Library and Repertoire on every device',
+      'Free, or keep the Premium you have',
     ],
     placement: WebPlacement.account,
     surface: 'web_account',
@@ -410,25 +505,56 @@ enum VisitorGateAction {
   );
 
   const VisitorGateAction({
-    required this.icon,
-    required this.title,
-    required this.value,
+    required this.art,
+    required this.picture,
+    required this.headline,
+    this.line = '',
     required this.bullets,
     required this.placement,
     required this.surface,
     required this.legacy,
   });
 
-  final IconData icon;
+  /// The scene behind [picture].
+  final PaywallArt art;
+  final VisitorPicture picture;
 
-  /// The sheet's heading, naming the action.
-  final String title;
+  /// Two lines, the second one italic.
+  final (String, String) headline;
 
-  /// One sentence on what the visitor gets out of it.
-  final String value;
+  /// One sentence under the headline, or empty.
+  final String line;
 
-  /// Free-account benefits. Empty for a purchase, which has its own terms.
+  /// What the free account gives here.
   final List<String> bullets;
+
+  /// Above [bullets].
+  String get heading => switch (this) {
+    upgrade => 'One account, one plan',
+    analyzeGame => 'Sign in first',
+    _ => 'Free with an account',
+  };
+
+  /// The small line under the sign-in buttons.
+  String get note =>
+      this == upgrade ? 'Checkout opens right after.' : kVisitorGateTrustLine;
+
+  /// [headline] in one line, for screen readers and page titles.
+  String get title => '${headline.$1} ${headline.$2}';
+
+  /// [headline] for the very thing that was pressed.
+  (String, String) headlineFor(VisitorGateAbout? about) {
+    if (about?.player case final player?) {
+      final name = playerSurname(player.playerName);
+      if (this == favoritePlayer) return ('Follow', '$name.');
+      if (this == playerLinks) return ('Find $name', 'online.');
+    }
+    if (about?.name case final name?
+        when this == followVideoAuthor && name.length <= 24) {
+      return ('Follow', '$name.');
+    }
+    return headline;
+  }
 
   /// The GA4 area of this gate's `visitor_gate_*` events.
   final WebPlacement placement;
@@ -449,7 +575,7 @@ enum VisitorGateAction {
   }
 
   /// The catalog entry an existing `showDesktopAccountSignIn` surface stands
-  /// for, so those callers get the right icon and bullets on the web.
+  /// for, so those callers get the right picture and bullets on the web.
   static VisitorGateAction? fromSurface(String surface) {
     for (final value in values) {
       if (value != generic &&
@@ -463,8 +589,7 @@ enum VisitorGateAction {
 }
 
 /// The short line under the buttons when offering a free account.
-const String kVisitorGateTrustLine =
-    'Free forever · No card needed · 30 seconds';
+const String kVisitorGateTrustLine = 'Free account. No card needed.';
 
 /// Test seam: overrides [needsWebAccount] for [requestVisitorGate].
 @visibleForTesting
@@ -479,22 +604,21 @@ Future<bool>? _pending;
 /// (immediately for signed-in readers and the native apps), `false` when the
 /// visitor chose Not now or a sheet is already open.
 ///
-/// [title] and [message] override the catalog copy for one call.
+/// [about] is the player, game or event that was pressed.
 Future<bool> requestVisitorGate(
   BuildContext context,
   VisitorGateAction action, {
-  String? title,
-  String? message,
-}) {
+  VisitorGateAbout? about,
+}) => requestVisitorSheet(
+  () => showVisitorGateSheet(context, action, about: about),
+);
+
+/// [requestVisitorGate] for a sheet of its own ([show]).
+Future<bool> requestVisitorSheet(Future<bool> Function() show) {
   if (!_needsAccount) return Future.value(true);
   // Held shortcuts and repeated taps must not queue sheets or replay twice.
   if (_pending != null) return Future.value(false);
-  return _pending = showVisitorGateSheet(
-    context,
-    action,
-    title: title,
-    message: message,
-  ).whenComplete(() => _pending = null);
+  return _pending = show().whenComplete(() => _pending = null);
 }
 
 /// The gate the visitor last started signing in from, when the browser left
