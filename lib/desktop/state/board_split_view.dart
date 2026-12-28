@@ -298,10 +298,10 @@ final boardSplitProvider =
         });
       }
 
-      final removeAccessWatch = notifier.addListener(
-        watchAccess,
-        fireImmediately: false,
-      );
+      final removeAccessWatch = notifier.addListener((split) {
+        watchAccess(split);
+        ref.read(boardOnItsOwnProvider.notifier).state = null;
+      }, fireImmediately: false);
       ref.onDispose(() {
         removeAccessWatch();
         access?.close();
@@ -323,6 +323,9 @@ final boardSplitProvider =
             if (tab.kind == TabKind.board) tab.id,
         });
         final activated = next.activeId;
+        if (activated != closedActiveId) {
+          ref.read(boardOnItsOwnProvider.notifier).state = null;
+        }
         if (activated != null && activated != closedActiveId) {
           notifier.promote(activated);
         }
@@ -371,6 +374,9 @@ final boardSplitProvider =
 final visibleBoardSplitProvider = Provider<BoardSplitLayout?>((ref) {
   if (ref.watch(boardFocusModeProvider)) return null;
   final activeId = ref.watch(desktopTabsProvider.select((s) => s.activeId));
+  if (activeId != null && ref.watch(boardOnItsOwnProvider) == activeId) {
+    return null;
+  }
   return ref.watch(boardSplitProvider.select((s) => s.groupOf(activeId)));
 });
 
@@ -413,8 +419,11 @@ final boardDropPreviewProvider = StateProvider<BoardDropPreview?>(
 /// on its own keeps its own panel.
 final multiBoardRailOpenProvider = StateProvider<bool>((ref) => false);
 
-/// The full analysis panel while boards share the screen.
-final multiBoardToolsOpenProvider = StateProvider<bool>((ref) => false);
+/// The board of a group that fills the screen on its own for now, with its
+/// full analysis: there is no room for that beside other boards. The group
+/// waits behind it as it is, and is back once another tab was active or the
+/// group changed.
+final boardOnItsOwnProvider = StateProvider<String?>((ref) => null);
 
 /// The active board's event stream, played beside the boards. [config] holds
 /// what [build] reads, so a new source is published only when it changed.

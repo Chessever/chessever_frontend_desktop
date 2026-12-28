@@ -35,7 +35,6 @@ const double _gap = 8;
 /// The left panel beside the active board while boards share the screen.
 const double multiBoardRailWidth = 248;
 const double multiBoardClosedRailWidth = 48;
-const double multiBoardToolsWidth = 348;
 
 /// The bar over the stream: its source and the close button.
 const double sideVideoBarHeight = 36;
@@ -51,14 +50,13 @@ double _videoWidth(double room, double height, Size least) {
 double _videoHeight(double width, Size least) =>
     math.max(least.height, width * 9 / 16) + sideVideoBarHeight;
 
-/// How wide the active board's own part of the screen is: its left panel, the
-/// board with its lines, and the analysis panel while it is open. The other
-/// boards get the rest, half of what the two share or more.
+/// How wide the active board's own part of the screen is: its left panel and
+/// the board with its lines. The other boards get the rest, half of what the
+/// two share or more.
 double multiBoardPaneWidth(
   Size size, {
   required bool hasRail,
   required bool railOpen,
-  required bool toolsOpen,
 }) {
   final rail =
       !hasRail
@@ -68,19 +66,11 @@ double multiBoardPaneWidth(
           : multiBoardClosedRailWidth;
   // Wider than this the board could not grow any more: its height is used up.
   final useful = math.max(320.0, size.height - MultiBoardStrip.height - 26);
-  if (!toolsOpen) {
-    final shared = math.max(0.0, size.width - rail);
-    // On a narrow window the active board takes the larger share: it must not
-    // end up smaller than the boards beside it.
-    final main = math.max(shared * .5, math.min(480.0, shared * .6));
-    return rail + math.min(main, useful);
-  }
-  final shared = math.max(0.0, size.width - rail - multiBoardToolsWidth);
-  final main = math.min(math.max(shared * .5, 480), useful);
-  // No room for all three: the panel takes the other boards' place until it
-  // is closed, so that no board gets tiny.
-  if (shared - main < 280) return size.width;
-  return rail + main + multiBoardToolsWidth;
+  final shared = math.max(0.0, size.width - rail);
+  // On a narrow window the active board takes the larger share: it must not
+  // end up smaller than the boards beside it.
+  final main = math.max(shared * .5, math.min(480.0, shared * .6));
+  return rail + math.min(main, useful);
 }
 
 /// No card gets narrower than this; the cards scroll instead.

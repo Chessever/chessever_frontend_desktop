@@ -20,7 +20,7 @@ import 'package:chessever/theme/app_theme.dart';
 
 /// Everything the active board has under it while other boards share the
 /// screen: its moves on one line, the engine on one line, and the few
-/// controls. The full analysis panel opens from the last button.
+/// controls. Its full analysis takes a screen of its own.
 class MultiBoardStrip extends StatelessWidget {
   const MultiBoardStrip({
     super.key,
@@ -97,8 +97,8 @@ class MultiBoardStrip extends StatelessWidget {
               child: LayoutBuilder(
                 builder:
                     (context, constraints) =>
-                        // Room for five moves of 30 pixels and four buttons.
-                        constraints.maxWidth < 342
+                        // Room for five moves of 30 pixels and three buttons.
+                        constraints.maxWidth < 298
                             ? _smallControls()
                             : _largeControls(constraints.maxWidth),
               ),
@@ -111,7 +111,7 @@ class MultiBoardStrip extends StatelessWidget {
 
   /// The same row the board has under its notation when it is alone.
   Widget _largeControls(double room) {
-    final width = room < 400 ? 38.0 : 46.0;
+    final width = room < 356 ? 38.0 : 46.0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
       child: Row(
@@ -140,16 +140,6 @@ class MultiBoardStrip extends StatelessWidget {
             width: width,
           ),
           if (more case final more?) more(width),
-          _AnalysisButton(
-            builder:
-                (label, open, toggle) => BoardToolbarButton(
-                  icon: Icons.menu_book_outlined,
-                  tooltip: label,
-                  selected: open,
-                  onTap: toggle,
-                  width: width,
-                ),
-          ),
         ],
       ),
     );
@@ -185,8 +175,7 @@ class MultiBoardStrip extends StatelessWidget {
             onLast,
             selected: hasUnseenLiveMove,
           ),
-          // On a very narrow board these give way, never the button that
-          // closes the full analysis.
+          // On a very narrow board these give way.
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -205,34 +194,8 @@ class MultiBoardStrip extends StatelessWidget {
               ),
             ),
           ),
-          _AnalysisButton(
-            builder:
-                (label, open, toggle) => button(
-                  Icons.menu_book_rounded,
-                  label,
-                  toggle,
-                  selected: open,
-                ),
-          ),
         ],
       ),
-    );
-  }
-}
-
-/// Opens and closes the full analysis panel.
-class _AnalysisButton extends ConsumerWidget {
-  const _AnalysisButton({required this.builder});
-
-  final Widget Function(String label, bool open, VoidCallback toggle) builder;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final open = ref.watch(multiBoardToolsOpenProvider);
-    return builder(
-      open ? 'Close full analysis' : 'Moves, engine and explorer',
-      open,
-      () => ref.read(multiBoardToolsOpenProvider.notifier).state = !open,
     );
   }
 }

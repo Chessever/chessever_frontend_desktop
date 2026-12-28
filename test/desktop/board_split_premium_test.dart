@@ -144,6 +144,37 @@ void main() {
       expect(group.mainTabId, tabs.currentState.activeId);
     });
 
+    test('one of them on its own leaves the others waiting as they were', () {
+      final s = _setUp(_member());
+      final tabs = s.container.read(desktopTabsProvider.notifier);
+      final other = tabs.open(TabKind.board, reuseExisting: false);
+      final added = tabs.open(TabKind.board, reuseExisting: false);
+      tabs.activate(s.a);
+      _split(s.container, s.a, s.b);
+      final alone = s.container.read(boardOnItsOwnProvider.notifier);
+      final shown = s.container.listen(visibleBoardSplitProvider, (_, _) {});
+
+      alone.state = s.a;
+      expect(shown.read(), isNull);
+      expect(s.container.read(boardSplitProvider).groups.single.tabIds, [
+        s.a,
+        s.b,
+      ]);
+      alone.state = null;
+      expect(shown.read()?.tabIds, [s.a, s.b]);
+
+      // Coming back from another tab shows them all again.
+      alone.state = s.a;
+      tabs.activate(other);
+      tabs.activate(s.a);
+      expect(shown.read()?.tabIds, [s.a, s.b]);
+
+      // So does a board that joins them.
+      alone.state = s.a;
+      expect(_split(s.container, s.a, added), isTrue);
+      expect(shown.read()?.tabIds, [s.a, s.b, added]);
+    });
+
     test('separating them keeps every board open on its own', () {
       final s = _setUp(_member());
       final tabs = s.container.read(desktopTabsProvider.notifier);
