@@ -34,6 +34,9 @@ class LiveFeedCatchUp {
   static const Duration afterResult = Duration(seconds: 15);
   static const Duration afterZero = Duration(seconds: 10);
 
+  /// A feed that brings the other games can still have lost one.
+  static const Duration sweepAfter = Duration(minutes: 4);
+
   /// A game without a move for so long is not being played any more.
   static const Duration givenUpAfter = Duration(hours: 3);
   static const Duration tick = Duration(seconds: 5);
@@ -163,7 +166,15 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
   /// has overtaken.
   @override
   Map<String, LiveGameUpdate> heard(Map<String, LiveGameUpdate> rows) {
-    _heardAt = clock.now();
+    final now = clock.now();
+    // After an outage the feed comes back with one game; what it lost of the
+    // others does not come any more.
+    if (now.difference(_heardAt) >= LiveFeedCatchUp.silentAfter) {
+      for (final game in _games.values) {
+        game.expectNews(now);
+      }
+    }
+    _heardAt = now;
     final shown = <String, LiveGameUpdate>{};
     _games.removeWhere((id, _) => !rows.containsKey(id));
     for (final MapEntry(key: id, value: row) in rows.entries) {
@@ -232,7 +243,8 @@ class _Watched {
   _Watched(this.row, this._owner)
     : fromFeed = row,
       _nextLook = clock.now(),
-      _nextClockLook = clock.now() {
+      _nextClockLook = clock.now(),
+      _seenAt = clock.now() {
     _startClock(DateTime.tryParse(row.lastMoveTime ?? ''));
   }
 
@@ -244,6 +256,9 @@ class _Watched {
   Duration _pause = LiveFeedCatchUp.silentAfter;
   DateTime _nextLook;
   DateTime _nextClockLook;
+
+  /// Its last change or look.
+  DateTime _seenAt;
   bool _checkResult = false;
   bool _expected = false;
 
@@ -256,9 +271,14 @@ class _Watched {
     if (next == fromFeed) return;
     final overtaken = row != fromFeed;
     fromFeed = next;
-    // Old moves the feed delivers late, after a read has overtaken them.
-    if (overtaken && _isOlder(next, row)) return;
     final now = clock.now();
+    // An old move the feed delivers late, after a read has overtaken it, or
+    // moves taken back: the server knows.
+    if (overtaken && _isOlder(next, row)) {
+      _expected = true;
+      _nextLook = now;
+      return;
+    }
     _take(next, now, now);
     // The move was made just now. Its time stamp is the server's, and the
     // reader's own clock can be minutes off.
@@ -281,6 +301,7 @@ class _Watched {
         next.lastMove != row.lastMove || next.lastMoveTime != row.lastMoveTime;
     row = next;
     _pause = LiveFeedCatchUp.silentAfter;
+    _seenAt = clock.now();
     _nextLook = look;
     _nextClockLook = clockLook;
     _expected = false;
@@ -308,6 +329,7 @@ class _Watched {
 
   void nothingNew({required bool sureOfFeed}) {
     _checkResult = _expected = false;
+    _seenAt = clock.now();
     if (!sureOfFeed) _pause = LiveFeedCatchUp.silentAfter;
     _nextLook = _nextClockLook = clock.now().add(_pause);
     if (!sureOfFeed) return;
@@ -320,12 +342,20 @@ class _Watched {
 
   void expectResult() => _expected = true;
 
+  void expectNews(DateTime now) {
+    if (!_finished && _isPlayed(now)) _expected = true;
+  }
+
   bool isDue(DateTime now, {required bool silent}) {
     if (_finished) {
       return (_checkResult || _expected) && !now.isBefore(_nextLook);
     }
     if (_expected && !now.isBefore(_nextLook)) return true;
     if (!_isPlayed(now)) return false;
+    if (now.difference(_seenAt) >=
+        _owner._spreadOut(LiveFeedCatchUp.sweepAfter)) {
+      return true;
+    }
     final zeroAt = _zeroAt;
     if (zeroAt != null &&
         !now.isBefore(

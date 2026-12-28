@@ -549,6 +549,56 @@ void main() {
       expect(first.reduce(max) - first.reduce(min), greaterThan(15));
     });
 
+    test('after an outage the others are looked at, and a loss among busy '
+        'games is found within minutes', () {
+      onPage((async, feed, shown, _) {
+        // Thirty silent seconds, too short for most readers to have asked.
+        async.elapse(const Duration(seconds: 24));
+        feed.play('game-0', seconds: 3000, lost: true);
+        async.elapse(const Duration(seconds: 2));
+        for (var second = 0; second < 30; second++) {
+          feed.play('game-1', seconds: 3000);
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(shown('game-0'), feed.server['game-0']);
+        final before = feed.lightReads;
+
+        feed.play('game-0', noMove: true, status: '1-0', lost: true);
+        var seconds = 0;
+        while (shown('game-0').status == '*' && seconds < 1200) {
+          feed.play(ids[1 + seconds++ % 19], seconds: 3000);
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(seconds, inInclusiveRange(200, 500));
+        expect(feed.lightReads - before, lessThanOrEqualTo(2));
+      });
+    });
+
+    test(
+      'moves taken back after a repair are shown, late old ones are not',
+      () {
+        onPage((async, feed, shown, _) {
+          final old = feed.server['game-0']!;
+          async.elapse(const Duration(seconds: 1));
+          feed.play('game-0', lost: true);
+          final repaired = feed.server['game-0']!;
+          async.elapse(const Duration(minutes: 1));
+          expect(shown('game-0'), repaired);
+          final late = LiveGameUpdate.fromLegacyMap('game-0', {
+            ...old.toLegacyMap(),
+            'last_move': 'late',
+          }, isFullRow: true);
+          feed.deliver('game-0', late);
+          async.elapse(const Duration(seconds: 20));
+          expect(shown('game-0'), repaired);
+          feed.server['game-0'] = old;
+          feed.deliver('game-0', old);
+          async.elapse(const Duration(seconds: 20));
+          expect(shown('game-0'), old);
+        });
+      },
+    );
+
     test('a result only the list knows is fetched, off screen nothing', () {
       onPage((async, feed, shown, container) {
         feed.play('game-0', status: '1/2-1/2', lost: true);
