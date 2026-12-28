@@ -121,7 +121,7 @@ export function guideContent(article, entry, data, context) {
     <p class="summary-repeat ${context ? 'always' : ''}">${annotated(article.summary)}</p>
     ${sections}
     ${history ? `<section class="prose" data-section id="history"><h2>History</h2>${history}</section>` : ''}
-    ${people ? `<section class="prose" data-section id="players"><h2>Who plays it</h2><ul class="players">${people}</ul></section>` : ''}
+    ${people ? `<section class="prose" data-section id="players"><h2>Notable players</h2><ul class="players">${people}</ul></section>` : ''}
     ${questions ? `<section class="prose faq" data-section id="questions"><h2>Common questions</h2>${questions}</section>` : ''}
     <section class="prose" data-section id="details"><h2>Details</h2><dl class="facts">
       <div><dt>ECO</dt><dd>${h(entry.eco)}</dd></div><div><dt>Level</dt><dd>${h(article.level)}</dd></div><div><dt>Style</dt><dd>${h(article.character)}</dd></div>

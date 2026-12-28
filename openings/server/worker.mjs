@@ -114,6 +114,9 @@ async function api(request, url, env, ctx) {
   const store = env.BOOK_CACHE || globalThis.caches?.default;
   const clean = new URL(url);
   clean.searchParams.sort();
+  // Raise this when a list or a game gains a field, so that no copy without it
+  // stays in the edge cache for its day.
+  if (kind !== 'moves') clean.searchParams.set('shape', '2');
   const key = new Request(clean.toString());
   try {
     const hit = await store?.match(key);
