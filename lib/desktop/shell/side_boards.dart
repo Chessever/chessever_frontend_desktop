@@ -246,8 +246,8 @@ SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
       left >= right
           ? (from: 0.0, room: left)
           : (from: stream.right + _gap, room: right);
-  final most = math.min(size.width, _cardWidth(size.height));
-  for (var width = most.floorToDouble(); width >= _minCardBeside; width--) {
+  final widest = math.min(size.width, _cardWidth(size.height));
+  for (var width = widest.floorToDouble(); width >= _minCardBeside; width--) {
     final card = desktopBoardCardHeight(width);
     int fits(double room) => ((room + _gap) / (width + _gap)).floor();
     final rows = <({bool beside, int fits})>[];
@@ -281,19 +281,29 @@ SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
             : under
             ? 0.0
             : math.min(spare, stream.top - _gap - high(free));
+    // All rows share one set of columns: those beside the stream use the ones
+    // that find room there, and the others stand over them.
+    final narrow = math.min(columns, fits(beside.room));
+    final onRight = beside.from > 0;
+    final step = width + _gap;
+    var least = 0.0;
+    var most = size.width - wide(columns);
+    if (inBeside > 0 && narrow > 0) {
+      if (onRight) {
+        least = beside.from - (columns - narrow) * step;
+      } else {
+        most = beside.room - wide(narrow);
+      }
+    }
     final start =
         free == 0
-            ? beside.from + (beside.room - wide(columns)) / 2
-            : (size.width - wide(columns)) / 2;
+            ? (least + most) / 2
+            : math.max(least, math.min(most, (size.width - wide(columns)) / 2));
     final tiles = <Rect>[];
     for (final (index, row) in rows.indexed) {
       final cards = math.min(columns, row.fits);
       final from =
-          !row.beside
-              ? start
-              : beside.from > 0
-              ? math.max(start, beside.from)
-              : math.min(start, beside.room - wide(cards));
+          start + (row.beside && onRight ? columns - narrow : 0) * step;
       for (var i = 0; i < cards && tiles.length < boards; i++) {
         tiles.add(
           Offset(from + i * (width + _gap), down + index * (card + _gap)) &

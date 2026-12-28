@@ -364,7 +364,17 @@ void main() {
             expect(around.contains(video.bottomRight), isTrue, reason: reason);
             expect(tiles.boards, hasLength(boards));
             var whole = 0;
+            final first = tiles.boards
+                .map((board) => board.left)
+                .reduce((a, b) => a < b ? a : b);
             for (final board in tiles.boards) {
+              // Clean columns, also where a row stands beside the stream.
+              final column = (board.left - first) / (board.width + 8);
+              expect(
+                column,
+                closeTo(column.roundToDouble(), .001),
+                reason: reason,
+              );
               expect(board.width, closeTo(tiles.boards.first.width, .01));
               // Smaller than 200 only to keep all of them in sight.
               final scrolls = tiles.cards.size != area;
