@@ -68,6 +68,11 @@ export const refPath = (e) => {
 export const positionTitle = (item, line) =>
   item.id === 'kings-pawn-game' && line.u === 'e2e4' ? 'King’s Pawn Opening (1.e4)' : item.title;
 export const shortTitle = (title) => title.split(': ').slice(-1)[0];
+// "Baltic Defense: 1.d4 d5 2.c4 Bf5" goes by its name, not by its moves.
+export const headline = (title) => {
+  const short = shortTitle(title);
+  return /^\d+\.[^(]*$/.test(short) ? title.split(': ')[0] : short;
+};
 export function searchFold(input) {
   return String(input)
     .normalize('NFD')
