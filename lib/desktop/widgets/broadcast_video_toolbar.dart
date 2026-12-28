@@ -642,6 +642,69 @@ class _VideoToggleAction extends StatelessWidget {
 
 typedef _OpenChannelMenu = void Function(Offset, BroadcastVideoStream);
 
+/// A poster only. Hovering must never start a second player or change audio.
+class _StreamPreview extends StatelessWidget {
+  const _StreamPreview({required this.stream, required this.label});
+
+  final BroadcastVideoStream stream;
+  final String label;
+
+  String? get _poster {
+    final thumbnail = Uri.tryParse(
+      stream.publication?.thumbnailUrl?.trim() ?? '',
+    );
+    if (thumbnail != null &&
+        thumbnail.scheme == 'https' &&
+        thumbnail.host.isNotEmpty) {
+      return thumbnail.toString();
+    }
+    final id = Uri.encodeComponent(stream.sourceId);
+    return switch (stream.provider) {
+      BroadcastVideoProvider.youtube =>
+        'https://i.ytimg.com/vi/$id/mqdefault.jpg',
+      BroadcastVideoProvider.twitch =>
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_${id.toLowerCase()}-320x180.jpg',
+      BroadcastVideoProvider.kick => null,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final poster = _poster;
+    final title = stream.publication?.title?.trim();
+    return SizedBox(
+      width: 240,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (poster != null)
+            Image.network(
+              poster,
+              width: 240,
+              height: 135,
+              fit: BoxFit.contain,
+              excludeFromSemantics: true,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          Padding(
+            padding: EdgeInsets.only(top: poster == null ? 0 : 6),
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (title != null && title.isNotEmpty && title != label)
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+}
+
 class _LanguageGroupButton extends StatefulWidget {
   const _LanguageGroupButton({
     super.key,
@@ -851,7 +914,25 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
           widget.onChannelMenu(details.globalPosition, stream);
           _closeMenu();
         },
-        child: _multiple ? mark : DesktopTooltip(message: tooltip, child: mark),
+        child:
+            _multiple
+                ? mark
+                : DesktopTooltip(
+                  message: tooltip,
+                  content: _StreamPreview(
+                    stream: group.streams.first,
+                    label: tooltip,
+                  ),
+                  tipAnchor:
+                      widget.openMenuBelow
+                          ? Alignment.topCenter
+                          : Alignment.bottomCenter,
+                  childAnchor:
+                      widget.openMenuBelow
+                          ? Alignment.bottomCenter
+                          : Alignment.topCenter,
+                  child: mark,
+                ),
       ),
     );
     if (!_multiple) return trigger;
@@ -1217,10 +1298,16 @@ class _GroupStreamMenuState extends State<_GroupStreamMenu> {
       child: Row(
         children: [
           Expanded(
-            child: _MenuRow(
-              label: name,
-              selected: stream.id == widget.selectedId,
-              onTap: () => widget.onSelect(stream),
+            child: DesktopTooltip(
+              message: name,
+              content: _StreamPreview(stream: stream, label: name),
+              tipAnchor: Alignment.centerRight,
+              childAnchor: Alignment.centerLeft,
+              child: _MenuRow(
+                label: name,
+                selected: stream.id == widget.selectedId,
+                onTap: () => widget.onSelect(stream),
+              ),
             ),
           ),
           if (showActions && followed != null && widget.onFollowAuthor != null)

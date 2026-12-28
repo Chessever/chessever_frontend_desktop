@@ -30,6 +30,7 @@ class DesktopTooltip extends StatefulWidget {
     super.key,
     required this.message,
     required this.child,
+    this.content,
     this.hoverEnterDuration = const Duration(milliseconds: 350),
     this.tipAnchor = Alignment.bottomCenter,
     this.childAnchor = Alignment.topCenter,
@@ -39,6 +40,9 @@ class DesktopTooltip extends StatefulWidget {
   });
 
   final String message;
+
+  /// Optional rich replacement for the plain message, built only while open.
+  final Widget? content;
   final Widget child;
   final Duration hoverEnterDuration;
   final AlignmentGeometry tipAnchor;
@@ -194,7 +198,7 @@ class _DesktopTooltipState extends State<DesktopTooltip>
       tipBuilder:
           (_, _) => ConstrainedBox(
             constraints: BoxConstraints(maxWidth: widget.maxWidth),
-            child: Text(widget.message),
+            child: widget.content ?? Text(widget.message),
           ),
       child: child,
     );
