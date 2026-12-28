@@ -1088,7 +1088,7 @@ class _Header extends StatelessWidget {
   static Widget? _federationMark(BuildContext context, String? federation) {
     final countryCode =
         federation == null ? '' : CountryUtils.toIso2Code(federation);
-    if (federation?.toUpperCase() == 'FID') {
+    if (CountryUtils.isWithoutCountry(federation)) {
       final ratio = MediaQuery.devicePixelRatioOf(context);
       return Image.asset(
         PngAsset.fideLogo,

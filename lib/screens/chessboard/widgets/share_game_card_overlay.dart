@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' as io;
+import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/web/shims/isolate.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -1477,7 +1478,7 @@ class _ShareCard extends ConsumerWidget {
           ),
           SizedBox(width: elementSpacing.w),
           // Country flag
-          if (playerCountry.toUpperCase() == 'FID') ...[
+          if (CountryUtils.isWithoutCountry(playerCountry)) ...[
             Image.asset(
               PngAsset.fideLogo,
               height: flagHeight.h,

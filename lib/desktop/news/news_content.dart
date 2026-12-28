@@ -668,7 +668,8 @@ bool _resolveFederationFlag(String raw) {
   if (const {'UNKNOWN', 'NONE', 'UNRATED', 'N/A', 'NA', '?'}.contains(upper)) {
     return false;
   }
-  if (const {'FID', 'FIDE', 'ENG', 'SCO', 'WLS'}.contains(upper)) return true;
+  if (CountryUtils.isWithoutCountry(upper)) return true;
+  if (const {'ENG', 'SCO', 'WLS'}.contains(upper)) return true;
   final String? iso2;
   if (upper.length == 2) {
     iso2 = _countries.findByCode(upper)?.countryCode;

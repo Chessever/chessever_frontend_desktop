@@ -103,7 +103,8 @@ function label(value, limit = 110) {
     .slice(0, limit);
 }
 function player(g, side) {
-  const name = label(g[side + 'CanonicalName']) || label(g[side]);
+  // Some initials arrive with two dots: "Carlsen, M..".
+  const name = (label(g[side + 'CanonicalName']) || label(g[side])).replace(/\.{2,}/g, '.');
   const id = String(g[side + 'FideId'] ?? '');
   const elo = g[side + 'Elo'];
   return {
