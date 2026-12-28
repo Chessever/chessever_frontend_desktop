@@ -1,14 +1,14 @@
 [
  {
   "name": "Mac Apple Silicon",
-  "os": "macos-26",
+  "os": "macos-15",
   "old": "Chessever.dmg",
   "art": "macos-arm64-dmg",
   "key": "macos"
  },
  {
   "name": "Mac Intel",
-  "os": "macos-26",
+  "os": "macos-15-intel",
   "old": "Chessever-intel.dmg",
   "art": "macos-x64-dmg",
   "key": "macos-x64"
