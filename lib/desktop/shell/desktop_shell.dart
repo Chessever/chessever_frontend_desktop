@@ -27,6 +27,7 @@ import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
+
 import 'dart:async';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -360,6 +361,13 @@ class DesktopShell extends HookConsumerWidget {
             : null;
     final sidebarExpandedPreference = useState<bool>(true);
     final compactSidebarExpanded = useState<bool>(false);
+    // While boards share the screen the sidebar starts as the icon strip and
+    // then stays as the reader left it. The preference for every other page
+    // is untouched, so leaving those boards brings it back.
+    final boardsShareScreen = ref.watch(
+      visibleBoardSplitProvider.select((group) => group != null),
+    );
+    final sharedScreenSidebarExpanded = useState<bool>(false);
     final sidebarPreferenceTouched = useRef<bool>(false);
     final tabPageStorageBucket = useMemoized(PageStorageBucket.new);
     final feedbackScreenshotKey = useMemoized(GlobalKey.new);
@@ -602,11 +610,17 @@ class DesktopShell extends HookConsumerWidget {
           final compactKeyboardVisible =
               compactWeb && MediaQuery.viewInsetsOf(context).bottom > 0;
           final sidebarExpanded =
-              autoCollapsed
+              boardsShareScreen
+                  ? sharedScreenSidebarExpanded.value
+                  : autoCollapsed
                   ? compactSidebarExpanded.value
                   : sidebarExpandedPreference.value;
 
           void setSidebarExpanded(bool expanded) {
+            if (boardsShareScreen) {
+              sharedScreenSidebarExpanded.value = expanded;
+              return;
+            }
             if (autoCollapsed) {
               compactSidebarExpanded.value = expanded;
               return;
@@ -1286,7 +1300,6 @@ class _ShellWorkspaces extends ConsumerWidget {
                 arrivalPending: ref.watch(webArrivalPendingProvider),
                 feedbackScreenshotKey: feedbackScreenshotKey,
                 split: compact ? null : split,
-                onActivateCell: onActivate,
               ),
         ),
       ),
@@ -1470,7 +1483,6 @@ class DesktopWorkspaceStack extends StatefulWidget {
     required this.feedbackScreenshotKey,
     this.contentBuilder,
     this.split,
-    this.onActivateCell,
     this.arrivalPending = false,
   });
 
@@ -1482,11 +1494,8 @@ class DesktopWorkspaceStack extends StatefulWidget {
   final GlobalKey feedbackScreenshotKey;
   final Widget Function(DesktopTab tab)? contentBuilder;
 
-  /// The active board's Round Wall. Every member must be an open tab.
+  /// The boards sharing the active board's screen, all of them open tabs.
   final BoardSplitLayout? split;
-
-  /// Promotes a watched board to the main pane.
-  final ValueChanged<String>? onActivateCell;
 
   @override
   State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
@@ -1561,7 +1570,6 @@ class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
               ? 0
               : activeIndex + 1,
       split: visibleSplit,
-      onActivateCell: widget.onActivateCell,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(

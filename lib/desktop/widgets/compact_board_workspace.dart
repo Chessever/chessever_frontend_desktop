@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/widgets/multi_board_strip.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
@@ -283,7 +286,12 @@ class BoardSurfaceLayout extends StatelessWidget {
     required this.board,
     required this.navigation,
     this.sideNavigation = true,
+    this.hugsBoard = false,
   });
+
+  /// The navigation stands right under the board, and both together in the
+  /// middle of the height, instead of at the bottom of the column.
+  final bool hugsBoard;
 
   final bool compact;
   final Widget board;
@@ -307,6 +315,29 @@ class BoardSurfaceLayout extends StatelessWidget {
           SizedBox(width: 168, child: Center(child: controls)),
           const SizedBox(width: 8),
         ],
+      );
+    }
+    if (hugsBoard && controls != null) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final room = constraints.maxHeight - MultiBoardStrip.height;
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // A board as wide as the column, with its two player rows.
+              Flexible(
+                child: SizedBox(
+                  height: math.max(
+                    0,
+                    math.min(room, constraints.maxWidth + 16),
+                  ),
+                  child: board,
+                ),
+              ),
+              controls,
+            ],
+          );
+        },
       );
     }
     return Column(

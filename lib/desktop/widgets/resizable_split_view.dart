@@ -1252,6 +1252,30 @@ class _GutterChevronState extends State<_GutterChevron>
   }
 }
 
+/// A pane folded to its strip, for a layout that owns the open state itself.
+class CollapsedPaneStrip extends StatelessWidget {
+  const CollapsedPaneStrip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onExpand,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) => _CollapsedRail(
+    axis: Axis.horizontal,
+    thickness: 48,
+    label: label,
+    icon: icon,
+    animate: false,
+    onExpand: onExpand,
+  );
+}
+
 class _CollapsedRail extends StatefulWidget {
   const _CollapsedRail({
     required this.axis,

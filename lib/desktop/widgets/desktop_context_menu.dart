@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -182,6 +183,7 @@ class _DesktopContextMenuOverlayState<T>
   @override
   void initState() {
     super.initState();
+    openMenusOverVideo.value++;
     _previousFocus = FocusManager.instance.primaryFocus;
     unawaited(_controller.animateWith(SpringSimulation(_spring, 0, 1, 0)));
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -191,6 +193,7 @@ class _DesktopContextMenuOverlayState<T>
 
   @override
   void dispose() {
+    openMenusOverVideo.value--;
     // Only if the menu still has it: a dialog opened by the chosen item
     // keeps its own focus.
     final previous = _previousFocus;
@@ -240,6 +243,12 @@ class _DesktopContextMenuOverlayState<T>
             .toDouble();
     final left = widget.position.dx.clamp(8.0, maxLeft).toDouble();
     final top = widget.position.dy.clamp(8.0, maxTop).toDouble();
+
+    final surface = _DesktopContextMenuSurface<T>(
+      entries: widget.entries,
+      width: widget.width,
+      onSelect: _dismiss,
+    );
 
     // The menu takes focus so Esc closes it, rather than reaching the
     // shell's Esc binding underneath, which would close the tab and leave
@@ -308,11 +317,15 @@ class _DesktopContextMenuOverlayState<T>
                     ),
                   );
                 },
-                child: _DesktopContextMenuSurface<T>(
-                  entries: widget.entries,
-                  width: widget.width,
-                  onSelect: _dismiss,
-                ),
+                child:
+                    estimatedHeight <= overlaySize.height - 16
+                        ? surface
+                        // Longer than the window, such as an event's list of
+                        // streams on a small screen.
+                        : SizedBox(
+                          height: overlaySize.height - 16,
+                          child: SingleChildScrollView(child: surface),
+                        ),
               ),
             ),
           ],
