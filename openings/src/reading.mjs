@@ -1,14 +1,16 @@
 import { $, $$, on, read, save, reduceMotion } from './ui.mjs';
 import { page } from './ui.mjs';
 
-// While someone reads the guide, the board shows what the paragraph is
-// about: the line it names, or arrows for the plan. The scene data is built
-// from the article text (data/scenes.json) and sits on each paragraph.
+// While someone reads the guide, arrows show the plan of the paragraph. The
+// scene data is built from the article text (data/scenes.json) and sits on each
+// paragraph. Scrolling never moves a piece: the board, its moves and the list
+// beside it stay until someone picks another move. Only with "Board follows the
+// guide" in the board settings does the board go to the line a paragraph names.
 export class Reading {
   constructor(study) {
     this.study = study;
     this.board = study.board;
-    this.on = read('follow', true);
+    this.on = read('follow-board', false);
     this.active = null;
     this.held = null;
     // In the board settings.
@@ -22,10 +24,15 @@ export class Reading {
     };
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', queue);
-    // A tapped line or a drawing stays on the board until the reader scrolls
-    // on, and moves someone played until the board is reset.
+    // Following the guide, a tapped line or a drawing stays on the board until
+    // the reader scrolls on, and moves someone played until the board is reset.
     this.board.watch(() => {
-      if (!this.busy) this.hold();
+      if (this.busy) return;
+      if (this.on) this.hold();
+      else {
+        this.release();
+        queue();
+      }
     });
   }
   hold() {
@@ -33,7 +40,7 @@ export class Reading {
   }
   follow(on) {
     this.on = on;
-    save('follow', on);
+    save('follow-board', on);
     this.release(!this.board.mine);
     if (on) this.update();
   }
@@ -44,10 +51,14 @@ export class Reading {
     this.held = null;
     if (reset && had) this.show(null);
   }
+  // The position the arrows were drawn for.
+  get home() {
+    return page.defaultGuide || page.line.u;
+  }
   get ready() {
     const { study, board } = this;
     return (
-      this.on &&
+      (this.on || board.u === this.home) &&
       study.tab === 'guide' &&
       !study.games.origin &&
       !study.reference &&
@@ -80,10 +91,12 @@ export class Reading {
   show(p) {
     const { board } = this;
     this.busy = true;
-    const line = p?.dataset.sceneLine || page.defaultGuide || page.line.u;
-    if (board.u !== line) board.load(line);
-    if (p?.dataset.arrows) board.setPlan(p.dataset.arrows.split(' '));
-    else board.setMarks(p?.dataset.squares || '');
+    const line = p?.dataset.sceneLine || this.home;
+    if (this.on && board.u !== line) board.load(line);
+    if (board.u === line) {
+      if (p?.dataset.arrows) board.setPlan(p.dataset.arrows.split(' '));
+      else board.setMarks(p?.dataset.squares || '');
+    } else if (board.u === this.home) board.setMarks();
     if (!p) this.study.sync();
     this.busy = false;
   }
