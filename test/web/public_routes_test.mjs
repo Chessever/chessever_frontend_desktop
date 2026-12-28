@@ -928,7 +928,7 @@ test('fifty visitors on one opening position are one Gamebase read', async () =>
   }
 });
 
-test('filtered opening reads run two at a time and six a minute for a visitor', async () => {
+test('filtered opening reads run two at a time and no more than the limit for a visitor', async () => {
   let minute = 0;
   const { upstream, ask } = openingReads({ limiter: async () => ({ success: ++minute <= 6 }) });
   const line = i => 'line=b2b3.' + 'abcdefgh'[i % 8] + '7' + 'abcdefgh'[i % 8] + (i < 8 ? '6' : '5') + '&yearFrom=2020';
