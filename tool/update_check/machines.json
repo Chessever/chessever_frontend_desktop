@@ -1,0 +1,37 @@
+[
+ {
+  "name": "Mac Apple Silicon",
+  "os": "macos-26",
+  "old": "Chessever.dmg",
+  "art": "macos-arm64-dmg",
+  "key": "macos"
+ },
+ {
+  "name": "Mac Intel",
+  "os": "macos-26",
+  "old": "Chessever-intel.dmg",
+  "art": "macos-x64-dmg",
+  "key": "macos-x64"
+ },
+ {
+  "name": "Windows 2025",
+  "os": "windows-2025",
+  "old": "Chessever-Setup.exe",
+  "art": "windows-installer",
+  "key": "windows"
+ },
+ {
+  "name": "Windows 2022",
+  "os": "windows-2022",
+  "old": "Chessever-Setup.exe",
+  "art": "windows-installer",
+  "key": "windows"
+ },
+ {
+  "name": "Linux",
+  "os": "ubuntu-24.04",
+  "old": "Chessever.deb",
+  "art": "linux-deb",
+  "key": "linux"
+ }
+]

@@ -1,0 +1,98 @@
+# Installs the released desktop app on clean machines and lets it update itself
+# to a trial build of "Desktop release". No secrets, publishes nothing. Runs
+# only on release-check/* branches; tool/update_check/run.env names the build.
+name: Desktop update check
+on:
+  push:
+    branches: ["release-check/**"]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+env:
+  GH_TOKEN: ${{ github.token }}
+  FILES: https://chessever.com/updates/desktop/downloads
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      machines: ${{ steps.pick.outputs.machines }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pick
+        run: |
+          . tool/update_check/run.env
+          echo "machines=$(jq -c --arg p "$PLATFORMS" '[.[]|select(.key as $k|($p|split(","))|index($k))]' tool/update_check/machines.json)" >> "$GITHUB_OUTPUT"
+  update:
+    needs: plan
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.machines) }}
+    env:
+      UPDATE_KEY: ${{ matrix.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Get the released app and the trial build
+        env:
+          OLD: ${{ matrix.old }}
+          ART: ${{ matrix.art }}
+        run: |
+          cat tool/update_check/run.env >> "$GITHUB_ENV"; . tool/update_check/run.env
+          if [ "$UPDATE_KEY" = macos-x64 ] && [ -n "${INTEL_RUN:-}" ]; then
+            TRIAL_RUN="$INTEL_RUN"; echo "VERSION=$INTEL_VERSION" >> "$GITHUB_ENV"
+          fi
+          [ "$UPDATE_KEY" = macos ] && TRIAL_RUN="${TRIAL_RUN_SILICON:-$TRIAL_RUN}"
+          mkdir -p old new
+          if [ "$UPDATE_KEY" = macos ] && [ -n "${OLD_RUN_MAC:-}" ]; then OLD_RUN="$OLD_RUN_MAC"; fi
+          if [ -n "${OLD_RUN:-}" ]; then
+            gh run download "$OLD_RUN" -R "$GITHUB_REPOSITORY" -n "released-$UPDATE_KEY" -D old
+          else
+            curl -fsS --retry 3 -o "old/$OLD" "$FILES/$OLD"
+          fi
+          if [ "$TRIAL_RUN" = self ]; then cp "old/$OLD" "new/$OLD"
+          elif [ "$TRIAL_RUN" = live ]; then curl -fsS --retry 3 -o "new/$OLD" "$FILES/$OLD"; else
+            gh run download "$TRIAL_RUN" -R "$GITHUB_REPOSITORY" -n "$ART" -D new
+          fi
+          find old new -type f -exec ls -la {} +
+          mv "$(find new -type f | head -1)" "new/new.${OLD##*.}"
+      - name: Keep the released installer
+        if: false && matrix.name != 'Windows 2022' && matrix.name != 'Mac Intel 14'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: released-${{ matrix.key }}
+          path: old/*
+          retention-days: 7
+          compression-level: 0
+      - name: Update for real (Mac, Windows)
+        if: runner.os != 'Linux'
+        env:
+          OLD: ${{ matrix.old }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then pip install -q pillow pyobjc-framework-Quartz; else pip install -q pillow; fi
+          if [ "${TOUR:-}" = 1 ]; then python tool/update_check/tour.py "new/new.${OLD##*.}" out; exit; fi
+          python tool/update_check/update_check.py "old/$OLD" "new/new.${OLD##*.}" "$VERSION" tool/update_check/feed.json out
+      - name: Install over the old version (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q imagemagick xvfb dbus-x11 libgtk-3-bin >/dev/null
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session python tool/update_check/linux_check.py old/Chessever.deb new/new.deb out
+      - name: Keep pictures and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.os }}
+          path: out
+          retention-days: 7

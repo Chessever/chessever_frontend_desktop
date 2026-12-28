@@ -1,0 +1,176 @@
+{
+ "appName": "Chessever",
+ "description": "Chessever desktop update archive",
+ "items": [
+  {
+   "version": "24.0.40",
+   "shortVersion": 1279,
+   "changes": [
+    {
+     "type": "",
+     "message": "New light mode: switch between light and dark in Settings."
+    },
+    {
+     "type": "",
+     "message": "Player search is much faster."
+    },
+    {
+     "type": "",
+     "message": "Pieces are easier to grab and drag, also in the board editor."
+    },
+    {
+     "type": "",
+     "message": "New winter themes for the 3D board."
+    },
+    {
+     "type": "",
+     "message": "Game reports arrive sooner, with a clearer progress bar."
+    },
+    {
+     "type": "",
+     "message": "Links stay on the game you opened, and buying Premium is clearer."
+    }
+   ],
+   "date": "2026-12-24",
+   "mandatory": false,
+   "url": "x",
+   "platform": "linux"
+  },
+  {
+   "version": "24.0.40",
+   "shortVersion": 1279,
+   "changes": [
+    {
+     "type": "",
+     "message": "New light mode: switch between light and dark in Settings."
+    },
+    {
+     "type": "",
+     "message": "Player search is much faster."
+    },
+    {
+     "type": "",
+     "message": "Pieces are easier to grab and drag, also in the board editor."
+    },
+    {
+     "type": "",
+     "message": "New winter themes for the 3D board."
+    },
+    {
+     "type": "",
+     "message": "Game reports arrive sooner, with a clearer progress bar."
+    },
+    {
+     "type": "",
+     "message": "Links stay on the game you opened, and buying Premium is clearer."
+    }
+   ],
+   "date": "2026-12-24",
+   "mandatory": false,
+   "url": "x",
+   "platform": "macos"
+  },
+  {
+   "version": "24.0.40",
+   "shortVersion": 1279,
+   "changes": [
+    {
+     "type": "",
+     "message": "New light mode: switch between light and dark in Settings."
+    },
+    {
+     "type": "",
+     "message": "Player search is much faster."
+    },
+    {
+     "type": "",
+     "message": "Pieces are easier to grab and drag, also in the board editor."
+    },
+    {
+     "type": "",
+     "message": "New winter themes for the 3D board."
+    },
+    {
+     "type": "",
+     "message": "Game reports arrive sooner, with a clearer progress bar."
+    },
+    {
+     "type": "",
+     "message": "Links stay on the game you opened, and buying Premium is clearer."
+    }
+   ],
+   "date": "2026-12-24",
+   "mandatory": false,
+   "url": "x",
+   "platform": "macos-arm64"
+  },
+  {
+   "version": "24.0.40",
+   "shortVersion": 1279,
+   "changes": [
+    {
+     "type": "",
+     "message": "New light mode: switch between light and dark in Settings."
+    },
+    {
+     "type": "",
+     "message": "Player search is much faster."
+    },
+    {
+     "type": "",
+     "message": "Pieces are easier to grab and drag, also in the board editor."
+    },
+    {
+     "type": "",
+     "message": "New winter themes for the 3D board."
+    },
+    {
+     "type": "",
+     "message": "Game reports arrive sooner, with a clearer progress bar."
+    },
+    {
+     "type": "",
+     "message": "Links stay on the game you opened, and buying Premium is clearer."
+    }
+   ],
+   "date": "2026-12-24",
+   "mandatory": false,
+   "url": "x",
+   "platform": "macos-x64"
+  },
+  {
+   "version": "24.0.40",
+   "shortVersion": 1279,
+   "changes": [
+    {
+     "type": "",
+     "message": "New light mode: switch between light and dark in Settings."
+    },
+    {
+     "type": "",
+     "message": "Player search is much faster."
+    },
+    {
+     "type": "",
+     "message": "Pieces are easier to grab and drag, also in the board editor."
+    },
+    {
+     "type": "",
+     "message": "New winter themes for the 3D board."
+    },
+    {
+     "type": "",
+     "message": "Game reports arrive sooner, with a clearer progress bar."
+    },
+    {
+     "type": "",
+     "message": "Links stay on the game you opened, and buying Premium is clearer."
+    }
+   ],
+   "date": "2026-12-24",
+   "mandatory": false,
+   "url": "x",
+   "platform": "windows"
+  }
+ ]
+}
