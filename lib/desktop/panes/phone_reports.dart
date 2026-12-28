@@ -289,7 +289,7 @@ Widget _reportPairing(BuildContext context, GamesTourModel game, Widget card) {
   final event = [
     known(game.eventName),
     known(game.tourName),
-    known(game.tourSlug).replaceAll(RegExp('[-_]+'), ' '),
+    readableEventTitle(known(game.tourSlug)) ?? '',
     known(game.openingName),
   ].firstWhere((value) => value.isNotEmpty, orElse: () => '');
   final eco = known(game.eco);
