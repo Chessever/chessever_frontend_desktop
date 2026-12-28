@@ -50,7 +50,7 @@ const SitePageDocument kPrivacyPage = SitePageDocument(
       <SiteSpan>[
         SiteSpan('Purchase Information:', bold: true),
         SiteSpan(
-          ' Purchases made in our iOS and Mac App Store apps are billed by Apple. Google Play purchases are billed by Google. Purchases on our website and in desktop editions downloaded directly from ChessEver use Stripe. We receive purchase identifiers and subscription status to provide Premium access; we do not store your full payment card details.',
+          ' Purchases made in our iOS and Mac App Store apps are billed by Apple. Google Play purchases are billed by Google. Purchases on our website and in desktop editions downloaded directly from ChessEver or from the Microsoft Store use Stripe. We receive purchase identifiers and subscription status to provide Premium access; we do not store your full payment card details.',
         ),
       ],
     ]),
@@ -402,7 +402,7 @@ const SitePageDocument kPrivacyPage = SitePageDocument(
         ],
         <String>[
           'Stripe',
-          'Website and direct-download desktop payments and customer billing portal',
+          'Website, direct-download desktop and Microsoft Store edition payments and customer billing portal',
           'Billing contact and payment information you submit to Stripe; customer and purchase identifiers and subscription status used to manage Premium access. Privacy policy',
         ],
         <String>[

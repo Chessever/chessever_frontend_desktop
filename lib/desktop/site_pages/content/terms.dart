@@ -238,7 +238,8 @@ const SitePageDocument kTermsPage = SitePageDocument(
           'your Apple Account through Apple in-app purchase. Google Play '
           'purchases are charged through Google Play. Purchases on '
           'ChessEver.com and in desktop editions downloaded directly from '
-          'ChessEver are processed through Stripe. The billing provider is '
+          'ChessEver or from the Microsoft Store are processed through '
+          'Stripe. The billing provider is '
           'determined by where you purchased, not by the device you use to '
           'access ChessEver.',
         ),
@@ -330,7 +331,8 @@ const SitePageDocument kTermsPage = SitePageDocument(
       [
         SiteSpan('Final Sale:', bold: true),
         SiteSpan(
-          ' For website and direct-download desktop purchases processed '
+          ' For website, direct-download desktop and Microsoft Store '
+          'edition purchases processed '
           'through Stripe, Lifetime purchases are final except where '
           'applicable law requires a refund. Apple and Google Play purchases '
           'follow the relevant store\'s refund terms. Nothing in these Terms '
