@@ -975,8 +975,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       for (final event in events)
         if (event.id.isNotEmpty &&
             !_inFlightTopGameEventIds.contains(event.id) &&
-            (!cache.containsKey(event.id) ||
-                _unresolvedTopGameEventIds.contains(event.id)))
+            // A row whose read failed waits for its own, growing pause.
+            !cache.containsKey(event.id))
           event,
     ];
     if (missing.isEmpty) return;
@@ -1258,7 +1258,10 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Future<Set<String>> _refreshVisibleTopGameSnapshots(
     List<GroupEventCardModel> visibleEvents,
   ) async {
-    final parts = _topGameParts(visibleEvents);
+    final parts = _topGameParts([
+      for (final event in visibleEvents)
+        if (!_unresolvedTopGameEventIds.contains(event.id)) event,
+    ]);
     if (_isRefreshingVisibleTopGameSnapshots) {
       return {for (final event in visibleEvents) event.id};
     }
@@ -1373,7 +1376,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         snapshots: ref.read(forYouTopGamesSnapshotCacheProvider),
         lastRequested: _liveRepickRequested,
         maxGames: ref.read(forYouGamesPerEventLimitProvider),
-      );
+      )..removeAll(_unresolvedTopGameEventIds);
       if (needed.isEmpty) {
         _boardGate.reset();
         return;

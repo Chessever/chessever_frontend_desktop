@@ -315,6 +315,7 @@ void _refreshRuleTests() {
             ..answersAfter = const Duration(seconds: 1)
             ..broken = {ids[15]};
       var session = false;
+      final liveIds = StreamController<List<String>>();
       final container = ProviderContainer(
         overrides: [
           forYouHasSessionProvider.overrideWithValue(() => session),
@@ -324,12 +325,11 @@ void _refreshRuleTests() {
           gameRepositoryProvider.overrideWithValue(games),
           favoriteEventsProvider.overrideWith(_Stars.new),
           favoritePlayersProviderNew.overrideWith(_Players.new),
-          liveGroupBroadcastIdsProvider.overrideWith(
-            (ref) => Stream.value(const <String>[]),
-          ),
+          liveGroupBroadcastIdsProvider.overrideWith((ref) => liveIds.stream),
           liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
         ],
       );
+      liveIds.add(const []);
       container.listen(forYouEventsProvider, (_, _) {});
       final notifier = container.read(forYouEventsProvider.notifier);
       bool? filled(int i) =>
@@ -346,12 +346,19 @@ void _refreshRuleTests() {
       expect(games.overlapped, isFalse);
       expect((filled(12), filled(24)), (false, true));
 
-      // Only that part is asked again: after 3, 10, 30, 60 and 120 s.
+      // Only that part is asked again, after 3, 10, 30, 60 and 120 s, however
+      // often its events go live or the open page checks the boards in play.
       games.asked.clear();
-      async.elapse(const Duration(minutes: 4));
-      expect(games.asked, hasLength(5));
-      for (final again in games.asked) {
-        expect(again, ids.sublist(12, 24));
+      final screen = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      for (var i = 0; i < 12; i++) {
+        liveIds.add(i.isEven ? ids : ids.sublist(0, 20));
+        async.elapse(const Duration(seconds: 20));
+      }
+      screen.close();
+      final again = games.asked.where((part) => part.contains(ids[15]));
+      expect(again, hasLength(5));
+      for (final part in again) {
+        expect(part, ids.sublist(12, 24));
       }
 
       games.broken = const {};
