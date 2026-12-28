@@ -415,4 +415,33 @@ void main() {
       );
     },
   );
+
+  test('files from the system wait for the app and open one by one', () async {
+    final opened = <String>[];
+    final reading = Completer<void>();
+    final delivery = DesktopAttachmentDelivery((_) async {
+      opened.add('link');
+      return true;
+    });
+    unawaited(
+      delivery
+          .deliverFiles(() async {
+            opened.add('first');
+            await reading.future;
+            throw StateError('locked');
+          })
+          .catchError((Object _) {}),
+    );
+    final second = delivery.deliverFiles(() async => opened.add('second'));
+    await pumpEventQueue();
+    expect(opened, isEmpty);
+
+    delivery.ready();
+    await delivery.deliver(Uri.parse('https://chessever.com/app/feed'));
+    expect(opened, ['first', 'link'], reason: 'a long import holds up no link');
+
+    reading.complete();
+    await second;
+    expect(opened, ['first', 'link', 'second']);
+  });
 }

@@ -24,7 +24,7 @@ ASSET_DIR="$ROOT/assets/engine"
 
 # Stockfish 19 ships one "universal" archive per OS. Each archive is pinned to
 # the SHA-256 GitHub publishes for the sf_19 release; another STOCKFISH_VERSION
-# must bring its own MAC_SHA256 / WIN_SHA256.
+# must bring its own MAC_SHA256 / WIN_SHA256 / NETWORK_SHA256.
 MAC_ASSET="stockfish-macos-universal.tar.gz"
 MAC_BIN_NAME="stockfish-macos-universal"
 WIN_ASSET="stockfish-windows-x86-64-universal.zip"
@@ -32,9 +32,14 @@ WIN_BIN_NAME="stockfish-windows-x86-64-universal.exe"
 if [[ "$VERSION" == "19" ]]; then
   MAC_SHA256="${MAC_SHA256:-a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77}"
   WIN_SHA256="${WIN_SHA256:-3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7}"
+  # Its evaluation network, for the Intel package (see below).
+  NETWORK_SHA256="${NETWORK_SHA256:-1a298aa575a085434d29027978dc36867fe9c5bcea9376654b7a8eba1e52dfc2}"
 fi
 : "${MAC_SHA256:?set MAC_SHA256 for Stockfish $VERSION}"
 : "${WIN_SHA256:?set WIN_SHA256 for Stockfish $VERSION}"
+: "${NETWORK_SHA256:?set NETWORK_SHA256 for Stockfish $VERSION}"
+# Stockfish names a network after the start of its checksum.
+NETWORK="nn-${NETWORK_SHA256:0:12}.nnue"
 
 mkdir -p "$ASSET_DIR/macos" "$ASSET_DIR/windows"
 
@@ -77,7 +82,10 @@ mac_bin="$scratch/stockfish/$MAC_BIN_NAME"
 # The Apple Silicon package carries only the arm64 slice, which holds its own
 # network. The Intel package must carry the whole universal file: since
 # Stockfish 19 the x86_64 slice reads its network out of the arm64 slice of the
-# same executable, and a thinned x86_64 slice exits at startup.
+# same executable, and a thinned x86_64 slice crashes. Signing the app moves the
+# arm64 slice, so that read fails as well: the package brings the network along
+# as its own file, and the app names it to the engine (uci_engine.dart).
+rm -f "$ASSET_DIR/macos/"*.nnue
 if [[ "$MACOS_ENGINE_ARCH" == "arm64" ]]; then
   if command -v lipo >/dev/null 2>&1; then
     lipo -thin arm64 "$mac_bin" -output "$ASSET_DIR/macos/stockfish"
@@ -87,6 +95,21 @@ if [[ "$MACOS_ENGINE_ARCH" == "arm64" ]]; then
   fi
 else
   cp "$mac_bin" "$ASSET_DIR/macos/stockfish"
+  network="$scratch/$NETWORK"
+  for source in "https://data.stockfishchess.org/nn/$NETWORK" \
+    "https://github.com/official-stockfish/networks/raw/master/$NETWORK"; do
+    curl -sSfL --retry 3 "$source" -o "$network" && break
+  done
+  [[ "$(shasum -a 256 "$network" | cut -d' ' -f1)" == "$NETWORK_SHA256" ]] || {
+    echo "✗ $NETWORK checksum mismatch" >&2
+    exit 1
+  }
+  # An engine without its own network names the one it wants.
+  grep -aqF "$NETWORK" "$mac_bin" || {
+    echo "✗ Stockfish $VERSION asks for another network than $NETWORK" >&2
+    exit 1
+  }
+  cp "$network" "$ASSET_DIR/macos/$NETWORK"
 fi
 chmod +x "$ASSET_DIR/macos/stockfish"
 echo "  ✓ assets/engine/macos/stockfish ($MACOS_ENGINE_ARCH package)"
