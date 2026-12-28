@@ -202,11 +202,6 @@ class WebSignInPreviewLocation {
       DesktopPane.countrymen,
       'games',
     ),
-    TabKind.openingExplorer => const WebSignInPreviewLocation(
-      'Opening Explorer',
-      DesktopPane.openingExplorer,
-      'board',
-    ),
     TabKind.boardEditor => const WebSignInPreviewLocation(
       'Board Editor',
       DesktopPane.boardEditor,

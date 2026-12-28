@@ -849,6 +849,23 @@ test('sitemap resolves canonical locations, filters excluded pages and preserves
   }
 });
 
+test('the sitemap lists the opening guides instead of the plain ECO addresses and the old explorer', async () => {
+  const env = environment({
+    website: () => new Response('<urlset><url><loc>' + apex + '/news/456/name</loc></url><url><loc>' + apex +
+      '/openings/B90</loc></url></urlset>', { headers: { 'Content-Type': 'application/xml' } }),
+    assets: input => new URL(input.url).pathname === '/_book/sitemap.xml'
+      ? new Response('<urlset xmlns="x"><url><loc>' + apex + '/openings/sicilian-defense</loc></url></urlset>')
+      : new Response(null, { status: 404 }),
+  });
+  env.OPENINGS_ENABLED = '1';
+  const body = await (await worker.fetch(new Request(apex + '/sitemap.xml'), env)).text();
+  const urls = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.deepEqual(urls.filter(url => /opening|explorer/.test(url)), [
+    apex + '/use-cases/chess-opening-training', apex + '/openings/sicilian-defense']);
+  assert.ok(urls.includes(apex + '/news/456/name'));
+  assert.ok(urls.includes(apex + '/players'));
+});
+
 test('robots keeps content and crawler policies, permits only the download landing and advertises each feed once', async () => {
   const policy = 'User-Agent: *\nContent-Signal: search=yes,ai-train=no\nDisallow: /download/\nDisallow: /api/\n\n' +
     'User-Agent: Googlebot\nDisallow: /download/\n\nUser-Agent: GPTBot\nDisallow: /\n\nSitemap: ' + apex + '/sitemap.xml\n';

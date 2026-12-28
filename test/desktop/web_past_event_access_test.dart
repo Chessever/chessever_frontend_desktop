@@ -533,6 +533,48 @@ void main() {
     );
   }
 
+  testWidgets(
+    'a game from the list of an opening page opens for members only',
+    (tester) async {
+      for (final member in [false, true]) {
+        final container = containerFor(
+          _Lookup(),
+          games: _LinkedGames(),
+          subscription: _Subscription(SubscriptionState(isSubscribed: member)),
+        );
+        addTearDown(container.dispose);
+        await openDesktopWebLocation(
+          Uri.parse(
+            'https://chessever.com/games/listed?src=gamebase&from=openings',
+          ),
+          container,
+          directEntry: true,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: ValueKey(member),
+            container: container,
+            child: MaterialApp(
+              home: DesktopBoardAccessGate(
+                tabId: container.read(desktopTabsProvider).activeId!,
+                child: const Text('Listed game'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byType(DesktopAccessLockedSurface),
+          member ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Listed game'),
+          member ? findsOneWidget : findsNothing,
+        );
+      }
+    },
+  );
+
   for (final settled in ['premium', 'free', 'error']) {
     test(
       'game-link admission waits for $settled membership without a transient dialog',

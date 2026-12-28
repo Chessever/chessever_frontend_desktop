@@ -6,6 +6,7 @@ import { pageDocument } from './page_ssr.js';
 import { playerDocument } from './player_ssr.js';
 import { chesscomArchivePath, isApexAppPage, publicRedirect, sitemapCandidates, WATCH_PLAYBACK } from './public_routes.js';
 import { rewriteVideoEntry } from './watch_thumbnail.js';
+import { isBookPath, openingSitemap, openingsOn } from '../openings/server/worker.mjs';
 
 const SITE = 'https://chessever.com';
 
@@ -53,15 +54,22 @@ function xmlText(value) {
 
 // Next emits a urlset, with one unprefixed loc per url. Keep only the
 // current partial entry and a set of emitted locations, even for large feeds.
-function sitemap(body, video) {
+// [book] holds the opening pages' own entries. They replace the app's plain
+// ECO addresses and its retired explorer.
+function sitemap(body, video, book) {
   const request = new Request(SITE, { headers: { 'User-Agent': 'Googlebot' } });
   const seen = new Set();
+  function replaced(canonical) {
+    const path = new URL(canonical).pathname;
+    return !!book && (path === '/explorer' || isBookPath(path));
+  }
   function entry(xml) {
     const loc = /<loc>([^<]*)<\/loc>/.exec(xml);
     if (!loc) return '';
     const url = URL.parse(xmlText(loc[1]));
     const canonical = canonicalLocation(request, url);
-    if (!canonical || seen.has(canonical) || (video && !WATCH_PLAYBACK.test(new URL(canonical).pathname))) return '';
+    if (!canonical || seen.has(canonical) || replaced(canonical) ||
+        (video && !WATCH_PLAYBACK.test(new URL(canonical).pathname))) return '';
     seen.add(canonical);
     const clean = xml.replace(loc[0], () => '<loc>' + escape(canonical) + '</loc>');
     return video ? rewriteVideoEntry(clean) : clean;
@@ -70,11 +78,12 @@ function sitemap(body, video) {
     const extra = [];
     for (const path of sitemapCandidates()) {
       const canonical = canonicalLocation(request, new URL(path, SITE));
-      if (canonical && !seen.has(canonical)) {
+      if (canonical && !seen.has(canonical) && !replaced(canonical)) {
         seen.add(canonical);
         extra.push('<url><loc>' + escape(canonical) + '</loc></url>');
       }
     }
+    if (book) extra.push(book);
     return extra.join('\n');
   }
   const reader = body.getReader();
@@ -154,6 +163,7 @@ export async function discoveryFile(request, url, env) {
   if (request.method === 'HEAD' || !response.body) return new Response(null, { headers: outgoing });
   const body = policy
     ? robots(await response.text(), env.CATALOG_SUPABASE_URL && env.CATALOG_ANON_KEY)
-    : sitemap(response.body, url.pathname === '/video-sitemap.xml');
+    : url.pathname === '/video-sitemap.xml' ? sitemap(response.body, true)
+    : sitemap(response.body, false, openingsOn(env) ? await openingSitemap(env, url).catch(() => '') : '');
   return new Response(body, { headers: outgoing });
 }

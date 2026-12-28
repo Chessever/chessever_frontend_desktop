@@ -53,7 +53,7 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/services/position_board.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart'
     show desktopEditorialLinkOpenerProvider;
 import 'package:chessever/desktop/state/player_workspace.dart';
@@ -374,8 +374,6 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     required int? fideId,
     required int? rating,
   }) {
-    const initialFen =
-        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     final player = GamebasePlayer(
       id: memorialTreeScopeKey(sourceIdentity),
       fideId: fideId != null && fideId > 0 ? fideId.toString() : '',
@@ -385,21 +383,11 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       title: title,
       ratingClassical: rating,
     );
-    ref.read(openingExplorerSeedProvider.notifier).state = OpeningExplorerSeed(
-      fen: initialFen,
-      player: player,
-      filters: GamebaseFilters(
-        playerIds: <String>[player.id],
-        selectedPlayers: <GamebasePlayer>[player],
-      ),
+    openPositionBoard(
+      ProviderScope.containerOf(context, listen: false),
+      scope: BoardExplorerScope(player: player),
+      label: '${_Header._formatDisplayName(name, federation)} · Opening Tree',
     );
-    ref
-        .read(desktopTabsProvider.notifier)
-        .open(
-          TabKind.openingExplorer,
-          title: '${_Header._formatDisplayName(name, federation)} tree',
-          reuseExisting: false,
-        );
   }
 
   Future<void> _openOrBuildPlayerWorkspace(int fideId) async {

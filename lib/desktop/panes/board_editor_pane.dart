@@ -19,8 +19,7 @@ import 'package:chessever/desktop/services/play/play_from_here.dart';
 import 'package:chessever/desktop/services/web_file_intake.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
-import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/services/position_board.dart';
 import 'package:chessever/desktop/widgets/board_editor_import_chooser_dialog.dart';
 import 'package:chessever/desktop/widgets/bucketed_layout_builder.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -552,13 +551,12 @@ class _BoardEditorPaneState extends ConsumerState<BoardEditorPane> {
       _showToast(validationError, error: true);
       return;
     }
-    ref.read(openingExplorerSeedProvider.notifier).state = OpeningExplorerSeed(
+    openPositionBoard(
+      ProviderScope.containerOf(context, listen: false),
       fen: fen,
-      exactFenSearch: true,
+      label: 'Position',
+      replaceActive: true,
     );
-    ref
-        .read(desktopTabsProvider.notifier)
-        .navigateActive(TabKind.openingExplorer);
   }
 
   void _onPlayFromHere() {

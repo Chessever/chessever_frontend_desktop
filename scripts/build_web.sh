@@ -436,4 +436,8 @@ node scripts/shader_prep.mjs "$web_output"
 # Offer Brotli for the immutable startup files through the asset Worker.
 node scripts/precompress_web.mjs "$web_output"
 
+# Independently cacheable opening guides. Keep them out of the app's startup
+# and offline manifests. One release flag controls both the build and routing.
+node openings/tools/release.mjs "$web_output"
+
 echo "Built $web_output ($(du -sh "$web_output" | cut -f1))"

@@ -33,7 +33,7 @@ import 'package:chessever/desktop/widgets/engine_panel.dart' show EnginePanel;
 import 'package:chessever/desktop/widgets/explorer_filter_bar.dart';
 import 'package:chessever/desktop/widgets/explorer_filters_popover.dart';
 import 'package:chessever/desktop/widgets/phone_game_layout.dart'
-    show PhoneExplorerLink, PhoneGameIconButton;
+    show BoardExplorerLink, PhoneGameIconButton;
 import 'package:chessever/desktop/widgets/phone_engine_analysis_page.dart';
 import 'package:chessever/desktop/widgets/phone_scroll_drag_handoff.dart';
 import 'package:chessever/desktop/utils/notation_vertical_navigation.dart';
@@ -228,7 +228,7 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
     this.explorerDefaultVisible = true,
     this.onRestoreEngine,
     this.phoneLayout = false,
-    this.phoneExplorer,
+    this.explorerLink,
   });
 
   /// Board tab id used to persist the active right-rail page. Null routes to
@@ -342,11 +342,11 @@ class NotationOpeningPanel extends ConsumerStatefulWidget {
   /// fixed strip over the notation and a sideways swipe on the notation
   /// brings the Explorer in its place. Report and Like come with the
   /// notation (after its last move). The phone layout's bottom bar carries
-  /// the move arrows and an Explorer button ([phoneExplorer]).
+  /// the move arrows and an Explorer button ([explorerLink]).
   final bool phoneLayout;
 
-  /// The phone bottom bar's Explorer button, when [phoneLayout] is on.
-  final PhoneExplorerLink? phoneExplorer;
+  /// The board's Explorer key, and the phone bottom bar's Explorer button.
+  final BoardExplorerLink? explorerLink;
 
   final String currentFen;
   final String startingFen;
@@ -490,8 +490,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     super.initState();
     _rememberBuiltPage(_page);
     _syncEngineRailAfterLayout();
-    _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
-    widget.phoneExplorer?.addListener(_onPhoneExplorerRequest);
+    _phoneExplorerRequests = widget.explorerLink?.requests ?? 0;
+    widget.explorerLink?.addListener(_onPhoneExplorerRequest);
   }
 
   /// Phone layout: the notation (page 0) and the Explorer (page 1) side by
@@ -508,9 +508,10 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   int _phoneExplorerRequests = 0;
 
   void _onPhoneExplorerRequest() {
-    final link = widget.phoneExplorer;
+    final link = widget.explorerLink;
     if (link == null || link.requests == _phoneExplorerRequests) return;
     _phoneExplorerRequests = link.requests;
+    if (!widget.phoneLayout) return _toggleExplorerVisibility();
     if (!widget.showExplorer) return;
     final target = _isExplorerVisible(null) ? 0 : 1;
     if (target == 1) setState(() => _phoneExplorerPeek = true);
@@ -552,7 +553,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     _phoneExplorerShown = explorerVisible;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.phoneExplorer?.report(explorerVisible);
+      widget.explorerLink?.report(explorerVisible);
       if (!_phonePages.hasClients) return;
       final target = explorerVisible ? 1 : 0;
       if ((_phonePages.page ?? 0).round() != target) _showPhonePage(target);
@@ -695,10 +696,10 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     if (oldWidget.inFront != widget.inFront) {
       widget.inFront ? _forgetHiddenExplorer() : _leftFront();
     }
-    if (!identical(oldWidget.phoneExplorer, widget.phoneExplorer)) {
-      oldWidget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
-      _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
-      widget.phoneExplorer?.addListener(_onPhoneExplorerRequest);
+    if (!identical(oldWidget.explorerLink, widget.explorerLink)) {
+      oldWidget.explorerLink?.removeListener(_onPhoneExplorerRequest);
+      _phoneExplorerRequests = widget.explorerLink?.requests ?? 0;
+      widget.explorerLink?.addListener(_onPhoneExplorerRequest);
       _phoneExplorerShown = !_isExplorerVisible(null);
     }
     // Engine ↕ notation split: expand while either engine or report is on;
@@ -758,7 +759,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   @override
   void dispose() {
     _forgetHiddenExplorer();
-    widget.phoneExplorer?.removeListener(_onPhoneExplorerRequest);
+    widget.explorerLink?.removeListener(_onPhoneExplorerRequest);
     _phonePages.dispose();
     _explorerSourceController.dispose();
     _notationFocusNode.dispose();

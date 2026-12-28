@@ -20,7 +20,6 @@ enum DesktopPane {
   rankings,
   calendar,
   countrymen,
-  openingExplorer,
   boardEditor,
   play,
   settings,
@@ -60,8 +59,6 @@ TabKind tabKindForPane(DesktopPane pane) {
       return TabKind.calendar;
     case DesktopPane.countrymen:
       return TabKind.countrymen;
-    case DesktopPane.openingExplorer:
-      return TabKind.openingExplorer;
     case DesktopPane.boardEditor:
       return TabKind.boardEditor;
     case DesktopPane.play:
@@ -74,7 +71,7 @@ TabKind tabKindForPane(DesktopPane pane) {
 }
 
 /// Inverse of [tabKindForPane]. Returns null for tab kinds with no matching
-/// sidebar entry (opening explorer, board editor, watch — they live only in
+/// sidebar entry (board editor, watch — they live only in
 /// the new-tab menu).
 DesktopPane? paneForTabKind(TabKind kind) {
   switch (kind) {
@@ -122,8 +119,6 @@ DesktopPane? paneForTabKind(TabKind kind) {
     case TabKind.howToUse:
     case TabKind.watch:
       return null;
-    case TabKind.openingExplorer:
-      return DesktopPane.openingExplorer;
     case TabKind.boardEditor:
       return DesktopPane.boardEditor;
     case TabKind.play:

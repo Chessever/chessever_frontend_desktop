@@ -62,7 +62,6 @@ String desktopWebBasePath(TabKind kind) => switch (kind) {
   TabKind.countrymen => '/countrymen',
   TabKind.settings => '/app/settings',
   TabKind.howToUse => '/how-to-use',
-  TabKind.openingExplorer => '/analysis?explorer=1',
   TabKind.boardEditor => '/analysis?editor=1',
   TabKind.watch => '/watch',
   TabKind.playerScoreCard || TabKind.playerProfile => '/chess-players',
@@ -92,7 +91,6 @@ TabKind? desktopWebListKind(Uri uri) {
   final path = '/${uri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
   if (path == '/analysis') {
     if (uri.queryParameters['editor'] == '1') return TabKind.boardEditor;
-    if (uri.queryParameters['explorer'] == '1') return TabKind.openingExplorer;
     return TabKind.board;
   }
   // Settings is /app/settings, the phone's own Settings link
@@ -906,7 +904,6 @@ bool shouldReplaceWebHistoryEntry({
     TabKind.countrymen ||
     TabKind.settings ||
     TabKind.howToUse ||
-    TabKind.openingExplorer ||
     TabKind.boardEditor ||
     TabKind.watch ||
     TabKind.referralContest ||

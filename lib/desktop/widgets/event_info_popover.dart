@@ -28,6 +28,7 @@ class EventInfoPopover extends StatefulWidget {
     super.key,
     required this.headers,
     this.openTrigger = 0,
+    this.onOpenOpening,
   });
 
   /// Trimmed-string PGN header map for the active game. Empty entries
@@ -40,6 +41,9 @@ class EventInfoPopover extends StatefulWidget {
   /// → no-op; any change → the popover opens or closes. Default 0
   /// means the parent isn't using the trigger.
   final int openTrigger;
+
+  /// Opens the page about the game's opening from its name or ECO code.
+  final VoidCallback? onOpenOpening;
 
   @override
   State<EventInfoPopover> createState() => _EventInfoPopoverState();
@@ -87,7 +91,10 @@ class _EventInfoPopoverState extends State<EventInfoPopover>
         childAnchor: Alignment.bottomCenter,
         popoverBuilder:
             (context, _) => EventInfoPopoverFrame(
-              child: EventInfoBody(headers: widget.headers),
+              child: EventInfoBody(
+                headers: widget.headers,
+                onOpenOpening: widget.onOpenOpening,
+              ),
             ),
         child: DesktopTooltip(
           message: hasAny ? 'Event info (I)' : 'No event info available',
@@ -165,19 +172,20 @@ class EventInfoPopoverFrame extends StatelessWidget {
 /// metadata is never silently invisible. Shared by the board's event-info
 /// popover and the Library "Game info" dialog.
 class EventInfoBody extends ConsumerWidget {
-  const EventInfoBody({super.key, required this.headers});
+  const EventInfoBody({super.key, required this.headers, this.onOpenOpening});
 
   final Map<String, String> headers;
+  final VoidCallback? onOpenOpening;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rows = <_HeaderRow>[];
     final selectedBroadcast = ref.watch(selectedBroadcastModelProvider);
 
-    void addIfPresent(String label, String key) {
+    void addIfPresent(String label, String key, {VoidCallback? onOpen}) {
       final value = headers[key]?.trim() ?? '';
       if (value.isEmpty) return;
-      rows.add(_HeaderRow(label: label, value: value));
+      rows.add(_HeaderRow(label: label, value: value, onOpen: onOpen));
     }
 
     void addLinkIfPresent(String label, String key) {
@@ -257,8 +265,8 @@ class EventInfoBody extends ConsumerWidget {
     addIfPresent('Date', 'Date');
     addIfPresent('Round', 'Round');
     addIfPresent('Result', 'Result');
-    addIfPresent('Opening', 'Opening');
-    addIfPresent('ECO', 'ECO');
+    addIfPresent('Opening', 'Opening', onOpen: onOpenOpening);
+    addIfPresent('ECO', 'ECO', onOpen: onOpenOpening);
     addIfPresent('Time control', 'TimeControl');
     addIfPresent('Termination', 'Termination');
     addIfPresent('Annotator', 'Annotator');
@@ -477,11 +485,19 @@ String? eventInfoSelectedText(TextEditingValue value) {
 }
 
 class _HeaderRow extends StatelessWidget {
-  const _HeaderRow({required this.label, required this.value, this.trailing});
+  const _HeaderRow({
+    required this.label,
+    required this.value,
+    this.trailing,
+    this.onOpen,
+  });
 
   final String label;
   final String value;
   final Widget? trailing;
+
+  /// Makes the row a link.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -503,6 +519,7 @@ class _HeaderRow extends StatelessWidget {
         Expanded(
           child: SelectableText(
             value,
+            onTap: onOpen,
             contextMenuBuilder: (context, editableTextState) {
               return AdaptiveTextSelectionToolbar.buttonItems(
                 anchors: editableTextState.contextMenuAnchors,
@@ -510,7 +527,10 @@ class _HeaderRow extends StatelessWidget {
               );
             },
             style: TextStyle(
-              color: context.chessColors.foreground,
+              color:
+                  onOpen == null
+                      ? context.chessColors.foreground
+                      : context.chessColors.accent,
               fontSize: 12,
               fontWeight: FontWeight.w500,
               height: 1.4,
@@ -518,6 +538,24 @@ class _HeaderRow extends StatelessWidget {
           ),
         ),
         if (trailing != null) ...[const SizedBox(width: 6), trailing!],
+        if (onOpen != null)
+          DesktopTooltip(
+            message: 'Open $value',
+            child: ClickCursor(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpen,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Icon(
+                    Icons.north_east_rounded,
+                    size: 14,
+                    color: context.chessColors.accent,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

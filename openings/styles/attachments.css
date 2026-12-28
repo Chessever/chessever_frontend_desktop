@@ -1,0 +1,418 @@
+.lib-tools {
+  flex-wrap: wrap;
+}
+.card-detail.learn-now .icon:has(circle) {
+  fill: none;
+}
+
+/* The library also lists personal links on individual lines and exercises. */
+.video-view :is(.layout-switch, .sort-menu, [data-lib-filters], #chosen-filters) {
+  display: none;
+}
+.first-video,
+.analysis-library,
+.my-video-tools,
+.attach-where,
+.private-note,
+.video-recognized,
+.first-video > div > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.first-video {
+  border: var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 32px;
+  gap: 20px;
+  align-items: flex-start;
+}
+.first-video h3 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.first-video p {
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 500px;
+  margin: 4px 0 18px;
+}
+.first-video.compact {
+  padding: 20px 18px;
+  gap: 14px;
+}
+.first-video.compact h3 {
+  font-size: 16px;
+}
+.first-video.compact p {
+  margin: 4px 0 0;
+}
+.first-video > div > div {
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.video-emblem,
+.analysis-symbol {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--sky);
+  border-radius: 10px;
+  flex: none;
+}
+.analysis-library,
+.my-video-tools {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 14px 0;
+}
+.analysis-library h3 {
+  margin-right: auto;
+}
+.my-video-tools {
+  justify-content: flex-start;
+  gap: 15px;
+}
+.analysis-library .text-link,
+.my-video-tools .text-link {
+  font-size: 13px;
+}
+
+.saved-videos {
+  margin-top: -10px;
+  margin-bottom: 16px;
+  color: var(--sky);
+}
+.analysis-action {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.analysis-action:not(.has-videos) {
+  color: var(--muted);
+}
+.text-link.analysis-action.has-videos,
+.text-link.analysis-action:hover {
+  color: var(--hi);
+}
+.chapter-footer {
+  flex-wrap: wrap;
+}
+.video-dialog .dialog-body {
+  padding: 18px 22px 22px;
+}
+.video-dialog .dialog-body > p {
+  overflow-wrap: anywhere;
+}
+.video-dialog .field {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  min-height: 40px;
+  color: var(--heading);
+  min-width: 0;
+}
+.video-dialog .field::placeholder {
+  color: var(--faint);
+}
+.video-dialog label {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text);
+  min-width: 0;
+  display: block;
+}
+.video-dialog label small {
+  font-weight: 440;
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 3px;
+}
+#video-editor > * {
+  min-width: 0;
+}
+#video-editor .dialog-actions {
+  padding-top: 0;
+}
+.attach-where {
+  color: var(--sky);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.paste-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+}
+.paste-field .control {
+  flex-shrink: 0;
+  min-height: 40px;
+}
+.paste-field .field {
+  margin-top: 0;
+}
+.video-dialog select {
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.video-recognized,
+.private-note,
+.video-warning,
+.time-hint {
+  font-size: 13px;
+  line-height: 1.45;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.video-warning,
+.danger {
+  color: var(--error);
+}
+.video-recognized {
+  color: var(--green);
+  margin-top: -6px;
+}
+.private-note,
+.time-hint {
+  color: var(--muted);
+}
+.private-note {
+  align-items: flex-start;
+}
+.private-note .icon {
+  margin-top: 2px;
+}
+.time-hint {
+  margin: 7px 0 8px;
+}
+.time-fields,
+.flag-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.playback-options {
+  border-block: var(--border);
+}
+.playback-options summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--sky);
+  font-weight: 560;
+  font-size: 13px;
+  padding: 10px 0;
+}
+.playback-options[open] summary .icon {
+  transform: rotate(180deg);
+}
+.playback-options[open] {
+  padding-bottom: 13px;
+}
+.flag-fields {
+  padding: 4px 0 12px;
+}
+.flag-fields label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.flag-fields input {
+  accent-color: var(--accent);
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+.video-picks {
+  margin-top: 14px;
+}
+.video-picks .menu-link {
+  font-size: 14px;
+  text-align: left;
+}
+.video-picks .menu-link .code {
+  flex-shrink: 0;
+}
+.analysis-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 4px;
+  padding: 13px 0;
+  border-bottom: var(--border);
+}
+.play-analysis {
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+}
+.play-analysis strong,
+.play-analysis small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.play-analysis strong {
+  color: var(--heading);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.play-analysis:hover strong {
+  color: var(--hi);
+}
+.play-analysis small {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+.analysis-options {
+  display: flex;
+  gap: 3px;
+}
+.analysis-options .icon-button {
+  width: 32px;
+  height: 36px;
+}
+.attached-links {
+  display: flex;
+  gap: 5px 14px;
+  flex-wrap: wrap;
+  grid-column: 1/-1;
+  padding-left: 58px;
+  margin-top: 5px;
+  align-items: baseline;
+  color: var(--muted);
+}
+.attached-links:empty {
+  display: none;
+}
+.attached-links,
+.attached-links .text-link {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.attached-links > span {
+  min-width: 0;
+}
+.attached-links span .text-link {
+  display: inline;
+}
+.attached-links span .icon {
+  vertical-align: middle;
+}
+.attached-links > a {
+  margin-left: auto;
+}
+
+@media (max-width: 860px) {
+  .lib-tools .lib-controls {
+    gap: 6px;
+  }
+  
+}
+/* Let the board scroll away if pinning it would obscure the player's controls. */
+
+@media (max-width: 600px) {
+  .video-dialog {
+    max-height: 92svh;
+  }
+  .video-dialog .dialog-body {
+    padding: 14px 16px 18px;
+  }
+  .video-dialog .field {
+    font-size: 16px;
+  }
+  .video-dialog .dialog-top {
+    padding: 9px 13px 9px 16px;
+  }
+  .video-dialog .dialog-top h2 {
+    font-size: 18px;
+  }
+  .video-dialog .stack {
+    gap: 12px;
+  }
+  .video-dialog .control {
+    font-size: 13px;
+  }
+  .first-video {
+    padding: 18px;
+    gap: 12px;
+  }
+  .first-video h3 {
+    font-size: 16px;
+  }
+  .first-video p {
+    font-size: 13.5px;
+  }
+  .first-video > div > div {
+    gap: 10px 16px;
+  }
+  .first-video > div > div .text-link {
+    font-size: 13px;
+  }
+  .first-video > div > div .primary {
+    min-height: 36px;
+    font-size: 13px;
+    padding: 7px 12px;
+  }
+  .analysis-symbol,
+  .video-emblem {
+    width: 36px;
+    height: 36px;
+  }
+  .analysis-symbol .icon,
+  .video-emblem .icon {
+    width: 19px;
+    height: 19px;
+  }
+  .play-analysis {
+    gap: 9px;
+  }
+  .play-analysis strong {
+    font-size: 14px;
+  }
+  .attached-links {
+    padding-left: 45px;
+  }
+  .analysis-library {
+    gap: 8px 14px;
+  }
+  .analysis-library h3 {
+    flex-basis: 100%;
+    font-size: 17px;
+  }
+}
+@media (max-width: 375px) {
+  .first-video .video-emblem {
+    display: none;
+  }
+  .video-dialog .field::placeholder {
+    font-size: 13px;
+  }
+  .video-dialog label small {
+    font-size: 11px;
+    margin-left: 1px;
+  }
+  .time-fields,
+  .flag-fields {
+    gap: 9px;
+  }
+  .my-video-tools {
+    gap: 10px;
+  }
+  .my-video-tools .control {
+    padding: 6px 9px;
+  }
+  .analysis-options {
+    gap: 0;
+  }
+  .analysis-options .icon-button {
+    width: 30px;
+  }
+}

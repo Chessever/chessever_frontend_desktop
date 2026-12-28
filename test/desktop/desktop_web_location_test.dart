@@ -163,7 +163,7 @@ void main() {
           '/broadcast/hubs': TabKind.events,
           '/games/search': TabKind.smartGames,
           '/analysis?editor=1': TabKind.boardEditor,
-          '/analysis?explorer=1': TabKind.openingExplorer,
+          '/analysis?explorer=1': TabKind.board,
           '/collections': TabKind.collections,
           '/databases': TabKind.library,
           '/how-to-use': TabKind.howToUse,

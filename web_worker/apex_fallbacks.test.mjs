@@ -168,3 +168,56 @@ test('a public profile resolves its path without creating a referral click', asy
     new Request('https://chessever.com/@Knight_23?username=someone'), env, ctx);
   assert.equal((await response.json()).url, 'https://chessever.com/api/friends/profile?username=knight_23');
 });
+
+test('the opening library is opt-in on the public apex and replaces the old explorer', async () => {
+  const env = apexEnv(() => new Response('legacy site'));
+  const get = (path, host = 'chessever.com') => worker.fetch(new Request('https://' + host + path), env, ctx);
+  const place = 'r2q1rk1/pp2ppbp/4b1p1/n7/3PP3/3BBP2/P3N1PP/R2Q1RK1 w';
+  const asset = async req => {
+    const path = new URL(req.url).pathname;
+    if (path === '/_book/B90.html') return new Response('Najdorf');
+    if (path === '/_book/home.html') return new Response('Opening library');
+    if (path === '/_book/404.html') return new Response('No opening');
+    if (path === '/_book/reached.json') return Response.json({ [place]: '/openings/grunfeld-defense/exchange-variation' });
+    return new Response(null, { status: 404 });
+  };
+  env.ASSETS.fetch = asset;
+  assert.equal(await (await get('/openings')).text(), 'legacy site');
+  env.OPENINGS_ENABLED = '1';
+  assert.equal(await (await get('/openings?traps=1')).text(), 'Opening library');
+  assert.equal(await (await get('/openings/B90')).text(), 'Najdorf');
+  assert.equal((await get('/openings/missing')).status, 404);
+  for (const host of ['chessever.com', 'app.chessever.com', 'uat.app.chessever.com']) {
+    assert.equal((await get('/_book/B90.html', host)).status, 404);
+  }
+
+  // A game's opening label. Both spellings of castling, and a later move that
+  // has no name, lead to the opening the game reached.
+  const line = 'd2d4.g8f6.c2c4.g7g6.b1c3.d7d5.c4d5.f6d5.e2e4.d5c3.b2c3.f8g7.f1c4.CASTLE.g1e2.c7c5.e1g1.b8c6.c1e3.c5d4.c3d4.c8g4.f2f3.c6a5.c4d3.g4e6.a1c1';
+  for (const [path, target] of [
+    ['/openings/D89?moves=' + line.replace('CASTLE', 'e8g8'), '/openings/grunfeld-defense/exchange-variation'],
+    ['/openings/D89?moves=' + line.replace('CASTLE', 'e8h8'), '/openings/grunfeld-defense/exchange-variation'],
+    ['/openings/D89?moves=e2e4', '/openings/D89'],
+    ['/openings?moves=e2e4', '/openings'],
+    ['/openings/b90', '/openings/B90'],
+    ['/opening', '/openings'], ['/opening/', '/openings'], ['/opening/B90?a=1', '/openings/B90?a=1'],
+    ['/explorer', '/openings'], ['/app/explorer/', '/openings'],
+  ]) assert.equal((await get(path)).headers.get('Location'), target, path);
+
+  // Links to one position, and the phone's own links, keep their own handler.
+  const paths = [];
+  env.ASSETS.fetch = req => {
+    paths.push(new URL(req.url).pathname);
+    return new Response('workspace');
+  };
+  for (const path of ['/explorer?moves=e2e4', '/app/openings/B90']) {
+    assert.equal((await get(path)).headers.get('Location'), null);
+  }
+  assert.ok(paths.length);
+  assert.ok(paths.every(path => !path.startsWith('/_book/')));
+
+  // The off switch needs no new build.
+  env.ASSETS.fetch = asset;
+  env.OPENINGS = 'off';
+  assert.equal(await (await get('/openings')).text(), 'legacy site');
+});

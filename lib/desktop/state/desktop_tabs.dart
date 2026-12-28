@@ -45,7 +45,6 @@ enum TabKind {
   countrymen,
   settings,
   howToUse,
-  openingExplorer,
   boardEditor,
   watch,
 
@@ -157,8 +156,6 @@ extension TabKindLabel on TabKind {
         return 'Settings';
       case TabKind.howToUse:
         return 'How to use';
-      case TabKind.openingExplorer:
-        return 'Opening Explorer';
       case TabKind.boardEditor:
         return 'Board Editor';
       case TabKind.watch:

@@ -65,13 +65,14 @@ double phoneGameMinAnalysisHeight({required bool engineOn}) =>
         ? kPhoneGameMinAnalysisHeight
         : kPhoneGameMinAnalysisHeightEngineOff;
 
-/// The bottom bar's Explorer button and the notation panel's Explorer.
+/// Shows and hides the notation panel's Explorer from elsewhere on the board:
+/// the Explorer key, and the phone layout's button.
 ///
 /// As in the phone app, a sideways swipe on the notation brings the
 /// Explorer in its place. A first-time visitor will not guess that, so the
 /// web keeps a button for it in the bottom bar: the panel listens for
 /// [toggle] and reports back through [open].
-class PhoneExplorerLink extends ChangeNotifier {
+class BoardExplorerLink extends ChangeNotifier {
   bool _open = false;
   int _requests = 0;
 
@@ -142,7 +143,7 @@ class PhoneGameChrome {
   final VoidCallback onToggleEngine;
 
   /// Null when this board has no Explorer.
-  final PhoneExplorerLink? explorer;
+  final BoardExplorerLink? explorer;
 
   /// When non-null and no stream is attached yet, takes the camera slot in the
   /// bottom bar so phone browsers can attach a video directly like the phone

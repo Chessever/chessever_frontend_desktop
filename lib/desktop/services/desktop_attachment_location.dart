@@ -83,6 +83,14 @@ DesktopAttachment? _attachmentLocation(Uri original) {
     return local(page);
   }
 
+  // The opening pages are the website's own documents. An ECO code alone is
+  // also the phone's Explorer link, which opens on a board here.
+  if (!prefixed &&
+      (root == 'openings' || root == 'opening') &&
+      !(path.length == 2 && RegExp(r'^[A-E][0-9]{2}$').hasMatch(sub!))) {
+    return handoff(['openings', ...path.skip(1)]);
+  }
+
   // Public account and checkout pages stay on the website. The explicit
   // /app/profile attachment opens the signed-in workspace profile.
   if (!prefixed &&
