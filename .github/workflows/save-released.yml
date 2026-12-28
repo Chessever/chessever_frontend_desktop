@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { key: macos, file: Chessever.dmg, sha: f7ef83ee0d7898642267cfb6de06aa80885a1f7bb69388164c68f08eea61c33c }
-          - { key: macos-x64, file: Chessever-intel.dmg, sha: d8ab760ea1cc683aff33ac4b62f757b164eb35dd0e377f282730f735234526b3 }
-          - { key: windows, file: Chessever-Setup.exe, sha: 0bae60c15dd4114ea8740f361638e76f318ea06957332f1acd4b9bfd2afd8b30 }
-          - { key: linux, file: Chessever.deb, sha: 6e108cb1b9bcc8b1ecef4a70dd9d4b53317fc98fb5b336b782a03c89a80618ee }
+          - { key: macos, file: Chessever.dmg, sha: 6933a879f27fbe423515d7bbe0b4882c454cc5859fccf8b07845648a84a40536 }
+          - { key: macos-x64, file: Chessever-intel.dmg, sha: f199fb00ffc513960de77d7d7be64047f39c927950d59145c4c06956f421e6f8 }
+          - { key: windows, file: Chessever-Setup.exe, sha: ae2b092c65998e61d0ea72d318530873fc7a77e4399a804a3e71cd05167fe6b6 }
+          - { key: linux, file: Chessever.deb, sha: e25528c0867a571b296e560a080f96b473d5c5dad794be3fccffb44a770cbce5 }
     steps:
       - run: |
           mkdir old
