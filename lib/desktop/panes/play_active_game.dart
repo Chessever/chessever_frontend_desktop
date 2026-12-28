@@ -1465,29 +1465,35 @@ TobyTarget _playTobyTarget(
     gameOver: position.isGameOver || (state.isGameOver && review.isLiveTip),
     variant: null,
     positionKey: position.fen,
-    request:
-        () => TobyRequest(
-          startFen: state.startingFen,
-          moves: review.moveUcis,
-          whiteRating: whiteIsHuman ? humanRating : state.botIdentity.elo,
-          blackRating: whiteIsHuman ? state.botIdentity.elo : humanRating,
-          baseTimeSeconds:
-              config.baseSeconds == config.effectiveBlackBaseSeconds
-                  ? config.baseSeconds
-                  : null,
-          incrementSeconds:
-              position.turn == Side.white
-                  ? config.whiteIncrementSeconds
-                  : config.effectiveBlackIncrementSeconds,
-          category:
-              config.category == TimeControlCategory.custom
-                  ? tobyCadenceForClock(
-                    config.baseSeconds,
-                    config.incrementSeconds,
-                  ).wire
-                  : config.category.displayName,
-          clocks: _playTobyClocks(state, review),
-        ),
+    request: () {
+      final line = tobyReadableLine(
+        startFen: state.startingFen,
+        moves: review.moveUcis,
+      );
+      if (line == null) return null;
+      return TobyRequest(
+        startFen: line.startFen,
+        moves: line.moves,
+        whiteRating: whiteIsHuman ? humanRating : state.botIdentity.elo,
+        blackRating: whiteIsHuman ? state.botIdentity.elo : humanRating,
+        baseTimeSeconds:
+            config.baseSeconds == config.effectiveBlackBaseSeconds
+                ? config.baseSeconds
+                : null,
+        incrementSeconds:
+            position.turn == Side.white
+                ? config.whiteIncrementSeconds
+                : config.effectiveBlackIncrementSeconds,
+        category:
+            config.category == TimeControlCategory.custom
+                ? tobyCadenceForClock(
+                  config.baseSeconds,
+                  config.incrementSeconds,
+                ).wire
+                : config.category.displayName,
+        clocks: _playTobyClocks(state, review),
+      );
+    },
   );
 }
 

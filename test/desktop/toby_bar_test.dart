@@ -129,7 +129,8 @@ void main() {
       const off = EngineSettings(showEngineAnalysis: false);
       expect(shouldShowDesktopBoardTobyBar(off, null), isTrue);
       expect(shouldShowDesktopBoardTobyBar(off, 'Standard'), isTrue);
-      expect(shouldShowDesktopBoardTobyBar(off, 'Chess960'), isFalse);
+      expect(shouldShowDesktopBoardTobyBar(off, 'Chess960'), isTrue);
+      expect(shouldShowDesktopBoardTobyBar(off, 'Crazyhouse'), isFalse);
       expect(
         shouldShowDesktopBoardTobyBar(
           const EngineSettings(showTobyBar: false),
