@@ -13,6 +13,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/public_website_api.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/l10n/app_localizations.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -110,6 +111,27 @@ Future<void> _show(
 }
 
 void main() {
+  test(
+    'News page title follows the selected article and resets on return',
+    () async {
+      final container = _container(MockClient((_) async => _response([])));
+      container.read(desktopTabsProvider.notifier).open(TabKind.news);
+      final title = container.listen(desktopPageTitleProvider, (_, _) {});
+      expect(title.read(), 'News');
+
+      final selection = container.read(
+        desktopNewsSelectedArticleIdProvider.notifier,
+      );
+      selection.state = '405';
+      expect(title.read(), 'News');
+      await container.read(desktopNewsArticleProvider('405').future);
+      expect(title.read(), 'Round 1 pairings set for the 2026 Chess Olympiad');
+
+      selection.state = null;
+      expect(title.read(), 'News');
+    },
+  );
+
   test('article lookup stays on the app origin at each browser mount', () {
     const path = '/api/news/858/events';
     for (final origin in [

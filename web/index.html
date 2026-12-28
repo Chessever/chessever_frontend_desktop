@@ -712,6 +712,11 @@
       margin-top: 36px;
     }
     .arrival-ready #holiday-preview, #holiday-preview:empty { display: none; }
+    /* Long news previews scroll with the document for full-page captures. */
+    body[data-news-document] #public-page-preview {
+      position: relative;
+      overflow: visible;
+    }
     #public-page-preview {
       /* The engine can mount its full-screen view before Flutter paints. Keep
          public HTML above it until the arrival page replaces the preview
@@ -1334,7 +1339,7 @@
     })();
   </script>
   <!-- Inlined at build time: saves the round trip for flutter_bootstrap.js. -->
-  <script>
+  <script id="flutter-bootstrap">
     {{flutter_bootstrap_js}}
   </script>
   <div id="public-page-preview"></div>

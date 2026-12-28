@@ -451,6 +451,12 @@ async function serveAppDocument(request, url, env, ctx) {
       asset.headers.set('Retry-After', '300');
       return previewHeaders(new Response(shell, { status: 503, headers: asset.headers }));
     }
+    // A complete article is already readable. Flutter would replace it with
+    // a viewport-sized canvas before a crawler can capture the full page.
+    if (crawler && result.newsDocument) {
+      shell = shell.replace('<body>', '<body data-news-document>')
+        .replace(/<script id="flutter-bootstrap">[\s\S]*?<\/script>/, '');
+    }
     let { canonical: target, robots } = result;
     // The country preview streams its CollectionPage with the visible rows. There is
     // no FAQ in the app preview, so only retain the upstream breadcrumbs.
