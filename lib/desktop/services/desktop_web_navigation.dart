@@ -117,6 +117,20 @@ class DesktopAttachmentDelivery {
     _tail = next.catchError((Object _, StackTrace _) {});
     return next;
   }
+
+  Future<void> _files = Future.value();
+
+  /// Opens files from the system once the shell can show a message or ask
+  /// something, one delivery after the other: a second one used to cancel the
+  /// first. Apart from the links, which a long import must not hold up.
+  Future<void> deliverFiles(Future<void> Function() open) {
+    final next = _files.then((_) async {
+      await _ready.future;
+      await open();
+    });
+    _files = next.catchError((Object _, StackTrace _) {});
+    return next;
+  }
 }
 
 /// Resolves incoming browser URLs without depending on browser APIs, so the

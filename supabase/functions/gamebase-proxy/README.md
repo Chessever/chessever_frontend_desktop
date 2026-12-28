@@ -39,6 +39,12 @@ for all member/viewer operations. The route allowlist never exposes staff ingest
 or admin endpoints. Rewarded requests forward the user's bearer and short-lived
 rewarded session so the service can validate their bound access grant.
 
+## Opening pages
+
+The opening pages on chessever.com send `x-chessever-source: openings`. The
+function passes exactly this value on and drops any other. Gamebase then ends a
+filtered move count after 20 seconds with a 503 and `Retry-After`.
+
 ## Player download previews
 
 Deploy the Gamebase preview access checks first. The edge function filters

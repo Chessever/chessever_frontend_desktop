@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever/desktop/services/engine/stockfish_facade.dart';
+import 'package:chessever/desktop/services/engine/uci_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -72,7 +73,7 @@ void main() {
       );
       expect(
         desktopStockfishColdStartTimeout,
-        greaterThan(desktopStockfishUciHandshakeTimeout),
+        greaterThan(uciHandshakeTimeout),
       );
     });
 
