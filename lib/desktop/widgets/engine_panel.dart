@@ -2359,7 +2359,11 @@ class _ReportMetrics extends StatelessWidget {
           child:
               labelTooltip == null
                   ? labelText
-                  : _MetricHint(message: labelTooltip, child: labelText),
+                  // The tooltip takes the text's own width, not the column's.
+                  : Center(
+                    heightFactor: 1,
+                    child: _MetricHint(message: labelTooltip, child: labelText),
+                  ),
         ),
         Expanded(
           child: Text(
