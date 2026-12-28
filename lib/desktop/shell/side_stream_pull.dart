@@ -70,6 +70,48 @@ final sideStreamChoiceProvider =
       SideStreamChoices.new,
     );
 
+/// Escape while something is dragged gives up the drag and nothing else. The
+/// focus tree must not see the key: in the desktop apps Escape closes the tab,
+/// and a [HardwareKeyboard] handler cannot keep it from getting there.
+class DragEscape {
+  DragEscape(this._giveUp);
+
+  final VoidCallback _giveUp;
+  bool _dragging = false;
+  bool _held = false;
+
+  void start() {
+    if (!_dragging && !_held) {
+      FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    }
+    _dragging = true;
+  }
+
+  /// A key still held keeps repeating: it is let through again once released.
+  void stop() {
+    _dragging = false;
+    if (!_held) FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+  }
+
+  KeyEventResult _onKey(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) {
+      _held = _dragging;
+      if (!_dragging) {
+        stop();
+        return KeyEventResult.ignored;
+      }
+      _giveUp();
+    } else if (event is KeyUpEvent) {
+      _held = false;
+      if (!_dragging) stop();
+    }
+    return KeyEventResult.handled;
+  }
+}
+
 /// Follows a pull on [SideStreamGrip], and a drag of the stream by its bar
 /// into another corner, and lays its area out for them. Only rectangles are
 /// new on each move: the player and the boards stay the same widgets.
@@ -176,20 +218,14 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
     if (_covering == covering) return;
     _covering = covering;
     openMenusOverVideo.value += covering ? 1 : -1;
-    covering
-        ? HardwareKeyboard.instance.addHandler(_onKey)
-        : HardwareKeyboard.instance.removeHandler(_onKey);
+    covering ? _escape.start() : _escape.stop();
   }
 
   /// Escape puts everything back.
-  bool _onKey(KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
-    if (event is KeyDownEvent) {
-      _cover(false);
-      setState(() => _choosing = _lifted = null);
-    }
-    return true;
-  }
+  late final _escape = DragEscape(() {
+    _cover(false);
+    setState(() => _choosing = _lifted = null);
+  });
 
   void _begin(SideStream stream, Rect rect, Offset global) {
     _cover(true);

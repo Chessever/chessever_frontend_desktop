@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
@@ -1064,29 +1063,26 @@ class _SideBoardCardState extends ConsumerState<_SideBoardCard> {
       ),
       onDragStarted: () {
         _cancelled.value = false;
-        HardwareKeyboard.instance.addHandler(_onKey);
+        _escape.start();
       },
-      onDragEnd: (_) => HardwareKeyboard.instance.removeHandler(_onKey),
+      onDragEnd: (_) => _escape.stop(),
       child: card,
     );
   }
 
+  /// Not disposed with the card: a drag under way outlives it and still asks.
   final _cancelled = ValueNotifier(false);
 
   /// Escape gives the drag up; the card is back at once, not at the next
   /// move of the pointer.
-  bool _onKey(KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
-    if (event is KeyDownEvent) {
-      _cancelled.value = true;
-      context.findAncestorStateOfType<_CardsState>()?._settle(keep: false);
-    }
-    return true;
-  }
+  late final _escape = DragEscape(() {
+    _cancelled.value = true;
+    context.findAncestorStateOfType<_CardsState>()?._settle(keep: false);
+  });
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    _escape.stop();
     super.dispose();
   }
 

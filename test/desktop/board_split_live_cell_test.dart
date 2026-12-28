@@ -6,6 +6,7 @@ import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/shell/side_boards.dart';
+import 'package:chessever/desktop/shell/side_stream_pull.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
@@ -503,6 +504,35 @@ void main() {
     const small = Size(650, 802);
     final there = packSideBoards(small, 2, video: least, share: share);
     expect(there.video!.width, closeTo(650, .01));
+  });
+
+  testWidgets('Escape gives up a drag and leaves the tab open', (tester) async {
+    var closed = 0, givenUp = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => closed++,
+          },
+          child: const Focus(autofocus: true, child: SizedBox()),
+        ),
+      ),
+    );
+    await tester.pump();
+    late final DragEscape escape;
+    escape = DragEscape(() {
+      givenUp++;
+      escape.stop();
+    });
+    escape.start();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    expect((givenUp, closed), (1, 0));
+
+    // With no drag the key does what it always did.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect((givenUp, closed), (1, 1));
   });
 
   testWidgets('the main board keeps its folded games list alive', (
