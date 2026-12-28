@@ -32,13 +32,14 @@ signed half play a move before a release goes on.
 ## Updating bundled binaries
 
 1. Run `bash scripts/fetch_stockfish.sh` from the repo root (it verifies each
-   archive against a pinned SHA-256; set `STOCKFISH_VERSION`, `MAC_SHA256`
-   and `WIN_SHA256` for another release).
+   archive against a pinned SHA-256; set `STOCKFISH_VERSION`, `MAC_SHA256`,
+   `WIN_SHA256` and `NETWORK_SHA256` for another release).
 2. Replace `assets/engine/linux/stockfish` with the Linux x86-64 build.
 3. Bump `kBundledStockfishVersion` in `uci_engine.dart`, so installed apps
    extract the new engine instead of reusing their old copy.
 4. Update the Play catalog (`engine_catalog.dart`), the Mac App Store pin
-   (`scripts/prepare_mac_app_store_engines.py`) and the checksums above.
+   (`scripts/prepare_mac_app_store_engines.py`, engine and network) and the
+   checksums above.
 
 ## Why subprocess instead of FFI
 
