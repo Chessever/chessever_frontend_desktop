@@ -571,6 +571,73 @@ void main() {
           find.text('Listed game'),
           member ? findsOneWidget : findsNothing,
         );
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.byType(DesktopPaywallView),
+          member ? findsNothing : findsOneWidget,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'the paywall of a listed game opens by itself once, over that game only',
+    (tester) async {
+      for (final leaves in [false, true]) {
+        final subscription = _Subscription(SubscriptionState(isLoading: true));
+        final container = containerFor(
+          _Lookup(),
+          games: _LinkedGames(),
+          subscription: subscription,
+        );
+        addTearDown(container.dispose);
+        await openDesktopWebLocation(
+          Uri.parse(
+            'https://chessever.com/games/listed?src=gamebase&from=openings',
+          ),
+          container,
+          directEntry: true,
+        );
+        final id = container.read(desktopTabsProvider).activeId!;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: ValueKey(leaves),
+            container: container,
+            child: MaterialApp(
+              home: DesktopBoardAccessGate(
+                tabId: id,
+                child: const Text('Listed game'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(DesktopPaywallView), findsNothing);
+
+        if (leaves) {
+          container.read(desktopTabsProvider.notifier)
+            ..showHome()
+            ..activate(id);
+        }
+        subscription.update(SubscriptionState());
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.byType(DesktopPaywallView),
+          leaves ? findsNothing : findsOneWidget,
+        );
+        if (leaves) continue;
+
+        Navigator.of(tester.element(find.byType(DesktopPaywallView))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        subscription.update(SubscriptionState(isLoading: true));
+        await tester.pump();
+        subscription.update(SubscriptionState());
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(DesktopPaywallView), findsNothing);
+        expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
       }
     },
   );
