@@ -6,9 +6,14 @@ import 'package:chessever/repository/location/location_repository_provider.dart'
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_event_feed.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart';
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   test('shows Live first on For You and Current but not Past', () {
@@ -420,8 +425,85 @@ void main() {
         expect(lost[WatchFilter.upsets], {'r1', 'r2'});
         expect(lost[WatchFilter.unbeaten], isEmpty);
       });
+
+      test('an open game wears the marks of its card, read once', () async {
+        final today = DateTime.now().toUtc();
+        Player player(int id, int rating) => Player(
+          name: 'P$id',
+          title: '',
+          rating: rating,
+          fideId: id,
+          fed: 'NOR',
+          clock: 0,
+          team: '',
+        );
+        // Player 1 won four rounds and is playing the fifth.
+        final store = _EventStore([
+          for (var round = 1; round <= 5; round++)
+            Games(
+              id: 'r$round',
+              roundId: 'round-$round',
+              roundSlug: 'round-$round',
+              tourId: 'event',
+              tourSlug: 'event',
+              players: [player(1, 2300), player(100 + round, 2500)],
+              status: round == 5 ? '*' : '1-0',
+              lastMove: 'e2e4',
+              fideTimeControl: 'rapid',
+              roundStartsAt: today.subtract(Duration(hours: 6 - round)),
+            ),
+        ]);
+        final container = ProviderContainer(
+          overrides: [
+            gamesLocalStorage.overrideWithValue(store),
+            unbeatenShieldsProvider.overrideWith((ref, key) async {
+              expect(key, (pool: 'rapid', players: '1,105'));
+              return const {1: 17};
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        Future<PlayerForm?> white(double? points) async =>
+            (await container.read(
+              openGameFormsProvider((
+                tourId: 'event',
+                gameId: 'r5',
+                whitePoints: points,
+              )).future,
+            )).white;
+
+        final playing = await white(null);
+        expect(playing?.pointsAboveRating, 1000);
+        expect(playing?.unbeatenGames, 17);
+        // Losing the open game takes the shield before the server knows.
+        final beaten = await white(0);
+        expect(beaten?.unbeatenGames, isNull);
+        expect(store.reads, 1);
+      });
     });
   });
+}
+
+class _EventStore implements GamesLocalStorage {
+  _EventStore(this.games);
+
+  final List<Games> games;
+  int reads = 0;
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    reads++;
+    return games;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeTournamentLiveFirstStore implements TournamentLiveFirstStore {

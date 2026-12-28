@@ -175,6 +175,11 @@ import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.
 import 'package:chessever/desktop/widgets/move_navigation_bar.dart';
 import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/notation_opening_panel.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart'
+    show PlayerForm;
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show openGameFormsProvider;
+import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/desktop/widgets/player_hover_preview.dart';
 import 'package:chessever/desktop/widgets/player_score_card_view.dart'
     show EventPlayerGamesKey, eventPlayerGamesProvider;
@@ -13977,6 +13982,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         pair == null
             ? _playerHeaderInitials(name)
             : pair.members.first.initials;
+    final form = _resolveForm(ref);
     final eventStanding = _resolveEventStanding(ref);
     final matchScore = _resolveMatchScore(eventStanding);
     final eventKey = boardArgs?.eventGamesKey;
@@ -14322,13 +14328,19 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                               : 12,
                       height: 1.15,
                     );
-                    return Row(
+                    final markSize = large ? 18.0 : 15.0;
+                    final markGap = large ? 5.0 : 3.0;
+                    final room =
+                        constraints.maxWidth -
+                        (markSize + markGap) * (form?.count ?? 0);
+                    final identityRow = Row(
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         if (pair == null &&
                             resolvedTitle.isNotEmpty &&
-                            constraints.maxWidth >= 60) ...[
+                            room >= 60) ...[
                           Text(
                             resolvedTitle,
                             style: detailStyle.copyWith(
@@ -14347,8 +14359,7 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                                 : 13,
                           ),
                         ),
-                        if (rating > 0 &&
-                            constraints.maxWidth >= (compact ? 118 : 176)) ...[
+                        if (rating > 0 && room >= (compact ? 118 : 176)) ...[
                           SizedBox(width: large ? 8 : 5),
                           Text(
                             '$rating',
@@ -14361,6 +14372,17 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
                             ),
                           ),
                         ],
+                      ],
+                    );
+                    if (form == null) return identityRow;
+                    return Row(
+                      children: [
+                        Flexible(child: identityRow),
+                        PlayerFormMarks(
+                          form: form,
+                          size: markSize,
+                          gap: markGap,
+                        ),
                       ],
                     );
                   },
@@ -14698,6 +14720,34 @@ class DesktopBoardPlayerHeader extends HookConsumerWidget {
         accessContext: args?.sourceAccessContext,
       ),
     );
+  }
+
+  /// The flame and shield this player's card wears in the event.
+  PlayerForm? _resolveForm(WidgetRef ref) {
+    final game = sourceGame;
+    final tourId = game?.tourId.trim() ?? '';
+    if (game == null || tourId.isEmpty || !_canOpenEventPlayerGames) {
+      return null;
+    }
+    final forms =
+        ref
+            .watch(
+              openGameFormsProvider((
+                tourId: tourId,
+                gameId: game.gameId,
+                whitePoints:
+                    game.hasStarted
+                        ? switch (game.gameStatus) {
+                          GameStatus.whiteWins => 1,
+                          GameStatus.blackWins => 0,
+                          GameStatus.draw => 0.5,
+                          _ => null,
+                        }
+                        : null,
+              )),
+            )
+            .valueOrNull;
+    return isWhite ? forms?.white : forms?.black;
   }
 
   PlayerStandingModel? _resolveEventStanding(WidgetRef ref) {
