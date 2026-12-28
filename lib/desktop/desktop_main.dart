@@ -579,8 +579,14 @@ Future<void> _desktopBoot({
   ]);
 
   DesktopFileOpenService.instance.listenForOpenPaths(
-    (paths) =>
-        unawaited(_openLocalChessPaths(container, paths, 'Opened local files')),
+    (paths) => unawaited(
+      container.read(desktopAttachmentDeliveryProvider).deliverFiles(() async {
+        if (await windowManager.isMinimized()) await windowManager.restore();
+        await windowManager.show();
+        await windowManager.focus();
+        await _openLocalChessPaths(container, paths, 'Opened local files');
+      }),
+    ),
     initialPaths: startupOpenPaths,
   );
 
