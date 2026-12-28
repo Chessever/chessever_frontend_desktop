@@ -241,6 +241,12 @@ class _DesktopContextMenuOverlayState<T>
     final left = widget.position.dx.clamp(8.0, maxLeft).toDouble();
     final top = widget.position.dy.clamp(8.0, maxTop).toDouble();
 
+    final surface = _DesktopContextMenuSurface<T>(
+      entries: widget.entries,
+      width: widget.width,
+      onSelect: _dismiss,
+    );
+
     // The menu takes focus so Esc closes it, rather than reaching the
     // shell's Esc binding underneath, which would close the tab and leave
     // this overlay drawn over the next one. Global search is forwarded to
@@ -308,11 +314,15 @@ class _DesktopContextMenuOverlayState<T>
                     ),
                   );
                 },
-                child: _DesktopContextMenuSurface<T>(
-                  entries: widget.entries,
-                  width: widget.width,
-                  onSelect: _dismiss,
-                ),
+                child:
+                    estimatedHeight <= overlaySize.height - 16
+                        ? surface
+                        // Longer than the window, such as an event's list of
+                        // streams on a small screen.
+                        : SizedBox(
+                          height: overlaySize.height - 16,
+                          child: SingleChildScrollView(child: surface),
+                        ),
               ),
             ),
           ],

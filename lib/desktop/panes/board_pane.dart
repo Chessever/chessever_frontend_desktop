@@ -523,7 +523,12 @@ class LiveBoardSafetyPoller {
         final registered = _entries[entry.key];
         if (registered == null) continue;
         final update = updates[entry.value];
-        if (update != null) registered.onUpdate(update);
+        if (update == null) continue;
+        try {
+          registered.onUpdate(update);
+        } catch (_) {
+          // One board's trouble must not keep the others from their moves.
+        }
       }
     } catch (_) {
       // A transient safety read must not disturb the boards; the next tick
@@ -1442,6 +1447,14 @@ class _BoardPaneContent extends HookConsumerWidget {
         isForegroundTab ||
         (activeTabId != null &&
             ref.watch(boardTabOnScreenProvider(activeTabId)));
+    final waitsAsCard =
+        activeTabId != null &&
+        ref.watch(
+              boardSplitProvider.select(
+                (state) => state.groupOf(activeTabId)?.isWatched(activeTabId),
+              ),
+            ) ==
+            true;
     final showsPanels =
         activeTabId == null ||
         ref.watch(boardTabShowsPanelsProvider(activeTabId));
@@ -7840,9 +7853,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     // Skip building its full chrome while offstage: otherwise every added card
     // keeps a hidden games list, board and notation panel mounted (~6 MB each)
     // and every swap rebuilds them in the click frame.
+    // That holds behind another page as well: leaving these boards for Home
+    // must not build all of them at once.
     if (!compactWeb &&
         !isForegroundTab &&
-        isOnScreen &&
+        waitsAsCard &&
         !showsPanels &&
         !TickerMode.valuesOf(context).enabled) {
       return const SizedBox.shrink();

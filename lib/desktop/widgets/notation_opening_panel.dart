@@ -494,6 +494,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   void initState() {
     super.initState();
     _rememberBuiltPage(_page);
+    if (!widget.keepsExplorerChoice) {
+      _explorerBefore = (page: _page, built: _buildExplorerPage);
+    }
     _syncEngineRailAfterLayout();
     _phoneExplorerRequests = widget.phoneExplorer?.requests ?? 0;
     widget.phoneExplorer?.addListener(_onPhoneExplorerRequest);
@@ -728,8 +731,10 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     if (oldWidget.keepsExplorerChoice != widget.keepsExplorerChoice) {
       if (!widget.keepsExplorerChoice) {
         _explorerBefore = (page: _page, built: _buildExplorerPage);
-      } else if (_explorerBefore case final before?) {
+      } else {
         _explorerHere = null;
+      }
+      if (_explorerBefore case final before? when widget.keepsExplorerChoice) {
         _explorerBefore = null;
         _buildExplorerPage = before.built;
         _setCurrentPage(before.page);
