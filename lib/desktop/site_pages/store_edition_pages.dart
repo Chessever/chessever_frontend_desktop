@@ -32,8 +32,10 @@ bool storeEditionHidesHref(String href) {
 }
 
 /// Website pages the Microsoft Store edition does not carry: they exist to
-/// offer our installers and apps outside that store (Store Policies 10.1.5).
+/// offer our installers and apps outside that store (Store Policies 10.1.5), or
+/// sell without an account, which the Store does not allow (10.8.2).
 const Set<SitePage> microsoftStoreHiddenPages = {
+  SitePage.gift,
   SitePage.apps,
   SitePage.desktop,
   SitePage.mobile,

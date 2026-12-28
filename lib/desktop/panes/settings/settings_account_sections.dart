@@ -17,6 +17,7 @@ import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/state/botvinnik_dock.dart';
 import 'package:chessever/desktop/state/current_user_profile.dart';
 import 'package:chessever/desktop/state/settings_account.dart';
@@ -647,7 +648,7 @@ class SettingsPremiumSection extends HookConsumerWidget {
       );
     }
 
-    final showGift = !storeEdition && backend;
+    final showGift = !storeEdition && !isMicrosoftStore && backend;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

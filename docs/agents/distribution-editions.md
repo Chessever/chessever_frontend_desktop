@@ -70,8 +70,8 @@ the website's Windows app except:
   not the registry. Its hand-over port is 47685.
 - **Notifications** use the package's own id; a packaged app may use no other.
 - **Current folder** is a system folder, so give every plugin an absolute path.
-- **Hidden:** our installers, other stores (Store Policies 10.1.5) and the
-  camera. Capabilities are `internetClient` and `runFullTrust` only.
+- **Hidden:** our installers, other stores (Store Policies 10.1.5), gifts (sold
+  without an account, 10.8.2) and the camera. Capabilities are `internetClient` and `runFullTrust` only.
 - **Purchases:** the website checkout, allowed only while the Store lists the
   app outside Games (10.8.1). An app can never change between Games and another
   category after its first publication.

@@ -13,6 +13,7 @@ import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
+import 'package:chessever/desktop/services/microsoft_store.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/site_pages/widgets/lifetime_seat_board.dart';
 import 'package:chessever/desktop/site_pages/widgets/site_premium_hero.dart';
@@ -720,7 +721,7 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
               ),
             ),
           ),
-        if (winter) ...[
+        if (winter && !isMicrosoftStore) ...[
           const SizedBox(height: 16),
           _button(
             context,
