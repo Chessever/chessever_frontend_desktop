@@ -23,6 +23,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const Duration kStandingsFideEnrichmentTimeout = Duration(seconds: 2);
 
+/// How long an open page keeps the ratings it has read.
+const Duration kStandingsFideEloLifetime = Duration(hours: 6);
+
 /// Most list rows the standings read again to tell a forfeit from a played
 /// game. The busiest section of the last 90 days had 223 such rows.
 const int kStandingsUnplayedCheckLimit = 300;
@@ -1080,10 +1083,25 @@ class PlayerTourScreenNotifier
     return _standingCategoryBaseName(name);
   }
 
-  Future<Map<int, StandingsFideElo>> _fetchFideEloBatch(
-    List<int> fideIds,
+  /// Ratings already read, by FIDE id; null for an id the server does not
+  /// know. The standings are built again after every result, and the ratings
+  /// change once a month.
+  final Map<int, StandingsFideElo?> _fideElo = {};
+  DateTime _fideEloSince = DateTime.now();
+
+  Future<Map<int, StandingsFideElo?>> _fetchFideEloBatch(
+    Set<int> wanted,
   ) async {
-    if (fideIds.isEmpty) return const {};
+    final now = DateTime.now();
+    if (now.difference(_fideEloSince) > kStandingsFideEloLifetime) {
+      _fideElo.clear();
+      _fideEloSince = now;
+    }
+    final fideIds = [
+      for (final id in wanted)
+        if (!_fideElo.containsKey(id)) id,
+    ];
+    if (fideIds.isEmpty) return _fideElo;
     try {
       final supabase = ref.read(supabaseProvider);
       final rows = await supabase
@@ -1094,11 +1112,13 @@ class PlayerTourScreenNotifier
           .inFilter('fideid', fideIds)
           .timeout(kStandingsFideEnrichmentTimeout);
 
-      final map = <int, StandingsFideElo>{};
+      for (final id in fideIds) {
+        _fideElo[id] = null;
+      }
       for (final row in rows) {
         final id = row['fideid'];
         if (id is! int) continue;
-        map[id] = StandingsFideElo(
+        _fideElo[id] = StandingsFideElo(
           standard: row['rating'] as int?,
           rapid: row['rapid_rating'] as int?,
           blitz: row['blitz_rating'] as int?,
@@ -1107,11 +1127,10 @@ class PlayerTourScreenNotifier
           blitzK: row['blitz_k'] as int?,
         );
       }
-      return map;
     } catch (e) {
       debugPrint('Error fetching FIDE Elo batch: $e');
-      return const {};
     }
+    return _fideElo;
   }
 
   Future<List<PlayerStandingModel>> _buildStandingsFromData({
@@ -1226,8 +1245,8 @@ class PlayerTourScreenNotifier
               loadedGameCount: gamesTourModels.length,
               fideIdCount: fideIds.length,
             )
-            ? await _fetchFideEloBatch(fideIds.toList())
-            : const <int, StandingsFideElo>{};
+            ? await _fetchFideEloBatch(fideIds)
+            : const <int, StandingsFideElo?>{};
     final freshUnplayedRows = await freshUnplayedRowsRead;
 
     // Enrich player data and compute match results
@@ -1528,7 +1547,7 @@ int? standingsFallbackRatingDiff({
   required Iterable<({GamesTourModel game, bool isWhite})> games,
   required int? playerFideId,
   required int? rosterRating,
-  required Map<int, StandingsFideElo> fideEloByFideId,
+  required Map<int, StandingsFideElo?> fideEloByFideId,
   required bool Function(GamesTourModel game) isUnplayed,
 }) {
   var total = 0.0;

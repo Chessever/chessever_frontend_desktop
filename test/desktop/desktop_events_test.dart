@@ -22,6 +22,10 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
+import 'package:chessever/desktop/state/event_aside_state.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
@@ -2121,6 +2125,39 @@ void main() {
     expect(tester.getTopLeft(reading), at);
     // A player that is built again starts its stream over.
     expect(players, 1);
+  });
+
+  test('a failed read keeps a table that was already there', () async {
+    final reads = StreamController<List<PlayerStandingModel>>();
+    addTearDown(reads.close);
+    final container = ProviderContainer(
+      overrides: [
+        knockoutTournamentStateProvider(
+          't',
+        ).overrideWith((ref) => const KnockoutTournamentState.empty()),
+        tournamentRosterStandingsProvider(
+          't',
+        ).overrideWith((ref) => reads.stream),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(container.listen(eventHasTableProvider('t'), (_, _) {}).close);
+    Future<bool?> after(void Function() read) async {
+      read();
+      await pumpEventQueue();
+      return container.read(eventHasTableProvider('t'));
+    }
+
+    expect(await after(() => reads.addError('cut off')), isFalse);
+    const row = PlayerStandingModel(
+      countryCode: 'NOR',
+      name: 'Carlsen, Magnus',
+      score: 1,
+      scoreChange: 0,
+      matchScore: '1/1',
+    );
+    expect(await after(() => reads.add(const [row])), isTrue);
+    expect(await after(() => reads.addError('cut off')), isTrue);
   });
 
   test('only an event that began two UTC days ago is started by date', () {
