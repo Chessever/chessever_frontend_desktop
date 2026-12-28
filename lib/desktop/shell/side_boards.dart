@@ -113,7 +113,8 @@ SideBoardsTiles packSideBoards(
   if (share == null || video == null) return tiles;
   final stream = SideStream.of(size, boards, tiles, video);
   if (stream == null) return tiles;
-  return _boardsAround(size, boards, stream.rectAt(stream.widthOf(share)));
+  return _boardsAround(size, boards, stream.rectAt(stream.widthOf(share))) ??
+      tiles;
 }
 
 /// Which sizes the stream beside [packSideBoards]' boards can be pulled to,
@@ -141,7 +142,8 @@ class SideStream {
   /// All boards stand next to it, none over it.
   final bool _beside;
 
-  /// Null when there is no stream, or no other size for it.
+  /// Null when there is no stream, or no other size for it: an area too low
+  /// for one whole card keeps the arrangement it gets by itself.
   static SideStream? of(
     Size area,
     int boards,
@@ -149,7 +151,11 @@ class SideStream {
     Size least,
   ) {
     final start = tiles.video;
-    if (start == null || boards == 0) return null;
+    if (start == null ||
+        boards == 0 ||
+        area.height < desktopBoardCardHeight(_minCard)) {
+      return null;
+    }
     // One whole row of the smallest cards stays in sight: beside the stream
     // where all boards stand there, else over it.
     final beside =
@@ -233,8 +239,8 @@ class SideStream {
 }
 
 /// The largest cards that find room around [stream]: over or under it, beside
-/// it, or both.
-SideBoardsTiles _boardsAround(Size size, int boards, Rect stream) {
+/// it, or both. Null where no whole card finds room.
+SideBoardsTiles? _boardsAround(Size size, int boards, Rect stream) {
   final left = stream.left - _gap;
   final right = size.width - stream.right - _gap;
   final beside =
@@ -324,7 +330,8 @@ SideBoardsTiles _boardsAround(Size size, int boards, Rect stream) {
       best = (room: room, columns: columns, width: width);
     }
   }
-  final (:room, :columns, :width) = best!;
+  if (best == null) return null;
+  final (:room, :columns, :width) = best;
   final places = _grid(
     Offset((room.width - columns * (width + _gap) + _gap) / 2, 0),
     columns,

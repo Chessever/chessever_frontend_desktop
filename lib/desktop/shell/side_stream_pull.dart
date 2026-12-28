@@ -115,6 +115,8 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
 
   @override
   void dispose() {
+    // Players listen to this while the tree is taken down: they may only touch
+    // their frame then, never call setState.
     _cover(false);
     super.dispose();
   }
@@ -152,7 +154,7 @@ class SideStreamGrip extends StatefulWidget {
   const SideStreamGrip({super.key, required this.stream, required this.rect});
 
   /// How far the grip reaches past [rect] on every side.
-  static const double reach = 14;
+  static const double reach = 22;
 
   final SideStream stream;
 
@@ -202,7 +204,8 @@ class _SideStreamGripState extends State<SideStreamGrip>
   @override
   Widget build(BuildContext context) {
     const reach = SideStreamGrip.reach;
-    // The gap to the boards, and a sliver of the stream's own bar.
+    // The gap to the boards, and a sliver of the stream's own bar: its
+    // buttons begin 4 pixels in.
     const outside = 8.0, inside = 3.0;
     final Size(:width, :height) = widget.rect.size;
     final corner = widget.stream.corner;
@@ -213,6 +216,7 @@ class _SideStreamGripState extends State<SideStreamGrip>
     final active = _hovered || _pulling;
     // A tablet has no hover to show it on.
     final touch = !RendererBinding.instance.mouseTracker.mouseIsConnected;
+    final around = touch ? reach : 14.0;
     return Stack(
       children: [
         _zone(
@@ -234,13 +238,18 @@ class _SideStreamGripState extends State<SideStreamGrip>
           SystemMouseCursors.resizeColumn,
         ),
         _zone(
-          Rect.fromCircle(center: Offset(x, y), radius: reach),
+          Rect.fromLTRB(
+            right ? x - inside : x - around,
+            bottom ? y - inside : y - around,
+            right ? x + around : x + inside,
+            bottom ? y + around : y + inside,
+          ),
           right == bottom
               ? SystemMouseCursors.resizeUpLeftDownRight
               : SystemMouseCursors.resizeUpRightDownLeft,
         ),
         Positioned.fromRect(
-          rect: Rect.fromCircle(center: Offset(x, y), radius: reach),
+          rect: Rect.fromCircle(center: Offset(x, y), radius: 14),
           child: IgnorePointer(
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 120),

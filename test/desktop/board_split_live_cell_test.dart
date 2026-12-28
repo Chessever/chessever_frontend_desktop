@@ -387,6 +387,36 @@ void main() {
     }
   });
 
+  test('a size kept from a large window never breaks a low or narrow one', () {
+    for (final least in const [Size(200, 200), Size(400, 300)]) {
+      for (final share in const [.2, .5, 1.0]) {
+        for (final boards in const [1, 4, 9]) {
+          for (var height = 200.0; height <= 480; height += 7) {
+            for (var width = 210.0; width <= 1300; width += 23) {
+              final area = Size(width, height);
+              final tiles = packSideBoards(
+                area,
+                boards,
+                video: least,
+                share: share,
+              );
+              expect(tiles.boards, hasLength(boards), reason: '$area');
+              final video = tiles.video;
+              if (video == null) continue;
+              expect(video.right, lessThan(width + .01), reason: '$area');
+              expect(video.bottom, lessThan(height + .01), reason: '$area');
+              expect(
+                tiles.boards.first.shift(tiles.cards.topLeft).overlaps(video),
+                isFalse,
+                reason: '$area, $boards boards, $share: $tiles',
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
   test('a stream nobody pulled, or pulled to its own size, stays put', () {
     const area = Size(950, 982), least = Size(200, 200);
     final own = packSideBoards(area, 4, video: least);
