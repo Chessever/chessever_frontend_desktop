@@ -476,6 +476,103 @@ void main() {
     }
   });
 
+  test('a dropped stream lands where it was let go, on the side it names', () {
+    const least = Size(200, 200);
+    for (final area in const [
+      // 1920x950 with the games list closed; at 70% left and right were swapped.
+      Size(1058, 852),
+      Size(650, 802),
+      Size(686, 896),
+      Size(950, 982),
+      Size(1300, 480),
+    ]) {
+      for (final boards in const [1, 2, 4, 9]) {
+        for (final share in const [null, .2, .4, .55, .7, .85, 1.0]) {
+          final own = packSideBoards(area, boards, video: least);
+          Rect at(Alignment? place) =>
+              packSideBoards(
+                area,
+                boards,
+                video: least,
+                share: share,
+                place: place,
+              ).video!;
+          final reason = '$area, $boards boards, $share';
+          for (final y in const [-1.0, 1.0]) {
+            expect(
+              at(Alignment(1, y)).left,
+              greaterThan(at(Alignment(-1, y)).left - .01),
+              reason: reason,
+            );
+            expect(
+              at(Alignment(y, 1)).top,
+              greaterThan(at(Alignment(y, -1)).top - .01),
+              reason: reason,
+            );
+          }
+          for (final kept in const [
+            null,
+            Alignment.topLeft,
+            Alignment.topRight,
+            Alignment.bottomLeft,
+            Alignment.bottomRight,
+          ]) {
+            final stream = SideStream.of(area, boards, own, least, place: kept);
+            if (stream == null) continue;
+            final rect = at(kept);
+            // A tiny drag changes nothing, not even what is remembered.
+            for (final tiny in const [Offset(1, 0), Offset(-1, 1)]) {
+              expect(
+                stream.placeNear(rect.topLeft + tiny, rect.width),
+                kept,
+                reason: '$reason, $kept',
+              );
+            }
+            // Let go on another place, it takes that one.
+            for (final corner in const [
+              Alignment.topLeft,
+              Alignment.topRight,
+              Alignment.bottomLeft,
+              Alignment.bottomRight,
+            ]) {
+              final there = at(corner);
+              final place = stream.placeNear(there.topLeft, there.width);
+              expect(
+                (at(place).topLeft - there.topLeft).distance,
+                lessThan(.6),
+                reason: '$reason, $kept to $corner',
+              );
+            }
+            // A pull keeps its edge, and what it keeps gives the same place.
+            final taken = stream.heldAt(rect.width);
+            final corner = taken.cornerAt(rect.width);
+            for (
+              var width = stream.narrowest;
+              width <= stream.widest;
+              width += 23
+            ) {
+              expect(taken.cornerAt(width), corner);
+              final again =
+                  SideStream.of(
+                    area,
+                    boards,
+                    own,
+                    least,
+                    place: taken.placeAt(width),
+                  )!;
+              expect(
+                (again.rectAt(width).topLeft - taken.rectAt(width).topLeft)
+                    .distance,
+                lessThan(.02),
+                reason: '$reason, $kept pulled to $width',
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
   test('a card takes another place; the main board and its tab stay', () {
     final notifier = BoardSplitNotifier();
     addTearDown(notifier.dispose);

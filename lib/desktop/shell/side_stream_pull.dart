@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
+import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -150,6 +151,9 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
   Offset? _lifted;
   bool _covering = false;
 
+  /// The stream as it was when the pull or the drag began.
+  SideStream? _taken;
+
   /// The last layout, for the drag that starts on it.
   SideStream? _stream;
   Rect? _rect;
@@ -164,10 +168,25 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
         );
   }
 
+  /// A slow tap on a button of the bar is still a tap.
+  bool _onFreeBar(Offset global) {
+    if (!_onBar(global)) return false;
+    final box = context.findRenderObject()! as RenderBox;
+    final hit = BoxHitTestResult();
+    box.hitTest(hit, position: box.globalToLocal(global));
+    return !hit.path.any(
+      (entry) =>
+          entry.target is RenderMetaData &&
+          (entry.target as RenderMetaData).metaData ==
+              BroadcastVideoSourceBar.button,
+    );
+  }
+
   void _lift(Offset global) {
     final rect = _rect;
-    if (rect == null) return;
+    if (rect == null || _stream == null) return;
     _cover(true);
+    _taken = _stream;
     _grabbed = rect.topLeft - _local(global);
     setState(() {
       _choosing = widget.kept;
@@ -176,7 +195,7 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
   }
 
   void _carry(Offset global) {
-    final rect = _rect, stream = _stream;
+    final rect = _rect, stream = _taken;
     if (_lifted == null || rect == null || stream == null) return;
     final pointer = _local(global);
     final to = pointer + _grabbed;
@@ -186,16 +205,6 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
       to.dx.clamp(0, math.max(0, _size.width - rect.width)),
       to.dy.clamp(0, math.max(0, _size.height - rect.height)),
     );
-    final center = (lifted & rect.size).center;
-    // As wide as the area it has no left or right: that side stays.
-    final place = Alignment(
-      _size.width - rect.width < 1
-          ? stream.place.x
-          : center.dx > _size.width / 2
-          ? 1
-          : -1,
-      center.dy > _size.height / 2 ? 1 : -1,
-    );
     setState(() {
       _lifted = lifted;
       // Let go outside, it goes back.
@@ -204,7 +213,7 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
               ? widget.kept
               : (
                 share: widget.kept.share,
-                place: place == stream.ownPlace ? null : place,
+                place: stream.placeNear(lifted, rect.width),
               );
     });
   }
@@ -222,14 +231,17 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
   }
 
   /// Escape puts everything back.
-  late final _escape = DragEscape(() {
+  late final _escape = DragEscape(_giveUp);
+
+  void _giveUp() {
     _cover(false);
-    setState(() => _choosing = _lifted = null);
-  });
+    if (_choosing != null) setState(() => _choosing = _lifted = null);
+  }
 
   void _begin(SideStream stream, Rect rect, Offset global) {
     _cover(true);
-    _grabbed = stream.corner.withinRect(rect) - _local(global);
+    final taken = _taken = stream.heldAt(rect.width);
+    _grabbed = taken.cornerAt(rect.width).withinRect(rect) - _local(global);
     setState(
       () =>
           _choosing = (
@@ -239,12 +251,16 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
     );
   }
 
-  void _move(SideStream stream, Offset global) {
-    if (_choosing == null) return;
+  void _move(Offset global) {
+    final stream = _taken;
+    if (_choosing == null || stream == null) return;
     final width = stream.widthAt(_local(global) + _grabbed);
     setState(
       () =>
-          _choosing = (share: stream.shareOf(width), place: widget.kept.place),
+          _choosing = (
+            share: stream.shareOf(width),
+            place: stream.placeAt(width),
+          ),
     );
   }
 
@@ -289,71 +305,77 @@ class _SideStreamPullState extends ConsumerState<SideStreamPull> {
         // The stream went away under the pointer, and the grip with it: nobody
         // will report the end of this pull or drag.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _cover(false);
-          if (mounted) setState(() => _choosing = _lifted = null);
+          if (mounted) _giveUp();
         });
       }
-      return Stack(
-        children: [
-          Positioned.fill(
-            child: RawGestureDetector(
-              gestures: {
-                _BarDragRecognizer:
-                    GestureRecognizerFactoryWithHandlers<_BarDragRecognizer>(
-                      () => _BarDragRecognizer(_onBar),
-                      (drag) =>
-                          drag
-                            ..dragStartBehavior = DragStartBehavior.down
-                            ..onStart = ((d) => _lift(d.globalPosition))
-                            ..onUpdate = ((d) => _carry(d.globalPosition))
-                            ..onEnd = ((_) => _end())
-                            ..onCancel = _end,
-                    ),
-                _BarHoldRecognizer:
-                    GestureRecognizerFactoryWithHandlers<_BarHoldRecognizer>(
-                      () => _BarHoldRecognizer(_onBar),
-                      (hold) =>
-                          hold
-                            ..onLongPressStart =
-                                ((d) => _lift(d.globalPosition))
-                            ..onLongPressMoveUpdate =
-                                ((d) => _carry(d.globalPosition))
-                            ..onLongPressEnd = ((_) => _end())
-                            ..onLongPressCancel = _end,
-                    ),
-              },
-              child: Padding(padding: edge, child: child),
+      return Listener(
+        // Taken away by the system, not let go: this comes before the end the
+        // recognizers report, which then has nothing to keep.
+        onPointerCancel: (_) => _giveUp(),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: RawGestureDetector(
+                gestures: {
+                  _BarDragRecognizer:
+                      GestureRecognizerFactoryWithHandlers<_BarDragRecognizer>(
+                        () => _BarDragRecognizer(_onBar),
+                        (drag) =>
+                            drag
+                              ..dragStartBehavior = DragStartBehavior.down
+                              ..onStart = ((d) => _lift(d.globalPosition))
+                              ..onUpdate = ((d) => _carry(d.globalPosition))
+                              ..onEnd = ((_) => _end()),
+                      ),
+                  _BarHoldRecognizer:
+                      GestureRecognizerFactoryWithHandlers<_BarHoldRecognizer>(
+                        () => _BarHoldRecognizer(_onFreeBar),
+                        (hold) =>
+                            hold
+                              ..onLongPressStart =
+                                  ((d) => _lift(d.globalPosition))
+                              ..onLongPressMoveUpdate =
+                                  ((d) => _carry(d.globalPosition))
+                              ..onLongPressEnd = ((_) => _end()),
+                      ),
+                },
+                child: Padding(padding: edge, child: child),
+              ),
             ),
-          ),
-          if (stream != null &&
-              rect != null &&
-              stream.canGrow &&
-              _lifted == null)
-            Positioned.fromRect(
-              key: const ValueKey('side-stream-grip'),
-              rect: rect
-                  .shift(Offset(widget.margin, widget.margin))
-                  .inflate(SideStreamGrip.reach),
-              child: SideStreamGrip(stream: stream, rect: rect),
-            ),
-        ],
+            if (stream != null &&
+                rect != null &&
+                stream.canGrow &&
+                _lifted == null)
+              Positioned.fromRect(
+                key: const ValueKey('side-stream-grip'),
+                rect: rect
+                    .shift(Offset(widget.margin, widget.margin))
+                    .inflate(SideStreamGrip.reach),
+                child: SideStreamGrip(stream: stream, rect: rect),
+              ),
+          ],
+        ),
       );
     },
   );
 }
 
+/// No [PointerDeviceKind.trackpad]: that is two fingers scrolling, a press on
+/// a trackpad comes as a mouse.
+const _pressing = {
+  PointerDeviceKind.mouse,
+  PointerDeviceKind.touch,
+  PointerDeviceKind.stylus,
+  PointerDeviceKind.invertedStylus,
+  PointerDeviceKind.unknown,
+};
+
 /// Drags that start on the stream's bar. Its buttons keep their clicks, also
-/// a click with a little travel. A finger has to rest on the bar first
-/// ([_BarHoldRecognizer]).
+/// a click with a little travel. A finger has to rest on the bar
+/// first, beside the buttons ([_BarHoldRecognizer]).
 class _BarDragRecognizer extends PanGestureRecognizer {
   _BarDragRecognizer(this._onBar)
-    : super(
-        supportedDevices: const {
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.trackpad,
-          PointerDeviceKind.stylus,
-        },
-      );
+    : super(supportedDevices: {..._pressing}..remove(PointerDeviceKind.touch));
 
   final bool Function(Offset global) _onBar;
 
@@ -442,12 +464,12 @@ class _SideStreamGripState extends State<SideStreamGrip>
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
+        supportedDevices: _pressing,
         onPanStart: (details) {
           setState(() => _pulling = true);
           _pull?._begin(widget.stream, widget.rect, details.globalPosition);
         },
-        onPanUpdate:
-            (details) => _pull?._move(widget.stream, details.globalPosition),
+        onPanUpdate: (details) => _pull?._move(details.globalPosition),
         onPanEnd: (_) => _end(),
         onPanCancel: _end,
         onDoubleTap: () => _pull?._reset(),
@@ -462,7 +484,7 @@ class _SideStreamGripState extends State<SideStreamGrip>
     // buttons begin 4 pixels in.
     const outside = 8.0, inside = 3.0;
     final Size(:width, :height) = widget.rect.size;
-    final corner = widget.stream.corner;
+    final corner = widget.stream.cornerAt(width);
     final right = corner.x > 0, bottom = corner.y > 0;
     final x = right ? reach + width : reach;
     final y = bottom ? reach + height : reach;

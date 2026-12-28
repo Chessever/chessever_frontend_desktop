@@ -120,16 +120,17 @@ class SideStream {
     required bool right,
     required bool beside,
     required this.place,
+    ({bool x, bool y})? held,
   }) : _right = right,
-       _beside = beside;
+       _beside = beside,
+       _held = held;
 
-  /// The corner of the area it stands in, and the one it takes by itself.
-  final Alignment place;
-  Alignment get ownPlace => Alignment(_right ? 1 : -1, _beside ? -1 : 1);
-
-  /// Another corner is the same arrangement in a mirror.
-  Alignment get _mirror =>
-      Alignment(place.x * ownPlace.x, place.y * ownPlace.y);
+  /// The corner of the area the viewer moved it to, null for its own place.
+  /// Another corner is the same arrangement in a mirror. Its own place may be
+  /// anywhere, and move past the middle as it grows, so which of the two is
+  /// the left one, or the upper one, is only known at a width.
+  final Alignment? place;
+  final ({bool x, bool y})? _held;
 
   bool get canGrow => widest - narrowest >= 1;
 
@@ -190,8 +191,64 @@ class SideStream {
       widest,
       beside: beside,
       right: right,
-      place: place ?? Alignment(right ? 1 : -1, beside ? -1 : 1),
+      place: place,
     );
+  }
+
+  /// This stream for one pull from [width]: it stays on the side of the mirror
+  /// it is on, so the corner under the pointer is the same one all the way.
+  SideStream heldAt(double width) => SideStream._(
+    _area,
+    _start,
+    _least,
+    narrowest,
+    widest,
+    right: _right,
+    beside: _beside,
+    place: place,
+    held: _mirrored(width, place),
+  );
+
+  ({bool x, bool y}) _mirrored(double width, Alignment? place) {
+    if (_held case final held?) return held;
+    if (place == null) return (x: false, y: false);
+    final own = _ownRectAt(width);
+    return (
+      x: (_area.width - own.right - own.left) * place.x > .01,
+      y: (_area.height - own.bottom - own.top) * place.y > .01,
+    );
+  }
+
+  /// The place to keep for where it stands at [width].
+  Alignment? placeAt(double width) {
+    final place = this.place;
+    if (place == null) return null;
+    final rect = rectAt(width);
+    double side(double before, double after, double now) =>
+        (before - after).abs() < .01 ? now : (before - after).sign;
+    return Alignment(
+      side(rect.left, _area.width - rect.right, place.x),
+      side(rect.top, _area.height - rect.bottom, place.y),
+    );
+  }
+
+  /// The place nearest to a stream of [width] let go at [topLeft]. Two corners
+  /// that come to the same spot are one: it keeps the place it has then.
+  Alignment? placeNear(Offset topLeft, double width) {
+    double away(Alignment? place) =>
+        (_rectAt(width, place).topLeft - topLeft).distance;
+    var best = place;
+    final now = _rectAt(width, place);
+    final side = place?.x ?? (now.left < _area.width - now.right ? -1.0 : 1.0);
+    for (final corner in [
+      for (final x in [side, -side]) ...[Alignment(x, -1), Alignment(x, 1)],
+    ]) {
+      if (away(corner) < away(best) - .5) best = corner;
+    }
+    if (best == place) return place;
+    // Back at its own place it is free to follow the arrangement again.
+    final own = _ownRectAt(width).topLeft;
+    return (_rectAt(width, best).topLeft - own).distance < .01 ? null : best;
   }
 
   double get _whole => _videoWidth(_area.width, _area.height, _least);
@@ -199,9 +256,24 @@ class SideStream {
   double widthOf(double share) => (share * _whole).clamp(narrowest, widest);
 
   /// The corner the viewer pulls: the one towards the boards.
-  Alignment get corner => Alignment(-place.x, -place.y);
+  Alignment cornerAt(double width) {
+    final (:x, :y) = _mirrored(width, place);
+    return Alignment(_right == x ? 1 : -1, _beside == y ? -1 : 1);
+  }
 
-  Rect rectAt(double width) {
+  Rect rectAt(double width) => _rectAt(width, place);
+
+  Rect _rectAt(double width, Alignment? place) {
+    final own = _ownRectAt(width);
+    final (:x, :y) = _mirrored(width, place);
+    return Offset(
+          x ? _area.width - own.right : own.left,
+          y ? _area.height - own.bottom : own.top,
+        ) &
+        own.size;
+  }
+
+  Rect _ownRectAt(double width) {
     final height = _videoHeight(width, _least);
     // The empty strips around the arrangement are used up on the way: half of
     // what the stream grows goes there, or more where the boards need it.
@@ -225,12 +297,7 @@ class SideStream {
               height + desktopBoardCardHeight(_minCard) + _gap,
               _area.height,
             );
-    return Rect.fromLTWH(
-      _mirror.x < 0 ? _area.width - right : right - width,
-      _mirror.y < 0 ? _area.height - bottom : bottom - height,
-      width,
-      height,
-    );
+    return Rect.fromLTWH(right - width, bottom - height, width, height);
   }
 
   /// The width whose corner is nearest to [pointer].
@@ -239,7 +306,7 @@ class SideStream {
     var nearest = double.infinity;
     for (var width = narrowest; ; width = math.min(width + 1, widest)) {
       final distance =
-          (corner.withinRect(rectAt(width)) - pointer).distanceSquared;
+          (cornerAt(width).withinRect(rectAt(width)) - pointer).distanceSquared;
       if (distance < nearest) (nearest, best) = (distance, width);
       if (width >= widest) return best;
     }
@@ -877,32 +944,28 @@ class _SideVideoScopeState extends ConsumerState<_SideVideoScope> {
       (hasRoom) =>
           players[hasRoom] ??= DesktopTabScope(
             tabId: source.tabId,
-            // Its bar moves it to another corner.
-            child: MouseRegion(
-              cursor: SystemMouseCursors.grab,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(shown ? 12 : 0),
-                child: ColoredBox(
-                  color: context.chessColors.panel,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: source.build(
-                      // The tile is as high as the picture needs at its width.
-                      maxPlayerHeight: hasRoom ? double.infinity : null,
-                      // Nothing plays that nobody can see.
-                      shown: shown && hasRoom,
-                      onClose: () => _remember(false),
-                      onAvailable: (available) {
-                        if (mounted && available != _available) {
-                          setState(() => _available = available);
-                        }
-                      },
-                      onLeastSize: (least) {
-                        if (mounted && least != _least) {
-                          setState(() => _least = least);
-                        }
-                      },
-                    ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(shown ? 12 : 0),
+              child: ColoredBox(
+                color: context.chessColors.panel,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: source.build(
+                    // The tile is as high as the picture needs at its width.
+                    maxPlayerHeight: hasRoom ? double.infinity : null,
+                    // Nothing plays that nobody can see.
+                    shown: shown && hasRoom,
+                    onClose: () => _remember(false),
+                    onAvailable: (available) {
+                      if (mounted && available != _available) {
+                        setState(() => _available = available);
+                      }
+                    },
+                    onLeastSize: (least) {
+                      if (mounted && least != _least) {
+                        setState(() => _least = least);
+                      }
+                    },
                   ),
                 ),
               ),
