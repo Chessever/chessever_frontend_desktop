@@ -3,6 +3,7 @@ import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'package:chessever/desktop/services/local_pgn_source_recovery.dart';
 import 'dart:async';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/web_prep_source_access_gate.dart';
 import '../../services/local_chess_pgn_fingerprint.dart';
 import '../../state/local_board_games.dart';
@@ -2844,7 +2845,7 @@ class _LocalGamesHeaderRow extends StatelessWidget {
                           (d) => onReorder(d.data, orderedCells[i].key),
                       builder:
                           (context, candidates, rejected) =>
-                              Draggable<_LocalGamesSortKey>(
+                              EscapableDraggable<_LocalGamesSortKey>(
                                 data: orderedCells[i].key,
                                 axis: Axis.horizontal,
                                 feedback: Material(

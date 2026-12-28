@@ -31,6 +31,7 @@ import 'package:chessever/desktop/widgets/desktop_play_from_here_button.dart';
 import 'package:chessever/desktop/widgets/desktop_position_games_table.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/pressable_scale.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
@@ -3402,7 +3403,7 @@ class _PaletteTileState extends State<_PaletteTile> {
 
   @override
   Widget build(BuildContext context) {
-    return Draggable<Piece>(
+    return EscapableDraggable<Piece>(
       data: widget.piece,
       affinity: widget.dragAffinity,
       // PieceDragFeedback places itself relative to the pointer, as it does

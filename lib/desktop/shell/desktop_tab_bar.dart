@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -618,6 +619,10 @@ class _TabReorderStartListener extends ReorderableDragStartListener {
 
 class _TabReorderGestureRecognizer extends MultiDragGestureRecognizer {
   _TabReorderGestureRecognizer({super.debugOwner});
+
+  @override
+  set onStart(GestureMultiDragStartCallback? start) =>
+      super.onStart = start == null ? null : escapable(start);
 
   @override
   MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
