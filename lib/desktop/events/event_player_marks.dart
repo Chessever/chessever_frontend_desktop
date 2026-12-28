@@ -20,6 +20,30 @@ class PlayerForm {
   /// `standard`, `rapid` or `blitz`: the games [unbeatenGames] counts.
   final String pool;
 
+  /// Null for a player without a mark. [onFire] and [unbeaten] are as
+  /// `playersOnFire` and `unbeatenPlayers` give them.
+  static PlayerForm? of({
+    required Map<String, Map<String, int>> onFire,
+    required Map<int, int> unbeaten,
+    required String pool,
+    required String gameId,
+    int? fideId,
+    required String name,
+  }) {
+    final points = onFire[gameId]?[watchPlayerKey(fideId: fideId, name: name)];
+    final games = unbeaten[fideId];
+    if (points == null && games == null) return null;
+    return PlayerForm(
+      pointsAboveRating: points,
+      unbeatenGames: games,
+      pool: pool,
+    );
+  }
+
+  /// How many marks the player wears.
+  int get count =>
+      (pointsAboveRating == null ? 0 : 1) + (unbeatenGames == null ? 0 : 1);
+
   String get meaning => [
     if (pointsAboveRating case final points?)
       'On fire: performing $points points above their rating in this event',
@@ -65,14 +89,13 @@ class EventPlayerMarks extends InheritedWidget {
   }) {
     final marks = _of(context);
     if (marks == null) return null;
-    final points =
-        marks.onFire[gameId]?[watchPlayerKey(fideId: fideId, name: name)];
-    final games = marks.unbeaten[fideId];
-    if (points == null && games == null) return null;
-    return PlayerForm(
-      pointsAboveRating: points,
-      unbeatenGames: games,
+    return PlayerForm.of(
+      onFire: marks.onFire,
+      unbeaten: marks.unbeaten,
       pool: marks.pool,
+      gameId: gameId,
+      fideId: fideId,
+      name: name,
     );
   }
 

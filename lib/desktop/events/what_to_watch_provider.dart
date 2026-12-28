@@ -1,16 +1,18 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/events/event_player_marks.dart';
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:collection/collection.dart'
-    show DeepCollectionEquality, ListExtensions;
+    show DeepCollectionEquality, IterableExtension, ListExtensions;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -258,17 +260,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     _publish();
   }
 
-  /// Whether the event is on, or ended within the last days.
-  bool get isCurrent {
-    final latest = _games
-        .map((game) => game.roundStart)
-        .nonNulls
-        .fold<DateTime?>(
-          null,
-          (last, start) => last == null || start.isAfter(last) ? start : last,
-        );
-    return latest != null && _now().difference(latest) < _unbeatenIsAbout;
-  }
+  bool get isCurrent => _isCurrent(_games, _now());
 
   void _publish() {
     if (!mounted) return;
@@ -310,6 +302,102 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     super.dispose();
   }
 }
+
+/// Whether the event is on, or ended within the last days.
+bool _isCurrent(List<WatchGame> games, DateTime now) {
+  final latest = games
+      .map((game) => game.roundStart)
+      .nonNulls
+      .fold<DateTime?>(
+        null,
+        (last, start) => last == null || start.isAfter(last) ? start : last,
+      );
+  return latest != null && now.difference(latest) < _unbeatenIsAbout;
+}
+
+/// A game on a board of its own, and White's points once it is over.
+typedef OpenGameKey = ({String tourId, String gameId, double? whitePoints});
+
+/// The flame and shield of the two players of an open game, as its card in the
+/// event shows them.
+///
+/// They depend on the games these two already finished, so the event is read
+/// once and not followed: following it would keep every open board asking for
+/// all games of the event.
+final openGameFormsProvider = FutureProvider.autoDispose
+    .family<({PlayerForm? white, PlayerForm? black}), OpenGameKey>((
+      ref,
+      key,
+    ) async {
+      const none = (white: null, black: null);
+      final rows = await _gamesOfEvent(ref, key);
+      final row = rows.firstWhereOrNull((game) => game.id == key.gameId);
+      final open = row == null ? null : watchGameOf(row);
+      if (open == null) return none;
+      final read = withResultsBeforeMoves(
+        rows.map(watchGameOf).nonNulls.toList(),
+        now: DateTime.now(),
+      );
+      final games = [
+        for (final game in read)
+          if (key.whitePoints case final points? when game.id == key.gameId)
+            game.endedWith(points)
+          else
+            game,
+      ];
+      final pool = _poolOf(row!);
+      final players = [
+        for (final side in [open.white, open.black])
+          if (side.fideId > 0) side.fideId,
+      ]..sort();
+      final shields =
+          players.isEmpty || !_isCurrent(games, DateTime.now())
+              ? const <int, int>{}
+              : await ref.watch(
+                unbeatenShieldsProvider((
+                  pool: pool,
+                  players: players.join(','),
+                )).future,
+              );
+      final onFire = playersOnFire(games);
+      final unbeaten = unbeatenPlayers(games, shields);
+      PlayerForm? form(WatchSide side) => PlayerForm.of(
+        onFire: onFire,
+        unbeaten: unbeaten,
+        pool: pool,
+        gameId: key.gameId,
+        fideId: side.fideId,
+        name: side.name,
+      );
+      return (white: form(open.white), black: form(open.black));
+    });
+
+/// The games the event's own page holds, else one read shared by the boards
+/// opened from that event for some minutes.
+Future<List<Games>> _gamesOfEvent(Ref ref, OpenGameKey key) async {
+  bool hasGame(List<Games> games) => games.any((game) => game.id == key.gameId);
+  if (ref.exists(gamesTourProvider(key.tourId))) {
+    final page = ref.read(completeGamesTourProvider(key.tourId)).valueOrNull;
+    if (page != null && hasGame(page)) return page;
+  }
+  final read = _eventGamesReadProvider(key.tourId);
+  final games = await ref.read(read.future);
+  // Read before this round was paired.
+  return hasGame(games) ? games : ref.refresh(read.future);
+}
+
+final _eventGamesReadProvider = FutureProvider.autoDispose
+    .family<List<Games>, String>((ref, tourId) async {
+      final kept = ref.keepAlive();
+      final over = Timer(const Duration(minutes: 5), kept.close);
+      ref.onDispose(over.cancel);
+      try {
+        return await ref.read(gamesLocalStorage).fetchAndSaveGames(tourId);
+      } catch (_) {
+        kept.close();
+        rethrow;
+      }
+    });
 
 String _poolOf(Games game) => resolveTourFidePool(
   declared: game.fideTimeControl,

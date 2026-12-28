@@ -51,15 +51,8 @@ class WatchGame {
   final bool played;
   final DateTime? lastMoveAt;
 
-  double? pointsOf(WatchSide side) => switch (whitePoints) {
-    null => null,
-    final points => identical(side, white) ? points : 1 - points,
-  };
-
-  WatchSide opponentOf(WatchSide side) =>
-      identical(side, white) ? black : white;
-
-  WatchGame _asPlayed() => WatchGame(
+  /// This game once it is over, for a list read while it was being played.
+  WatchGame endedWith(double whitePoints) => WatchGame(
     id: id,
     roundId: roundId,
     roundStart: roundStart,
@@ -68,6 +61,14 @@ class WatchGame {
     whitePoints: whitePoints,
     lastMoveAt: lastMoveAt,
   );
+
+  double? pointsOf(WatchSide side) => switch (whitePoints) {
+    null => null,
+    final points => identical(side, white) ? points : 1 - points,
+  };
+
+  WatchSide opponentOf(WatchSide side) =>
+      identical(side, white) ? black : white;
 }
 
 /// [games] with the results of games whose moves this page has not read.
@@ -79,7 +80,7 @@ class WatchGame {
 /// round before the start. Among games with moves it is a forfeit.
 List<WatchGame> withResultsBeforeMoves(
   List<WatchGame> games, {
-  required Set<String> waited,
+  Set<String> waited = const {},
   required DateTime now,
 }) {
   final readWithMoves = {
@@ -88,11 +89,12 @@ List<WatchGame> withResultsBeforeMoves(
   };
   return [
     for (final game in games)
-      if (!game.played &&
-          game.whitePoints != null &&
-          !(game.roundStart?.isAfter(now) ?? false) &&
-          (waited.contains(game.id) || !readWithMoves.contains(game.roundId)))
-        game._asPlayed()
+      if (game.whitePoints case final points?
+          when !game.played &&
+              !(game.roundStart?.isAfter(now) ?? false) &&
+              (waited.contains(game.id) ||
+                  !readWithMoves.contains(game.roundId)))
+        game.endedWith(points)
       else
         game,
   ];
