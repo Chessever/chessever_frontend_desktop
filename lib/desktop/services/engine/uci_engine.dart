@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
@@ -571,7 +572,15 @@ String? bundledStockfishNetwork(String name, {String? appContents}) {
 String? _readableForEngine(File file) {
   bool survives(String path) => !RegExp(r'\s\s|[^\S ]').hasMatch(path);
   if (survives(file.path)) return file.path;
-  final link = Link(p.join(Directory.systemTemp.path, p.basename(file.path)));
+  // Key the link by the full target path so two copies of the same binary
+  // name in different folders (or a moved folder) never share or replace one.
+  final digest = sha256.convert(utf8.encode(file.path)).toString().substring(0, 16);
+  final link = Link(
+    p.join(
+      Directory.systemTemp.path,
+      'chessever-engine-$digest-${p.basename(file.path)}',
+    ),
+  );
   if (!survives(link.path)) return null;
   try {
     if (link.existsSync()) {

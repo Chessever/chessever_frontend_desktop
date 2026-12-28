@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:forui/forui.dart';
 
@@ -470,6 +471,10 @@ class BroadcastVideoSourceBar extends StatelessWidget {
     required this.onMenuVisibilityChanged,
   });
 
+  /// Marks its buttons with [MetaData]: a finger that rests on one presses it,
+  /// and beside them it takes hold of the stream.
+  static const button = #broadcastVideoSourceBarButton;
+
   final List<BroadcastVideoStream> streams;
   final String selectedId;
   final ValueChanged<BroadcastVideoStream> onSelect;
@@ -533,66 +538,82 @@ class BroadcastVideoSourceBar extends StatelessWidget {
             .firstOrNull;
     final stream =
         current?.streams.where((s) => s.id == selectedId).firstOrNull;
-    return SizedBox(
-      height: 36,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Builder(
-                  builder:
-                      (context) => DesktopTappable(
-                        semanticsLabel: 'Choose the stream',
-                        hoverColor: colors.hover,
-                        borderRadius: BorderRadius.circular(6),
-                        onPress:
-                            () => unawaited(_choose(context, groups, current)),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 8,
-                            children: [
-                              if (current != null) _StreamMark(group: current),
-                              Flexible(
-                                child: Text(
-                                  stream == null
-                                      ? 'Stream'
-                                      : broadcastToolbarStreamName(stream),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.foreground,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+    // Beside a long name a finger still finds a free place.
+    final touch = !RendererBinding.instance.mouseTracker.mouseIsConnected;
+    return MouseRegion(
+      // The bar moves the stream (side_stream_pull.dart).
+      cursor: SystemMouseCursors.grab,
+      child: SizedBox(
+        height: 36,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Builder(
+                    builder:
+                        (context) => MetaData(
+                          metaData: button,
+                          child: DesktopTappable(
+                            semanticsLabel: 'Choose the stream',
+                            hoverColor: colors.hover,
+                            borderRadius: BorderRadius.circular(6),
+                            onPress:
+                                () => unawaited(
+                                  _choose(context, groups, current),
                                 ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
                               ),
-                              Icon(
-                                Icons.expand_more_rounded,
-                                size: 18,
-                                color: colors.secondary,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 8,
+                                children: [
+                                  if (current != null)
+                                    _StreamMark(group: current),
+                                  Flexible(
+                                    child: Text(
+                                      stream == null
+                                          ? 'Stream'
+                                          : broadcastToolbarStreamName(stream),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: colors.foreground,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.expand_more_rounded,
+                                    size: 18,
+                                    color: colors.secondary,
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                  ),
                 ),
               ),
-            ),
-            DesktopHeaderIconButton(
-              icon: Icons.close_rounded,
-              message: 'Close video',
-              unboxed: true,
-              onPress: onClose,
-            ),
-          ],
+              if (touch) const SizedBox(width: 32),
+              MetaData(
+                metaData: button,
+                child: DesktopHeaderIconButton(
+                  icon: Icons.close_rounded,
+                  message: 'Close video',
+                  unboxed: true,
+                  onPress: onClose,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

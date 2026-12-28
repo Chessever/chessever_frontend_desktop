@@ -33,7 +33,7 @@ import 'package:chessever/desktop/services/toby/toby_label.dart'
     show kTobyAttribution, kTobyFeatureLabel;
 import 'package:chessever/desktop/services/toby/toby_performance.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart'
-    show tobyReadsVariant;
+    show tobyReadsWholeGame;
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
 import 'package:chessever/screens/chessboard/game_review/evaluation_graph_markers.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -745,9 +745,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
           : const GameReportState();
 
   /// Toby's estimate for the completed report on screen, or null when there
-  /// is none to show (no report, or a variant Toby does not read). Watching
-  /// it only while the report is visible means leaving the report cancels the
-  /// request.
+  /// is none to show (no report, or a game Toby does not read from its first
+  /// move). Watching it only while the report is visible means leaving the
+  /// report cancels the request.
   TobyPerformanceState? _watchTobyPerformance(
     GameReportState reportState, {
     required bool visible,
@@ -761,7 +761,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         game.mainline.isEmpty ||
         // A report still on screen for the previous game reads nothing.
         report.fingerprint != _gameFingerprint ||
-        !tobyReadsVariant(widget.headers['Variant'])) {
+        !tobyReadsWholeGame(
+          widget.headers['Variant'],
+          startFen: game.startingFen,
+        )) {
       return null;
     }
     final accountId = ref.watch(desktopAccountIdentityProvider).userId;

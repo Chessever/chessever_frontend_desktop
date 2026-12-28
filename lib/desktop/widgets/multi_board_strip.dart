@@ -12,13 +12,15 @@ import 'package:chessever/desktop/state/engine_formatted_display.dart';
 import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
+import 'package:chessever/desktop/widgets/notation_opening_panel.dart'
+    show BoardMoveNavigationStrip, BoardToolbarButton;
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Everything the active board has under it while other boards share the
 /// screen: its moves on one line, the engine on one line, and the few
-/// controls. The full analysis panel opens from the last button.
+/// controls. Its full analysis takes a screen of its own.
 class MultiBoardStrip extends StatelessWidget {
   const MultiBoardStrip({
     super.key,
@@ -34,6 +36,8 @@ class MultiBoardStrip extends StatelessWidget {
     required this.onFlip,
     required this.hasUnseenLiveMove,
     this.mainlineOnly = false,
+    this.onPlayPause,
+    this.isPlaying = false,
     this.more,
   });
 
@@ -58,15 +62,17 @@ class MultiBoardStrip extends StatelessWidget {
   final VoidCallback? onLast;
   final VoidCallback onFlip;
   final bool hasUnseenLiveMove;
+  final VoidCallback? onPlayPause;
+  final bool isPlaying;
 
-  /// The board's own menu.
-  final Widget? more;
+  /// The board's own menu, as a button this wide; null for a small one.
+  final Widget Function(double? width)? more;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     height: height,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: context.chessColors.panel,
@@ -87,14 +93,59 @@ class MultiBoardStrip extends StatelessWidget {
               height: 34,
               child: _EngineOnOneLine(fen: fen, allowed: engineAllowed),
             ),
-            SizedBox(height: 44, child: _controls()),
+            Expanded(
+              child: LayoutBuilder(
+                builder:
+                    (context, constraints) =>
+                        // Room for five moves of 30 pixels and three buttons.
+                        constraints.maxWidth < 298
+                            ? _smallControls()
+                            : _largeControls(constraints.maxWidth),
+              ),
+            ),
           ],
         ),
       ),
     ),
   );
 
-  Widget _controls() {
+  /// The same row the board has under its notation when it is alone.
+  Widget _largeControls(double room) {
+    final width = room < 356 ? 38.0 : 46.0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+      child: Row(
+        spacing: 6,
+        children: [
+          Expanded(
+            child: BoardMoveNavigationStrip(
+              beside: true,
+              canGoBack: onFirst != null,
+              canGoForward: onLast != null,
+              canStepForward: onNext != null,
+              onFirst: () => onFirst?.call(),
+              onPrevious: () => onPrevious?.call(),
+              onNext: () => onNext?.call(),
+              onLast: () => onLast?.call(),
+              onPlayPause: onPlayPause,
+              isPlaying: isPlaying,
+              hasUnseenLiveMove: hasUnseenLiveMove,
+            ),
+          ),
+          _ShowVideoButton(width: width),
+          BoardToolbarButton(
+            icon: Icons.flip_camera_android_rounded,
+            tooltip: 'Flip board',
+            onTap: onFlip,
+            width: width,
+          ),
+          if (more case final more?) more(width),
+        ],
+      ),
+    );
+  }
+
+  Widget _smallControls() {
     Widget button(
       IconData icon,
       String message,
@@ -124,8 +175,7 @@ class MultiBoardStrip extends StatelessWidget {
             onLast,
             selected: hasUnseenLiveMove,
           ),
-          // On a very narrow board these give way, never the button that
-          // closes the full analysis.
+          // On a very narrow board these give way.
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -139,23 +189,10 @@ class MultiBoardStrip extends StatelessWidget {
                     'Flip board',
                     onFlip,
                   ),
-                  if (more case final more?) more,
+                  if (more case final more?) more(null),
                 ],
               ),
             ),
-          ),
-          Consumer(
-            builder: (context, ref, _) {
-              final open = ref.watch(multiBoardToolsOpenProvider);
-              return button(
-                Icons.menu_book_rounded,
-                open ? 'Close full analysis' : 'Moves, engine and explorer',
-                () =>
-                    ref.read(multiBoardToolsOpenProvider.notifier).state =
-                        !open,
-                selected: open,
-              );
-            },
           ),
         ],
       ),
@@ -166,12 +203,23 @@ class MultiBoardStrip extends StatelessWidget {
 /// Brings the stream back after it was closed. Not there while it shows, or
 /// when the event has none.
 class _ShowVideoButton extends ConsumerWidget {
-  const _ShowVideoButton();
+  const _ShowVideoButton({this.width});
+
+  /// Null for a small one.
+  final double? width;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final show = ref.watch(sideVideoShowProvider);
     if (show == null) return const SizedBox.shrink();
+    if (width case final width?) {
+      return BoardToolbarButton(
+        icon: Icons.videocam_outlined,
+        tooltip: 'Show video',
+        onTap: show,
+        width: width,
+      );
+    }
     return DesktopHeaderIconButton(
       icon: Icons.videocam_outlined,
       message: 'Show video',

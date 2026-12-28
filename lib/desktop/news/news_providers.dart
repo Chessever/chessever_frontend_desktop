@@ -22,14 +22,21 @@ final desktopNewsSelectedArticleIdProvider = StateProvider<String?>(
 /// Keeps a published slug from the incoming link while the article loads.
 final desktopNewsArrivalLinkProvider = StateProvider<NewsLink?>((_) => null);
 
-final desktopNewsBrowserPathProvider = Provider<String>((ref) {
+final desktopNewsSelectedArticleProvider = Provider.autoDispose<FeedNews?>((
+  ref,
+) {
   final key = ref.watch(desktopNewsSelectedArticleIdProvider);
-  if (key == null || DesktopNewsFeed.shownOfKey(key) == null) return '/news';
-  final loaded =
-      ref.watch(
+  if (key == null || DesktopNewsFeed.shownOfKey(key) == null) return null;
+  return ref.watch(
         desktopNewsCatalogProvider.select((state) => state.byKey(key)),
       ) ??
       ref.watch(desktopNewsArticleProvider(key)).valueOrNull;
+});
+
+final desktopNewsBrowserPathProvider = Provider<String>((ref) {
+  final key = ref.watch(desktopNewsSelectedArticleIdProvider);
+  if (key == null || DesktopNewsFeed.shownOfKey(key) == null) return '/news';
+  final loaded = ref.watch(desktopNewsSelectedArticleProvider);
   if (loaded != null) return newsPath(loaded);
   final arrival = ref.watch(desktopNewsArrivalLinkProvider);
   return (arrival?.key == key ? arrival : newsLinkOfKey(key))?.path ?? '/news';

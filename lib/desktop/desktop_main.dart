@@ -594,6 +594,8 @@ Future<void> _desktopBoot({
           );
         }
         await _openLocalChessPaths(container, paths, 'Opened local files');
+      }).catchError((Object e, StackTrace stack) {
+        ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.file_open');
       }),
     ),
     initialPaths: startupOpenPaths,

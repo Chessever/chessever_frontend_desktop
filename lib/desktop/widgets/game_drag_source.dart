@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -180,12 +181,25 @@ class _HoldPointerState extends MultiDragPointerState {
 
 /// The small chip that follows the pointer while a game is dragged.
 class GameDragChip extends StatelessWidget {
-  const GameDragChip({super.key, required this.label});
+  const GameDragChip({super.key, required this.label, this.cancelled});
 
   final String label;
 
+  /// Hides the chip once the drag was given up while the button is still down.
+  final ValueListenable<bool>? cancelled;
+
   @override
   Widget build(BuildContext context) {
+    final chip = _chip(context);
+    final cancelled = this.cancelled;
+    if (cancelled == null) return chip;
+    return ValueListenableBuilder(
+      valueListenable: cancelled,
+      builder: (_, gone, _) => gone ? const SizedBox.shrink() : chip,
+    );
+  }
+
+  Widget _chip(BuildContext context) {
     return Material(
       color: Colors.transparent,
       child: Transform.translate(

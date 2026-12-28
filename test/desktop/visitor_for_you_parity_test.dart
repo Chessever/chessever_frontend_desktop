@@ -309,6 +309,9 @@ class _StaticForYou extends StateNotifier<ForYouState>
   _StaticForYou(super.state);
 
   @override
+  set onScreen(bool value) {}
+
+  @override
   Future<void> loadMore() async {}
 
   @override

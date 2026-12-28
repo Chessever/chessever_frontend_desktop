@@ -74,6 +74,52 @@ test('a working Events API read is relayed unchanged', async () => {
   assert.match(response.headers.get('Server-Timing'), /event-api;dur=/);
 });
 
+test('only ShapBot is slowed, before any backend is asked, and it can be switched off', async () => {
+  const SHAPBOT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ShapBot/0.1.0';
+  let reads = 0, counted = 0;
+  const env = apexEnv(() => { reads++; return Response.json({ ok: 1 }); });
+  env.SHAPBOT_LIMITER = { limit: async () => ({ success: ++counted <= 10 }) };
+  const read = (path, ua = SHAPBOT, asn = 396982) => {
+    const request = new Request('https://chessever.com' + path, {
+      headers: { 'User-Agent': ua, Accept: 'text/html' },
+    });
+    Object.defineProperty(request, 'cf', { value: { asn } });
+    return worker.fetch(request, env, ctx);
+  };
+  const detail = '/api/events/detail?slug=some-open-2026';
+  for (let i = 0; i < 10; i++) assert.equal((await read(detail)).status, 200);
+  assert.equal(reads, 10);
+
+  for (const path of [detail, '/events/some-open-2026/games', '/broadcast/some-open/AbCd1234',
+    '/games/AbCd1234', '/player/some-name/1503014', '/calendar/some-open/fide-1']) {
+    const refused = await read(path);
+    assert.equal(refused.status, 429, path);
+    assert.equal(refused.headers.get('Retry-After'), '60');
+    assert.equal(refused.headers.get('Cache-Control'), 'no-store');
+  }
+  assert.equal(reads, 10, 'a refused request asks no backend');
+
+  const before = counted;
+  for (const path of ['/robots.txt', '/sitemap.xml', '/ssr.css', '/main.dart.0a1b2c3d.mjs']) {
+    assert.notEqual((await read(path)).status, 429, path);
+  }
+  for (const [ua, asn] of [
+    ['Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +searchbot@anthropic.com)', 16509],
+    ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 15169],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 9121],
+    // A reader behind a Google Cloud address, and somebody else using the name.
+    ['Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 396982],
+    [SHAPBOT, 9121],
+  ]) assert.equal((await read(detail, ua, asn)).status, 200, ua);
+  assert.equal(counted, before, 'nobody else is counted');
+
+  env.SHAPBOT = 'off';
+  assert.equal((await read(detail)).status, 200);
+  delete env.SHAPBOT;
+  env.SHAPBOT_LIMITER.limit = async () => { throw new Error('limiter down'); };
+  assert.equal((await read(detail)).status, 200);
+});
+
 test('the bare /use-cases moves to the game analysis guide', async () => {
   const env = apexEnv(() => { throw new Error('must not reach the website'); });
   for (const path of ['/use-cases', '/use-cases/']) {
