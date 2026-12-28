@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
+import 'package:chessever/desktop/widgets/desktop_favorites_mosaic.dart';
 import 'package:chessever/services/fide_photo_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test(
@@ -164,5 +166,122 @@ void main() {
     expect(profile.birthYear, isNull);
     expect(profile.news, isEmpty);
     expect(profile.about, isNull);
+  });
+
+  group("Home's favorite faces", () {
+    const bucket = 'https://example.org/storage/v1/object/public/player-photos';
+    final players = [for (var id = 1000; id < 1040; id++) '$id'];
+    final monday = DateTime(2026, 12, 28, 9);
+
+    test('lie where the photo service would say, without asking it', () {
+      expect(
+        FidePhotoService.storedPhotoUrl(
+          '1503014',
+          publicUrl: (path) => '$bucket/$path',
+        ),
+        'https://example.org/storage/v1/render/image/public/player-photos/'
+        'fide/1503014.jpg?width=300&height=300&resize=cover&quality=80',
+      );
+    });
+
+    test('stay the same all day, whatever order the favorites come in', () {
+      final drawn = mosaicDraw(players, monday);
+      expect(drawn, hasLength(28));
+      expect(
+        mosaicDraw(players.reversed, monday.add(const Duration(hours: 9))),
+        drawn,
+      );
+      expect(
+        mosaicDraw(players, monday.add(const Duration(days: 1))),
+        isNot(drawn),
+      );
+      // One more favorite moves nobody out of their order.
+      expect(
+        mosaicDraw([
+          ...players.take(9),
+          '77',
+        ], monday).where((id) => id != '77'),
+        mosaicDraw(players.take(9), monday),
+      );
+    });
+
+    test('a player without a photo is replaced in place', () {
+      final drawn = mosaicDraw(players, monday);
+      List<String?> shown(List<String> absent) => [
+        for (final face in MosaicPhotos(
+          absent: absent,
+          addresses: {for (final id in drawn) id: 'photo of $id'},
+        ).facesFor(drawn))
+          face?.fideId,
+      ];
+      expect(shown(const []), drawn.take(14));
+      final one = shown([drawn[3]]);
+      expect(one[3], drawn[14]);
+      expect([...one]..removeAt(3), [...drawn.take(14)]..removeAt(3));
+      // The spare has none either, and later an earlier place loses its face:
+      // the third place keeps the face it got.
+      final more = shown([drawn[3], drawn[14], drawn[0]]);
+      expect(more[3], drawn[15]);
+      expect(more[0], drawn[16]);
+
+      final few = MosaicPhotos(
+        absent: const ['1'],
+        addresses: const {'1': 'a', '2': 'b'},
+      );
+      expect(few.facesFor(['1', '2']).map((f) => f?.fideId), ['2', '2']);
+      expect(MosaicPhotos(absent: const ['1']).facesFor(['1']), [
+        null,
+      ], reason: 'nobody left: the quiet disc stays');
+    });
+
+    test('a photo that was never stored is fetched once', () async {
+      final asked = <String>[];
+      final photos = MosaicPhotosNotifier(
+        lookUp: (id) async {
+          asked.add(id);
+          return id == '1' ? 'https://example.org/new?width=300' : null;
+        },
+        start: MosaicPhotos(storedAt: (id) => 'https://example.org/$id'),
+      );
+      addTearDown(photos.dispose);
+      await Future.wait([
+        photos.failed('1', 'https://example.org/1'),
+        photos.failed('1', 'https://example.org/1'),
+        photos.failed('2', 'https://example.org/2'),
+      ]);
+      expect(asked, ['1', '2']);
+      expect(photos.current.absent, ['2']);
+      expect(
+        photos.current.addresses['1'],
+        'https://example.org/new?width=300',
+      );
+      await photos.failed('1', 'https://example.org/1');
+      expect(photos.current.absent, [
+        '2',
+      ], reason: 'the old address is history');
+      await photos.failed('1', 'https://example.org/new?width=300');
+      expect(photos.current.absent, ['2', '1']);
+      expect(asked, ['1', '2']);
+    });
+
+    test('the top players are read from the database once a day', () async {
+      SharedPreferences.setMockInitialValues({});
+      var reads = 0;
+      var now = monday;
+      Future<List<String>> visit() =>
+          MosaicTopPlayers(
+            fetch: () async => ['${++reads}'],
+            now: () => now,
+          ).read();
+      expect(await visit(), ['1']);
+      expect(await visit(), ['1']);
+      now = now.add(const Duration(days: 2));
+      expect(await visit(), ['1'], reason: 'shown at once, renewed behind it');
+      await pumpEventQueue();
+      expect(await visit(), ['2']);
+      now = now.add(const Duration(days: 20));
+      expect(await visit(), ['3'], reason: 'too old to show');
+      expect(reads, 3);
+    });
   });
 }
