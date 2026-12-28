@@ -103,7 +103,7 @@ class DesktopGameDeepLink {
   final bool fromGamebase;
 
   /// A row in a game list of an opening page, not a game somebody shared. The
-  /// board admits it like a row in the app's own lists.
+  /// board admits it like a row in the app's own lists, paywall included.
   final bool fromList;
 
   /// Focused-move position from a pinned-game link (the fen query
@@ -1352,7 +1352,7 @@ class DesktopDeepLinkRouter {
       admission:
           directEntry
               ? link.fromList
-                  ? DesktopBoardAdmission.deferred
+                  ? DesktopBoardAdmission.pickedLink
                   : DesktopBoardAdmission.directLink
               : DesktopBoardAdmission.interactive,
     );
