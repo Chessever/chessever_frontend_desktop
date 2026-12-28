@@ -53,18 +53,21 @@ sh('rm', '-rf', app); sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountp
 print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), 'on', sh('uname', '-m'), 'as', arch, flush=True)
 def press(code):
     for down in (True, False): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateKeyboardEvent(None, code, down)); time.sleep(.02)
+def playing():
+    """macOS keeps a note of every app whose sound is on."""
+    return 'yes' if any('audio' in l.lower() and 'chessever' in l.lower() for l in sh('pmset', '-g', 'assertions').splitlines()) else 'no'
 def leave(pause):
     """Quits the moment a move sound plays."""
-    before, t = crashes(), time.time(); press(124); time.sleep(pause); sh('osascript', '-e', 'tell application "ChessEver" to quit')
+    before, t = crashes(), time.time(); heard = playing() if pause == .5 else '-'; press(124); time.sleep(pause); sh('osascript', '-e', 'tell application "ChessEver" to quit')
     while time.time() - t < 15 and sh('pgrep', '-f', exe): time.sleep(.25)
     left = bool(sh('pgrep', '-f', exe)); took = round(time.time() - t, 1); sh('pkill', '-9', '-f', exe); time.sleep(5); new = crashes() - before
     for p in new: (out / f'{arch}-{p.name}.txt').write_bytes(p.read_bytes())
-    return took, left, len(new)
+    return took, left, len(new), heard
 rounds, bad = 24, 0
 for k in range(rounds):
     start(); time.sleep(10 if k else 24); dismiss(); at(.52, .80, 5)
     if k == 0: at(.95, .30, 1)
-    for _ in range(4): press(124); time.sleep(.45)
+    for code in (123, 123, 123, 124, 124): press(code); time.sleep(.45)
     if k in (0, 5, 17): shot(f'before-quit-{k}')
-    pause = (0, .05, .1, .2, .3, .5)[k % 6]; took, left, new = leave(pause); bad += new > 0; print(f'quit {k + 1}, {pause} s after the move: {took} s, still running {left}, crash reports {new}', flush=True)
+    pause = (0, .05, .1, .2, .3, .5)[k % 6]; took, left, new, heard = leave(pause); bad += new > 0; print(f'quit {k + 1}, {pause} s after the move: {took} s, still running {left}, crash reports {new}, sound device open {heard}', flush=True)
 print(f'RESULT {bad} of {rounds} quits crashed', flush=True)
