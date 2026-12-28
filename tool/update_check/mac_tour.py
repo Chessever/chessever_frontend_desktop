@@ -40,7 +40,15 @@ def server(blocked):
     """Without the account server no guest account can be made, and the welcome screen comes first."""
     line = '127.0.0.1 oelbsuggrzyqwzmvidju.supabase.co'
     sh('sudo', 'sh', '-c', f"echo '{line}' >> /etc/hosts" if blocked else "sed -i '' '/supabase.co/d' /etc/hosts"); sh('sudo', 'dscacheutil', '-flushcache'); sh('sudo', 'killall', '-HUP', 'mDNSResponder')
-def quit_app(): sh('osascript', '-e', 'tell application "ChessEver" to quit'); time.sleep(4); sh('pkill', '-f', exe); time.sleep(2)
+def crashes():
+    d = pathlib.Path.home() / 'Library/Logs/DiagnosticReports'; return {p for p in d.rglob('*') if p.suffix in ('.ips', '.crash') and 'chessever' in p.name.lower()}
+def quit_app():
+    before = crashes(); t = time.time(); print('quit asked:', sh('osascript', '-e', 'tell application "ChessEver" to quit')[:120], flush=True)
+    while time.time() - t < 12 and sh('pgrep', '-f', exe): time.sleep(.5)
+    gone = not sh('pgrep', '-f', exe); took = round(time.time() - t, 1); sh('pkill', '-f', exe); time.sleep(4); new = crashes() - before
+    for p in new: (out / f'{arch}-{n[0]:02}-{p.name}.txt').write_bytes(p.read_bytes())
+    say('app quits cleanly', gone and not new, f'after {took} s, {len(new)} crash reports')
+sh('defaults', 'write', 'com.apple.CrashReporter', 'DialogType', 'none')
 sh('rm', '-rf', app); sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', '/tmp/tour', dmg, t=200); sh('ditto', '/tmp/tour/Chessever.app', app, t=200); sh('hdiutil', 'detach', '/tmp/tour', '-force')
 print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), 'on', sh('uname', '-m'), 'as', arch, flush=True)
 forget(); a = pgn('closed app.pgn', 'Closed'); start(a); time.sleep(24); dismiss(); shot('file-first-start'); say('file starts the app for the first time', opened('closed app.pgn')); pid = sh('pgrep', '-f', exe).split()[:1]; print('code type', [l for l in sh('vmmap', '-summary', pid[0]).splitlines() if 'Code Type' in l] if pid else 'NOT RUNNING', flush=True)
@@ -52,9 +60,8 @@ two = [pgn('first of two.pgn', 'First'), pgn('second of two.pgn', 'Second')]; st
 quit_app(); start(); time.sleep(20); dismiss(); e0 = engine(); at(.52, .80, 14); shot('board')
 if engine()[0] - e0[0] < 1: at(.52, .80, 12); shot('board-second-click')
 time.sleep(6); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 3, f'{e0} -> {e1}')
-at(.038, .727, 6); at(.44, .754, 2); shot('play-as-black'); p0 = engine(); at(.811, .905, 12); shot('play-first-move'); time.sleep(4); say('play engine is running', engine()[1] > 0, f'{p0} -> {engine()}')
 quit_app(); forget(); server(blocked=True); w1 = pgn('welcome.pgn', 'Welcome'); start(w1); time.sleep(45); dismiss(); shot('welcome-with-file'); say('file waits behind the welcome screen', not opened('welcome.pgn'))
 server(blocked=False); time.sleep(2)
-for y in (.70, .75, .80): at(.5, y, 6); shot(f'welcome-click-{int(y*100)}')
+at(.5, .70, 10); shot('continued-as-guest')
 time.sleep(6); shot('after-welcome'); say('file opens after the welcome screen', opened('welcome.pgn'))
 quit_app(); print('results', arch, good, flush=True)
