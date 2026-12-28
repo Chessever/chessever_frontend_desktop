@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: [firefox]
     defaults:
       run:
         shell: bash
@@ -31,4 +31,6 @@ jobs:
           python3 next.py b198 b199
           cat old/version.json b198/version.json; ls b198/assets/sqlite3*; grep -o 'assets/sqlite3[^"]*' b198/sqflite_sw.js | sort | uniq -c
       - run: npm init -y > /dev/null && npm install --no-audit --no-fund --ignore-scripts playwright@1.61.1 playwright-core@1.61.1 && npx playwright install --with-deps ${{ matrix.browser }} > /dev/null
-      - run: bash run.sh ${{ matrix.browser }}
+      - run: |
+          node onlygstatic.mjs & node serve.mjs 8791 b198 built 20 & sleep 1
+          timeout 60 node ff.mjs 8791
