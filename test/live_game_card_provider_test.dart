@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -145,7 +150,218 @@ LiveGamesBatchKey _batchKey([List<String> gameIds = const ['game-1']]) {
   );
 }
 
+/// Twenty running games, a server that moves on, and a feed that may not say.
+class _LossyFeed extends GameStreamRepository {
+  final controller = StreamController<Map<String, LiveGameUpdate>>();
+  final server = <String, LiveGameUpdate>{};
+  final _sent = <String, LiveGameUpdate>{};
+  int lightReads = 0;
+  final asked = <String>{};
+  int fullReads = 0;
+  int fullRows = 0;
+  int _moves = 0;
+
+  /// The server takes a move, or a result with [status]; [lost] keeps it from
+  /// the feed.
+  void play(
+    String id, {
+    bool lost = false,
+    String status = '*',
+    num seconds = 900,
+    String? lastMove,
+  }) {
+    _moves++;
+    server[id] = LiveGameUpdate.fromRow({
+      'id': id,
+      'pgn': null,
+      'fen': '8/8/8/8/8/8/8/8 ${_moves.isEven ? 'w' : 'b'} - - 0 $_moves',
+      'last_move': lastMove ?? 'move $_moves',
+      'last_move_time': clock.now().toUtc().toIso8601String(),
+      'last_clock_white': seconds,
+      'last_clock_black': seconds,
+      'status': status,
+      'players': null,
+    });
+    if (lost) return;
+    _sent[id] = server[id]!;
+    controller.add(Map.of(_sent));
+  }
+
+  @override
+  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesBatch(
+    List<String> gameIds,
+  ) => controller.stream;
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    lightReads++;
+    asked.addAll(gameIds);
+    return {
+      for (final id in gameIds)
+        id: LiveGameState(
+          status: server[id]!.status,
+          lastMove: server[id]!.lastMove,
+          lastMoveTime: server[id]!.lastMoveTime,
+        ),
+    };
+  }
+
+  @override
+  Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
+    List<String> gameIds,
+  ) async {
+    fullReads++;
+    fullRows += gameIds.length;
+    return {for (final id in gameIds) id: server[id]!};
+  }
+}
+
 void main() {
+  group('a feed that loses changes', () {
+    final ids = [for (var i = 0; i < 20; i++) 'game-$i'];
+
+    /// Runs [body] with [ids] on screen and their first rows delivered.
+    void onPage(
+      void Function(
+        FakeAsync async,
+        _LossyFeed feed,
+        LiveGameUpdate Function(String id) shown,
+        ProviderContainer container,
+      )
+      body, {
+      Iterable<String>? visible,
+    }) => fakeAsync((async) {
+      final feed = _LossyFeed();
+      final container = ProviderContainer(
+        overrides: [
+          gameStreamRepositoryProvider.overrideWithValue(feed),
+          liveFeedCatchUpProvider.overrideWith((ref) {
+            final catchUp = LiveFeedCatchUp(() => feed, random: Random(1));
+            ref.onDispose(catchUp.dispose);
+            return catchUp;
+          }),
+        ],
+      );
+      final key = LiveGamesBatchKey(scopeId: 'page', gameIds: ids);
+      final live = gameUpdatesBatchArrivalStreamProvider(key);
+      container.listen(live, (_, _) {});
+      for (final id in visible ?? ids) {
+        container.listen(liveGameOnScreenProvider(id), (_, _) {});
+      }
+      ids.forEach(feed.play);
+      async.elapse(const Duration(milliseconds: 100));
+      body(
+        async,
+        feed,
+        (id) => container.read(live).requireValue.value[id]!,
+        container,
+      );
+      container.dispose();
+      async.flushMicrotasks();
+    });
+
+    test('costs nothing while it works', () {
+      onPage((async, feed, shown, _) {
+        for (var second = 0; second < 600; second += 3) {
+          feed.play(ids[second ~/ 3 % 20]);
+          async.elapse(const Duration(seconds: 3));
+        }
+        expect((feed.lightReads, feed.fullReads), (0, 0));
+      });
+    });
+
+    test('is replaced by one shared read while it is silent', () {
+      onPage((async, feed, shown, _) {
+        for (var second = 0; second < 600; second += 3) {
+          feed.play(ids[second ~/ 3 % 20], lost: true);
+          async.elapse(const Duration(seconds: 3));
+          // A move is never more than three quarters of a minute late.
+          final behind = [
+            for (final id in ids)
+              if (shown(id) != feed.server[id])
+                clock.now().difference(
+                  DateTime.parse(feed.server[id]!.lastMoveTime!),
+                ),
+          ];
+          expect(behind.where((age) => age.inSeconds > 45), isEmpty);
+        }
+        debugPrint(
+          'silent feed, moves: ${feed.lightReads} light, '
+          '${feed.fullReads} full (${feed.fullRows} rows) in 10 minutes',
+        );
+        expect(feed.lightReads, lessThanOrEqualTo(24));
+      });
+    });
+
+    test('is asked less and less while nothing happens, and never hidden', () {
+      onPage((async, feed, shown, container) {
+        async.elapse(const Duration(minutes: 10));
+        expect(feed.lightReads, lessThanOrEqualTo(8));
+        expect(feed.fullReads, 0);
+        final before = feed.lightReads;
+        container
+            .read(liveGameStreamingLifecycleProvider.notifier)
+            .didChangeAppLifecycleState(AppLifecycleState.hidden);
+        async.elapse(const Duration(minutes: 10));
+        expect(feed.lightReads, before);
+      });
+    });
+
+    test('a clock at zero fetches the lost move, and it stays', () {
+      onPage((async, feed, shown, _) {
+        feed.play('game-0', seconds: 30);
+        async.elapse(const Duration(seconds: 5));
+        feed.play('game-0', seconds: 24, lost: true);
+        for (var second = 0; second < 40; second++) {
+          // The other games go on, so the feed is not silent.
+          feed.play(ids[1 + second % 19]);
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(shown('game-0'), feed.server['game-0']);
+        expect(feed.fullRows, 1);
+        // The feed repeats its old row with every change of another game.
+        feed.play('game-1');
+        async.elapse(const Duration(milliseconds: 10));
+        expect(shown('game-0'), feed.server['game-0']);
+      });
+    });
+
+    test('a result that comes without the last move gets it', () {
+      onPage((async, feed, shown, _) {
+        feed.play('game-0', status: '1-0', lastMove: 'old move');
+        async.elapse(const Duration(seconds: 1));
+        feed.play('game-0', status: '1-0', lastMove: 'mate', lost: true);
+        for (var second = 0; second < 30; second++) {
+          feed.play(ids[1 + second % 19]);
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(shown('game-0').lastMove, 'mate');
+        final reads = feed.lightReads;
+        for (var second = 0; second < 120; second++) {
+          feed.play(ids[1 + second % 19]);
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(feed.lightReads, reads, reason: 'A finished game is over.');
+      });
+    });
+
+    test('a result only the list knows is fetched, off screen nothing', () {
+      onPage((async, feed, shown, container) {
+        feed.play('game-0', status: '1/2-1/2', lost: true);
+        feed.play('game-9', seconds: 5);
+        container.read(liveFeedCatchUpProvider).expectResult('game-0');
+        for (var second = 0; second < 20; second++) {
+          feed.play('game-1');
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(shown('game-0').status, '1/2-1/2');
+        expect(feed.asked, {'game-0'}, reason: 'game-9 is off screen.');
+      }, visible: ['game-0', 'game-1']);
+    });
+  });
+
   group('liveGameCardProvider', () {
     const afterE4 =
         'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
