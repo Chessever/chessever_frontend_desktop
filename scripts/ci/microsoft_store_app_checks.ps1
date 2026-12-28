@@ -61,23 +61,14 @@ Save-Picture '6-sign-in'
 Check 'sign-in opens the provider''s page in the browser' ([bool]$title) "window title: $title"
 Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-# TEMP pictures and the way to the 3D board
 [void][Screen32]::SetForegroundWindow($app.MainWindowHandle)
-Press 324 142
-Press 1193 200 2
-[Screen32]::Key(0x31, 0x11); Start-Sleep 4
-Press 685 410 9
-Press 268 72 2
-1..19 | ForEach-Object { Press 1822 970 0.15 }
-Start-Sleep 9
-Save-Picture 'raw-dark-game'
-Start-Process 'chessever://analysis'; Start-Sleep 4
+Start-Process 'chessever://analysis'
+Start-Sleep 4
 Press 1290 1014 2
-Press 1234 932 14
-Save-Picture 'raw-3d-board'
-
+Press 1234 932 10
+Save-Picture '7-3d-board'
 # The 3D board is a web view; its files must stay in the package's folder.
-Check 'web view files stay in the package' (Test-Path "$private\LocalCache\WebView")
+Check 'web view files stay in the package' (Test-Path "$private\LocalCache\WebView") 'picture 7-3d-board'
 
 # Every engine must answer with a move, not only start. Windows starts the
 # programs of a package only from inside it.
