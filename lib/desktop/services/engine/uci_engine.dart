@@ -242,11 +242,11 @@ class UciEngine {
                 .transform(_engineOutputDecoder)
                 .transform(const LineSplitter());
     _stdoutSub = stdoutStream.listen(
-          _stdoutLines.add,
-          onError: (Object e) {
-            if (kDebugMode) debugPrint('UCI stdout error: $e');
-          },
-        );
+      _stdoutLines.add,
+      onError: (Object e) {
+        if (kDebugMode) debugPrint('UCI stdout error: $e');
+      },
+    );
     _stderrSub = _process.stderr
         .transform(_engineOutputDecoder)
         .transform(const LineSplitter())
@@ -265,12 +265,21 @@ class UciEngine {
   /// Waits for the engine's `uciok` response, sets a few sensible default
   /// options, then waits for `readyok`. Returns true on success, false if
   /// the engine never identifies as UCI.
-  Future<bool> initialize({int? threads, int? hashMb, int multiPv = 3}) async {
+  Future<bool> initialize({
+    int? threads,
+    int? hashMb,
+    int multiPv = 3,
+    String? Function(String name) networkFile = bundledStockfishNetwork,
+  }) async {
     if (_disposed) return false;
     final ready = Completer<bool>();
+    String? network;
 
     final sub = lines.listen((line) {
-      if (line == 'uciok') {
+      if (_defaultNetwork.firstMatch(line)?.group(1) case final name?) {
+        network = networkFile(name);
+      } else if (line == 'uciok') {
+        if (network != null) send('setoption name EvalFile value $network');
         if (threads != null) send('setoption name Threads value $threads');
         if (hashMb != null) send('setoption name Hash value $hashMb');
         send('setoption name MultiPV value $multiPv');
@@ -281,8 +290,9 @@ class UciEngine {
     });
 
     send('uci');
+    // A network file of 100 MB may come from a slow disk.
     final ok = await ready.future.timeout(
-      const Duration(seconds: 4),
+      const Duration(seconds: 10),
       onTimeout: () => false,
     );
     await sub.cancel();
@@ -517,6 +527,31 @@ Future<String?> _extractBundledBinary() async {
     }
     return null;
   }
+}
+
+/// `option name EvalFile type string default nn-1a298aa575a0.nnue`
+final _defaultNetwork = RegExp(
+  r'^option name EvalFile type string default (nn-[0-9a-f]+\.nnue)$',
+);
+
+/// Where a Mac package carries the network [name] as a file of its own, or
+/// null when it has none.
+///
+/// The Intel half of the official engine reads its network at a fixed place
+/// inside the Silicon half. Signing the app moves that place, and the engine
+/// ends at its first search. So packages with an Intel half bring the network
+/// along, under the name the engine itself asks for.
+String? bundledStockfishNetwork(String name) {
+  if (kIsWeb || !hostIsMacOS) return null;
+  final contents = File(Platform.resolvedExecutable).parent.parent.path;
+  for (final folder in const [
+    'Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine/macos',
+    'Resources/Engines',
+  ]) {
+    final file = File(p.join(contents, folder, name));
+    if (file.existsSync()) return file.path;
+  }
+  return null;
 }
 
 /// Removes engine copies left by earlier releases (`stockfish`,

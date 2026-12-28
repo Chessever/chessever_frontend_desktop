@@ -37,6 +37,39 @@ void main() {
     expect(UciEngine.liveEngineCountForTesting, 0);
   });
 
+  test(
+    'an engine is told where its network lies before it gets ready',
+    () async {
+      for (final (path, told) in [
+        ('/Apps/Chess Ever/nn-1a2b.nnue', true),
+        (null, false),
+      ]) {
+        final process = _FakeProcess(events: [], exitOnQuit: true);
+        final engine = UciEngine.fromProcessForTesting(process);
+        final asked = <String>[];
+        final ready = engine.initialize(
+          networkFile: (name) {
+            asked.add(name);
+            return path;
+          },
+        );
+        process.say('option name EvalFile type string default nn-1a2b.nnue');
+        process.say('uciok');
+        await pumpEventQueue();
+        expect(asked, ['nn-1a2b.nnue']);
+        expect(process.commands, [
+          'uci',
+          if (told) 'setoption name EvalFile value $path',
+          'setoption name MultiPV value 3',
+          'isready',
+        ]);
+        process.say('readyok');
+        expect(await ready, isTrue);
+        await engine.dispose();
+      }
+    },
+  );
+
   test('dispose force kills after the graceful exit timeout', () async {
     final events = <String>[];
     final process = _FakeProcess(events: events, exitOnQuit: false);
@@ -265,6 +298,8 @@ class _FakeProcess implements Process {
   late final StreamController<List<int>> _stdout;
   late final StreamController<List<int>> _stderr;
   int killCount = 0;
+
+  void say(String line) => _stdout.add(utf8.encode('$line\n'));
 
   void completeExit(int code) {
     if (_exit.isCompleted) return;

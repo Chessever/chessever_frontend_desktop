@@ -42,7 +42,8 @@ def fetch(name, urls, digest):
 
 # Keep this pin aligned with lib/desktop/services/play/engine_catalog.dart.
 # Stockfish 19 publishes one universal (arm64 + x86_64) macOS executable. Ship
-# it whole: its x86_64 slice reads the network from the arm64 slice.
+# it whole: a lone x86_64 slice crashes. That slice reads the network from the
+# arm64 slice, which signing moves, so the network ships as its own file too.
 stockfish_name = "stockfish-macos-universal"
 archive = fetch(
     stockfish_name + ".tar.gz",
@@ -74,7 +75,12 @@ for name in ("stockfish", "lc0"):
     if not {"arm64", "x86_64"}.issubset(architectures):
         raise RuntimeError(f"{name} is missing a required Mac architecture")
 
+for old in root.glob("nn-*.nnue"):
+    old.unlink()
+subprocess.run([str(Path(__file__).with_name("export_stockfish_network.sh")), str(root / "stockfish"), str(root)], check=True)
+network = next(root.glob("nn-*.nnue")).name
+
 manifest = {name: hashlib.file_digest((root / name).open("rb"), "sha256").hexdigest()
-            for name in ("stockfish", "lc0", "weights.pb.gz", "maia3_simplified.onnx")}
+            for name in ("stockfish", "lc0", "weights.pb.gz", "maia3_simplified.onnx", network)}
 (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 print("Verified universal Stockfish and Leela, plus their bundled model data.")

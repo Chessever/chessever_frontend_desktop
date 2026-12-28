@@ -77,7 +77,10 @@ mac_bin="$scratch/stockfish/$MAC_BIN_NAME"
 # The Apple Silicon package carries only the arm64 slice, which holds its own
 # network. The Intel package must carry the whole universal file: since
 # Stockfish 19 the x86_64 slice reads its network out of the arm64 slice of the
-# same executable, and a thinned x86_64 slice exits at startup.
+# same executable, and a thinned x86_64 slice crashes. Signing the app moves the
+# arm64 slice, so that read fails as well: the package brings the network along
+# as its own file, and the app names it to the engine (uci_engine.dart).
+rm -f "$ASSET_DIR/macos/"*.nnue
 if [[ "$MACOS_ENGINE_ARCH" == "arm64" ]]; then
   if command -v lipo >/dev/null 2>&1; then
     lipo -thin arm64 "$mac_bin" -output "$ASSET_DIR/macos/stockfish"
@@ -87,6 +90,7 @@ if [[ "$MACOS_ENGINE_ARCH" == "arm64" ]]; then
   fi
 else
   cp "$mac_bin" "$ASSET_DIR/macos/stockfish"
+  "$ROOT/scripts/export_stockfish_network.sh" "$mac_bin" "$ASSET_DIR/macos"
 fi
 chmod +x "$ASSET_DIR/macos/stockfish"
 echo "  ✓ assets/engine/macos/stockfish ($MACOS_ENGINE_ARCH package)"
