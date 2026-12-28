@@ -16,7 +16,8 @@ export class Reading {
       this.on = !this.on;
       save('follow', this.on);
       this.paint();
-      this.release(true);
+      if (this.on) this.board.mine = false;
+      this.release(!this.board.mine);
       if (this.on) this.update();
     });
     let frame = 0;
@@ -28,8 +29,8 @@ export class Reading {
     };
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', queue);
-    // A move, a tapped line or a drawing stays on the board until the
-    // reader scrolls on.
+    // A tapped line or a drawing stays on the board until the reader scrolls
+    // on, and moves someone played until the board is reset.
     this.board.watch(() => {
       if (!this.busy) this.hold();
     });
@@ -55,6 +56,7 @@ export class Reading {
       study.tab === 'guide' &&
       !study.games.origin &&
       !study.reference &&
+      !board.mine &&
       !board.playing
     );
   }

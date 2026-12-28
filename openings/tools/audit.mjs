@@ -28,7 +28,13 @@ import {
   guidePath,
   percentages,
 } from '../src/format.mjs';
-import { searchIndex, findMatches, resultType } from '../src/library.mjs';
+import {
+  searchIndex,
+  findMatches,
+  correction,
+  resultType,
+  openingGroups,
+} from '../src/library.mjs';
 import { analysisLine } from '../src/evaluation.mjs';
 import { asKey, parseMoves } from '../src/position-search.mjs';
 import { requestFor, normalize, FREE_PLIES } from '../server/gamebase.mjs';
@@ -459,6 +465,32 @@ for (const code of Object.keys(codes)) {
   if (match.lines[0].u !== entries[match.id].lines[0].u) checkSavedTarget(match);
 }
 assert.equal(findMatches(catalog, index, 'elephant trap', 1)[0].id, 'trap:elephant-trap');
+// What people type, and the opening they mean.
+for (const [text, id] of Object.entries({
+  sicilian: 'sicilian-defense',
+  spanish: 'ruy-lopez',
+  russian: 'petrovs-defense',
+  berlin: 'ruy-lopez/berlin-defense',
+  najdorf: 'sicilian-defense/najdorf-variation',
+  kan: 'sicilian-defense/kan-variation',
+  carokann: 'caro-kann-defense',
+  kingsindian: 'kings-indian-defense',
+  'caro advance': 'caro-kann-defense/advance-variation',
+  qgd: 'queens-gambit-declined',
+  sicilain: 'sicilian-defense',
+  grunfled: 'grunfeld-defense',
+  'ruy lopes': 'ruy-lopez',
+})) {
+  const matches = findMatches(catalog, index, text, 1);
+  const [found] = matches.length
+    ? matches
+    : findMatches(catalog, index, correction(index, text), 1);
+  assert.equal(found?.id, id, 'Search for ' + text);
+}
+assert.equal(correction(index, 'zzzzqqqq'), '');
+// Every guide has a section on the openings page.
+const guideItems = catalog.items.filter((o) => o.article);
+assert.equal(openingGroups(guideItems).flatMap(([, all]) => all).length, guideItems.length);
 const { line: najdorf } = codes.B90;
 assert.equal(parseMoves('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6').u, najdorf.u);
 assert.equal(asKey(najdorf.k + ' 0 6'), najdorf.k);

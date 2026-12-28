@@ -14,7 +14,7 @@ import {
   shortTitle,
   moveText,
 } from '../src/format.mjs';
-import { renderCards, totals, dailyTrap, trapTile } from '../src/library.mjs';
+import { totals, dailyTrap, trapTile } from '../src/library.mjs';
 
 export const safeJSON = (value) =>
   JSON.stringify(value)
@@ -129,8 +129,8 @@ export function breadSchema(items) {
   };
 }
 
-// The named openings with the most games, by data/snapshots. Whole first moves
-// such as 1.d4 have their own section below.
+// The twelve named openings with the most games in the ChessEver database. Whole
+// first moves such as 1.d4 have their own section below.
 const mostPlayed = [
   'sicilian-defense',
   'english-opening',
@@ -138,6 +138,12 @@ const mostPlayed = [
   'queens-gambit',
   'caro-kann-defense',
   'ruy-lopez',
+  'kings-indian-defense',
+  'italian-game',
+  'queens-gambit-declined',
+  'slav-defense',
+  'pirc-defense',
+  'nimzo-indian-defense',
 ];
 // Position of the day. Each one takes a sacrifice or a quiet move, and Stockfish
 // puts the answer at least two pawns ahead of every other move.
@@ -172,8 +178,6 @@ const replyName = (o) => {
   const name = shortTitle(o.title);
   return /^\d/.test(name) ? name.match(/\((.*)\)$/)?.[1] || name : name.replace(/ \(.*\)$/, '');
 };
-// Two answers to 1.Nf3 have no name of their own, so say what they do.
-const unnamed = { 'g1f3 g8f6': 'The same move back', 'g1f3 d7d5': 'Straight to the center' };
 const firstNames = { e2e4: 'King’s Pawn', d2d4: 'Queen’s Pawn', g1f3: 'Zukertort', c2c4: 'English' };
 function firstMoves(book) {
   const start = book.snapshots[''];
@@ -193,7 +197,7 @@ function firstMoves(book) {
         .slice(0, 5)
         .map(
           ([r, o]) =>
-            `<a href="${refPath(o)}"><b>1...${h(r.s)}</b><span>${h(unnamed[u + ' ' + r.u] || replyName(o))}</span><i>${compact(r.n)}</i></a>`,
+            `<a href="${refPath(o)}"><b>1...${h(r.s)}</b><span>${h(replyName(o))}</span><i>${compact(r.n)}</i></a>`,
         )
         .join('');
       return `<article class="list-card"><header><h3>1.${h(san)}<small>${firstNames[u]} · ${gamesIn(book, u)} games</small></h3>
@@ -235,17 +239,18 @@ export function home(book, opts) {
       <div class="segmented lib-switch" role="group" aria-label="Filter by first move">
         ${filters.map(([v, label]) => `<button type="button" data-first="${v}" aria-pressed="${!v}">${label}</button>`).join('')}</div>
       <div class="segmented trap-switch" role="group" aria-label="Who wins"><button type="button" data-wins="" aria-pressed="true">Both sides</button><button type="button" data-wins="w" aria-pressed="false">White wins</button><button type="button" data-wins="b" aria-pressed="false">Black wins</button></div>
-      <span class="push">${savedButton}${searchField('Name, ECO code or moves')}</span>
+      <span class="push">${searchField('Search by name, ECO code or moves')}${savedButton}</span>
     </div>
     <div class="shelves">
-      <section class="shelf" aria-labelledby="today-trap"><h2 id="today-trap">Traps of the day</h2><div id="daily-traps">${dailyTrap(famous[0])}${dailyTrap(famous[1])}${dailyTrap(famous[2])}</div></section>
-      <section class="shelf" aria-labelledby="most-played"><div class="lib-head"><h2 id="most-played">Most played</h2><button type="button" class="text-link" data-show="all">All openings</button></div>
+      <section class="shelf" aria-labelledby="most-played"><div class="lib-head"><h2 id="most-played">Most played</h2><button type="button" class="text-link" data-show="all">All ${featured.length} guides</button></div>
         <div class="tiles">${mostPlayed.map((id) => tile(book.entries[id], book)).join('')}</div></section>
       <section class="shelf" aria-labelledby="first-moves"><div class="lib-head"><h2 id="first-moves">By first move</h2>
         <a href="/openings/explore" class="text-link">Start from move one</a></div>
         <div class="list-cards">${firstMoves(book)}</div></section>
-      <section class="shelf" aria-labelledby="famous-traps"><div class="lib-head"><h2 id="famous-traps">Famous traps</h2>
+      <section class="shelf" aria-labelledby="today-trap"><div class="lib-head"><h2 id="today-trap">Traps of the day</h2>
         <button type="button" class="text-link" data-show="traps">All ${traps.length} traps</button></div>
+        <div id="daily-traps">${dailyTrap(famous[0])}${dailyTrap(famous[1])}${dailyTrap(famous[2])}</div></section>
+      <section class="shelf" aria-labelledby="famous-traps"><h2 id="famous-traps">Famous traps</h2>
         <div class="trap-tiles">${famous.map((t) => trapTile(t)).join('')}</div></section>
     </div>
     <section class="trap-gallery" aria-label="Opening traps">
@@ -256,14 +261,16 @@ export function home(book, opts) {
         <div class="lib-controls">
           <button type="button" class="control movie-filter" data-videos aria-pressed="false" aria-label="Show attached videos">${icon('video', 17)} Videos</button>
           <button type="button" data-lib-filters class="control" aria-label="Filters" title="Filters">${icon('sliders-horizontal', 16)}<span>Filters</span></button>
-          <label class="control sort-menu">${icon('arrow-up-down', 16, 'sort-icon')}<span id="sort-text">Featured</span>${icon('chevron-down', 14)}<select id="sort-by" aria-label="Sort guides"><option value="start">Featured</option><option value="name">A to Z</option><option value="eco">ECO code</option><option value="lines">Most lines</option></select></label>
+          <label class="control sort-menu">${icon('arrow-up-down', 16, 'sort-icon')}<span id="sort-text">By opening</span>${icon('chevron-down', 14)}<select id="sort-by" aria-label="Sort guides"><option value="start">By opening</option><option value="name">A to Z</option><option value="eco">ECO code</option><option value="lines">Most lines</option></select></label>
         </div>
       </div>
       <div hidden id="chosen-filters"></div>
       <section id="video-collection" hidden aria-label="Attached videos"></section>
-      <div class="cards" id="cards">${renderCards(featured, 24)}</div>
+      <div class="chips" id="families" role="group" aria-label="Opening"></div>
+      <div id="opening-sections"></div>
+      <div class="cards" id="cards"></div>
       <div class="more-guides"><button data-more-guides type="button" class="secondary">Show more openings ${icon('chevron-down', 16)}</button>
-      <span role="status" id="lib-total">24 of 495 guides</span></div>
+      <span role="status" id="lib-total"></span></div>
       <details class="directory" id="directory"><summary>A to Z ${icon('chevron-down')}</summary>
       <div class="letter-grid">${all}</div></details>
     </section>

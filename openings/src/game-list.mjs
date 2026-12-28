@@ -63,6 +63,7 @@ const ghosts = {
       .join(''),
 };
 export const ghostRows = (kind, n) => `<div class="ghosts" aria-hidden="true">${ghosts[kind](n)}</div>`;
+export const waiting = (n) => `<div class="ghosts waiting" aria-hidden="true">${ghosts.games(n)}</div>`;
 export function locked(kind, u) {
   return `<div class="locked">${ghostRows(kind)}<div class="locked-card">${icon('lock', 20)}
       <strong>${kind === 'moves' ? 'Explorer statistics' : 'Games'} past move 10 are Premium</strong>

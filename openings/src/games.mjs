@@ -121,7 +121,9 @@ async function notesOf(id, u) {
             : `<button type="button" class="inline-move" data-note-move="${[...main.slice(0, p[1]), ...words(p[2])].join(' ')}" title="Show ${h(p[0])} on the board">${h(p[0])}</button>`,
         )
         .join('')
-        .replace(/(<button[^>]*>[^<]*<\/button>)([.,;:!?)]+)/g, '<span class="unbroken">$1$2</span>'),
+        .replace(/(\(?)(<button[^>]*>[^<]*<\/button>)([.,;:!?)]*)/g, (all, open, _, close) =>
+          open || close ? `<span class="unbroken">${all}</span>` : all,
+        ),
     );
   return { from: all.sources[key], at };
 }
@@ -179,6 +181,7 @@ export class GameView {
         u: board.line.moves.join(' '),
         ply: board.line.ply,
         marks: [...board.marks],
+        mine: board.mine,
         scroll: study.split ? scrollY : study.offset('games'),
         tab: study.tab,
         trap,
@@ -341,7 +344,7 @@ export class GameView {
     this.list.hidden = false;
     this.mark((this.shown = null));
     this.name();
-    if (!stay) board.load(origin.u, origin.ply, origin.marks);
+    if (!stay) board.load(origin.u, origin.ply, origin.marks, origin.mine);
     if (!quiet && location.hash.startsWith('#game=')) study.writeTab();
     if (restore && origin.trap !== undefined) {
       if (study.tab !== 'traps') study.select('traps', { keep: true });
