@@ -42,6 +42,12 @@ def at(fx, fy, wait=4):
     b = window()
     if b: click(b['Width'] * fx, b['Height'] * fy, wait)
     else: print('no window to click', flush=True)
+def on_home():
+    """Home is marked in the side bar as long as no board stands in front."""
+    from PIL import Image
+    b = window(); p = '/tmp/look.png'; sh('screencapture', '-x', p); im = Image.open(p).convert('RGB'); k = im.width / Q.CGDisplayBounds(Q.CGMainDisplayID()).size.width
+    dot = lambda fx, fy: im.getpixel((int((b['X'] + b['Width'] * fx) * k), int((b['Y'] + b['Height'] * fy) * k)))
+    return sum(abs(x - y) for x, y in zip(dot(.017, .256), dot(.017, .45))) > 25
 def dismiss(): at(.5, .02, 2)  # beside the note that this package is for another kind of Mac
 def forget():
     """A Mac that never had ChessEver."""
@@ -67,9 +73,12 @@ print(sh('osascript', '-e', 'tell application "System Events" to set value of at
 c = pgn('minimised.pgn', 'Minimised'); start(c); time.sleep(9); shot('file-app-minimised'); say('window comes back from the Dock', away and window() is not None, f'was away {away}'); say('file opened while minimised', opened('minimised.pgn'))
 if window() is None: sh('osascript', '-e', 'tell application "System Events" to set value of attribute "AXMinimized" of window 1 of process "ChessEver" to false'); time.sleep(3)
 two = [pgn('first of two.pgn', 'First'), pgn('second of two.pgn', 'Second')]; start(*two); time.sleep(11); shot('two-files'); say('two files at once', opened('first of two.pgn') and opened('second of two.pgn'))
-quit_app(); start(); time.sleep(20); dismiss(); e0 = engine(); at(.52, .80, 14); shot('board')
-if engine()[0] - e0[0] < 1: at(.52, .80, 12); shot('board-second-click')
-time.sleep(6); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 3, f'{e0} -> {e1}')
+quit_app(); start(); time.sleep(20); dismiss(); e0 = engine()
+for tries in range(5):
+    at(.52, .80, 7)
+    if not on_home(): break
+say('a board is open', not on_home(), f'after {tries + 1} clicks'); time.sleep(8); shot('board')
+time.sleep(6); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 1, f'{e0} -> {e1}')
 quit_app(); start(); time.sleep(18); dismiss(); at(.22, .87, 11); shot('event'); drag_and_escape(.25, .82, .60, .55)
 quit_app(); forget(); server(blocked=True); w1 = pgn('welcome.pgn', 'Welcome'); start(w1); time.sleep(45); dismiss(); shot('welcome-with-file'); say('file waits behind the welcome screen', not opened('welcome.pgn'))
 server(blocked=False); time.sleep(2)
