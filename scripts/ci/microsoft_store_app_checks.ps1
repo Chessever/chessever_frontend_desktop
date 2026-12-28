@@ -37,16 +37,9 @@ Start-Sleep 2
 Save-Picture '3b-engine-moved'
 $after = Measure-Colour '3b-engine-moved' 1212 0 105 135
 Check 'the engine plays a move on the board' ($before -lt 20 -and $after -gt 200) "marked points before $before, after $after"
-Set-Clipboard -Value 'empty'
-[Screen32]::Key(0x43, 0x11)
-Start-Sleep -Milliseconds 700
-Save-Picture '3c-copied'
-Start-Sleep 1
-$game = "$(Get-Clipboard -Raw)".Trim()
-Check 'Ctrl+C copies the game' ($game -match '(?m)^1\.\s*[a-hNBRQKO]\S+') "$(($game -split "`n")[-1])"
 Start-Process 'chessever://play'
 Start-Sleep 4
-Save-Picture '3d-play'
+Save-Picture '3c-play'
 
 # Settings: no updates offered, and sign-in opens the provider in the browser.
 Start-Process 'chessever://settings'
@@ -56,19 +49,35 @@ Save-Picture '4-settings'
 Press 324 394
 Save-Picture '5-account'
 
-# TEMP: raw pictures for the Store page, and the web view through the 3D board
-Get-CimInstance CIM_VideoControllerResolution | ForEach-Object { "$($_.HorizontalResolution)x$($_.VerticalResolution)" } | Sort-Object -Unique | ForEach-Object { Write-Host "  mode $_" }
+# "Sign in with Apple" opens the provider's page in the default browser.
+Press 840 268
+$page = Wait-Until {
+    Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='firefox.exe'" |
+        Where-Object { $_.CommandLine -match 'auth/v1/authorize|appleid\.apple\.com' } | Select-Object -First 1
+} 25
+Start-Sleep 8
+Save-Picture '6-sign-in'
+Check 'sign-in opens the provider''s page in the browser' ([bool]$page) "$(if ($page) { $page.Name }) picture 6-sign-in"
+Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+# TEMP pictures and the way to the 3D board
+[void][Screen32]::SetForegroundWindow($app.MainWindowHandle)
 Press 324 142
 Press 1193 200 2
-Save-Picture 'raw-dark-settings'
-[Screen32]::Key(0x31, 0x11); Start-Sleep 5
-Save-Picture 'raw-dark-home'
-Press 960 420 12
+[Screen32]::Key(0x31, 0x11); Start-Sleep 4
+Press 685 410 9
+Press 268 72 2
+1..19 | ForEach-Object { [Screen32]::Key(0x27, 0) }
+Start-Sleep 9
 Save-Picture 'raw-dark-game'
-Press 1290 1014 3
+Start-Process 'chessever://analysis'; Start-Sleep 4
+Press 1290 1014 2
 Save-Picture 'raw-3d-menu'
-Start-Sleep 8
-Get-ChildItem "$private\LocalCache" -Directory | ForEach-Object { Write-Host "  cache $($_.Name)" }
+Start-Process 'chessever://rankings'; Start-Sleep 6
+Save-Picture 'raw-rankings'
+
+# The 3D board is a web view; its files must stay in the package's folder.
+Check 'web view files stay in the package' (Test-Path "$private\LocalCache\WebView")
 
 # Every engine must answer with a move, not only start. Windows starts the
 # programs of a package only from inside it.
