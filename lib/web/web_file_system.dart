@@ -102,14 +102,8 @@ class WebFileSystem {
 
   static const String _writerLock = 'chessever-local-files';
 
-  /// Whether this tab is the one that saves files to IndexedDB.
-  ///
-  /// Every tab keeps its own copy of the files in memory and writes changed
-  /// chunks behind. Two tabs doing that to one store leave a database file
-  /// made of chunks from both, which SQLite reads as corrupt. The first tab
-  /// holds a Web Lock for as long as it lives; a later one loads what is
-  /// stored and saves nothing.
-  static bool _isPageReload() {
+  /// Whether the reader reloaded the page, rather than opened it.
+  static bool isPageReload() {
     try {
       final entries =
           web.window.performance.getEntriesByType('navigation').toDart;
@@ -120,13 +114,20 @@ class WebFileSystem {
     }
   }
 
+  /// Whether this tab is the one that saves files to IndexedDB.
+  ///
+  /// Every tab keeps its own copy of the files in memory and writes changed
+  /// chunks behind. Two tabs doing that to one store leave a database file
+  /// made of chunks from both, which SQLite reads as corrupt. The first tab
+  /// holds a Web Lock for as long as it lives; a later one loads what is
+  /// stored and saves nothing.
   static Future<bool> _becomeWriter() async {
     final navigator = web.window.navigator;
     if (!(navigator as JSObject).has('locks')) return true;
     // A reloading tab can ask before the page it replaces has let go. A fresh
     // second tab should not stall boot for over a second on a lock held by an
     // open tab.
-    final reload = _isPageReload();
+    final reload = isPageReload();
     final attempts = reload ? 4 : 2;
     final retryDelay = Duration(milliseconds: reload ? 50 : 35);
     for (var attempt = 0; attempt < attempts; attempt++) {

@@ -5,6 +5,7 @@ import 'package:chessever/screens/chessboard/provider/chess_board_screen_provide
 import 'package:chessever/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/pgn_link_rebrand.dart';
 import 'package:dartchess/dartchess.dart';
 
@@ -188,9 +189,7 @@ String? buildGameShareUrl({
 
 String buildShareFallbackPgn(GamesTourModel game) {
   final event =
-      _trimmedOrNull(game.tourSlug) ??
-      _trimmedOrNull(game.tourId) ??
-      'ChessEver';
+      gameEventTitle(game) ?? _trimmedOrNull(game.tourId) ?? 'ChessEver';
 
   return buildHeaderOnlyPgn(
     whiteName: game.whitePlayer.name,

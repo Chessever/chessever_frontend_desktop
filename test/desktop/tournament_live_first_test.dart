@@ -2,10 +2,20 @@ import 'dart:async';
 
 import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/providers/group_event_category.dart';
+import 'package:chessever/repository/location/location_repository_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_event_feed.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart';
+import 'package:chessever/desktop/events/watched_games.dart';
+import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart';
+import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   test('shows Live first on For You and Current but not Past', () {
@@ -287,6 +297,385 @@ void main() {
       'personalized-c',
     ]);
   });
+
+  group('what to watch', () {
+    final start = DateTime.utc(2026, 12, 27, 14);
+    test('the flag follows where the visitor is', () {
+      String? country(String place) =>
+          countryOfTrace('fl=1f1\nh=chessever.com\nip=1.1.1.1\n$place\ntls=1');
+      expect(country('loc=TR'), 'TR');
+      // Unknown, and the Tor network: the browser's language decides then.
+      expect(country('loc=XX'), isNull);
+      expect(country('loc=T1'), isNull);
+      expect(country('colo=IST'), isNull);
+    });
+
+    test('time trouble follows the clock', () {
+      final tracker = WatchTracker();
+      List<String> after({required int white, int black = 600}) {
+        tracker.updateBoards([
+          WatchBoard(
+            gameId: 'g',
+            fen: '8/8/8/8/8/8/8/8 w - - 0 40',
+            pool: 'rapid',
+            whiteClock: white,
+            blackClock: black,
+          ),
+        ]);
+        return tracker.timeTrouble(start);
+      }
+
+      expect(after(white: 29), ['g']);
+      // The increment lifts the clock a little: still in trouble.
+      expect(after(white: 45), ['g']);
+      expect(after(white: 60), isEmpty);
+      expect(after(white: 45), isEmpty);
+      // A feed without clocks sends zero.
+      expect(after(white: 0, black: 0), isEmpty);
+    });
+
+    test('the shortest running clock comes first, a dead feed goes', () {
+      WatchBoard running(String id, int white, int black, {int ago = 0}) =>
+          WatchBoard(
+            gameId: id,
+            fen: '8/8/8/8/8/8/8/8 w - - 0 40',
+            pool: 'rapid',
+            whiteClock: white,
+            blackClock: black,
+            lastMoveAt: start.subtract(Duration(seconds: ago)),
+          );
+      final tracker =
+          WatchTracker()..updateBoards([
+            running('calm', 28, 600),
+            // White has been thinking for 20 of these seconds.
+            running('thinking', 25, 600, ago: 20),
+            running('other side', 600, 9, ago: 100),
+            running('stopped', 5, 600, ago: 3600),
+          ]);
+      expect(tracker.timeTrouble(start), ['thinking', 'other side', 'calm']);
+    });
+
+    test('a page opened before the round sees its results', () {
+      Player player(int id, int rating) => Player(
+        fed: 'NOR',
+        name: 'P$id',
+        title: '',
+        fideId: id,
+        rating: rating,
+        clock: 0,
+        team: '',
+      );
+      // As the rows stand in the page: a result without its moves.
+      Games row(String id, int player1, String status, {String? move}) => Games(
+        id: id,
+        roundId: 'r1',
+        roundSlug: 'round-1',
+        tourId: 't',
+        tourSlug: 't',
+        status: status,
+        players: [player(player1, 2700), player(player1 + 100, 2400)],
+        fen: '8/8/8/8/8/8/8/8 w - - 0 40',
+        lastMove: move,
+        lastClockWhite: 5,
+        lastClockBlack: 5,
+        roundStartsAt: start,
+      );
+      var now = start.subtract(const Duration(minutes: 5));
+      WhatToWatchNotifier page() {
+        final notifier = WhatToWatchNotifier(now: () => now)
+          ..setShields(const {1: 17, 2: 17});
+        addTearDown(notifier.dispose);
+        return notifier;
+      }
+
+      final open = page()..setGames([row('a', 1, '*'), row('b', 2, '*')]);
+      expect(open.state.unbeaten, {1: 17, 2: 17});
+      // Before the start a result is not from a game.
+      final early = page()..setGames([row('a', 1, '0-1'), row('b', 2, '*')]);
+      expect(early.state.unbeaten, {1: 17, 2: 17});
+
+      now = start.add(const Duration(minutes: 40));
+      open.setGames([row('a', 1, '0-1'), row('b', 2, '*')]);
+      expect(open.state.unbeaten, {2: 17});
+      expect(open.state.gamesOf(WatchFilter.upsets), {'a'});
+      // The list outlives the filters, when somebody goes to Standings and back.
+      final back = page()..setGames([row('a', 1, '0-1'), row('b', 2, '*')]);
+      expect(back.state.unbeaten, {2: 17});
+      // Loaded during the round, a result without a move is a forfeit.
+      final late =
+          page()
+            ..setGames([row('a', 1, '0-1'), row('b', 2, '*', move: 'e2e4')]);
+      expect(late.state.unbeaten, {1: 17, 2: 17});
+      expect(late.state.gamesOf(WatchFilter.upsets), isEmpty);
+      // Unless this page saw the game before it began.
+      final slow =
+          page()
+            ..setGames([row('a', 1, '*'), row('b', 2, '*', move: 'e2e4')])
+            ..setGames([row('a', 1, '0-1'), row('b', 2, '*', move: 'e2e4')]);
+      expect(slow.state.unbeaten, {2: 17});
+      // Its clocks are from the time it was loaded, so nobody is named.
+      expect(late.state.gamesOf(WatchFilter.timeTrouble), isEmpty);
+    });
+
+    group('from the games of the event', () {
+      WatchSide player(int id, int rating, {String fed = 'NOR'}) =>
+          WatchSide(name: 'P$id', fideId: id, rating: rating, federation: fed);
+      // Player 1 beats somebody stronger in every round but [lost].
+      List<WatchGame> event({
+        required int rounds,
+        int? lost,
+        int opponents = 2500,
+        Set<int> missing = const {},
+      }) => [
+        for (var round = 1; round <= rounds; round++)
+          if (!missing.contains(round))
+            WatchGame(
+              id: 'r$round',
+              roundId: 'round-$round',
+              roundStart: start.add(Duration(hours: round)),
+              white: player(1, 2300),
+              black: player(100 + round, opponents, fed: 'GER'),
+              whitePoints: round == lost ? 0 : 1,
+              lastMoveAt: start.add(Duration(hours: round, minutes: 30)),
+            )
+          else
+            WatchGame(
+              id: 'other$round',
+              roundId: 'round-$round',
+              roundStart: start.add(Duration(hours: round)),
+              white: player(200 + round, 2300),
+              black: player(300 + round, 2300),
+              whitePoints: 1,
+            ),
+      ];
+
+      test('on fire counts every round so far and only with all its games', () {
+        final onFire = playersOnFire(event(rounds: 6));
+        expect(onFire.keys, ['r4', 'r5', 'r6']);
+        // 2300 beating 2500s every time performs at 3300.
+        expect(onFire['r4'], {'fide:1': 1000});
+        // A loss is counted at once, in its own round.
+        final beaten = playersOnFire([
+          ...event(rounds: 4, opponents: 2400),
+          WatchGame(
+            id: 'r5',
+            roundId: 'round-5',
+            roundStart: start.add(const Duration(hours: 5)),
+            white: player(1, 2300),
+            black: player(400, 1500),
+            whitePoints: 0,
+          ),
+        ]);
+        expect(beaten.keys, ['r4']);
+        // Only some boards were broadcast: the missing game may be a loss.
+        expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
+      });
+
+      test('a won upset stays, and a loss takes the shield at once', () {
+        Map<WatchFilter, Set<String>> matches(List<WatchGame> games) =>
+            watchMatchesOfGames(
+              games,
+              reader: const WatchReader(favorites: {'fide:103'}, country: 'DE'),
+              onFire: const {},
+              unbeaten: unbeatenPlayers(games, const {1: 17}),
+            );
+        final won = matches(event(rounds: 3));
+        expect(won[WatchFilter.upsets], {'r1', 'r2', 'r3'});
+        expect(won[WatchFilter.unbeaten], {'r1', 'r2', 'r3'});
+        expect(won[WatchFilter.favorites], {'r3'});
+        // FIDE writes GER where the reader's country is DE.
+        expect(won[WatchFilter.countrymen], {'r1', 'r2', 'r3'});
+        final lost = matches(event(rounds: 3, lost: 3));
+        expect(lost[WatchFilter.upsets], {'r1', 'r2'});
+        expect(lost[WatchFilter.unbeaten], isEmpty);
+        // One round without a start time does not hide the loss.
+        const early = WatchGame(
+          id: 'early',
+          roundId: 'no-start',
+          white: WatchSide(name: 'A'),
+          black: WatchSide(name: 'B'),
+        );
+        expect(
+          matches([early, ...event(rounds: 3, lost: 3)])[WatchFilter.unbeaten],
+          isEmpty,
+        );
+      });
+
+      test('a list of several events follows their results', () async {
+        final now = DateTime.now().toUtc();
+        WatchGame game(String event, int round, int player, double? points) =>
+            WatchGame(
+              id: '$event$round',
+              roundId: '$event-round$round',
+              roundStart: now.subtract(Duration(hours: 6 - round)),
+              white: WatchSide(name: 'P$player', fideId: player, rating: 2300),
+              black: WatchSide(
+                name: 'O$round',
+                fideId: player * 100 + round,
+                rating: 2500,
+              ),
+              whitePoints: points,
+            );
+        final reads = <String>[];
+        // Player 1 plays the fifth round of a rapid event after four wins,
+        // player 2 the second of a classical one.
+        final notifier = WatchedGamesNotifier(
+          readEvents: (ids) async {
+            reads.addAll(ids);
+            return {
+              'a': [
+                for (var round = 1; round <= 5; round++)
+                  game('a', round, 1, round == 5 ? null : 1),
+              ],
+              'b': [game('b', 1, 2, 0.5), game('b', 2, 2, null)],
+            };
+          },
+          readRounds: (rounds) async {
+            expect(rounds, {'a-round5', 'b-round2'});
+            return {'b2': (status: '0-1', played: true)};
+          },
+          readShields:
+              (pool, players) async =>
+                  pool == 'standard' ? const {2: 14} : const {},
+        );
+        addTearDown(notifier.dispose);
+        GamesTourModel listed(String event, int round, int player) =>
+            GamesTourModel.fromGame(
+              Games(
+                id: '$event$round',
+                roundId: '$event-round$round',
+                roundSlug: 'round-$round',
+                tourId: event,
+                tourSlug: event,
+                players: [
+                  for (final id in [player, player * 100 + round])
+                    Player(
+                      name: 'P$id',
+                      title: '',
+                      rating: 2300,
+                      fideId: id,
+                      fed: 'USA',
+                      clock: 0,
+                      team: '',
+                    ),
+                ],
+                status: '*',
+                lastMove: 'e2e4',
+                roundStartsAt: now.subtract(Duration(hours: 6 - round)),
+                fideTimeControl: event == 'a' ? 'rapid' : 'standard',
+              ),
+            );
+
+        notifier.setGames([listed('a', 5, 1), listed('b', 2, 2)]);
+        await pumpEventQueue();
+        expect(reads, ['a', 'b']);
+        expect(notifier.state.events['a']!.onFire['a5'], contains('fide:1'));
+        expect(notifier.state.events['b']!.unbeaten, {2: 14});
+        expect(
+          notifier.state.watch.gamesOf(WatchFilter.unbeaten),
+          contains('b2'),
+        );
+
+        await notifier.readResults();
+        expect(notifier.state.events['b']!.unbeaten, isEmpty);
+        expect(notifier.state.watch.gamesOf(WatchFilter.unbeaten), isEmpty);
+        expect(notifier.state.events['a']!.onFire['a5'], contains('fide:1'));
+      });
+
+      test('an open game wears the marks of its card, read once', () async {
+        final today = DateTime.now().toUtc();
+        Player player(int id, int rating) => Player(
+          name: 'P$id',
+          title: '',
+          rating: rating,
+          fideId: id,
+          fed: 'NOR',
+          clock: 0,
+          team: '',
+        );
+        // Player 1 won four rounds and is playing the fifth.
+        final store = _EventStore([
+          for (var round = 1; round <= 5; round++)
+            Games(
+              id: 'r$round',
+              roundId: 'round-$round',
+              roundSlug: 'round-$round',
+              tourId: 'event',
+              tourSlug: 'event',
+              players: [player(1, 2300), player(100 + round, 2500)],
+              status: round == 5 ? '*' : '1-0',
+              lastMove: 'e2e4',
+              fideTimeControl: 'rapid',
+              roundStartsAt: today.subtract(Duration(hours: 6 - round)),
+            ),
+        ]);
+        final container = ProviderContainer(
+          overrides: [
+            gamesLocalStorage.overrideWithValue(store),
+            unbeatenShieldsProvider.overrideWith((ref, key) async {
+              expect(key, (pool: 'rapid', players: '1,105'));
+              return const {1: 17};
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        Future<PlayerForm?> white(double? points) async =>
+            (await container.read(
+              openGameFormsProvider((
+                tourId: 'event',
+                gameId: 'r5',
+                whitePoints: points,
+              )).future,
+            )).white;
+
+        final playing = await white(null);
+        expect(playing?.pointsAboveRating, 1000);
+        expect(playing?.unbeatenGames, 17);
+        // Losing the open game takes the shield before the server knows.
+        final beaten = await white(0);
+        expect(beaten?.unbeatenGames, isNull);
+        expect(store.reads, 1);
+
+        // A loss of the round before, in a list that was read before it.
+        final before = store.games[3];
+        store.games[3] = Games(
+          id: before.id,
+          roundId: before.roundId,
+          roundSlug: before.roundSlug,
+          tourId: before.tourId,
+          tourSlug: before.tourSlug,
+          players: before.players,
+          status: '0-1',
+          fideTimeControl: 'rapid',
+          roundStartsAt: before.roundStartsAt,
+        );
+        container.invalidate(openGameFormsProvider);
+        expect((await white(null))?.unbeatenGames, isNull);
+      });
+    });
+  });
+}
+
+class _EventStore implements GamesLocalStorage {
+  _EventStore(this.games);
+
+  final List<Games> games;
+  int reads = 0;
+
+  @override
+  Future<List<Games>> fetchAndSaveGames(
+    String tourId, {
+    bool forceRefresh = false,
+    String? priorityRoundId,
+    void Function(List<Games>)? onPriorityRound,
+    Future<void> Function()? afterPriorityRound,
+  }) async {
+    reads++;
+    return games;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeTournamentLiveFirstStore implements TournamentLiveFirstStore {

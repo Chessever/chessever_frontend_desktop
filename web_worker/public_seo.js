@@ -1,4 +1,5 @@
 import { escape } from './app_shell.js';
+import { NEWS_STORY } from './news_ssr.js';
 
 const SITE = 'https://chessever.com';
 export const publicAppPage = path =>
@@ -119,6 +120,24 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
     const generic = key => get(key) === 'ChessEver: Follow Live Chess Better';
     const socialTitle = title.replace(/ \| ChessEver$/, '');
     const completed = socialFields(metadata, source, canonical, socialTitle, description, content.collectionImage);
+    let news;
+    if (NEWS_STORY.test(source.pathname) && NEWS_STORY.test(new URL(canonical).pathname)) {
+      const headline = content.heading || (!generic('og:title') && get('og:title')) || socialTitle;
+      const author = get('author') || get('article:author');
+      const tags = metadata.filter(field => field.key === 'article:tag').map(field => field.value);
+      const publisher = { '@type': 'Organization', name: 'ChessEver', url: SITE + '/',
+        logo: SITE + '/icons/Icon-512.png' };
+      news = {
+        headline, description, url: canonical, mainEntityOfPage: canonical,
+        image: absoluteImage(content.hero) || completed.find(field => field.key === 'og:image')?.value,
+        datePublished: get('article:published_time'), dateModified: get('article:modified_time'),
+        articleSection: get('article:section') || 'Chess News',
+        keywords: tags.length ? tags : get('news_keywords') || get('keywords'),
+        author: /^chessever$/i.test(author) ? publisher :
+          author && !URL.parse(author) ? { '@type': 'Person', name: author } : undefined,
+        publisher,
+      };
+    }
     const tags = completed.map(({ attr, key, value }) => {
       if (indexable && (key === 'robots' || key === 'googlebot')) {
         value = value.replace(/(^|,)\s*none\s*(?=,|$)/gi, '$1index, follow').replace(/\bnoindex\b/gi, 'index').replace(/\bnofollow\b/gi, 'follow');
@@ -128,12 +147,13 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
         if (key.endsWith(':title')) value = socialTitle;
         if (key.endsWith(':description') && description) value = description;
       }
+      if (news && key === 'og:type') value = 'article';
       if (key === 'og:url') value = canonical;
       return metaTag({ attr, key, value });
     });
     if (indexable && !get('robots')) tags.push('<meta name="robots" content="index, follow">');
     return {
-      canonical, robots,
+      canonical, robots, ...(news && { news }),
       head: [`<title>${escape(title)}</title>`, `<link rel="canonical" href="${escape(canonical)}">`, ...fields, ...tags]
         .filter(Boolean).join('\n'),
     };

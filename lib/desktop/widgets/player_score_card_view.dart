@@ -82,6 +82,7 @@ import 'package:chessever/services/fide_photo_service.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 import 'package:chessever/utils/consultation_pairs.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:chessever/utils/location_service_provider.dart';
 import 'package:chessever/utils/png_asset.dart';
@@ -932,9 +933,9 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
       profileDataSource: profileDataSource,
       selectedBroadcastId: selectedBroadcast?.id,
     );
-    final boardContextTitle = _eventTitleFromGames(
-      selectedBroadcast?.name ?? '',
-      games.games,
+    final boardContextTitle = playerScoreCardEventTitle(
+      broadcastName: selectedBroadcast?.name,
+      games: games.games,
     );
 
     final filtered = _filterAndSort(
@@ -1416,15 +1417,22 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
   }
 }
 
-String _eventTitleFromGames(String explicitTitle, List<GamesTourModel> games) {
-  final explicit = explicitTitle.trim();
-  if (explicit.isNotEmpty) return explicit;
-
-  for (final game in games) {
-    final slug = game.tourSlug?.trim() ?? '';
-    if (slug.isNotEmpty) return slug;
-  }
-  return '';
+/// The event named on the card and its share picture. Games of one section
+/// carry its full name ("… | Rapid | Open"), as on the standings picture; a run
+/// through several sections goes by the event. The card can open without a
+/// selected event, from a game's own link or a game on Home.
+@visibleForTesting
+String playerScoreCardEventTitle({
+  required String? broadcastName,
+  required List<GamesTourModel> games,
+}) {
+  final sections = {
+    for (final game in games) readableEventTitle(game.tourName),
+  };
+  return (sections.length == 1 ? sections.single : null) ??
+      readableEventTitle(broadcastName) ??
+      games.map(gameEventTitle).nonNulls.firstOrNull ??
+      '';
 }
 
 class _ResolvedGames {
@@ -1884,9 +1892,9 @@ class _ScoreCardSummary extends StatelessWidget {
       children: [
         if (compact && eventTitle.isNotEmpty) ...[
           Text(
-            eventTitle,
+            eventTitleInLines(eventTitle),
             textAlign: TextAlign.center,
-            maxLines: 2,
+            maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
@@ -2007,7 +2015,7 @@ class _ScoreCardSummary extends StatelessWidget {
           width: kSharePictureWidth,
           player: player,
           photo: photo,
-          eventName: eventTitle.isEmpty ? null : eventTitle,
+          eventName: eventTitle.isEmpty ? null : eventTitleInLines(eventTitle),
           performanceRating: perf?.performance,
           eventScore: perf?.score,
           eventTotalGames: perf?.games,

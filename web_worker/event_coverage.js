@@ -2,21 +2,76 @@ import { boundedJson, escape } from './app_shell.js';
 
 const validId = id => typeof id === 'string' && /^[a-z0-9_-]{1,160}$/i.test(id);
 
-// Use only public broadcast IDs from the catalog. Never include moves,
-// credentials, or the supplemental response in the app's bootstrap.
-async function broadcast(path) {
+// A search engine asks for an event's tabs one after another, and several of
+// them do so at once. Each page needs up to three rounds from the live server,
+// which also answers everybody watching. So an answer is reused for ten seconds,
+// counted from the question. There is no longer time for old events: a rest day
+// looks the same. A failed or an empty answer is not kept.
+const KEY_PREFIX = 'https://chessever.com/.chessever-apex-cache/broadcast/v1/';
+const ASKED_AT = 'X-ChessEver-Asked-At';
+const REUSE_SECONDS = 10;
+const READ_TIMEOUT_MS = 1800;
+
+// One read per path per isolate. An older one lost its request: ask again.
+const inflight = new Map();
+const LEASE_MS = READ_TIMEOUT_MS + 200;
+
+async function kept(cache, key) {
   try {
-    const response = await fetch('https://api.broadcast.chessever.com/api/broadcast/' + path, {
-      headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(1800),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return null;
-    }
-    return await boundedJson(response, 2_000_000);
+    const response = await cache?.match(key);
+    if (!response) return null;
+    const age = Date.now() - Number(response.headers.get(ASKED_AT));
+    if (age >= 0 && age < REUSE_SECONDS * 1000) return await response.json();
+    response.body?.cancel().catch(() => {});
   } catch {
+    // An unavailable cache has nothing to give.
+  }
+  return null;
+}
+
+async function read(path, cache, ctx) {
+  const asked = Date.now();
+  const response = await fetch('https://api.broadcast.chessever.com/api/broadcast/' + path, {
+    // The name lets the live server's log tell these reads from the rest.
+    headers: { Accept: 'application/json', 'User-Agent': 'chessever-web-worker (+https://chessever.com)' },
+    redirect: 'manual', signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
     return null;
   }
+  const value = await boundedJson(response, 2_000_000);
+  if (cache && (value?.games ?? value?.items)?.length) {
+    // The page does not wait for the write.
+    const write = Promise.resolve().then(() => cache.put(KEY_PREFIX + path, Response.json(value, { headers: {
+      'Cache-Control': `public, max-age=${REUSE_SECONDS}`, [ASKED_AT]: String(asked),
+    } }))).catch(() => {});
+    ctx?.waitUntil?.(write);
+  }
+  return value;
+}
+
+// Use only public broadcast IDs from the catalog. Never include moves,
+// credentials, or the supplemental response in the app's bootstrap.
+async function broadcast(path, ctx) {
+  const cache = globalThis.caches?.default;
+  const value = await kept(cache, KEY_PREFIX + path);
+  if (value) return value;
+  let entry = inflight.get(path);
+  if (!entry || Date.now() - entry.startedAt >= LEASE_MS) {
+    entry = { startedAt: Date.now() };
+    inflight.set(path, entry);
+    const own = entry;
+    entry.pending = read(path, cache, ctx).catch(() => null).finally(() => {
+      if (inflight.get(path) === own) inflight.delete(path);
+    });
+  }
+  // Another page may wait for this read after its own visitor has gone. Should
+  // the runtime drop it anyway, that page goes on without this part.
+  ctx?.waitUntil?.(entry.pending);
+  let timer;
+  const limit = new Promise(resolve => { timer = setTimeout(resolve, 2500, null); });
+  return Promise.race([entry.pending, limit]).finally(() => clearTimeout(timer));
 }
 
 function table(headers, rows) {
@@ -39,9 +94,9 @@ export function boardPrizes(snapshot) {
 }
 
 // null means an unavailable source, distinct from a confirmed empty table.
-export async function playerStandings(tour) {
+export async function playerStandings(tour, ctx) {
   if (!validId(tour)) return '';
-  const page = await broadcast(tour + '/players');
+  const page = await broadcast(tour + '/players', ctx);
   if (!Array.isArray(page?.items)) return null;
   const rows = page.items.filter(row => row?.name && row.rank > 0 && Number.isFinite(row.score));
   if (!rows.some(row => row.played > 0 || row.score > 0)) return '';
@@ -49,7 +104,7 @@ export async function playerStandings(tour) {
     rows.map(row => [row.rank, row.name, row.team, row.score]));
 }
 
-export async function pairings(data, event) {
+export async function pairings(data, event, ctx) {
   if (!validId(data.tour) || !Array.isArray(data.rounds) || event.combined) return '';
   const selection = event.endpoint.searchParams.get('round');
   const rounds = data.rounds.filter(round => validId(round?.id) &&
@@ -59,7 +114,7 @@ export async function pairings(data, event) {
   const sample = rounds.length <= 3 ? rounds : [rounds[0], ...rounds.slice(-2)];
   const bracket = event.view === 'bracket';
   const parts = await Promise.all(sample.map(async round => {
-    const result = await broadcast('round/' + round.id);
+    const result = await broadcast('round/' + round.id, ctx);
     if (result?.tour?.id !== data.tour || result.round?.id !== round.id || !Array.isArray(result.games)) return null;
     const rows = [];
     for (const game of result.games) {

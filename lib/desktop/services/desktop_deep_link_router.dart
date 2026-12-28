@@ -18,6 +18,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
     show DatabaseWorkspaceArgs, openDatabaseWorkspaceTabForContainer;
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/desktop/services/likes/community_likes_link.dart';
 import 'package:chessever/desktop/state/active_player.dart';
@@ -1402,7 +1403,8 @@ class DesktopDeepLinkRouter {
       initialFen: link.fen,
       sourceGame: game.copyWith(pgn: pgn.isEmpty ? game.pgn : pgn),
       viewSource: ChessboardView.tour,
-      tournamentTitle: link.tour ?? game.tourSlug ?? game.tourId,
+      tournamentTitle:
+          gameEventTitle(game) ?? readableEventTitle(link.tour) ?? game.tourId,
       eventGames: [TournamentGameSummary.fromGamesTourModel(game)],
       // Round context for the rail, like a tournament open: the server
       // rail loads the round's games around this one instead of leaving

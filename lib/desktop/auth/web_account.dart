@@ -6,7 +6,7 @@ import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 
 export 'package:chessever/desktop/auth/visitor_gate.dart'
-    show VisitorGateAction, requestVisitorGate;
+    show VisitorGateAbout, VisitorGateAction, requestVisitorGate;
 export 'package:chessever/desktop/auth/web_visitor.dart';
 
 bool get needsWebAccount => kIsWeb && !desktopCurrentUserIsPermanent();
@@ -20,12 +20,7 @@ bool webStudyNeedsAccount({
 /// events") is mapped onto its [VisitorGateAction]. An action outside the
 /// catalog keeps a "Sign in to [action]" title over the generic copy.
 Future<bool> requestWebAccount(BuildContext context, String action) {
-  final gate = VisitorGateAction.fromLegacy(action);
-  return requestVisitorGate(
-    context,
-    gate,
-    title: gate == VisitorGateAction.generic ? 'Sign in to $action' : null,
-  );
+  return requestVisitorGate(context, VisitorGateAction.fromLegacy(action));
 }
 
 class WebAccountButton extends StatelessWidget {

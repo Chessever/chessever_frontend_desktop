@@ -13,7 +13,9 @@ import 'package:chessever/desktop/knockout/match_play.dart';
 import 'package:chessever/desktop/knockout/match_time_controls.dart';
 import 'package:chessever/desktop/widgets/match_time_control_segments_view.dart';
 import 'package:chessever/utils/match_time_control_segments.dart';
+
 import 'dart:async';
+
 import '../state/event_player_board_games.dart';
 
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -26,6 +28,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart' show FIcons;
 import 'package:chessever/desktop/events/event_board_timing.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart';
+import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/events/phone_event_swipe.dart';
 import 'package:chessever/desktop/events/phone_games.dart';
@@ -77,6 +82,7 @@ import 'package:chessever/desktop/widgets/desktop_keyboard_action.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/desktop/widgets/what_to_watch_bar.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_team_match_grouping.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
@@ -745,6 +751,40 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     });
   }
 
+  /// Follows the clocks while the tab is on screen.
+  void _syncWhatToWatch(WhatToWatchKey? key, {required bool active}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || key == null) return;
+      ref
+          .read(whatToWatchProvider(key).notifier)
+          .setActive(active && TickerMode.valuesOf(context).enabled);
+    });
+  }
+
+  /// [games] of the round that match [filter], in the order they stand on the
+  /// page; in time trouble the shortest clock comes first.
+  static List<GamesTourModel> _watchedGames(
+    WhatToWatchState watch,
+    WatchFilter filter,
+    List<GamesTourModel> games,
+  ) {
+    final ids = watch.gamesOf(filter);
+    final matching = [
+      for (final game in games)
+        if (ids.contains(game.gameId)) game,
+    ];
+    if (filter != WatchFilter.timeTrouble) return matching;
+    final place = {
+      for (final (index, id) in watch.shortestClocks.indexed) id: index,
+    };
+    // A board that came in since the last order waits at the end.
+    return [
+      ...matching.where((game) => place.containsKey(game.gameId)).toList()
+        ..sort((a, b) => place[a.gameId]!.compareTo(place[b.gameId]!)),
+      ...matching.where((game) => !place.containsKey(game.gameId)),
+    ];
+  }
+
   void _runSearch(String q) {
     ref
         .read(tournamentDetailGamesSearchByTabIdProvider(widget.tabId).notifier)
@@ -989,6 +1029,21 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
       );
     }
     final cardStreamingEnabled = !widget.preview && streamingEnabled;
+    // What to watch in a big round. A knockout or team round is read match by
+    // match.
+    final watchKey =
+        widget.preview ||
+                combinedSelected ||
+                isTeamEvent ||
+                grouped.isKnockoutTournament ||
+                canonicalTourId == null ||
+                canonicalTourId.isEmpty
+            ? null
+            : (tabId: widget.tabId, tourId: canonicalTourId);
+    final watch =
+        watchKey == null
+            ? const WhatToWatchState()
+            : ref.watch(whatToWatchProvider(watchKey));
     // Source of truth: the persisted board-settings store. Toggling here
     // (or anywhere else — Settings, Library, etc.) writes to the same
     // record, so every desktop pane stays in sync. See `desktop_game_card.dart`
@@ -1066,8 +1121,34 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     // A live round may still be in the catalog before it has any boards.
     // A search should only show rounds that contain actual matches.
     final searching = persistedQuery.isNotEmpty;
+    // The filters are about one round: the one picked, else the one on top.
+    final watchRound =
+        watchKey == null || searching
+            ? null
+            : (compact
+                    ? phoneRoundOrder(
+                      orderedRounds,
+                      grouped.gamesByRound,
+                      selectedRound,
+                    )
+                    : orderedRounds)
+                .where(hasRoundGames)
+                .firstOrNull;
+    final watchRoundGames =
+        grouped.gamesByRound[watchRound?.id] ?? const <GamesTourModel>[];
+    final offerWatch = watchRoundGames.length >= whatToWatchMinimumBoards;
+    _syncWhatToWatch(watchKey, active: streamingEnabled && offerWatch);
+    final watchFilter = offerWatch ? watch.selected : null;
+    final watchedGames =
+        watchFilter == null
+            ? null
+            : _watchedGames(watch, watchFilter, watchRoundGames);
     final visibleRounds =
-        searching ? orderedRounds.where(hasRoundGames).toList() : orderedRounds;
+        watchedGames != null
+            ? [if (watchedGames.isNotEmpty) watchRound!]
+            : searching
+            ? orderedRounds.where(hasRoundGames).toList()
+            : orderedRounds;
     final displayRounds =
         compact
             ? phoneRoundOrder(
@@ -1163,7 +1244,9 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     for (final round in displayRounds) {
       final expanded = isRoundExpanded(round);
       final original =
-          grouped.gamesByRound[round.id] ?? const <GamesTourModel>[];
+          watchedGames ??
+          grouped.gamesByRound[round.id] ??
+          const <GamesTourModel>[];
       // Sorting a match's games would change its anchors and board order.
       // Match sections already put in-play matchups first.
       final sortLive = liveFirst && expanded && !combinedSelected;
@@ -1461,6 +1544,25 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
         _lastStableGrouped != null) {
       _reportDrawn();
     }
+    final watchBar =
+        watchKey != null && offerWatch
+            ? WhatToWatchBar(
+              watch: watch,
+              selected: watchFilter,
+              games: watchRoundGames,
+              gutter: gutter,
+              onPress: (filter) {
+                ref.read(whatToWatchProvider(watchKey).notifier).toggle(filter);
+                if (_scrollController.hasClients) {
+                  _scrollController.jumpTo(0);
+                }
+              },
+            )
+            : null;
+    // A list under an event header starts behind that header, so what stands
+    // above the boards has to scroll with them.
+    final watchBarScrolls =
+        header != null && !compact && displayRounds.isNotEmpty;
     // An event header folds away while the boards scroll (the shared Home
     // fold); any other header stacks above them as before.
     final content = CollapsingHeaderLayout.wrap(
@@ -1502,7 +1604,25 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
               ),
               const SizedBox(height: 4),
             ],
-            if (displayRounds.isEmpty &&
+            if (watchBar != null && !watchBarScrolls) watchBar,
+            if (watchFilter != null && displayRounds.isEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    switch (watchFilter) {
+                      WatchFilter.timeTrouble =>
+                        'Nobody is in time trouble right now',
+                      WatchFilter.upsets => 'No upset in this round yet',
+                      _ => 'No such game in this round',
+                    },
+                    style: TextStyle(
+                      color: context.chessColors.secondary,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              )
+            else if (displayRounds.isEmpty &&
                 (searching || grouped.matchFormatHeader == null))
               Expanded(
                 child: switch ((
@@ -1595,112 +1715,129 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
                             selectGame,
                             keyForGroup,
                             keyForGame,
-                          ) => _TournamentGamesScope(
-                            keysByGameId: liveBatchKeyByGameId,
-                            eventId:
-                                widget.preview ? null : widget.tournamentId,
-                            onBoardPaint:
-                                timing != null && timing.isPending(tabId)
-                                    ? () => timing.boardBuilt(tabId)
+                          ) => EventPlayerMarks(
+                            onFire: watch.onFire,
+                            unbeaten: watch.unbeaten,
+                            pool: watch.pool ?? 'standard',
+                            lowClock:
+                                offerWatch
+                                    ? timeTroubleSeconds(
+                                      watch.pool ?? 'standard',
+                                    )
                                     : null,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: _handleScrollNotification,
-                              child: CustomScrollView(
-                                key: PageStorageKey<String>(
-                                  compact ? phonePage : page,
-                                ),
-                                controller: _scrollController,
-                                physics: const DesktopScrollPhysics(),
-                                // A small overscan keeps wheel/trackpad scrolling
-                                // smooth without mounting an entire 1,000-board
-                                // broadcast and its realtime subscriptions.
-                                // Flutter's sliver builder is the RecyclerView
-                                // equivalent. Keep a small prefetch band so a
-                                // fast wheel scroll stays smooth without eagerly
-                                // mounting several extra rows of chessboards.
-                                scrollCacheExtent:
-                                    const ScrollCacheExtent.viewport(0.15),
-                                slivers: [
-                                  if (header != null && !compact)
-                                    const CollapsingHeaderSpacer(),
-                                  SliverPadding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      gutter,
-                                      0,
-                                      gutter,
-                                      compact ? (offerLive ? 144 : 84) : 24,
-                                    ),
-                                    sliver: SliverMainAxisGroup(
-                                      slivers: [
-                                        // Match-format tournaments (e.g. "12-game Match" —
-                                        // Carlsen vs Nepo) get one summary above the rounds.
-                                        if (grouped.matchFormatHeader != null &&
-                                            knockoutPresentation ==
-                                                DesktopKnockoutGamesPresentation
-                                                    .matchSeries)
-                                          SliverToBoxAdapter(
-                                            child: _MatchHeaderBanner(
-                                              match: grouped.matchFormatHeader!,
-                                            ),
-                                          ),
-                                        for (final round in displayRounds)
-                                          _RoundSliverSection(
-                                            key: ValueKey<String>(round.id),
-                                            scopeId: tournamentScopeId,
-                                            selectedGameId:
-                                                compact
-                                                    ? recentGame?.gameId
-                                                    : selection?.groupId ==
-                                                        round.id
-                                                    ? selection?.gameId
-                                                    : null,
-                                            onSelectGame:
-                                                (gameId) => selectGame(
-                                                  round.id,
-                                                  gameId,
-                                                ),
-                                            keyForGame:
-                                                (gameId) => keyForGame(
-                                                  round.id,
-                                                  gameId,
-                                                ),
-                                            selectedHeader:
-                                                selection?.isGroup == true &&
-                                                selection?.groupId == round.id,
-                                            onSelectHeader: selectGroup,
-                                            headerKey: keyForGroup(round.id),
-                                            round: round,
-                                            expanded: isRoundExpanded(round),
-                                            onToggle:
-                                                compact &&
-                                                        persistedQuery
-                                                            .isNotEmpty
-                                                    ? null
-                                                    : () =>
-                                                        toggleRound(round.id),
-                                            games: orderedGames[round.id]!,
-                                            sources:
-                                                sources[round.id] ?? const [],
-                                            eventGames: grouped.allGames,
-                                            tournamentTitle: tournamentTitle,
-                                            layout: layout,
-                                            columns: cardColumns,
-                                            isKnockout:
-                                                grouped.isKnockoutTournament &&
-                                                knockoutPresentation ==
-                                                    DesktopKnockoutGamesPresentation
-                                                        .matchSeries,
-                                            isTeamEvent: isTeamEvent,
-                                            roundStartsAtById:
-                                                roundStartsAtById,
-                                            roundNameById: roundNameById,
-                                            streamingEnabled:
-                                                cardStreamingEnabled,
-                                          ),
-                                      ],
-                                    ),
+                            child: _TournamentGamesScope(
+                              keysByGameId: liveBatchKeyByGameId,
+                              eventId:
+                                  widget.preview ? null : widget.tournamentId,
+                              onBoardPaint:
+                                  timing != null && timing.isPending(tabId)
+                                      ? () => timing.boardBuilt(tabId)
+                                      : null,
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: _handleScrollNotification,
+                                child: CustomScrollView(
+                                  key: PageStorageKey<String>(
+                                    compact ? phonePage : page,
                                   ),
-                                ],
+                                  controller: _scrollController,
+                                  physics: const DesktopScrollPhysics(),
+                                  // A small overscan keeps wheel/trackpad scrolling
+                                  // smooth without mounting an entire 1,000-board
+                                  // broadcast and its realtime subscriptions.
+                                  // Flutter's sliver builder is the RecyclerView
+                                  // equivalent. Keep a small prefetch band so a
+                                  // fast wheel scroll stays smooth without eagerly
+                                  // mounting several extra rows of chessboards.
+                                  scrollCacheExtent:
+                                      const ScrollCacheExtent.viewport(0.15),
+                                  slivers: [
+                                    if (header != null && !compact)
+                                      const CollapsingHeaderSpacer(),
+                                    if (watchBar != null && watchBarScrolls)
+                                      SliverToBoxAdapter(child: watchBar),
+                                    SliverPadding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        gutter,
+                                        0,
+                                        gutter,
+                                        compact ? (offerLive ? 144 : 84) : 24,
+                                      ),
+                                      sliver: SliverMainAxisGroup(
+                                        slivers: [
+                                          // Match-format tournaments (e.g. "12-game Match" —
+                                          // Carlsen vs Nepo) get one summary above the rounds.
+                                          if (grouped.matchFormatHeader !=
+                                                  null &&
+                                              knockoutPresentation ==
+                                                  DesktopKnockoutGamesPresentation
+                                                      .matchSeries)
+                                            SliverToBoxAdapter(
+                                              child: _MatchHeaderBanner(
+                                                match:
+                                                    grouped.matchFormatHeader!,
+                                              ),
+                                            ),
+                                          for (final round in displayRounds)
+                                            _RoundSliverSection(
+                                              key: ValueKey<String>(round.id),
+                                              scopeId: tournamentScopeId,
+                                              selectedGameId:
+                                                  compact
+                                                      ? recentGame?.gameId
+                                                      : selection?.groupId ==
+                                                          round.id
+                                                      ? selection?.gameId
+                                                      : null,
+                                              onSelectGame:
+                                                  (gameId) => selectGame(
+                                                    round.id,
+                                                    gameId,
+                                                  ),
+                                              keyForGame:
+                                                  (gameId) => keyForGame(
+                                                    round.id,
+                                                    gameId,
+                                                  ),
+                                              selectedHeader:
+                                                  selection?.isGroup == true &&
+                                                  selection?.groupId ==
+                                                      round.id,
+                                              onSelectHeader: selectGroup,
+                                              headerKey: keyForGroup(round.id),
+                                              round: round,
+                                              expanded: isRoundExpanded(round),
+                                              onToggle:
+                                                  compact &&
+                                                          persistedQuery
+                                                              .isNotEmpty
+                                                      ? null
+                                                      : () =>
+                                                          toggleRound(round.id),
+                                              games: orderedGames[round.id]!,
+                                              sources:
+                                                  sources[round.id] ?? const [],
+                                              eventGames: grouped.allGames,
+                                              tournamentTitle: tournamentTitle,
+                                              layout: layout,
+                                              columns: cardColumns,
+                                              isKnockout:
+                                                  grouped
+                                                      .isKnockoutTournament &&
+                                                  knockoutPresentation ==
+                                                      DesktopKnockoutGamesPresentation
+                                                          .matchSeries,
+                                              isTeamEvent: isTeamEvent,
+                                              roundStartsAtById:
+                                                  roundStartsAtById,
+                                              roundNameById: roundNameById,
+                                              streamingEnabled:
+                                                  cardStreamingEnabled,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -4205,9 +4342,17 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.lockedReason,
     this.readOnlyPresentation = false,
     this.matchPlayAnchorIsWhite,
+    this.onRemove,
+    this.onMoveToOwnTab,
   });
 
   final GamesTourModel game;
+
+  /// Set for a board shown beside the active one: the card and its menu can
+  /// take the board off the screen ([DesktopGameCard.onRemove]), the menu
+  /// moves it to a tab of its own, and the owner supplies the drag.
+  final VoidCallback? onRemove;
+  final VoidCallback? onMoveToOwnTab;
 
   /// Match-play knockout cards: whether the match's side A has White in this
   /// game (see [GameCardData.matchPlayAnchorIsWhite]). Null everywhere else.
@@ -4429,24 +4574,31 @@ class LiveDesktopGameCard extends ConsumerWidget {
                           viewSource: viewSource,
                           eventBroadcastId: eventBroadcastId,
                           accessContext: accessContext,
+                          onOpen: onTap,
+                          onRemove: onRemove,
+                          onMoveToOwnTab: onMoveToOwnTab,
                         ),
                       );
                     }
                     : null,
-            dragPayload: tournamentGameDragPayload(
-              liveGame,
-              tournamentTitle,
-              eventGames: eventGames,
-              routeTitle: routeTitle,
-              routeGames: routeGames,
-              eventGamesContinuation: eventGamesContinuation,
-              routeGamesContinuation: routeGamesContinuation,
-              roundStartsAtById: roundStartsAtById,
-              roundNameById: roundNameById,
-              viewSource: viewSource,
-              eventBroadcastId: eventBroadcastId,
-              accessContext: accessContext,
-            ),
+            onRemove: onRemove,
+            dragPayload:
+                onRemove != null
+                    ? null
+                    : tournamentGameDragPayload(
+                      liveGame,
+                      tournamentTitle,
+                      eventGames: eventGames,
+                      routeTitle: routeTitle,
+                      routeGames: routeGames,
+                      eventGamesContinuation: eventGamesContinuation,
+                      routeGamesContinuation: routeGamesContinuation,
+                      roundStartsAtById: roundStartsAtById,
+                      roundNameById: roundNameById,
+                      viewSource: viewSource,
+                      eventBroadcastId: eventBroadcastId,
+                      accessContext: accessContext,
+                    ),
             layout: layout,
             selected: selected,
             lockedReason: lockedReason,
@@ -4659,7 +4811,17 @@ enum _LiveGameContextAction {
   whiteProfile,
   blackProfile,
   copyGameId,
+  moveToOwnTab,
+  remove,
 }
+
+/// A board shown as a card can hold the reader's own analysis. The card's menu
+/// only knows the plain game, so there saving stays with the board itself.
+@visibleForTesting
+bool liveGameMenuOffersSave(
+  GamesTourModel game, {
+  required bool besideActiveBoard,
+}) => !besideActiveBoard && canSaveDesktopGameToLibrary(game);
 
 Future<void> _showLiveGameContextMenu({
   required BuildContext context,
@@ -4677,9 +4839,15 @@ Future<void> _showLiveGameContextMenu({
   required ChessboardView viewSource,
   required String? eventBroadcastId,
   DesktopAccessContext? accessContext,
+  VoidCallback? onOpen,
+  VoidCallback? onRemove,
+  VoidCallback? onMoveToOwnTab,
 }) async {
   final shareUrl = buildDesktopGameShareUrl(game: game);
-  final canSaveToLibrary = canSaveDesktopGameToLibrary(game);
+  final canSaveToLibrary = liveGameMenuOffersSave(
+    game,
+    besideActiveBoard: onRemove != null,
+  );
   final isLiked = ref.read(isGameLikedProvider(game.likeId));
   final picked = await showDesktopContextMenu<_LiveGameContextAction>(
     context: context,
@@ -4691,21 +4859,36 @@ Future<void> _showLiveGameContextMenu({
         icon: Icons.open_in_new_rounded,
         label: 'Open game',
       ),
-      const DesktopContextMenuItem(
-        value: _LiveGameContextAction.openNewTab,
-        icon: Icons.add_to_photos_outlined,
-        label: 'Open in new tab',
-      ),
-      const DesktopContextMenuItem(
-        value: _LiveGameContextAction.openNewWindow,
-        icon: Icons.open_in_new_rounded,
-        label: 'Open in new window',
-      ),
-      const DesktopContextMenuItem(
-        value: _LiveGameContextAction.openBackground,
-        icon: Icons.tab_unselected_rounded,
-        label: 'Open in background',
-      ),
+      // A board already on this screen moves; it is not opened twice.
+      if (onMoveToOwnTab != null)
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.moveToOwnTab,
+          icon: Icons.add_to_photos_outlined,
+          label: 'Move to its own tab',
+        )
+      else ...[
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.openNewTab,
+          icon: Icons.add_to_photos_outlined,
+          label: 'Open in new tab',
+        ),
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.openNewWindow,
+          icon: Icons.open_in_new_rounded,
+          label: 'Open in new window',
+        ),
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.openBackground,
+          icon: Icons.tab_unselected_rounded,
+          label: 'Open in background',
+        ),
+      ],
+      if (onRemove != null)
+        const DesktopContextMenuItem(
+          value: _LiveGameContextAction.remove,
+          icon: Icons.close_rounded,
+          label: 'Remove from this screen',
+        ),
       if (canSaveToLibrary) ...[
         const DesktopContextMenuDivider(),
         const DesktopContextMenuItem(
@@ -4801,6 +4984,12 @@ Future<void> _showLiveGameContextMenu({
   }
 
   switch (picked) {
+    case _LiveGameContextAction.moveToOwnTab:
+      onMoveToOwnTab?.call();
+    case _LiveGameContextAction.remove:
+      onRemove?.call();
+    case _LiveGameContextAction.open when onRemove != null:
+      onOpen?.call();
     case _LiveGameContextAction.open:
       await openTournamentGameTab(
         ref,

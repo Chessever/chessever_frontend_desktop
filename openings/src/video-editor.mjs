@@ -1,4 +1,4 @@
-import { escape as h, icon, fileMode, shortTitle } from './format.mjs';
+import { escape as h, icon, fileMode, headline } from './format.mjs';
 import { $, modal } from './ui.mjs';
 import { attachment, videoSource, videoId, flags, languages, timeText } from './video-links.mjs';
 
@@ -12,7 +12,7 @@ export const targetName = (target) =>
   })[target.split(':')[0]];
 const subject = (item) => targetName(item.target) + ' · ' + item.name;
 const optionName = (item) =>
-  item.target.startsWith('opening:') ? 'Opening · ' + shortTitle(item.name) : subject(item);
+  item.target.startsWith('opening:') ? 'Opening · ' + headline(item.name) : subject(item);
 export const linkTitle = (row, s = videoSource(row.url)) =>
   row.title || (s.platform === 'YouTube' ? 'YouTube · ' + s.id : s.id);
 export const linkDetail = (s, language) =>

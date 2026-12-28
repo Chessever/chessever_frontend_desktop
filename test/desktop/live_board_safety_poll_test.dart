@@ -19,6 +19,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,18 @@ LiveGameUpdate _liveUpdate() => LiveGameUpdate(
   ],
   isFullRow: true,
 );
+
+class _BatchPollRepository extends GameStreamRepository {
+  _BatchPollRepository({required this.onBatch});
+
+  final FutureOr<Map<String, LiveGameUpdate>> Function(List<String> ids)
+  onBatch;
+
+  @override
+  Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
+    List<String> gameIds,
+  ) async => onBatch(gameIds);
+}
 
 class _PollRepository extends GameStreamRepository {
   _PollRepository(this.update);
@@ -313,6 +326,104 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test('LiveBoardSafetyPoller batches all due boards into one read', () {
+    fakeAsync((async) {
+      final batches = <List<String>>[];
+      final repo = _BatchPollRepository(
+        onBatch: (ids) {
+          batches.add(ids);
+          return {
+            for (final id in ids)
+              id: LiveGameUpdate(gameId: id, pgn: '1. e4 *', isFullRow: true),
+          };
+        },
+      );
+      final poller = LiveBoardSafetyPoller(() => repo);
+      final received = <String>[];
+      final removeA = poller.register(
+        gameId: 'g1',
+        isDue: () => true,
+        onUpdate: (u) => received.add('a:${u.gameId}'),
+      );
+      final removeB = poller.register(
+        gameId: 'g2',
+        isDue: () => true,
+        onUpdate: (u) => received.add('b:${u.gameId}'),
+      );
+      final removeQuiet = poller.register(
+        gameId: 'g3',
+        isDue: () => false,
+        onUpdate: (u) => received.add('q:${u.gameId}'),
+      );
+
+      async.elapse(const Duration(seconds: 5));
+      expect(batches, hasLength(1));
+      expect(batches.single, unorderedEquals(['g1', 'g2']));
+      expect(received, unorderedEquals(['a:g1', 'b:g2']));
+
+      removeA();
+      removeB();
+      removeQuiet();
+      batches.clear();
+      async.elapse(const Duration(seconds: 15));
+      expect(batches, isEmpty);
+      poller.dispose();
+    });
+  });
+
+  // One app-wide read used to hold up every live board until a restart.
+  test('a read that never answers holds up no other board', () {
+    fakeAsync((async) {
+      final batches = <List<String>>[];
+      final never = Completer<Map<String, LiveGameUpdate>>();
+      final poller = LiveBoardSafetyPoller(
+        () => _BatchPollRepository(
+          onBatch: (ids) {
+            batches.add(ids);
+            return ids.contains('g1') && batches.length == 1
+                ? never.future
+                : const {};
+          },
+        ),
+      );
+      VoidCallback board(String id) =>
+          poller.register(gameId: id, isDue: () => true, onUpdate: (_) {});
+
+      final removeG1 = board('g1');
+      async.elapse(const Duration(seconds: 5));
+      removeG1();
+      board('g2');
+      async.elapse(const Duration(seconds: 5));
+      expect(batches.last, ['g2']);
+
+      // Opened again, the stalled game does not wait for its old read either.
+      board('g1');
+      async.elapse(const Duration(seconds: 5));
+      expect(batches.last, unorderedEquals(['g1', 'g2']));
+      poller.dispose();
+    });
+  });
+
+  test('a stalled read is given up after ten seconds', () {
+    fakeAsync((async) {
+      var reads = 0;
+      final poller = LiveBoardSafetyPoller(
+        () => _BatchPollRepository(
+          onBatch: (_) {
+            reads++;
+            return Completer<Map<String, LiveGameUpdate>>().future;
+          },
+        ),
+      )..register(gameId: 'g1', isDue: () => true, onUpdate: (_) {});
+
+      async.elapse(const Duration(seconds: 14));
+      expect(reads, 1);
+      async.elapse(const Duration(seconds: 6));
+      expect(reads, 2);
+      poller.dispose();
+    });
   });
 
   testWidgets(

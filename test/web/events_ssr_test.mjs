@@ -928,7 +928,8 @@ test('public event tabs remain indexable before rows are published', async t => 
 
 test('published event tabs render distinct searchable content, descriptions and social titles', async t => {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.deepEqual(options.headers, { Accept: 'application/json' });
+    assert.equal(options.headers.Accept, 'application/json');
+    assert.match(options.headers['User-Agent'], /^chessever-web-worker/);
     assert.equal(options.redirect, 'manual');
     assert.match(url, /^https:\/\/api\.broadcast\.chessever\.com\/api\/broadcast\/(Open\/players|round\/R1)$/);
     return Response.json(url.endsWith('/players')
@@ -1017,6 +1018,66 @@ test('unavailable rankings and news do not trigger a new noindex decision', asyn
   for (const view of ['standings', 'news', 'player-standings', 'bracket', 'games']) {
     assert.equal((await readTab(env, view)).robots, null, view);
   }
+});
+
+test('a round is read from the live server once in ten seconds, and a lost read holds no page back', async t => {
+  const previous = globalThis.caches;
+  const store = new Map();
+  globalThis.caches = { default: {
+    async put(key, response) { store.set(key, response.clone()); },
+    async match(key) { return store.get(key)?.clone(); },
+  } };
+  t.after(() => { globalThis.caches = previous; });
+  const start = Date.parse('2026-12-27T12:00:00Z');
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const at = seconds => { now = start + seconds * 1000; };
+  const round = { status: '*', finished: false, failing: false, games: 1 };
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    asked.push(url);
+    if (round.failing) return new Response(null, { status: 503 });
+    if (round.lost) return new Promise(() => {});
+    return Response.json({ tour: { id: 'Open' },
+      round: { id: 'R1', finished: round.finished, ongoing: !round.finished, liveCount: round.finished ? 0 : 1 },
+      games: Array(round.games).fill({ players: [{ name: 'White' }, { name: 'Black' }], status: round.status }) });
+  });
+  const { env } = fixture(() => Response.json(publishedEvent), true);
+  const page = async (view = 'games') => (await readTab(env, view)).main;
+
+  // Several search engines at the same moment, and the next tab: one read.
+  await Promise.all([page(), page(), page('bracket')]);
+  await page('bracket');
+  assert.equal(asked.length, 1);
+  // The game ends: its result is there ten seconds after the question.
+  round.status = '1-0';
+  round.finished = true;
+  at(9);
+  assert.doesNotMatch(await page(), /1-0/);
+  at(10);
+  assert.match(await page(), /1-0/);
+  assert.equal(asked.length, 2);
+  // Neither an error nor an answer without games is kept.
+  at(30);
+  round.failing = true;
+  await page();
+  round.failing = false;
+  round.games = 0;
+  await page();
+  round.games = 1;
+  assert.match(await page(), /1-0/);
+  assert.equal(asked.length, 5);
+  // A read whose request the runtime dropped never answers. The next page after
+  // it asks again.
+  at(60);
+  round.lost = true;
+  const lost = page();
+  while (asked.length < 6) await new Promise(resolve => setImmediate(resolve));
+  round.lost = false;
+  at(63);
+  assert.match(await page(), /1-0/);
+  assert.equal(asked.length, 7);
+  await lost;
 });
 
 for (const selection of ['', '?edition=2026&tour=Open']) {

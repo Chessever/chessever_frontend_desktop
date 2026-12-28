@@ -951,7 +951,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
   Future<void> _maybeLoadMoreEventRailGames({bool force = false}) async {
     if (!mounted) return;
     final activeTabId = widget.tabId;
-    if (!ref.read(boardTabOnScreenProvider(activeTabId)) ||
+    if (!ref.read(boardTabShowsPanelsProvider(activeTabId)) ||
         !ref.read(shouldStreamProvider) ||
         !_appLifecycleAllowsStreaming) {
       return;
@@ -2351,9 +2351,9 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final activeArgs = ref.watch(
       boardTabGameArgsByTabIdProvider.select((m) => m[activeTabId]),
     );
-    // A board in a visible split cell is on screen even when another cell
-    // holds keyboard focus, so its rail keeps streaming too.
-    final isForegroundTab = ref.watch(boardTabOnScreenProvider(activeTabId));
+    // Only the main board shows its list. The boards beside it are cards, and
+    // their lists, all of the same event, would each read the server again.
+    final isForegroundTab = ref.watch(boardTabShowsPanelsProvider(activeTabId));
     final streamingEnabled = ref.watch(shouldStreamProvider);
     // Closing the picker should stop live thumbnail subscriptions. Keep
     // the active board's lightweight round catalog eligible for a swipe

@@ -249,14 +249,16 @@ void main() {
         addTearDown(tabs.dispose);
         final screenshot = GlobalKey();
         Future<void> render() => tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: DesktopWorkspaceStack(
-                tabs: tabs.state.tabs,
-                activeId: tabs.state.activeId,
-                feedbackScreenshotKey: screenshot,
-                contentBuilder:
-                    (tab) => TextField(key: ValueKey('editor:${tab.id}')),
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: DesktopWorkspaceStack(
+                  tabs: tabs.state.tabs,
+                  activeId: tabs.state.activeId,
+                  feedbackScreenshotKey: screenshot,
+                  contentBuilder:
+                      (tab) => TextField(key: ValueKey('editor:${tab.id}')),
+                ),
               ),
             ),
           ),
@@ -299,17 +301,19 @@ void main() {
       final library = tabs.open(TabKind.library);
       var homeBuilds = 0;
       Future<void> render({bool arrivalPending = false}) => tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: DesktopWorkspaceStack(
-              tabs: tabs.state.tabs,
-              activeId: tabs.state.activeId,
-              arrivalPending: arrivalPending,
-              feedbackScreenshotKey: GlobalKey(),
-              contentBuilder: (tab) {
-                if (tab.id == 'tournaments-default') homeBuilds++;
-                return Text('page:${tab.id}');
-              },
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: DesktopWorkspaceStack(
+                tabs: tabs.state.tabs,
+                activeId: tabs.state.activeId,
+                arrivalPending: arrivalPending,
+                feedbackScreenshotKey: GlobalKey(),
+                contentBuilder: (tab) {
+                  if (tab.id == 'tournaments-default') homeBuilds++;
+                  return Text('page:${tab.id}');
+                },
+              ),
             ),
           ),
         ),
@@ -339,14 +343,16 @@ void main() {
       final tabs = DesktopTabsNotifier();
       addTearDown(tabs.dispose);
       Future<void> render({required bool pending}) => tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: DesktopWorkspaceStack(
-              tabs: tabs.state.tabs,
-              activeId: tabs.state.activeId,
-              arrivalPending: pending,
-              feedbackScreenshotKey: GlobalKey(),
-              contentBuilder: (tab) => Text('page:${tab.id}'),
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: DesktopWorkspaceStack(
+                tabs: tabs.state.tabs,
+                activeId: tabs.state.activeId,
+                arrivalPending: pending,
+                feedbackScreenshotKey: GlobalKey(),
+                contentBuilder: (tab) => Text('page:${tab.id}'),
+              ),
             ),
           ),
         ),

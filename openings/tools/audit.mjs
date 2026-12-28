@@ -43,9 +43,9 @@ const positions = json('opening-assets/positions.json');
 const catalog = json('opening-assets/catalog.json');
 const redirects = json('_book/links.json');
 const { entries, guides, codes } = data;
-assert.equal(Object.keys(positions).length, 7983);
-assert.equal(catalog.items.length, 3230);
-assert.equal(Object.keys(guides).length, 412);
+assert.equal(Object.keys(positions).length, 7994);
+assert.equal(catalog.items.length, 3259);
+assert.equal(Object.keys(guides).length, 495);
 assert.equal(Object.keys(codes).length, 500);
 assert.equal(entries['kings-pawn-game'].eco, codes.C20.line.e);
 assert.equal(codes.C20.line.u, 'e2e4 e7e5');
@@ -424,8 +424,8 @@ console.log('Verified ' + modelGames.size + ' model games by ChessEver ID.');
   console.log(`Verified ${count} notes and ${moves} moves in them, in ${Object.keys(notes.games).length} games.`);
 }
 for (const route of canonical) assert(linked.has(route), 'missing from directory ' + route);
-assert.equal(titles.size, 413);
-assert.equal(descriptions.size, 413);
+assert.equal(titles.size, 496);
+assert.equal(descriptions.size, 496);
 console.log(
   `Verified ${documents} rendered documents, ${titles.size} unique canonical titles and descriptions, all 500 ECO boards.`,
 );
@@ -563,6 +563,22 @@ const valid = normalize(
 assert.equal(valid.rows.length, 1);
 assert.equal(valid.rows[0].s, 'O-O');
 assert.equal(valid.rows[0].n, 30);
+// A player's country arrives as a code, as a name or not at all.
+const flagged = normalize('games', {
+  data: [
+    ['United States of America', 'RUS'],
+    ['FIDE', 'Unknown'],
+  ].map(([whiteFed, blackFed]) => ({
+    id: '00000000-0000-4000-8000-000000000000',
+    result: 'W',
+    white: 'White',
+    black: 'Kasparov, G',
+    blackFideId: '4100018',
+    whiteFed,
+    blackFed,
+  })),
+});
+assert.deepEqual(flagged.games.map((g) => [g.w.fed, g.b.fed]), [['USA', 'RUS'], ['FID', 'RUS']]);
 assert(!isBookPath('/app/openings/B90'));
 assert(!isBookPath('/explorer'));
 const records = new Map();

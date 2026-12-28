@@ -40,7 +40,7 @@ export function gameTable(data, full, offset, filters) {
       : '';
   const note =
     full && data.games.some((g) => !opensHere(g.id))
-      ? `<p class="list-note">${icon('lock', 14)}These games open on your ChessEver board with Premium.</p>`
+      ? `<p class="list-note">${icon('lock', 14)}These games open on the analysis board with Premium.</p>`
       : '';
   return note + table(full ? data.games : data.games.slice(0, 6)) + nav;
 }

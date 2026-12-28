@@ -33,7 +33,7 @@ import 'package:chessever/desktop/services/toby/toby_label.dart'
     show kTobyAttribution, kTobyFeatureLabel;
 import 'package:chessever/desktop/services/toby/toby_performance.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart'
-    show tobyReadsVariant;
+    show tobyReadsWholeGame;
 import 'package:chessever/screens/chessboard/game_review/classification_style.dart';
 import 'package:chessever/screens/chessboard/game_review/evaluation_graph_markers.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
@@ -49,6 +49,7 @@ import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart'
     show TobyHeaderLabel, TobyLeadHosted, TobyViewTabs, WhatTobyThinks;
 import 'package:chessever/providers/engine_settings_provider.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -462,7 +463,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
     _reportController =
         widget.reportController ??
         GameAnalysisReportController(
-          bookLookup: gamebaseBookLookup(ref.read(gamebaseRepositoryProvider)),
+          bookLookup: gamebaseBookLookup(
+            ref.read(gamebaseRepositoryProvider),
+            ref.read(moveCountQueueProvider),
+          ),
           // Analysis runs on the server when it can. The service runs a
           // checksummed copy of this app's own classifier on the same engine,
           // so the report is unchanged — it just does not cost the user minutes
@@ -741,9 +745,9 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
           : const GameReportState();
 
   /// Toby's estimate for the completed report on screen, or null when there
-  /// is none to show (no report, or a variant Toby does not read). Watching
-  /// it only while the report is visible means leaving the report cancels the
-  /// request.
+  /// is none to show (no report, or a game Toby does not read from its first
+  /// move). Watching it only while the report is visible means leaving the
+  /// report cancels the request.
   TobyPerformanceState? _watchTobyPerformance(
     GameReportState reportState, {
     required bool visible,
@@ -757,7 +761,10 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
         game.mainline.isEmpty ||
         // A report still on screen for the previous game reads nothing.
         report.fingerprint != _gameFingerprint ||
-        !tobyReadsVariant(widget.headers['Variant'])) {
+        !tobyReadsWholeGame(
+          widget.headers['Variant'],
+          startFen: game.startingFen,
+        )) {
       return null;
     }
     final accountId = ref.watch(desktopAccountIdentityProvider).userId;
@@ -1261,7 +1268,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
           ],
           if (!widget.phoneLayout) ...[
             const SizedBox(width: _kHeaderPowerGap),
-            _EngineQuickToggle(
+            EngineQuickToggle(
               enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
               master: widget.unifiedAnalysis,
             ),
@@ -1394,7 +1401,7 @@ class _EnginePanelState extends ConsumerState<EnginePanel> {
             ),
             if (!widget.phoneLayout) ...[
               const SizedBox(width: _kHeaderPowerGap),
-              _EngineQuickToggle(
+              EngineQuickToggle(
                 enabled: widget.unifiedAnalysis ? !analysisPaused : engineOn,
                 master: widget.unifiedAnalysis,
               ),
@@ -1537,7 +1544,7 @@ class _EngineScoreDepthReadout extends StatelessWidget {
   static Size scoreSize(BuildContext context, BoardEvalState snapshot) =>
       desktopTextLineSize(
         context,
-        _formatScore(snapshot.evaluation, snapshot.mate),
+        formatEngineScore(snapshot.evaluation, snapshot.mate),
         _scoreStyle(context),
       );
 
@@ -1551,7 +1558,7 @@ class _EngineScoreDepthReadout extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          _formatScore(snapshot.evaluation, snapshot.mate),
+          formatEngineScore(snapshot.evaluation, snapshot.mate),
           maxLines: 1,
           softWrap: false,
           style: _scoreStyle(context),
@@ -3160,7 +3167,7 @@ class _PvLineState extends State<_PvLine> {
     final score =
         displayPv == null
             ? '—'
-            : _formatScore(displayPv.evaluation, displayPv.mate);
+            : formatEngineScore(displayPv.evaluation, displayPv.mate);
     final isAdvantage =
         (displayPv?.mate ?? 0) > 0 || (displayPv?.evaluation ?? 0) > 0.05;
     final scoreColor =
@@ -3475,8 +3482,8 @@ class _MenuRow extends StatelessWidget {
 /// users actually look for an engine switch — right next to the eval read-
 /// out. Single global Stockfish process; toggling here pauses/resumes the
 /// search for whichever board tab is focused (#461).
-class _EngineQuickToggle extends ConsumerWidget {
-  const _EngineQuickToggle({required this.enabled, required this.master});
+class EngineQuickToggle extends ConsumerWidget {
+  const EngineQuickToggle({required this.enabled, required this.master});
 
   final bool enabled;
   final bool master;
@@ -3598,7 +3605,7 @@ class _PvTokensLine extends StatelessWidget {
   }
 }
 
-String _formatScore(double? evaluation, int? mate) {
+String formatEngineScore(double? evaluation, int? mate) {
   if (mate != null) {
     return mate > 0 ? '#$mate' : '#$mate';
   }

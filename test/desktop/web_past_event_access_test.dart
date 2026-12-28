@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/state/tab_stream_sound.dart'
     show DesktopTabScope;
 import 'package:chessever/desktop/setup/account_visitor_pages.dart'
@@ -266,6 +269,13 @@ void main() {
     _LinkedGames? games,
   }) => ProviderContainer(
     overrides: [
+      // The paywall asks for both over the network, and a test may end first.
+      storeRatingsProvider.overrideWith(
+        (_) async => (ios: null, android: null),
+      ),
+      desktopPricingProvider.overrideWith(
+        (_) async => DesktopPricing.resolveForCountry('US'),
+      ),
       if (games != null) gamebaseRepositoryProvider.overrideWithValue(games),
       desktopPastEventAccessEnabledProvider.overrideWithValue(enabled),
       desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(enabled),
@@ -419,7 +429,8 @@ void main() {
     };
     await tester.pumpAndSettle();
     expect(find.text('Broadcast board'), findsNothing);
-    expect(find.text('Opening archived games is Premium'), findsOneWidget);
+    expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+    expect(find.text('See Premium'), findsOneWidget);
   });
 
   testWidgets('replacing an archived game ends its preview in the same tab', (

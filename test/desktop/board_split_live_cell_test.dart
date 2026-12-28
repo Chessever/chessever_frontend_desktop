@@ -5,14 +5,20 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/shell/side_boards.dart';
+import 'package:chessever/desktop/shell/side_stream_pull.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
+import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/tournament_games_view.dart'
+    show liveGameMenuOffersSave;
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -24,6 +30,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,9 +197,14 @@ void main() {
 
   // A split cell that is on screen but not focused must keep its live game
   // moving; a background tab must not spend reads on a board nobody sees.
-  Future<_PollRepository> pumpLiveCell(
+  Future<
+    ({_PollRepository repository, ProviderContainer container, String tabId})
+  >
+  pumpLiveCell(
     WidgetTester tester, {
     required bool inSplit,
+    bool main = false,
+    bool offstage = false,
     Stream<LiveStreamArrival<LiveGameUpdate?>> arrivals = const Stream.empty(),
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -248,7 +260,13 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    if (inSplit) {
+    if (main) {
+      tabs.activate(live);
+      container.read(boardAnalysisPreferencesProvider.notifier).setPaused(true);
+      container
+          .read(boardSplitProvider.notifier)
+          .watch(targetTabId: live, incomingTabId: focused);
+    } else if (inSplit) {
       container
           .read(boardSplitProvider.notifier)
           .watch(targetTabId: focused, incomingTabId: live);
@@ -258,19 +276,25 @@ void main() {
     }
     expect(
       container.read(desktopTabsProvider).activeId,
-      inSplit ? focused : live,
+      inSplit && !main ? focused : live,
     );
 
+    Widget pane = BoardPane(tabId: live);
+    if (offstage) {
+      pane = TickerMode(enabled: false, child: Offstage(child: pane));
+    }
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: Scaffold(body: BoardPane(tabId: live))),
+        child: MaterialApp(home: Scaffold(body: pane)),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No move played yet.'), findsOneWidget);
-    return repository;
+    if (!main && !offstage) {
+      expect(find.text('No move played yet.'), findsOneWidget);
+    }
+    return (repository: repository, container: container, tabId: live);
   }
 
   Future<void> closeBoard(WidgetTester tester) async {
@@ -283,15 +307,399 @@ void main() {
   testWidgets('an unfocused split cell keeps its live game moving', (
     tester,
   ) async {
-    final repository = await pumpLiveCell(tester, inSplit: true);
+    final pumped = await pumpLiveCell(tester, inSplit: true);
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(repository.reads, greaterThan(0));
+    expect(pumped.repository.reads, greaterThan(0));
     expect(find.text('No move played yet.'), findsNothing);
     expect(find.text('02:56'), findsWidgets);
     await closeBoard(tester);
   });
+
+  // The card knows only the plain game, not the analysis on its board.
+  test('a card beside the active board does not offer Save', () {
+    final game = _preStartGame().copyWith(
+      pgn: _livePgn,
+      gameStatus: GameStatus.draw,
+    );
+    expect(liveGameMenuOffersSave(game, besideActiveBoard: false), isTrue);
+    expect(liveGameMenuOffersSave(game, besideActiveBoard: true), isFalse);
+  });
+
+  // Folded, the list still carries the board on to the next round and game.
+  test('the boards share what a pulled stream leaves, all the same size', () {
+    const players = [Size(200, 200), Size(400, 300)];
+    for (final area in const [
+      Size(390, 700),
+      Size(650, 802),
+      Size(686, 896),
+      Size(950, 982),
+      Size(1300, 480),
+    ]) {
+      for (final least in players) {
+        for (final boards in const [1, 2, 4, 9]) {
+          final own = packSideBoards(area, boards, video: least);
+          final stream = SideStream.of(area, boards, own, least);
+          if (stream == null) continue;
+          for (var step = 0; step <= 10; step++) {
+            final width =
+                stream.narrowest +
+                (stream.widest - stream.narrowest) * step / 10;
+            final tiles = packSideBoards(
+              area,
+              boards,
+              video: least,
+              share: stream.shareOf(width),
+            );
+            final reason = '$area, $boards boards, stream $width: $tiles';
+            final video = tiles.video!;
+            expect(video.width, closeTo(width, .01), reason: reason);
+            expect(
+              video.height - sideVideoBarHeight,
+              greaterThanOrEqualTo(least.height - .01),
+              reason: reason,
+            );
+            final around = (Offset.zero & area).inflate(.01);
+            expect(around.contains(video.topLeft), isTrue, reason: reason);
+            expect(around.contains(video.bottomRight), isTrue, reason: reason);
+            expect(tiles.boards, hasLength(boards));
+            var whole = 0;
+            final first = tiles.boards
+                .map((board) => board.left)
+                .reduce((a, b) => a < b ? a : b);
+            for (final board in tiles.boards) {
+              // Clean columns, also where a row stands beside the stream.
+              final column = (board.left - first) / (board.width + 8);
+              expect(
+                column,
+                closeTo(column.roundToDouble(), .001),
+                reason: reason,
+              );
+              expect(board.width, closeTo(tiles.boards.first.width, .01));
+              // Smaller than 200 only to keep all of them in sight.
+              final scrolls = tiles.cards.size != area;
+              expect(
+                board.width,
+                greaterThan(scrolls ? 199.9 : 159.9),
+                reason: reason,
+              );
+              final seen = board
+                  .shift(tiles.cards.topLeft)
+                  .intersect(tiles.cards);
+              if (seen.height > board.height - .01) whole++;
+              if (seen.width <= 0 || seen.height <= 0) continue;
+              expect(seen.deflate(.1).overlaps(video), isFalse, reason: reason);
+            }
+            expect(whole, greaterThan(0), reason: reason);
+          }
+        }
+      }
+    }
+  });
+
+  test('a size kept from a large window never breaks a low or narrow one', () {
+    for (final least in const [Size(200, 200), Size(400, 300)]) {
+      for (final share in const [.2, .5, 1.0]) {
+        for (final boards in const [1, 4, 9]) {
+          for (var height = 200.0; height <= 480; height += 7) {
+            for (var width = 210.0; width <= 1300; width += 23) {
+              final area = Size(width, height);
+              final tiles = packSideBoards(
+                area,
+                boards,
+                video: least,
+                share: share,
+              );
+              expect(tiles.boards, hasLength(boards), reason: '$area');
+              final video = tiles.video;
+              if (video == null) continue;
+              expect(video.right, lessThan(width + .01), reason: '$area');
+              expect(video.bottom, lessThan(height + .01), reason: '$area');
+              expect(
+                tiles.boards.first.shift(tiles.cards.topLeft).overlaps(video),
+                isFalse,
+                reason: '$area, $boards boards, $share: $tiles',
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('the stream moves to any corner and the boards flow around it', () {
+    for (final area in const [Size(650, 802), Size(686, 896), Size(950, 982)]) {
+      for (final boards in const [1, 2, 4, 9]) {
+        for (final share in const [null, .4, .7, 1.0]) {
+          for (final place in const [
+            Alignment.topLeft,
+            Alignment.topRight,
+            Alignment.bottomLeft,
+            Alignment.bottomRight,
+          ]) {
+            final tiles = packSideBoards(
+              area,
+              boards,
+              video: const Size(200, 200),
+              share: share,
+              place: place,
+            );
+            final reason = '$area, $boards boards, $share at $place: $tiles';
+            final video = tiles.video!;
+            final free = Offset(area.width, area.height) - video.bottomRight;
+            expect(
+              place.y < 0 ? video.top - free.dy : free.dy - video.top,
+              lessThan(.01),
+              reason: reason,
+            );
+            expect(tiles.boards, hasLength(boards));
+            final first = tiles.boards
+                .map((board) => board.left)
+                .reduce((a, b) => a < b ? a : b);
+            for (final board in tiles.boards) {
+              final column = (board.left - first) / (board.width + 8);
+              expect(
+                column,
+                closeTo(column.roundToDouble(), .001),
+                reason: reason,
+              );
+              final seen = board
+                  .shift(tiles.cards.topLeft)
+                  .intersect(tiles.cards);
+              if (seen.width <= 0 || seen.height <= 0) continue;
+              expect(seen.deflate(.1).overlaps(video), isFalse, reason: reason);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('a dropped stream lands where it was let go, on the side it names', () {
+    const least = Size(200, 200);
+    for (final area in const [
+      // 1920x950 with the games list closed; at 70% left and right were swapped.
+      Size(1058, 852),
+      Size(650, 802),
+      Size(686, 896),
+      Size(950, 982),
+      Size(1300, 480),
+    ]) {
+      for (final boards in const [1, 2, 4, 9]) {
+        for (final share in const [null, .2, .4, .55, .7, .85, 1.0]) {
+          final own = packSideBoards(area, boards, video: least);
+          Rect at(Alignment? place) =>
+              packSideBoards(
+                area,
+                boards,
+                video: least,
+                share: share,
+                place: place,
+              ).video!;
+          final reason = '$area, $boards boards, $share';
+          for (final y in const [-1.0, 1.0]) {
+            expect(
+              at(Alignment(1, y)).left,
+              greaterThan(at(Alignment(-1, y)).left - .01),
+              reason: reason,
+            );
+            expect(
+              at(Alignment(y, 1)).top,
+              greaterThan(at(Alignment(y, -1)).top - .01),
+              reason: reason,
+            );
+          }
+          for (final kept in const [
+            null,
+            Alignment.topLeft,
+            Alignment.topRight,
+            Alignment.bottomLeft,
+            Alignment.bottomRight,
+          ]) {
+            final stream = SideStream.of(area, boards, own, least, place: kept);
+            if (stream == null) continue;
+            final rect = at(kept);
+            // A tiny drag changes nothing, not even what is remembered.
+            for (final tiny in const [Offset(1, 0), Offset(-1, 1)]) {
+              expect(
+                stream.placeNear(rect.topLeft + tiny, rect.width),
+                kept,
+                reason: '$reason, $kept',
+              );
+            }
+            // Let go on another place, it takes that one.
+            for (final corner in const [
+              Alignment.topLeft,
+              Alignment.topRight,
+              Alignment.bottomLeft,
+              Alignment.bottomRight,
+            ]) {
+              final there = at(corner);
+              final place = stream.placeNear(there.topLeft, there.width);
+              expect(
+                (at(place).topLeft - there.topLeft).distance,
+                lessThan(.6),
+                reason: '$reason, $kept to $corner',
+              );
+            }
+            // A pull keeps its edge, and what it keeps gives the same place.
+            final taken = stream.heldAt(rect.width);
+            final corner = taken.cornerAt(rect.width);
+            for (
+              var width = stream.narrowest;
+              width <= stream.widest;
+              width += 23
+            ) {
+              expect(taken.cornerAt(width), corner);
+              final again =
+                  SideStream.of(
+                    area,
+                    boards,
+                    own,
+                    least,
+                    place: taken.placeAt(width),
+                  )!;
+              expect(
+                (again.rectAt(width).topLeft - taken.rectAt(width).topLeft)
+                    .distance,
+                lessThan(.02),
+                reason: '$reason, $kept pulled to $width',
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('a card takes another place; the main board and its tab stay', () {
+    final notifier = BoardSplitNotifier();
+    addTearDown(notifier.dispose);
+    for (final id in ['a', 'b', 'c', 'd']) {
+      notifier.watch(targetTabId: 'main', incomingTabId: id);
+    }
+    List<String> order() => notifier.current.groupOf('main')!.tabIds;
+    notifier.move('a', 2);
+    expect(order(), ['main', 'b', 'c', 'a', 'd']);
+    notifier.move('d', 0);
+    expect(order(), ['main', 'd', 'b', 'c', 'a']);
+    notifier.move('main', 2);
+    expect(order().first, 'main');
+    expect(notifier.current.groupOf('main')!.anchorTabId, 'main');
+  });
+
+  test('a stream nobody pulled, or pulled to its own size, stays put', () {
+    const area = Size(950, 982), least = Size(200, 200);
+    final own = packSideBoards(area, 4, video: least);
+    expect(packSideBoards(area, 4, video: least, share: null).video, own.video);
+    final stream = SideStream.of(area, 4, own, least)!;
+    final kept = stream.rectAt(own.video!.width);
+    expect((kept.topLeft - own.video!.topLeft).distance, lessThan(.01));
+    // The size goes along to another window as a share of it.
+    final share = stream.shareOf(stream.widest);
+    const small = Size(650, 802);
+    final there = packSideBoards(small, 2, video: least, share: share);
+    expect(there.video!.width, closeTo(650, .01));
+  });
+
+  testWidgets('Escape gives up a drag and leaves the tab open', (tester) async {
+    var closed = 0, givenUp = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => closed++,
+          },
+          child: const Focus(autofocus: true, child: SizedBox()),
+        ),
+      ),
+    );
+    await tester.pump();
+    late final DragEscape escape;
+    escape = DragEscape(() {
+      givenUp++;
+      escape.stop();
+    });
+    escape.start();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    expect((givenUp, closed), (1, 0));
+
+    // With no drag the key does what it always did.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect((givenUp, closed), (1, 1));
+  });
+
+  testWidgets('the main board keeps its folded games list alive', (
+    tester,
+  ) async {
+    await pumpLiveCell(tester, inSplit: true, main: true);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(BoardPane)),
+    );
+    final list = find.byType(EventGamesTable, skipOffstage: false);
+    final search = find.descendant(
+      of: list,
+      matching: find.byType(EditableText),
+    );
+    expect(find.byType(EventGamesTable), findsNothing);
+    expect(list, findsOneWidget);
+
+    final open = container.read(multiBoardRailOpenProvider.notifier);
+    open.state = true;
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(search, 'Niemann');
+    await tester.pump(const Duration(seconds: 1));
+    for (final state in [false, true]) {
+      open.state = state;
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Niemann'), findsWidgets);
+    await closeBoard(tester);
+  });
+
+  // An error here stops the rest of the screen from closing, and the live
+  // boards on it keep their connection.
+  testWidgets('the area for the other boards closes without an error', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: SideBoards(
+            group: null,
+            drop: (targetTabId: 'a', label: 'Drop here', lit: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'an offstage watched split board skips its chrome while publishing live updates',
+    (tester) async {
+      final pumped = await pumpLiveCell(tester, inSplit: true, offstage: true);
+      expect(find.byType(DesktopChessBoard, skipOffstage: false), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(pumped.repository.reads, greaterThan(0));
+      final expectedFen = ChessGame.fromPgn('', _livePgn).mainline.last.fen;
+      expect(
+        pumped.container.read(boardTabFenProvider)[pumped.tabId],
+        expectedFen,
+      );
+      expect(
+        pumped.container.read(baseGameProvider('live-seed'))?.fen,
+        _liveFen,
+      );
+      await closeBoard(tester);
+    },
+  );
 
   testWidgets('live sound follows the displayed position once per frame', (
     tester,

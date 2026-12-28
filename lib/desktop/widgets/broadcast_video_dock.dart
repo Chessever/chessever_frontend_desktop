@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 
 /// The board's left column, used for event video and other in-context lists.
@@ -9,18 +10,20 @@ SplitChild boardGamesRailSplitChild({
   required Widget games,
   required double initialWeight,
   required bool initiallyCollapsed,
-  required bool inRoundWall,
   required bool hasDockedVideo,
 }) => SplitChild(
-  minSize: inRoundWall ? 144 : 220,
+  minSize: 220,
   // Independent board/analysis minimums are the limit for a video column.
-  maxSize: hasDockedVideo && !inRoundWall ? null : 520,
+  maxSize: hasDockedVideo ? null : 520,
   initialWeight: initialWeight,
   label: 'Games',
   collapsedIcon: Icons.view_list_rounded,
   dismissible: true,
   initialCollapsed: initiallyCollapsed,
-  child: BroadcastVideoGamesColumn(games: games),
+  child: MetaData(
+    metaData: boardGamesRailArea,
+    child: BroadcastVideoGamesColumn(games: games),
+  ),
 );
 
 /// Routes the Board's single video owner into the games or analysis rail.

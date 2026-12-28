@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chessever/desktop/widgets/fide_photo_rendition.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
@@ -16,79 +18,223 @@ class MosaicFace {
 
   final String fideId;
   final String photoUrl;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MosaicFace &&
+      other.fideId == fideId &&
+      other.photoUrl == photoUrl;
+
+  @override
+  int get hashCode => Object.hash(fideId, photoUrl);
 }
 
-/// The most faces the mosaic draws from, and how many candidates it checks
-/// for a photo (each check is one photo-service call, cached per session).
+/// The most faces the mosaic shows, and how many players it draws: the rest
+/// stand in for those without a photo.
 const int _kMaxFaces = 14;
-const int _kMaxCandidates = 28;
+const int _kMaxPlayers = 28;
 
 /// How many of the rating list's top players the fallback draws from.
 const int _kTopPlayerPool = 40;
 
-/// The faces for Home's Favorites tile: the reader's favorites with a FIDE
-/// photo, each once, in a shuffled order. With no favorites (or when
-/// [useFavorites] is false, as in the signed-out preview) it draws from the
-/// top of the rating list instead. Players without a photo are left out
-/// rather than shown as initials.
-final desktopMosaicFacesProvider = FutureProvider.autoDispose
-    .family<List<MosaicFace>, bool>((ref, useFavorites) async {
+/// The day's draw of [fideIds]: shuffled, but the same at every visit that
+/// day, so the browser still has the photos and no face changes its place.
+@visibleForTesting
+List<String> mosaicDraw(Iterable<String> fideIds, DateTime day) {
+  final seed = day.year * 400 + day.month * 31 + day.day;
+  final drawn =
+      fideIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+  int place(String id) => math.Random(seed ^ id.hashCode32).nextInt(1 << 31);
+  final places = {for (final id in drawn) id: place(id)};
+  return (drawn.toList()..sort((a, b) {
+        final order = places[a]!.compareTo(places[b]!);
+        return order != 0 ? order : a.compareTo(b);
+      }))
+      .take(_kMaxPlayers)
+      .toList(growable: false);
+}
+
+extension on String {
+  /// The same on every platform and in every run, unlike [hashCode].
+  int get hashCode32 =>
+      codeUnits.fold(7, (hash, unit) => (hash * 31 + unit) & 0x3fffffff);
+}
+
+/// The players behind Home's Favorites tile: the reader's favorites, or the
+/// rating list's top players with none (or when the argument is false, as in
+/// the signed-out preview).
+final desktopMosaicPlayersProvider = FutureProvider.autoDispose
+    .family<List<String>, bool>((ref, useFavorites) async {
       // One draw per session: the mosaic keeps its faces while the reader
       // moves around, and re-draws only when the favorites change.
       ref.keepAlive();
 
-      var ids = <String>[];
+      var ids = const <String>[];
       if (useFavorites) {
         try {
           final favorites = await ref.watch(favoritePlayersProviderNew.future);
-          ids =
-              favorites
-                  .map((player) => player.fideId?.trim() ?? '')
-                  .where((id) => id.isNotEmpty)
-                  .toSet()
-                  .toList();
+          ids = [
+            for (final player in favorites) usableFideId(player.fideId) ?? '',
+          ];
         } catch (_) {
-          ids = <String>[];
+          // The rating list stands in.
         }
       }
-      if (ids.isEmpty) {
+      if (!ids.any((id) => id.isNotEmpty)) {
         try {
-          final top = await PlayersRepository().fetchPlayersPage(
-            pageSize: _kTopPlayerPool,
-          );
-          ids =
-              top
-                  .map((row) => row['fideId']?.toString().trim() ?? '')
-                  .where((id) => id.isNotEmpty)
-                  .toSet()
-                  .toList();
+          ids = await MosaicTopPlayers().read();
         } catch (_) {
-          return const <MosaicFace>[];
+          return const <String>[];
         }
       }
-
-      ids.shuffle(math.Random());
-      final candidates = ids.take(_kMaxCandidates).toList(growable: false);
-      final faces = <MosaicFace>[];
-      final seenUrls = <String>{};
-      // Ask for as many as are still missing: Home is most visitors' first
-      // page, and nearly every player asked for has a photo.
-      for (var asked = 0; asked < candidates.length;) {
-        final next = candidates.skip(asked).take(_kMaxFaces - faces.length);
-        asked += next.length;
-        final urls = await Future.wait([
-          for (final id in next)
-            FidePhotoService.getPhotoUrlOrNull(id, checkSize: false),
-        ]);
-        for (final (i, id) in next.indexed) {
-          final url = urls[i];
-          if (url == null || url.isEmpty || !seenUrls.add(url)) continue;
-          faces.add(MosaicFace(fideId: id, photoUrl: url));
-        }
-        if (faces.length == _kMaxFaces) break;
-      }
-      return faces;
+      return mosaicDraw(ids, DateTime.now());
     });
+
+/// The rating list's top players, kept on the device: they are the same for
+/// everybody, and a day old is fresh enough for a decoration.
+@visibleForTesting
+class MosaicTopPlayers {
+  MosaicTopPlayers({
+    Future<List<String>> Function()? fetch,
+    DateTime Function()? now,
+  }) : _fetch = fetch ?? _fetchFromServer,
+       _now = now ?? DateTime.now;
+
+  final Future<List<String>> Function() _fetch;
+  final DateTime Function() _now;
+
+  static const _key = 'home.mosaic.top_players.v1';
+  static const _fresh = Duration(days: 1);
+  static const _usable = Duration(days: 14);
+
+  Future<List<String>> read() async {
+    final prefs = await SharedPreferences.getInstance();
+    final now = _now();
+    final kept = prefs.getStringList(_key) ?? const <String>[];
+    final at = kept.isEmpty ? null : DateTime.tryParse(kept.first);
+    final age = at == null ? null : now.difference(at);
+    if (age == null || age.isNegative || age > _usable || kept.length < 2) {
+      return _refresh(prefs, now);
+    }
+    if (age > _fresh) {
+      // For the next visit; the faces on screen stay.
+      unawaited(_refresh(prefs, now).catchError((_) => const <String>[]));
+    }
+    return kept.sublist(1);
+  }
+
+  Future<List<String>> _refresh(SharedPreferences prefs, DateTime now) async {
+    final ids = await _fetch();
+    if (ids.isNotEmpty) {
+      await prefs.setStringList(_key, [now.toIso8601String(), ...ids]);
+    }
+    return ids;
+  }
+
+  static Future<List<String>> _fetchFromServer() async => [
+    for (final row in await PlayersRepository().fetchPlayersPage(
+      pageSize: _kTopPlayerPool,
+    ))
+      if (usableFideId(row['fideId']?.toString()) case final id?) id,
+  ];
+}
+
+/// Which players turned out to have no photo, and which addresses changed.
+@immutable
+class MosaicPhotos {
+  const MosaicPhotos({
+    this.absent = const [],
+    this.addresses = const {},
+    this.storedAt = FidePhotoService.storedPhotoUrl,
+  });
+
+  /// In the order they were found out.
+  final List<String> absent;
+  final Map<String, String> addresses;
+  final String Function(String fideId) storedAt;
+
+  String addressOf(String fideId) => addresses[fideId] ?? storedAt(fideId);
+
+  /// One face per place, or null where nobody is left to show. A player
+  /// without a photo is replaced in their own place; nobody else moves.
+  List<MosaicFace?> facesFor(List<String> players) {
+    final places = players.take(_kMaxFaces).toList();
+    final spares = players.skip(_kMaxFaces).toList();
+    for (final id in absent) {
+      spares.remove(id);
+      final place = places.indexOf(id);
+      if (place < 0) continue;
+      final spare = spares.where((id) => !absent.contains(id)).firstOrNull;
+      spares.remove(spare);
+      places[place] = spare ?? '';
+    }
+    final shown = places.where((id) => id.isNotEmpty).toList();
+    return [
+      for (final (place, id) in places.indexed)
+        if (id.isNotEmpty)
+          MosaicFace(fideId: id, photoUrl: addressOf(id))
+        else if (shown.isNotEmpty)
+          MosaicFace(
+            fideId: shown[place % shown.length],
+            photoUrl: addressOf(shown[place % shown.length]),
+          )
+        else
+          null,
+    ];
+  }
+}
+
+final mosaicPhotosProvider =
+    StateNotifierProvider<MosaicPhotosNotifier, MosaicPhotos>(
+      (ref) => MosaicPhotosNotifier(),
+    );
+
+class MosaicPhotosNotifier extends StateNotifier<MosaicPhotos> {
+  MosaicPhotosNotifier({
+    Future<String?> Function(String fideId)? lookUp,
+    MosaicPhotos start = const MosaicPhotos(),
+  }) : _lookUp = lookUp ?? _askService,
+       super(start);
+
+  final Future<String?> Function(String fideId) _lookUp;
+  final _asking = <String>{};
+
+  @visibleForTesting
+  MosaicPhotos get current => state;
+
+  static Future<String?> _askService(String fideId) =>
+      FidePhotoService.getPhotoUrlOrNull(fideId, checkSize: false);
+
+  /// The photo at [address] did not load. The photo service fetches one that
+  /// was never stored, so it is asked once; then a spare takes the place.
+  Future<void> failed(String fideId, String address) async {
+    if (address != state.addressOf(fideId) ||
+        state.absent.contains(fideId) ||
+        _asking.contains(fideId)) {
+      return;
+    }
+    String? found;
+    if (!state.addresses.containsKey(fideId)) {
+      _asking.add(fideId);
+      found = await _lookUp(fideId);
+      _asking.remove(fideId);
+      if (!mounted) return;
+    }
+    final has = found != null && found.isNotEmpty;
+    state = MosaicPhotos(
+      absent: has ? state.absent : [...state.absent, fideId],
+      addresses:
+          has
+              ? {
+                ...state.addresses,
+                // Mostly the same address, but with a photo behind it now.
+                fideId: found == address ? '$found&fetched=1' : found,
+              }
+              : state.addresses,
+      storedAt: state.storedAt,
+    );
+  }
+}
 
 /// The mosaic's tilt, as the phone's Favorites card and Home before 22.65.1.
 const double kMosaicTilt = -8 * math.pi / 180;
@@ -293,11 +439,12 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
 
   @override
   Widget build(BuildContext context) {
-    final faces =
+    final players =
         ref
-            .watch(desktopMosaicFacesProvider(widget.useFavorites))
+            .watch(desktopMosaicPlayersProvider(widget.useFavorites))
             .valueOrNull ??
-        const <MosaicFace>[];
+        const <String>[];
+    final faces = ref.watch(mosaicPhotosProvider).facesFor(players);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     Widget mosaic = ClipRect(
       child: LayoutBuilder(
@@ -329,18 +476,20 @@ class _DesktopFavoritesMosaicState extends ConsumerState<DesktopFavoritesMosaic>
                     top: cell.offset.dy,
                     width: cell.diameter,
                     height: cell.diameter,
-                    child:
-                        faces.isEmpty
-                            ? const _Disc()
-                            : _FaceCircle(
-                              face: faces[cell.faceIndex],
-                              // Every circle decodes at the largest one's
-                              // size: the 0.88 to 1.0 size variation made
-                              // up to ten decodes and cache entries of the
-                              // same photo.
-                              decodeDiameter: layout.cellSize,
-                              devicePixelRatio: dpr,
-                            ),
+                    child: switch (faces.isEmpty
+                        ? null
+                        : faces[cell.faceIndex]) {
+                      null => const _Disc(),
+                      final face => _FaceCircle(
+                        face: face,
+                        // Every circle decodes at the largest one's
+                        // size: the 0.88 to 1.0 size variation made
+                        // up to ten decodes and cache entries of the
+                        // same photo.
+                        decodeDiameter: layout.cellSize,
+                        devicePixelRatio: dpr,
+                      ),
+                    },
                   ),
               ],
             ),
@@ -427,7 +576,7 @@ class _Disc extends StatelessWidget {
 }
 
 /// A photo cut to a circle, with a faint lip of light on its edge.
-class _FaceCircle extends StatelessWidget {
+class _FaceCircle extends ConsumerWidget {
   const _FaceCircle({
     required this.face,
     required this.decodeDiameter,
@@ -441,7 +590,7 @@ class _FaceCircle extends StatelessWidget {
   final double devicePixelRatio;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
@@ -465,7 +614,11 @@ class _FaceCircle extends StatelessWidget {
           frameBuilder:
               (context, child, frame, synchronous) =>
                   synchronous || frame != null ? child : const _Disc(),
-          errorBuilder: (context, error, stackTrace) => const _Disc(),
+          errorBuilder: (context, error, stackTrace) {
+            final photos = ref.read(mosaicPhotosProvider.notifier);
+            scheduleMicrotask(() => photos.failed(face.fideId, face.photoUrl));
+            return const _Disc();
+          },
         ),
       ),
     );

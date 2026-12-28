@@ -20,6 +20,9 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   required bool play,
   required void Function() onShown,
   required bool? sound,
+  void Function(bool)? onFrameHover,
+  bool privacyEnhanced = false,
+  Map<String, String>? videoParameters,
   required void Function(Map<Object?, Object?> report) onReport,
 }) => BrowserBroadcastVideoShow.unsupported;
 

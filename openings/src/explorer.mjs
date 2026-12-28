@@ -64,7 +64,9 @@ async function read(path, signal) {
 function shortLabel(label) {
   const text = label.replace(/^\d+\.+\S+\s*/, '').split(', ')[0];
   const short = (text.match(/^\d+\..*\((.*)\)$/)?.[1] || text).replace(/\s+\(.*?\)$/, '').trim();
-  return short === 'main line' ? 'Main line' : /^\d+\./.test(short) ? '' : short;
+  if (short === 'main line') return 'Main line';
+  // A name that is only a move ("...d5", "Nb4") says nothing new.
+  return /^(\d+\.|(\.\.\.)?([KQRBN][a-h1-8]?x?|[a-h]x)?[a-h][1-8]\+?$)/.test(short) ? '' : short;
 }
 // Named replies from here, the guide's own lines first.
 function nextBook(board, data) {
@@ -80,14 +82,17 @@ function nextBook(board, data) {
     // Several of the guide's lines can start with the same move. Only a
     // name for the position itself, or for the one line, is right here.
     let name = hit ? lastName(positionTitle(hit.item, hit.line)) : '';
+    // "Advance Variation, Main Line" is only "Main line" inside the Advance Variation.
+    if (hit && /, main line$/i.test(hit.item.title)) {
+      const parent = data.byId.get(hit.item.id.replace(/\/[^/]+$/, ''));
+      if (parent?.lines?.some((l) => (board.u + ' ').startsWith(l.u + ' '))) name = '';
+    }
     if (!name || name === known) {
       const label = lines.length === 1 ? shortLabel(lines[0].label) : '';
       const main = lines.length || /main line$/i.test(hit.item.title);
       name = label && label !== known ? label : main ? 'Main line' : '';
     }
     name = name.replace(/\s+\([^)]*\)$/, '');
-    if (/^main line$/i.test(name) && Object.values(children).some((c) => c.name === name))
-      name = 'Another main line';
     children[u] = { u, s, name, weight: lines.length ? 1 + lines.length : hit.item.article ? 1 : 0 };
   }
   return children;
@@ -377,8 +382,17 @@ export class Explorer {
     };
     this.wait(ask);
   }
+  // Only one reply is the main line: the most played one, or without numbers
+  // the one with most of the guide's lines.
   get names() {
-    return Object.fromEntries(Object.entries(this.book).map(([u, v]) => [u, v.name]));
+    const names = Object.fromEntries(Object.entries(this.book).map(([u, v]) => [u, v.name]));
+    const played = (u) => this.table.find((r) => r.u === u)?.n || 0;
+    Object.keys(names)
+      .filter((u) => /^main line$/i.test(names[u]))
+      .sort((a, b) => played(b) - played(a) || this.book[b].weight - this.book[a].weight)
+      .slice(1)
+      .forEach((u) => (names[u] = ''));
+    return names;
   }
   message(html = '') {
     const box = $('#stats-message');

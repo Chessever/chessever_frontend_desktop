@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/services/error_reporter.dart';
 import 'package:chessever/chat/ai_sharing_consent.dart';
 import 'package:chessever/repository/local_storage/local_storage_repository.dart';
@@ -206,6 +207,7 @@ final desktopAccountDeletionProvider = Provider.autoDispose<
       Supabase.instance.client.auth.currentUser?.isAnonymous == true;
   final accountId = Supabase.instance.client.auth.currentUser?.id;
   final guestSession = ref.read(guestSessionProvider.notifier);
+  final merger = ref.read(desktopGuestAccountMergerProvider);
   bool accountMatches() =>
       accountId != null &&
       Supabase.instance.client.auth.currentUser?.id == accountId;
@@ -238,6 +240,7 @@ final desktopAccountDeletionProvider = Provider.autoDispose<
       return DesktopAccountDeletionResult.fromResponse(response.data);
     },
     clearAccountData: () async {
+      if (accountId != null) await merger.forgetUser(accountId);
       final prefs = await SharedPreferencesService.instance.ensureInitialized();
       if (prefs == null || accountId == null) return;
       await clearDesktopDeletedAccountPreferences(

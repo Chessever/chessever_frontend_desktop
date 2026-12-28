@@ -1,6 +1,7 @@
 // Only the same public opening reads offered to guests by the desktop client.
 // A replay from the initial position owns every FEN and every move counter.
 import { Chess } from './rules.mjs';
+import { country, playerCountry } from './countries.mjs';
 
 export const FREE_PLIES = 20;
 export const NORMAL_SIZE = 10;
@@ -8,6 +9,8 @@ export const NORMAL_SIZE = 10;
 // (`recent`). The database answers the first quickly in all but the most
 // common positions and the second only there. `src/explorer.mjs` picks.
 const TOP = { size: 20, minRating: 2500, maxRating: 2870 };
+// Gamebase has counts by year and rating ready for positions up to here.
+const COUNTED_PLIES = 19;
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 // Games from broadcasts keep a short ID in the public games table.
@@ -99,7 +102,6 @@ function label(value, limit = 110) {
     .trim()
     .slice(0, limit);
 }
-const country = (v) => (/^[A-Z]{3}$/.test(v) ? v : '');
 function player(g, side) {
   const name = label(g[side + 'CanonicalName']) || label(g[side]);
   const id = String(g[side + 'FideId'] ?? '');
@@ -109,7 +111,7 @@ function player(g, side) {
     ...(/^[1-9]\d{5,9}$/.test(id) ? { fide: id } : {}),
     elo: Number.isInteger(elo) && elo > 0 && elo < 4000 ? elo : null,
     title: label(g[side + 'Title'], 5),
-    fed: country(g[side + 'FedCode']) || country(g[side + 'Fed']),
+    fed: country(g[side + 'FedCode']) || country(g[side + 'Fed']) || playerCountry(id, name),
   };
 }
 export function normalize(kind, data, fen, top = false) {
@@ -201,12 +203,26 @@ export function normalizeGame(data) {
   };
 }
 
+// With the moves and a year or rating, Gamebase opens every game that reached
+// the position, for a minute and more. Without them it reads its ready counts,
+// which include other move orders, as those without a filter do. Deeper it
+// needs the moves.
+export const question = (kind, body) =>
+  kind === 'moves' && (body.minRating || body.yearFrom) && body.moves.length <= COUNTED_PLIES
+    ? { ...body, moves: [] }
+    : body;
+
 export async function readGamebase(kind, body, config, call = fetch) {
   const { url, anon } = config;
   if (!anon || !url || !url.startsWith('https://'))
     throw Error('Public client configuration unavailable');
   const api = url.replace(/\/$/, '') + '/functions/v1/gamebase-proxy/api/';
-  const headers = { Accept: 'application/json', apikey: anon, Authorization: 'Bearer ' + anon };
+  const headers = {
+    Accept: 'application/json',
+    apikey: anon,
+    Authorization: 'Bearer ' + anon,
+    'x-chessever-source': 'openings',
+  };
   if (kind === 'game' && body.broadcast) {
     const query = new URLSearchParams({
       id: 'eq.' + body.id,
@@ -268,7 +284,7 @@ export async function readGamebase(kind, body, config, call = fetch) {
     method: 'POST',
     redirect: 'manual',
     headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
+    body: JSON.stringify(question(kind, body)),
     signal: AbortSignal.timeout(
       kind === 'moves'
         ? body.minRating || body.yearFrom || body.timeControl
@@ -287,5 +303,11 @@ export async function readGamebase(kind, body, config, call = fetch) {
     throw error;
   }
   // Decode UTF-8 here, before any name reaches the client or a shared cache.
-  return normalize(kind, await response.json(), body.fen, body.pageSize === TOP.size);
+  try {
+    return normalize(kind, await response.json(), body.fen, body.pageSize === TOP.size);
+  } catch (error) {
+    // An answer that cannot be read is an answer; a timeout has its own code.
+    error.code ||= 500;
+    throw error;
+  }
 }

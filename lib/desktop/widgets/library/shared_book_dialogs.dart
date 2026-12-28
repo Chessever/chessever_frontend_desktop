@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/panes/library_pane.dart'
     show DatabaseWorkspaceArgs, openDatabaseWorkspaceTab;
 import 'package:chessever/desktop/services/error_reporter.dart';
@@ -223,7 +225,11 @@ class _SharedBookPreviewBodyState
   Future<void> _add(SharedBookPreview preview) async {
     if (_busy) return;
     if (!_hasPermanentAccount) {
-      final signedIn = await showAuthUpgradeSheet(context: context);
+      final signedIn = await showAuthUpgradeSheet(
+        context: context,
+        gate: kIsWeb ? VisitorGateAction.addSharedBook : null,
+        about: VisitorGateAbout(name: preview.name),
+      );
       if (!signedIn || !mounted) return;
     }
     setState(() {

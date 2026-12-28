@@ -41,6 +41,7 @@ import 'package:chessever/desktop/widgets/resizable_split_view.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/variation_fork_chooser.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/screens/gamebase/models/move_aggregate.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -432,6 +433,7 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   double? _preReportEngineSize;
 
   late int _page = _readStoredPage();
+
   bool _buildExplorerPage = false;
 
   /// The Explorer as last built in front; null while it is closed or dropped.
@@ -511,7 +513,12 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     final link = widget.explorerLink;
     if (link == null || link.requests == _phoneExplorerRequests) return;
     _phoneExplorerRequests = link.requests;
-    if (!widget.phoneLayout) return _toggleExplorerVisibility();
+    if (!widget.phoneLayout) {
+      // Asked for while the panel is folded: it opens for this key, and must
+      // then show the Explorer, not hide it.
+      if (!widget.inFront && _explorerVisibleNow) return;
+      return _toggleExplorerVisibility();
+    }
     if (!widget.showExplorer) return;
     final target = _isExplorerVisible(null) ? 0 : 1;
     if (target == 1) setState(() => _phoneExplorerPeek = true);
@@ -863,13 +870,15 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
       widget.showExplorer &&
       (_buildExplorerPage || _page > 0 || preferred == true);
 
+  bool get _explorerVisibleNow => _isExplorerVisible(
+    widget.explorerOpenByDefault
+        ? _explorerPreference(ref.read(_boardExplorerVisibilityProvider))
+        : null,
+  );
+
   void _toggleExplorerVisibility() {
     if (!widget.showExplorer) return;
-    final explorerVisible = _isExplorerVisible(
-      widget.explorerOpenByDefault
-          ? _explorerPreference(ref.read(_boardExplorerVisibilityProvider))
-          : null,
-    );
+    final explorerVisible = _explorerVisibleNow;
     if (widget.explorerOpenByDefault) {
       ref
           .read(_boardExplorerVisibilityProvider.notifier)
@@ -2085,18 +2094,31 @@ class BoardMoveNavigationStrip extends StatelessWidget {
     this.previousMoveShortcutLabel,
     this.nextMoveShortcutLabel,
     this.lastMoveShortcutLabel,
+    this.autoReplayShortcutLabel,
+    this.canStepForward,
+    this.hasUnseenLiveMove = false,
+    this.beside = false,
   });
 
-  final bool canGoBack, canGoForward, isPlaying;
+  final bool canGoBack, canGoForward, isPlaying, hasUnseenLiveMove;
+  final bool? canStepForward;
+
+  /// As high as the [BoardToolbarButton]s next to it.
+  final bool beside;
   final VoidCallback onFirst, onPrevious, onNext, onLast;
   final VoidCallback? onPlayPause;
   final String? firstMoveShortcutLabel,
       previousMoveShortcutLabel,
       nextMoveShortcutLabel,
-      lastMoveShortcutLabel;
+      lastMoveShortcutLabel,
+      autoReplayShortcutLabel;
 
   @override
   Widget build(BuildContext context) => _ExplorerNavigationCluster(
+    compact: beside,
+    canStepForward: canStepForward,
+    hasUnseenLiveMove: hasUnseenLiveMove,
+    autoReplayShortcutLabel: autoReplayShortcutLabel,
     canGoBack: canGoBack,
     canGoForward: canGoForward,
     onFirstMove: onFirst,
@@ -2109,6 +2131,37 @@ class BoardMoveNavigationStrip extends StatelessWidget {
     previousMoveShortcutLabel: previousMoveShortcutLabel,
     nextMoveShortcutLabel: nextMoveShortcutLabel,
     lastMoveShortcutLabel: lastMoveShortcutLabel,
+  );
+}
+
+/// The board toolbar's large button, as the Explorer has it, for a row beside
+/// [BoardMoveNavigationStrip].
+class BoardToolbarButton extends StatelessWidget {
+  const BoardToolbarButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.selected = false,
+    this.width = 46,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool selected;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => _RailIconButton(
+    icon: icon,
+    tooltip: tooltip,
+    onTap: onTap,
+    selected: selected,
+    width: width,
+    height: 40,
+    glyphSize: 21,
+    boxed: true,
   );
 }
 
@@ -2680,6 +2733,9 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
     } else if (old.activeSection != widget.activeSection && widget.active) {
       _focusRequestedSection(requestFocus: false);
     }
+    if (old.positionAutoplaying && !widget.positionAutoplaying) {
+      ref.read(gamebaseExplorerProvider.notifier).replayStopped();
+    }
     final oldScopeKey = old.explorerScope?.identityKey;
     final nextScopeKey = widget.explorerScope?.identityKey;
     final oldLocalTreeKey = old.localOpeningTreeIndex?.treeId;
@@ -2830,6 +2886,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
   void _activateExplorerMove(String uci) {
     _keepExplorerFocus();
     widget.onClearPreviewUciMove?.call();
+    ref.read(moveCountQueueProvider).moveChosen();
     widget.onPlayUciMove(uci);
     _keepExplorerFocusAfterFrame();
   }
@@ -3406,6 +3463,7 @@ class _OpeningExplorerPageState extends ConsumerState<_OpeningExplorerPage>
       localOpeningTreeIndex: effectiveLocalTree,
       localOpeningTreeTitle: widget.localOpeningTreeTitle,
       positionAutoplaying: widget.positionAutoplaying,
+      afterMoveCounts: true,
       controller: _gamesController,
       referenceLayout: true,
       compactRows: true,

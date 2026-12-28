@@ -4,7 +4,7 @@ import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-final tourRepositoryProvider = AutoDisposeProvider<TourRepository>((ref) {
+final tourRepositoryProvider = Provider<TourRepository>((ref) {
   return TourRepository();
 });
 

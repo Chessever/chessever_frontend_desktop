@@ -3,12 +3,16 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:forui/forui.dart';
 
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart'
     show isLocalGameVideoId;
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
+import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/pressable_scale.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -16,6 +20,12 @@ import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/utils/png_asset.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
+
+typedef StreamPreviewBuilder =
+    Widget? Function(
+      BroadcastVideoStream stream,
+      ValueChanged<bool> onFrameHover,
+    );
 
 /// In-board stream language rail. Visual and grouping contract is the web
 /// `VideoStreamToolbar`: an unboxed camera at the far left, circular 34px
@@ -37,10 +47,13 @@ class BroadcastVideoToolbar extends StatefulWidget {
     this.followedAuthors = const {},
     this.onFollowAuthor,
     this.onMenuVisibilityChanged,
+    this.previewBuilder,
     this.openMenusBelow = false,
     this.leadingInset,
     this.groupLikeBoard = false,
   });
+
+  final StreamPreviewBuilder? previewBuilder;
 
   /// True groups the streams by language as soon as the board page would,
   /// also on a line with room for every one of them.
@@ -255,7 +268,11 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   Widget _overflowControls(double maxScroll) => ListenableBuilder(
     listenable: _languageScroll,
     builder: (context, _) {
-      final pixels = _languageScroll.hasClients ? _languageScroll.offset : 0.0;
+      // While the row swaps to its version with arrows, the old and the new
+      // list are both attached for a moment.
+      final position = _languageScroll.positions.lastOrNull;
+      final pixels =
+          position != null && position.hasPixels ? position.pixels : 0.0;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -396,6 +413,7 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                                   ),
                                 _LanguageGroupButton(
                                   key: ValueKey(groups[index].key),
+                                  previewBuilder: widget.previewBuilder,
                                   group: groups[index],
                                   selectedId: widget.selectedId,
                                   pinned: widget.pins.contains(
@@ -432,6 +450,166 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
                       );
                     },
                   ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The stream's source on one line. A press lists the event's other sources.
+class BroadcastVideoSourceBar extends StatelessWidget {
+  const BroadcastVideoSourceBar({
+    super.key,
+    required this.streams,
+    required this.selectedId,
+    required this.onSelect,
+    required this.onClose,
+    required this.onMenuVisibilityChanged,
+  });
+
+  /// Marks its buttons with [MetaData]: a finger that rests on one presses it,
+  /// and beside them it takes hold of the stream.
+  static const button = #broadcastVideoSourceBarButton;
+
+  final List<BroadcastVideoStream> streams;
+  final String selectedId;
+  final ValueChanged<BroadcastVideoStream> onSelect;
+  final VoidCallback onClose;
+  final ValueChanged<bool> onMenuVisibilityChanged;
+
+  Future<void> _choose(
+    BuildContext context,
+    List<BroadcastToolbarVideoGroup> groups,
+    BroadcastToolbarVideoGroup? current,
+  ) async {
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    onMenuVisibilityChanged(true);
+    try {
+      final picked = await showDesktopContextMenu<BroadcastVideoStream>(
+        context: context,
+        position: box.localToGlobal(Offset(0, box.size.height + 2)),
+        entries: [
+          // Every channel of the language that plays, then one line for each
+          // other language.
+          for (final stream in current?.streams ?? const [])
+            DesktopContextMenuItem(
+              value: stream,
+              icon:
+                  stream.id == selectedId
+                      ? Icons.check_rounded
+                      : Icons.play_arrow_rounded,
+              label: broadcastToolbarStreamName(stream),
+            ),
+          if (current != null && groups.length > 1)
+            const DesktopContextMenuDivider(),
+          for (final group in groups)
+            if (group.key != current?.key)
+              DesktopContextMenuItem(
+                value: group.streams.first,
+                icon: Icons.language_rounded,
+                label: group.label,
+              ),
+        ],
+      );
+      if (picked != null && picked.id != selectedId) onSelect(picked);
+    } finally {
+      onMenuVisibilityChanged(false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final groups = toolbarBroadcastVideoGroups(
+      streams,
+      const <String>[],
+      // No room for single streams: one group for each language.
+      0,
+      selectedId: selectedId,
+    );
+    final current =
+        groups
+            .where((group) => group.streams.any((s) => s.id == selectedId))
+            .firstOrNull;
+    final stream =
+        current?.streams.where((s) => s.id == selectedId).firstOrNull;
+    // Beside a long name a finger still finds a free place.
+    final touch = !RendererBinding.instance.mouseTracker.mouseIsConnected;
+    return MouseRegion(
+      // The bar moves the stream (side_stream_pull.dart).
+      cursor: SystemMouseCursors.grab,
+      child: SizedBox(
+        height: 36,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Builder(
+                    builder:
+                        (context) => MetaData(
+                          metaData: button,
+                          child: DesktopTappable(
+                            semanticsLabel: 'Choose the stream',
+                            hoverColor: colors.hover,
+                            borderRadius: BorderRadius.circular(6),
+                            onPress:
+                                () => unawaited(
+                                  _choose(context, groups, current),
+                                ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 8,
+                                children: [
+                                  if (current != null)
+                                    _StreamMark(group: current),
+                                  Flexible(
+                                    child: Text(
+                                      stream == null
+                                          ? 'Stream'
+                                          : broadcastToolbarStreamName(stream),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: colors.foreground,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.expand_more_rounded,
+                                    size: 18,
+                                    color: colors.secondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                  ),
+                ),
+              ),
+              if (touch) const SizedBox(width: 32),
+              MetaData(
+                metaData: button,
+                child: DesktopHeaderIconButton(
+                  icon: Icons.close_rounded,
+                  message: 'Close video',
+                  unboxed: true,
+                  onPress: onClose,
                 ),
               ),
             ],
@@ -642,6 +820,278 @@ class _VideoToggleAction extends StatelessWidget {
 
 typedef _OpenChannelMenu = void Function(Offset, BroadcastVideoStream);
 
+/// The poster and its trigger form one hover region, including the small
+/// gap between them. Only entering the poster mounts a player.
+class _StreamHover extends StatefulWidget {
+  const _StreamHover({
+    super.key,
+    required this.stream,
+    required this.label,
+    required this.player,
+    required this.anchor,
+    required this.child,
+    this.onVisibility,
+    this.onCardHover,
+  });
+
+  final BroadcastVideoStream stream;
+  final String label;
+  final StreamPreviewBuilder? player;
+  final Alignment anchor;
+  final Widget child;
+  final ValueChanged<bool>? onVisibility;
+  final ValueChanged<bool>? onCardHover;
+
+  @override
+  State<_StreamHover> createState() => _StreamHoverState();
+}
+
+class _StreamHoverState extends State<_StreamHover> {
+  final _portal = OverlayPortalController();
+  Timer? _timer;
+  bool _onCard = false;
+  bool _inFrame = false;
+
+  void _enter() {
+    _timer?.cancel();
+    if (_onCard) {
+      _inFrame = false;
+      widget.onCardHover?.call(false);
+      setState(() => _onCard = false);
+    }
+    if (_portal.isShowing) return;
+    _timer = Timer(const Duration(milliseconds: 300), () {
+      _portal.show();
+      widget.onVisibility?.call(true);
+    });
+  }
+
+  void _leave() {
+    _timer?.cancel();
+    if (!_portal.isShowing || _inFrame) return;
+    _timer = Timer(const Duration(milliseconds: 180), _hide);
+  }
+
+  void _hide() {
+    _timer?.cancel();
+    if (!_portal.isShowing) return;
+    _portal.hide();
+    if (_onCard) widget.onCardHover?.call(false);
+    _onCard = _inFrame = false;
+    widget.onVisibility?.call(false);
+  }
+
+  void _enterCard() {
+    _timer?.cancel();
+    if (_onCard || !_portal.isShowing) return;
+    widget.onCardHover?.call(true);
+    setState(() => _onCard = true);
+  }
+
+  // The browser hands the pointer to the iframe while over its controls.
+  void _frameHover(bool inside) {
+    if (!mounted || !_portal.isShowing || !_onCard) return;
+    _inFrame = inside;
+    inside ? _enterCard() : _leave();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    if (_onCard) widget.onCardHover?.call(false);
+    if (_portal.isShowing) widget.onVisibility?.call(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stream = widget.stream;
+    final width = math.max(356.0, stream.provider.minWidth);
+    final height = math.max(width * 9 / 16, stream.provider.minHeight);
+    final screen = MediaQuery.sizeOf(context);
+    final fits = screen.width >= width + 24 && screen.height >= height + 110;
+    return FPortal(
+      controller: _portal,
+      childAnchor: widget.anchor,
+      portalAnchor: -widget.anchor,
+      // Near a corner, flipping both axes can put the preview back on
+      // top of its own trigger. Choose the side and clamp independently.
+      shift: (view, child, card) {
+        final origin = child.offset;
+        final size = card.size;
+        final roomLeft = origin.dx;
+        final roomRight = view.width - origin.dx - child.size.width;
+        final roomBelow = view.height - origin.dy - child.size.height;
+        final beside =
+            widget.anchor == Alignment.centerLeft &&
+            math.max(roomLeft, roomRight) >= size.width + 4;
+        final left = roomLeft >= size.width + 4 || roomLeft >= roomRight;
+        final below =
+            widget.anchor == Alignment.bottomCenter
+                ? roomBelow >= size.height + 4 || roomBelow >= origin.dy
+                : origin.dy < size.height + 4 && roomBelow > origin.dy;
+        final x =
+            beside
+                ? (left ? -size.width - 4 : child.size.width + 4)
+                : (child.size.width - size.width) / 2;
+        final y =
+            beside
+                ? (child.size.height - size.height) / 2
+                : (below ? child.size.height + 4 : -size.height - 4);
+        return Offset(
+          (origin.dx + x)
+                  .clamp(0.0, math.max(0.0, view.width - size.width))
+                  .toDouble() -
+              origin.dx,
+          (origin.dy + y)
+                  .clamp(0.0, math.max(0.0, view.height - size.height))
+                  .toDouble() -
+              origin.dy,
+        );
+      },
+      portalBuilder:
+          (context, _) => MouseRegion(
+            onEnter: (_) => _enterCard(),
+            onHover: (_) => _enterCard(),
+            onExit: (_) => _leave(),
+            child: Container(
+              key: ValueKey('preview-${stream.id}'),
+              width: (fits ? width : 240) + 18,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: context.chessColors.panel,
+                border: Border.all(color: context.chessColors.divider),
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x50000000), blurRadius: 16),
+                ],
+              ),
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.chessColors.foreground,
+                ),
+                child: _StreamPreview(
+                  stream: stream,
+                  label: widget.label,
+                  height: fits ? height : 135,
+                  player:
+                      _onCard && fits
+                          ? widget.player?.call(stream, _frameHover)
+                          : null,
+                ),
+              ),
+            ),
+          ),
+      child: Focus(
+        canRequestFocus: false,
+        onFocusChange: (focused) {
+          if (!focused) {
+            _leave();
+          } else if (FocusManager.instance.highlightMode ==
+              FocusHighlightMode.traditional) {
+            _enter();
+          }
+        },
+        onKeyEvent: (_, event) {
+          if (event.logicalKey != LogicalKeyboardKey.escape ||
+              !_portal.isShowing) {
+            return KeyEventResult.ignored;
+          }
+          _hide();
+          return KeyEventResult.handled;
+        },
+        child: MouseRegion(
+          hitTestBehavior: HitTestBehavior.opaque,
+          onEnter: (_) => _enter(),
+          onExit: (_) => _leave(),
+          child: Listener(onPointerDown: (_) => _hide(), child: widget.child),
+        ),
+      ),
+    );
+  }
+}
+
+class _StreamPreview extends StatelessWidget {
+  const _StreamPreview({
+    required this.stream,
+    required this.label,
+    required this.height,
+    required this.player,
+  });
+  final double height;
+  final Widget? player;
+
+  final BroadcastVideoStream stream;
+  final String label;
+
+  static const _placeholder = Center(
+    child: Icon(Icons.play_circle_outline, size: 42, color: Colors.white70),
+  );
+
+  String? get _poster {
+    final thumbnail = Uri.tryParse(
+      stream.publication?.thumbnailUrl?.trim() ?? '',
+    );
+    if (thumbnail != null &&
+        thumbnail.scheme == 'https' &&
+        thumbnail.host.isNotEmpty) {
+      return thumbnail.toString();
+    }
+    final id = Uri.encodeComponent(stream.sourceId);
+    return switch (stream.provider) {
+      BroadcastVideoProvider.youtube =>
+        'https://i.ytimg.com/vi/$id/mqdefault.jpg',
+      BroadcastVideoProvider.twitch =>
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_${id.toLowerCase()}-320x180.jpg',
+      BroadcastVideoProvider.kick => null,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final poster = _poster;
+    final title = stream.publication?.title?.trim();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: double.infinity,
+          height: height,
+          child:
+              player ??
+              ColoredBox(
+                color: Colors.black,
+                child:
+                    poster == null
+                        ? _placeholder
+                        : Image.network(
+                          poster,
+                          fit: BoxFit.contain,
+                          excludeFromSemantics: true,
+                          webHtmlElementStrategy:
+                              WebHtmlElementStrategy.fallback,
+                          errorBuilder: (_, _, _) => _placeholder,
+                        ),
+              ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (title != null && title.isNotEmpty && title != label)
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ],
+    );
+  }
+}
+
 class _LanguageGroupButton extends StatefulWidget {
   const _LanguageGroupButton({
     super.key,
@@ -654,6 +1104,7 @@ class _LanguageGroupButton extends StatefulWidget {
     required this.onPin,
     required this.followedAuthors,
     required this.onFollowAuthor,
+    required this.previewBuilder,
     required this.openMenuBelow,
     this.onMenuVisibilityChanged,
   });
@@ -670,6 +1121,7 @@ class _LanguageGroupButton extends StatefulWidget {
   final ValueChanged<String> onPin;
   final Map<String, bool> followedAuthors;
   final ValueChanged<String>? onFollowAuthor;
+  final StreamPreviewBuilder? previewBuilder;
   final bool openMenuBelow;
   final ValueChanged<bool>? onMenuVisibilityChanged;
 
@@ -679,13 +1131,15 @@ class _LanguageGroupButton extends StatefulWidget {
 
 class _LanguageGroupButtonState extends State<_LanguageGroupButton>
     with SingleTickerProviderStateMixin {
-  static const Duration _closeGrace = Duration(milliseconds: 140);
+  static const Duration _closeGrace = Duration(milliseconds: 220);
 
   late final FPopoverController _menuController = FPopoverController(
     vsync: this,
   );
   Timer? _closeTimer;
   bool _menuReportedOpen = false;
+  bool _overPreview = false;
+  bool _overMenu = false;
 
   bool get _isCameraGroup =>
       widget.group.kind == BroadcastToolbarVideoKind.cameras;
@@ -718,6 +1172,7 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
 
   void _reportMenuOpen(bool open) {
     if (_menuReportedOpen == open) return;
+    if (!open) _overMenu = _overPreview = false;
     _menuReportedOpen = open;
     widget.onMenuVisibilityChanged?.call(open);
   }
@@ -851,7 +1306,21 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
           widget.onChannelMenu(details.globalPosition, stream);
           _closeMenu();
         },
-        child: _multiple ? mark : DesktopTooltip(message: tooltip, child: mark),
+        child:
+            _multiple
+                ? mark
+                : _StreamHover(
+                  key: ValueKey(group.streams.first.id),
+                  stream: group.streams.first,
+                  label: tooltip,
+                  player: widget.previewBuilder,
+                  onVisibility: widget.onMenuVisibilityChanged,
+                  anchor:
+                      widget.openMenuBelow
+                          ? Alignment.bottomCenter
+                          : Alignment.topCenter,
+                  child: mark,
+                ),
       ),
     );
     if (!_multiple) return trigger;
@@ -866,9 +1335,25 @@ class _LanguageGroupButtonState extends State<_LanguageGroupButton>
         spacing: const FPortalSpacing(6),
         popoverBuilder:
             (context, _) => MouseRegion(
-              onEnter: (_) => _cancelClose(),
-              onExit: (_) => _closeMenuSoon(),
+              onEnter: (_) {
+                _overMenu = true;
+                _cancelClose();
+              },
+              onExit: (_) {
+                _overMenu = false;
+                if (!_overPreview) _closeMenuSoon();
+              },
               child: _GroupStreamMenu(
+                previewBuilder: widget.previewBuilder,
+                onCardHover: (inside) {
+                  if (!mounted || !_menuReportedOpen) return;
+                  _overPreview = inside;
+                  if (inside) {
+                    _cancelClose();
+                  } else if (!_overMenu) {
+                    _closeMenuSoon();
+                  }
+                },
                 group: group,
                 selectedId: widget.selectedId,
                 onSelect: (stream) {
@@ -1166,6 +1651,8 @@ class _StreamCountBadge extends StatelessWidget {
 
 class _GroupStreamMenu extends StatefulWidget {
   const _GroupStreamMenu({
+    required this.previewBuilder,
+    required this.onCardHover,
     required this.group,
     required this.selectedId,
     required this.onSelect,
@@ -1174,6 +1661,8 @@ class _GroupStreamMenu extends StatefulWidget {
     required this.onFollowAuthor,
   });
 
+  final StreamPreviewBuilder? previewBuilder;
+  final ValueChanged<bool> onCardHover;
   final BroadcastToolbarVideoGroup group;
   final String selectedId;
   final ValueChanged<BroadcastVideoStream> onSelect;
@@ -1210,50 +1699,55 @@ class _GroupStreamMenuState extends State<_GroupStreamMenu> {
     final followed = widget.followedAuthors[stream.id];
     // A pinned stream leaves this list and is unpinned from its own flag.
     // Keep secondary-click actions inside the same popover above the player.
-    return GestureDetector(
+    return _StreamHover(
       key: ValueKey(stream.id),
-      behavior: HitTestBehavior.opaque,
-      onSecondaryTapUp: (_) => setState(() => _actionStream = stream.id),
-      child: Row(
-        children: [
-          Expanded(
-            child: _MenuRow(
-              label: name,
-              selected: stream.id == widget.selectedId,
-              onTap: () => widget.onSelect(stream),
-            ),
-          ),
-          if (showActions && followed != null && widget.onFollowAuthor != null)
-            _GroupStreamAction(
-              label: followed ? 'Unfollow author' : 'Follow author',
-              onPress: () => widget.onFollowAuthor!(stream.id),
-              child: Icon(
-                followed
-                    ? Icons.person_remove_outlined
-                    : Icons.person_add_outlined,
-                size: 15,
+      stream: stream,
+      label: name,
+      player: widget.previewBuilder,
+      anchor: Alignment.centerLeft,
+      onCardHover: widget.onCardHover,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapUp: (_) => setState(() => _actionStream = stream.id),
+        child: _MenuRow(
+          label: name,
+          selected: stream.id == widget.selectedId,
+          onTap: () => widget.onSelect(stream),
+          actions: [
+            if (showActions &&
+                followed != null &&
+                widget.onFollowAuthor != null)
+              _GroupStreamAction(
+                label: followed ? 'Unfollow author' : 'Follow author',
+                onPress: () => widget.onFollowAuthor!(stream.id),
+                child: Icon(
+                  followed
+                      ? Icons.person_remove_outlined
+                      : Icons.person_add_outlined,
+                  size: 15,
+                ),
               ),
-            ),
-          _GroupStreamAction(
-            label: 'Pin $name',
-            onPress: () => widget.onPin(stream.id),
-            child:
-                showActions
-                    ? Text(
-                      'Pin',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: context.chessColors.accent,
+            _GroupStreamAction(
+              label: 'Pin $name',
+              onPress: () => widget.onPin(stream.id),
+              child:
+                  showActions
+                      ? Text(
+                        'Pin',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: context.chessColors.accent,
+                        ),
+                      )
+                      : Icon(
+                        Icons.push_pin_outlined,
+                        size: 14,
+                        color: context.chessColors.muted,
                       ),
-                    )
-                    : Icon(
-                      Icons.push_pin_outlined,
-                      size: 14,
-                      color: context.chessColors.muted,
-                    ),
-          ),
-          const SizedBox(width: 4),
-        ],
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
       ),
     );
   }
@@ -1362,11 +1856,13 @@ class _MenuRow extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.actions,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -1381,22 +1877,30 @@ class _MenuRow extends StatelessWidget {
           final focused = states.contains(WidgetState.focused);
           return _PressScale(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              width: double.infinity,
+              padding: const EdgeInsets.only(left: 10),
               color:
                   selected || hovered || focused
                       ? context.chessColors.accent.withValues(alpha: 0.12)
                       : Colors.transparent,
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  color:
-                      selected
-                          ? context.chessColors.accent
-                          : context.chessColors.foreground,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color:
+                            selected
+                                ? context.chessColors.accent
+                                : context.chessColors.foreground,
+                      ),
+                    ),
+                  ),
+                  ...actions,
+                ],
               ),
             ),
           );

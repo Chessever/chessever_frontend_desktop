@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/widgets/broadcast_video_player_retention.dart';
 import 'package:chessever/desktop/services/stream_sound.dart';
+import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/tab_stream_sound.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -250,6 +251,49 @@ void main() {
     expect(youtube.read({'volume': 40}), isNull);
     expect(youtube.read({'playerState': 1}), StreamSound.audible);
     expect(youtube.read({'playerState': 2}), isNull);
+  });
+
+  test('hover borrows sound only from a playing audible stream', () {
+    final reader = StreamSoundReader();
+    StreamPreviewPlayback preview(Map<String, Object> report) =>
+        StreamPreviewPlayback(
+          BroadcastVideoProvider.youtube,
+          reader.read(report),
+          playing: reader.playing,
+        );
+    final unknown = preview({'playerState': 1});
+    expect(unknown.audible, isFalse);
+    final audible = preview({'muted': false, 'volume': 80});
+    expect(audible.enter.map((c) => c['func']), ['mute', 'pauseVideo']);
+    expect(audible.leave(restoreSound: true).map((c) => c['func']), [
+      'unMute',
+      'playVideo',
+    ]);
+    expect(audible.leave(restoreSound: false).map((c) => c['func']), [
+      'playVideo',
+    ]);
+    for (final silent in [
+      preview({'volume': 0}),
+      preview({'volume': 80, 'muted': true}),
+    ]) {
+      expect(silent.audible, isFalse);
+      expect(silent.leave(restoreSound: true).map((c) => c['func']), [
+        'playVideo',
+      ]);
+    }
+    final paused = preview({'playerState': 2, 'muted': false});
+    expect(paused.enter, isEmpty);
+    expect(paused.leave(restoreSound: true), isEmpty);
+    final twitch = StreamPreviewPlayback(
+      BroadcastVideoProvider.twitch,
+      StreamSound.audible,
+      playing: true,
+    );
+    expect(twitch.enter.single, twitchCommand(twitchSetMuted, true));
+    expect(
+      twitch.leave(restoreSound: true).single,
+      twitchCommand(twitchSetMuted, false),
+    );
   });
 
   test('a stream that starts with sound quiets the older one only', () {

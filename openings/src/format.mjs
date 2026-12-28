@@ -35,7 +35,7 @@ const federations = (
   'NED NEP NGR NIG NOR NRU NZL OMA PAK PAN PAR PER PHI PLE PLW PNG POL POR PUR QAT ROU RSA ' +
   'RUS RWA SCO SEN SEY SGP SKN SLE SLO SMR SOL SOM SRB SRI SSD STP SUD SUI SUR SVK SWE SWZ ' +
   'SYR TAN THA TJK TKM TLS TOG TPE TTO TUN TUR UAE UGA UKR URU USA UZB VAN VEN VIE VIN WLS ' +
-  'YEM ZAM ZIM'
+  'YEM ZAM ZIM FID'
 ).split(' ');
 export function flag(fed) {
   const n = federations.indexOf(fed);
@@ -68,6 +68,11 @@ export const refPath = (e) => {
 export const positionTitle = (item, line) =>
   item.id === 'kings-pawn-game' && line.u === 'e2e4' ? 'King’s Pawn Opening (1.e4)' : item.title;
 export const shortTitle = (title) => title.split(': ').slice(-1)[0];
+// "Baltic Defense: 1.d4 d5 2.c4 Bf5" goes by its name, not by its moves.
+export const headline = (title) => {
+  const short = shortTitle(title);
+  return /^\d+\.[^(]*$/.test(short) ? title.split(': ')[0] : short;
+};
 export function searchFold(input) {
   return String(input)
     .normalize('NFD')

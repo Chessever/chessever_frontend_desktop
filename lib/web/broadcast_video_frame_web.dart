@@ -113,6 +113,9 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   required bool play,
   required void Function() onShown,
   required bool? sound,
+  void Function(bool)? onFrameHover,
+  bool privacyEnhanced = false,
+  Map<String, String>? videoParameters,
   required void Function(Map<Object?, Object?> report) onReport,
 }) {
   final frame = _frameOf(controller);
@@ -124,6 +127,9 @@ BrowserBroadcastVideoShow showBrowserBroadcastVideo(
     sourceId,
     play: play,
     sound: sound,
+    onFrameHover: onFrameHover,
+    privacyEnhanced: privacyEnhanced,
+    videoParameters: videoParameters,
     onShown: onShown,
   );
 }
@@ -184,6 +190,12 @@ class _ProviderPlayer {
 
   /// Muted for another stream, and not unmuted since.
   bool _quieted = false;
+  bool _customVideo = false;
+  void Function(bool)? _onFrameHover;
+  late final JSFunction _enter =
+      ((web.Event _) => _onFrameHover?.call(true)).toJS;
+  late final JSFunction _leave =
+      ((web.Event _) => _onFrameHover?.call(false)).toJS;
 
   void send(
     List<Map<String, Object?>> commands, {
@@ -191,7 +203,10 @@ class _ProviderPlayer {
   }) {
     final provider = _provider;
     if (!_ready || provider == null) return;
-    if (forAnotherStream) _quieted = true;
+    if (forAnotherStream) {
+      _quieted = true;
+      _wantsSound = false;
+    }
     for (final command in commands) {
       _send(provider, command);
     }
@@ -202,13 +217,20 @@ class _ProviderPlayer {
     String sourceId, {
     required bool play,
     required bool? sound,
+    required void Function(bool)? onFrameHover,
+    required bool privacyEnhanced,
+    required Map<String, String>? videoParameters,
     required void Function() onShown,
   }) {
+    final customVideo = videoParameters != null || privacyEnhanced;
     final inPlace =
+        !_customVideo &&
+        !customVideo &&
         _ready &&
         provider == _provider &&
         provider != BroadcastVideoProvider.kick &&
         _frame.src == _src;
+    _customVideo = customVideo;
     _provider = provider;
     _sourceId = sourceId;
     _play = play;
@@ -222,6 +244,11 @@ class _ProviderPlayer {
       return BrowserBroadcastVideoShow.switched;
     }
     _reset();
+    _onFrameHover = onFrameHover;
+    if (onFrameHover != null) {
+      _frame.addEventListener('pointerenter', _enter);
+      _frame.addEventListener('pointerleave', _leave);
+    }
     _onShown = onShown;
     _wantsSound = sound ?? _read(_soundKey) == 'on';
     final volume = double.tryParse(_read(_volumeKey) ?? '');
@@ -231,7 +258,14 @@ class _ProviderPlayer {
     _frame.addEventListener('load', _loadListener);
     _listening = true;
     _frame.src =
-        _url(provider, sourceId, play: play, quiet: sound == false).toString();
+        _url(
+          provider,
+          sourceId,
+          play: play,
+          quiet: sound == false,
+          privacyEnhanced: privacyEnhanced,
+          videoParameters: videoParameters,
+        ).toString();
     // As the browser writes it, to notice when something else is loaded.
     _src = _frame.src;
     if (provider == BroadcastVideoProvider.youtube) {
@@ -265,6 +299,11 @@ class _ProviderPlayer {
       _frame.removeEventListener('load', _loadListener);
       _listening = false;
     }
+    if (_onFrameHover != null) {
+      _frame.removeEventListener('pointerenter', _enter);
+      _frame.removeEventListener('pointerleave', _leave);
+      _onFrameHover = null;
+    }
     _src = null;
     _onShown = null;
     _ready = _resume = _sawSound = _recovered = _quieted = false;
@@ -277,6 +316,8 @@ class _ProviderPlayer {
     String sourceId, {
     required bool play,
     required bool quiet,
+    required bool privacyEnhanced,
+    required Map<String, String>? videoParameters,
   }) => switch (provider) {
     // Both start muted, which browsers allow; the remembered sound follows
     // once they play.
@@ -286,14 +327,19 @@ class _ProviderPlayer {
       'autoplay': '$play',
       'muted': 'true',
     }),
-    BroadcastVideoProvider.youtube =>
-      Uri.https('www.youtube.com', '/embed/$sourceId', {
+    BroadcastVideoProvider.youtube => Uri.https(
+      privacyEnhanced ? 'www.youtube-nocookie.com' : 'www.youtube.com',
+      '/embed/$sourceId',
+      {
+        ...?videoParameters,
+        if (videoParameters?['loop'] == '1') 'playlist': sourceId,
         'autoplay': play ? '1' : '0',
         'playsinline': '1',
         'enablejsapi': '1',
         'origin': Uri.base.origin,
         'mute': '1',
-      }),
+      },
+    ),
     // Kick has no way to unmute from here, so it asks for sound, unless the
     // stream was left without it or opened by itself.
     BroadcastVideoProvider.kick => Uri.https('player.kick.com', '/$sourceId', {
@@ -446,7 +492,9 @@ class _ProviderPlayer {
     }
   }
 
-  static void _write(String key, String? value) {
+  void _write(String key, String? value) {
+    // A temporary preview must never change the next stream's defaults.
+    if (_onFrameHover != null) return;
     try {
       if (value == null) {
         web.window.localStorage.removeItem(key);

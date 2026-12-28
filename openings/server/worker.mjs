@@ -1,4 +1,5 @@
 import { readGamebase, requestFor } from './gamebase.mjs';
+import { createGuard, isFiltered } from './guard.mjs';
 import { reached } from './reached.mjs';
 
 const AREA = /^\/openings(?:\/|$)/;
@@ -92,6 +93,8 @@ async function freeGames(env, url) {
   return games;
 }
 
+const guarded = createGuard();
+
 async function api(request, url, env, ctx) {
   const kind = url.pathname.slice('/openings/api/'.length);
   if (url.search.length > 350) return unavailable(400);
@@ -111,6 +114,9 @@ async function api(request, url, env, ctx) {
   const store = env.BOOK_CACHE || globalThis.caches?.default;
   const clean = new URL(url);
   clean.searchParams.sort();
+  // Raise this when a list or a game gains a field, so that no copy without it
+  // stays in the edge cache for its day.
+  if (kind !== 'moves') clean.searchParams.set('shape', '2');
   const key = new Request(clean.toString());
   try {
     const hit = await store?.match(key);
@@ -130,10 +136,8 @@ async function api(request, url, env, ctx) {
       }
       config = await client.json();
     }
-    const result = await readGamebase(kind, body, config, env.BOOK_FETCH);
-    const response = Response.json(
-      { ...result, retrievedAt: new Date().toISOString() },
-      {
+    const answer = (data) =>
+      Response.json(data, {
         headers: {
           'Cache-Control':
             kind === 'game'
@@ -146,13 +150,34 @@ async function api(request, url, env, ctx) {
           'X-Robots-Tag': 'noindex',
           'Content-Type': 'application/json; charset=utf-8',
         },
-      },
+      });
+    const ask = async () => {
+      const result = await readGamebase(kind, body, config, env.BOOK_FETCH);
+      const data = { ...result, retrievedAt: new Date().toISOString() };
+      if (store) ctx.waitUntil(store.put(key, answer(data)).catch(() => {}));
+      return data;
+    };
+    if (kind === 'game') return answer(await ask());
+    return answer(
+      await guarded(
+        clean.toString(),
+        {
+          filtered: isFiltered(url.searchParams),
+          keep: (job) => ctx.waitUntil(job),
+          admit: async () =>
+            !env.OPENINGS_FILTER_LIMITER ||
+            (
+              await env.OPENINGS_FILTER_LIMITER.limit({
+                key: request.headers.get('CF-Connecting-IP') || 'unknown',
+              })
+            ).success,
+        },
+        ask,
+      ),
     );
-    if (store) ctx.waitUntil(store.put(key, response.clone()).catch(() => {}));
-    return response;
   } catch (error) {
     if (error.code === 429) return unavailable(429, error.retry || '60');
-    return unavailable();
+    return unavailable(503, error.code === 503 && error.retry);
   }
 }
 
