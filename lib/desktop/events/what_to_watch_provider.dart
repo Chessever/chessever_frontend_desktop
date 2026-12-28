@@ -191,6 +191,9 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   Timer? _ticker;
 
   List<WatchGame> _games = const [];
+
+  /// The games seen here before they had a result.
+  final Set<String> _waited = {};
   bool _complete = false;
   String _pool = 'standard';
   WatchReader _reader = const WatchReader();
@@ -203,7 +206,12 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
 
   void setGames(List<Games> games, {bool complete = true}) {
     _tracker.updateBoards(games.map(watchBoardOf).nonNulls);
-    _games = games.map(watchGameOf).nonNulls.toList();
+    final read = games.map(watchGameOf).nonNulls.toList();
+    _games = withResultsBeforeMoves(read, waited: _waited, now: _now());
+    _waited.addAll([
+      for (final game in read)
+        if (game.whitePoints == null) game.id,
+    ]);
     _complete = complete;
     if (games.isNotEmpty) _pool = _poolOf(games.first);
     _readGames();
@@ -268,7 +276,10 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
 
   WhatToWatchState _next({required WatchFilter? selected}) {
     final now = _now();
-    final clocks = _tracker.timeTrouble(now);
+    final clocks =
+        WatchFilter.timeTrouble.isOffered
+            ? _tracker.timeTrouble(now)
+            : const <String>[];
     final orderedAt = _orderedAt;
     if (orderedAt == null || now.difference(orderedAt) >= _clockOrderLasts) {
       _shortestClocks = clocks;
@@ -323,8 +334,12 @@ final openGameFormsProvider = FutureProvider.autoDispose
       final row = rows.firstWhereOrNull((game) => game.id == key.gameId);
       final open = row == null ? null : watchGameOf(row);
       if (open == null) return none;
+      final read = withResultsBeforeMoves(
+        rows.map(watchGameOf).nonNulls.toList(),
+        now: DateTime.now(),
+      );
       final games = [
-        for (final game in rows.map(watchGameOf).nonNulls)
+        for (final game in read)
           if (key.whitePoints case final points? when game.id == key.gameId)
             game.endedWith(points)
           else

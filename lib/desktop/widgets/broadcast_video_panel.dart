@@ -52,6 +52,23 @@ typedef BroadcastVideoToolbarBuilder = Widget Function(double leadingInset);
 class BroadcastVideoToolbarHost
     extends ValueNotifier<BroadcastVideoToolbarBuilder?> {
   BroadcastVideoToolbarHost() : super(null);
+
+  bool _disposed = false;
+
+  /// Takes back [toolbar] of a panel that is gone, unless another panel has
+  /// put its own here meanwhile.
+  void _release(BroadcastVideoToolbarBuilder? toolbar) {
+    // The page is still being taken apart in this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed && toolbar != null && value == toolbar) value = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 /// Inline stream picker and player for the Board workspace.
@@ -1197,6 +1214,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     // A page of the same tab took its place, or the tab closed.
     if (widget.active) _rememberLeft();
     openMenusOverVideo.removeListener(_onMenusOverVideo);
+    widget.toolbarHost?._release(_shownToolbar);
     _continueTimer?.cancel();
     _retryTimer?.cancel();
     _stopTimer?.cancel();
@@ -1375,16 +1393,17 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   }
 
   void _toggleAuthorFollow(String streamId) async {
+    final raw =
+        _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
     if (needsWebAccount &&
         (!await requestVisitorGate(
               context,
               VisitorGateAction.followVideoAuthor,
+              about: VisitorGateAbout(name: raw?['authorName'] as String?),
             ) ||
             !mounted)) {
       return;
     }
-    final raw =
-        _authorSources.where((stream) => stream['id'] == streamId).firstOrNull;
     if (raw?['authorId'] case final String authorId) {
       unawaited(
         ref
@@ -1424,6 +1443,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// What this build hands to the page: its stream list, and whether there is
   /// a player.
   BroadcastVideoToolbarBuilder? _hostedToolbar;
+
+  /// What the page has from this panel.
+  BroadcastVideoToolbarBuilder? _shownToolbar;
   bool _playerInPage = false;
   bool? _reportedPlayer;
 
@@ -1441,7 +1463,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       // The page around the panel is already built in this frame.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        widget.toolbarHost?.value = toolbar;
+        widget.toolbarHost?.value = _shownToolbar = toolbar;
         if (_reportedPlayer == player) return;
         _reportedPlayer = player;
         widget.onPlayerShown?.call(player);

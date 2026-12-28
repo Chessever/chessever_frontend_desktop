@@ -58,6 +58,9 @@ class FidePhotoService {
   /// Transient-failure timestamps. Entries expire after [_transientRetryBackoff].
   static final Map<String, DateTime> _transientFailures = {};
 
+  /// Lookups on their way. A table asks for its photos at every build.
+  static final Map<String, Future<String?>> _pending = {};
+
   /// Fetches or retrieves a cached FIDE profile photo URL.
   ///
   /// Returns null if no valid photo exists for the player.
@@ -67,6 +70,21 @@ class FidePhotoService {
   /// [checkSize] false trusts the edge function and saves the extra request
   /// behind that threshold, for pictures that are only decoration.
   static Future<String?> getPhotoUrl(
+    String fideId, {
+    bool forceRefresh = false,
+    bool checkSize = true,
+  }) {
+    if (forceRefresh || !checkSize) {
+      return _lookUp(fideId, forceRefresh: forceRefresh, checkSize: checkSize);
+    }
+    return _pending[fideId] ??= _lookUp(fideId)
+        .timeout(const Duration(seconds: 30), onTimeout: () => null)
+        .whenComplete(() {
+          _pending.remove(fideId);
+        });
+  }
+
+  static Future<String?> _lookUp(
     String fideId, {
     bool forceRefresh = false,
     bool checkSize = true,

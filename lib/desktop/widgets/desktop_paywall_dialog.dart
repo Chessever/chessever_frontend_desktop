@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -41,6 +42,7 @@ import 'package:chessever/desktop/services/desktop_subscription_stub.dart';
 import 'package:chessever/desktop/services/mac_app_store.dart';
 import 'package:chessever/desktop/widgets/paywall/mac_app_store_plans.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
@@ -81,11 +83,13 @@ Future<bool> _sharedSignIn(BuildContext context) =>
 /// * [resume] runs at most once, after that verification, and only when its
 ///   `stillMatches` still holds. Nothing the caller had open (selection,
 ///   board position, draft, destination dialog) is touched.
+/// * [game] is the game that was pressed: its players stand beside the offer.
 Future<bool> showDesktopPaywall(
   BuildContext context,
   DesktopAccessDecision decision, {
   DesktopAccessContext? accessContext,
   DesktopAccessResume? resume,
+  PaywallGame? game,
   String surface = 'paywall',
 }) {
   if (decision.isAllowed) return Future<bool>.value(true);
@@ -99,6 +103,7 @@ Future<bool> showDesktopPaywall(
     decision,
     accessContext: accessContext,
     resume: resume,
+    game: game,
     surface: surface,
   );
   _pendingDesktopPaywalls[container] = task;
@@ -185,6 +190,7 @@ Future<bool> _presentPaywall(
   DesktopAccessDecision decision, {
   DesktopAccessContext? accessContext,
   DesktopAccessResume? resume,
+  PaywallGame? game,
   required String surface,
 }) async {
   DesktopAccessAnalytics.gateShown(
@@ -204,6 +210,7 @@ Future<bool> _presentPaywall(
         (_) => DesktopPaywallView(
           decision: decision,
           accessContext: accessContext,
+          game: game,
           surface: surface,
           onAccountBound: (account) => session.account = account,
         ),
@@ -312,12 +319,16 @@ class DesktopPaywallView extends ConsumerStatefulWidget {
     super.key,
     required this.decision,
     this.accessContext,
+    this.game,
     this.surface = 'paywall',
     this.onAccountBound,
   });
 
   final DesktopAccessDecision decision;
   final DesktopAccessContext? accessContext;
+
+  /// The game that was pressed, when there is one.
+  final PaywallGame? game;
   final String surface;
   final ValueChanged<String?>? onAccountBound;
 
@@ -1047,6 +1058,7 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
         widget.accessContext,
         ownCountry:
             federation == null && ref.watch(temporaryCountryProvider) == null,
+        game: widget.game,
       );
       final (headline, emphasis) =
           scene.title ??
@@ -1063,10 +1075,12 @@ class _DesktopPaywallViewState extends ConsumerState<DesktopPaywallView> {
                 ? federation ??
                     ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
                 : null,
-        players:
-            scene.subject == PaywallSubject.lineup
-                ? ref.watch(favoritePlayersProviderNew).valueOrNull ?? const []
-                : const [],
+        players: switch (scene.subject) {
+          PaywallSubject.lineup =>
+            ref.watch(favoritePlayersProviderNew).valueOrNull ?? const [],
+          PaywallSubject.versus => widget.game?.players ?? const [],
+          _ => const [],
+        },
         capacity: copy.capacityLine,
         detail: scene.line ?? copy.planDetail,
         reason: shown.reason,
@@ -1506,6 +1520,8 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
     this.accessContext,
     this.surface = 'locked_surface',
     this.resume,
+    this.game,
+    this.onBack,
   });
 
   final DesktopAccessDecision decision;
@@ -1513,8 +1529,33 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
   final String surface;
   final DesktopAccessResume? resume;
 
+  /// The locked game. With one, a Premium lock shows its players in a scene.
+  final PaywallGame? game;
+
+  /// The way out beside "See Premium" in that scene, where the page around it
+  /// has none.
+  final VoidCallback? onBack;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (game case final game?
+        when decision.outcome == DesktopAccess.premiumRequired) {
+      return _LockedGame(
+        game,
+        onBack: onBack,
+        onPremium:
+            () => unawaited(
+              showDesktopPaywall(
+                context,
+                decision,
+                accessContext: accessContext,
+                resume: resume,
+                game: game,
+                surface: surface,
+              ),
+            ),
+      );
+    }
     final copy = desktopPaywallCopyFor(decision, context: accessContext);
     final Widget? action = switch (decision.outcome) {
       DesktopAccess.allowed || DesktopAccess.checking => null,
@@ -1600,6 +1641,128 @@ class DesktopAccessLockedSurface extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A locked game's page, behind its paywall: who plays, and the two ways on.
+class _LockedGame extends StatelessWidget {
+  const _LockedGame(this.game, {required this.onPremium, this.onBack});
+
+  final PaywallGame game;
+  final VoidCallback onPremium;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final wide = box.maxWidth >= 700;
+      final size = math.min(box.maxWidth * .1, box.maxHeight * .09);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          PaywallBackdrop(
+            const PaywallScene(PaywallArt.night, PaywallSubject.versus),
+            wide: wide,
+            alignment: wide ? const Alignment(0, -.35) : Alignment.topCenter,
+          ),
+          DesktopScrollHost(
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        height: (box.maxHeight * .36).clamp(130.0, 270.0),
+                        child: PaywallPicture(
+                          const PaywallScene(
+                            PaywallArt.night,
+                            PaywallSubject.versus,
+                          ),
+                          players: game.players,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      PremiumHeadline(
+                        game.headline,
+                        second: 'move by move.',
+                        size: size.clamp(36.0, 64.0),
+                        color: PremiumTone.scene.ink,
+                        emphasis: PremiumTone.scene.emphasis,
+                        align: TextAlign.center,
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'This game is part of Premium.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFFE3EEF4),
+                          fontSize: 16,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          _button(
+                            'See Premium',
+                            onPremium,
+                            fill: PremiumTone.scene.accent,
+                            ink: PremiumTone.scene.onAccent,
+                          ),
+                          if (onBack case final onBack?)
+                            _button(
+                              'Go back',
+                              onBack,
+                              fill: const Color(0x29FFFFFF),
+                              ink: Colors.white,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  static Widget _button(
+    String label,
+    VoidCallback onPress, {
+    required Color fill,
+    required Color ink,
+  }) => DesktopTappable(
+    semanticsLabel: label,
+    onPress: onPress,
+    borderRadius: BorderRadius.circular(24),
+    child: ExcludeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: ink,
+            fontSize: 16,
+            height: 1.4,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Registers this window's paywall presenter for its container. Place it

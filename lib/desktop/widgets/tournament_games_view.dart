@@ -22,6 +22,8 @@ import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_context.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/setup/visitor_player_picks.dart';
 import 'package:chessever/desktop/auth/web_account.dart'
     show VisitorGateAction, requestVisitorGate, webVisitorProvider;
 import 'package:chessever/desktop/rankings/rankings_location.dart';
@@ -1128,7 +1130,15 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     final watchRound =
         watchKey == null || searching
             ? null
-            : orderedRounds.where(hasRoundGames).firstOrNull;
+            : (compact
+                    ? phoneRoundOrder(
+                      orderedRounds,
+                      grouped.gamesByRound,
+                      selectedRound,
+                    )
+                    : orderedRounds)
+                .where(hasRoundGames)
+                .firstOrNull;
     final watchRoundGames =
         grouped.gamesByRound[watchRound?.id] ?? const <GamesTourModel>[];
     final offerWatch = watchRoundGames.length >= whatToWatchMinimumBoards;
@@ -2075,6 +2085,25 @@ class _WhatToWatchBar extends ConsumerWidget {
   final double gutter;
   final ValueChanged<WatchFilter> onPress;
 
+  /// The heart for somebody without an account: they pick players of this
+  /// round, sign in to keep them, and see their games.
+  Future<void> _invite(BuildContext context, WidgetRef ref) async {
+    final players = roundPlayers(games, visitorCountry(ref));
+    if (players.isEmpty) {
+      await requestVisitorGate(context, VisitorGateAction.favoritePlayer);
+      return;
+    }
+    var picked = false;
+    final signedIn = await requestVisitorSheet(
+      () => showVisitorPlayerPicks(
+        context,
+        players,
+        onKeep: (players) => picked = players.isNotEmpty,
+      ),
+    );
+    if (signedIn && picked && context.mounted) onPress(WatchFilter.favorites);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final counts = {
@@ -2125,13 +2154,7 @@ class _WhatToWatchBar extends ConsumerWidget {
           onPress:
               () =>
                   invites(filter)
-                      ? unawaited(
-                        requestVisitorGate(
-                          context,
-                          VisitorGateAction.favoritePlayer,
-                          title: 'Follow your favorite players, free',
-                        ),
-                      )
+                      ? unawaited(_invite(context, ref))
                       : onPress(filter),
         ),
     ];

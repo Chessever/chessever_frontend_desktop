@@ -95,13 +95,15 @@ final eventHasTableProvider = Provider.autoDispose.family<bool?, String>((
     ),
   );
   if (pending) return null;
+  // A failed read says nothing about a table that is already on the page.
   if (team) {
     final teams = ref.watch(teamStandingsForTourProvider(tourId));
-    return teams.hasError ? false : teams.valueOrNull?.isNotEmpty;
+    if (teams.hasError && !teams.hasValue) return false;
+    return teams.valueOrNull?.isNotEmpty;
   }
   if (knockout) return false;
   final players = ref.watch(tournamentRosterStandingsProvider(tourId));
-  if (players.hasError) return false;
+  if (players.hasError && !players.hasValue) return false;
   return players.valueOrNull?.any((player) => _hasPlayed(player.matchScore));
 });
 

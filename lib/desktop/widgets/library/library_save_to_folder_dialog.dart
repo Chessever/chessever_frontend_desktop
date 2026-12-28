@@ -9,6 +9,8 @@ import '../../state/active_board_game.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show PaywallGame, paywallPlayer;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/pgn_attribution_editor.dart';
 import 'package:flutter/services.dart';
@@ -604,6 +606,23 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     super.dispose();
   }
 
+  /// The game being saved, where it is a single one with both names.
+  PaywallGame? _onlyGame() {
+    if (_gameCount != 1 || widget.games.length != 1) return null;
+    final game = widget.games.first;
+    String tag(String key) => game.metadata[key]?.toString().trim() ?? '';
+    final white = tag('White'), black = tag('Black');
+    if (white.isEmpty || black.isEmpty || white == '?' || black == '?') {
+      return null;
+    }
+    return PaywallGame(
+      paywallPlayer(name: white, federation: tag('WhiteFed')),
+      paywallPlayer(name: black, federation: tag('BlackFed')),
+      fen: game.mainline.lastOrNull?.fen ?? game.startingFen,
+      move: game.mainline.lastOrNull?.uci,
+    );
+  }
+
   /// Games this save covers.
   ///
   /// A paged whole-database source reports its own total, so the header, the
@@ -956,6 +975,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
         (!await requestVisitorGate(
               context,
               VisitorGateAction.saveToCloudLibrary,
+              about: VisitorGateAbout(game: _onlyGame()),
             ) ||
             !mounted)) {
       return;
