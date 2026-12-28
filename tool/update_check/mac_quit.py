@@ -54,8 +54,10 @@ print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVe
 def press(code):
     for down in (True, False): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateKeyboardEvent(None, code, down)); time.sleep(.02)
 def playing():
-    """macOS keeps a note of every app whose sound is on."""
-    return 'yes' if any('audio' in l.lower() and 'chessever' in l.lower() for l in sh('pmset', '-g', 'assertions').splitlines()) else 'no'
+    """macOS notes for which process its sound output is on, and this prints the whole note once."""
+    note = sh('pmset', '-g', 'assertions'); pid = (sh('pgrep', '-f', exe).split() or ['none'])[0]
+    if not n[1:]: n.append(1); print('sound notes:', [l.strip() for l in note.splitlines() if 'audio' in l.lower() or 'Created for' in l], 'app', pid, flush=True)
+    return 'yes' if f'Created for PID: {pid}' in note else 'no'
 def leave(pause):
     """Quits the moment a move sound plays."""
     before, t = crashes(), time.time(); heard = playing() if pause == .5 else '-'; press(124); time.sleep(pause); sh('osascript', '-e', 'tell application "ChessEver" to quit')
