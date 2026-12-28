@@ -80,18 +80,20 @@ class EventPlayerMarks extends InheritedWidget {
 
   static int? lowClockOf(BuildContext context) => _of(context)?.lowClock;
 
-  /// Null for a player without a mark.
+  /// Null for a player without a mark. A card knows that its own game is
+  /// [lost] before the results of the event are read again.
   static PlayerForm? formOf(
     BuildContext context, {
     required String gameId,
     int? fideId,
     required String name,
+    required bool lost,
   }) {
     final marks = _of(context);
     if (marks == null) return null;
     return PlayerForm.of(
       onFire: marks.onFire,
-      unbeaten: marks.unbeaten,
+      unbeaten: lost ? const {} : marks.unbeaten,
       pool: marks.pool,
       gameId: gameId,
       fideId: fideId,

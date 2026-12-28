@@ -100,6 +100,9 @@ class PhoneCardPlayerRow extends StatelessWidget {
                 gameId: data.id,
                 fideId: fideId,
                 name: isWhite ? data.whiteName : data.blackName,
+                lost:
+                    data.status ==
+                    (isWhite ? GameStatus.blackWins : GameStatus.whiteWins),
               ),
             );
     return MediaQuery.withNoTextScaling(

@@ -20,21 +20,30 @@ enum WatchFilter {
   bool get isOffered => this != timeTrouble;
 }
 
-/// What [filter] means, in the words shown to the reader.
-String watchFilterMeaning(WatchFilter filter, {required String pool}) =>
-    switch (filter) {
-      WatchFilter.favorites => 'Players you follow',
-      WatchFilter.countrymen => 'Players from your country',
-      WatchFilter.onFire => '$onFireMargin+ above their rating in this event',
-      WatchFilter.timeTrouble => switch (timeTroubleSeconds(pool)) {
-        final seconds when seconds < 60 => 'Under $seconds seconds left',
-        final seconds => 'Under ${seconds ~/ 60} minutes left',
-      },
-      WatchFilter.upsets => 'A player rated $upsetRatingGap+ lower won',
-      WatchFilter.unbeaten =>
-        'Unbeaten in $unbeatenRun+ '
-            '${pool == 'standard' ? 'classical' : pool} games',
-    };
+/// What [filter] means, in the words shown to the reader. [pool] is null for a
+/// list with games of several events.
+String watchFilterMeaning(
+  WatchFilter filter, {
+  required String? pool,
+}) => switch (filter) {
+  WatchFilter.favorites => 'Players you follow',
+  WatchFilter.countrymen => 'Players from your country',
+  WatchFilter.onFire =>
+    '$onFireMargin+ above their rating in '
+        '${pool == null ? 'their' : 'this'} event',
+  WatchFilter.timeTrouble => switch (timeTroubleSeconds(pool ?? 'standard')) {
+    final seconds when seconds < 60 => 'Under $seconds seconds left',
+    final seconds => 'Under ${seconds ~/ 60} minutes left',
+  },
+  WatchFilter.upsets => 'A player rated $upsetRatingGap+ lower won',
+  WatchFilter.unbeaten =>
+    'Unbeaten in $unbeatenRun+ '
+        '${switch (pool) {
+          null => 'games at this time control',
+          'standard' => 'classical games',
+          _ => '$pool games',
+        }}',
+};
 
 /// Rating points a performance is above the player's rating to be on fire.
 const onFireMargin = 200;
