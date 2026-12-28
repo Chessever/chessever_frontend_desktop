@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/for_you_games_logic.dart';
@@ -213,6 +215,95 @@ void main() {
 // Home stayed old until a reload on 2026-12-22: nothing read the event list
 // again while the page was open, and a failed read was never repeated.
 void _refreshRuleTests() {
+  test('an open feed reads its boards at most every two minutes, a feed '
+      'nobody sees not at all', () {
+    fakeAsync((async) {
+      // One Swiss round: 60 boards, one finishes every 20 s, and another
+      // event goes live or ends every 55 s.
+      var left = [for (var i = 0; i < 60; i++) _live('swiss-$i')];
+      final games = _Boards()..inPlay = left;
+      final liveIds = StreamController<List<String>>();
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(_Feed()),
+          gameRepositoryProvider.overrideWithValue(games),
+          favoriteEventsProvider.overrideWith(_Stars.new),
+          favoritePlayersProviderNew.overrideWith(_Players.new),
+          liveGroupBroadcastIdsProvider.overrideWith((ref) => liveIds.stream),
+          liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
+          forYouGamesPerEventLimitProvider.overrideWithValue(
+            kDesktopForYouGamesPerEvent,
+          ),
+        ],
+      );
+      final feed = container.listen(forYouEventsProvider, (_, _) {});
+      liveIds.add(const [_eventId]);
+      async.elapse(const Duration(milliseconds: 100));
+      var screen = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      List<String> shown() => [
+        for (final game in container
+            .read(forYouTopGamesSnapshotCacheProvider)[_eventId]!
+            .visibleGames
+            .take(kDesktopForYouGamesPerEvent))
+          game.gameId,
+      ];
+      var second = 0;
+      int readsIn(Duration time) {
+        final before = games.topGameReads;
+        for (final end = second + time.inSeconds; second < end;) {
+          async.elapse(const Duration(seconds: 1));
+          second++;
+          if (second % 20 == 0 && left.length > 12) {
+            final gone = left[second * 7919 % left.length].id;
+            games.inPlay =
+                left = [
+                  for (final game in left)
+                    if (game.id != gone) game,
+                ];
+            if (shown().contains(gone)) {
+              container
+                  .read(forYouEventsProvider.notifier)
+                  .refreshTopGamesForEvent(
+                    _eventId,
+                    finishedGameId: gone,
+                    finishedStatus: '1-0',
+                  );
+            }
+          }
+          if (second % 55 == 0) {
+            liveIds.add([_eventId, if (second % 110 == 0) 'another']);
+          }
+        }
+        return games.topGameReads - before;
+      }
+
+      // Five, and one with the list's own five-minute read. It was about 22.
+      expect(readsIn(const Duration(minutes: 10)), inInclusiveRange(4, 6));
+
+      // On another page, or with the window hidden, nothing is read.
+      screen.close();
+      expect(readsIn(const Duration(minutes: 5)), 0);
+
+      // Back again it reads at once, and a reader's own refresh never waits.
+      screen = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      expect(readsIn(const Duration(seconds: 1)), 1);
+      final before = games.topGameReads;
+      container.read(forYouEventsProvider.notifier).refresh();
+      async.elapse(const Duration(milliseconds: 100));
+      expect(games.topGameReads, greaterThan(before));
+
+      // The next round starts: the row shows none of its boards yet.
+      games.inPlay = left = [_live('next-round-1'), _live('next-round-2')];
+      async.elapse(kForYouLiveBoardCheckInterval);
+      expect(shown().take(2), ['next-round-1', 'next-round-2']);
+
+      screen.close();
+      feed.close();
+      container.dispose();
+      liveIds.close();
+    });
+  });
+
   test('an open feed re-reads its list, and recovers from failed reads', () {
     fakeAsync((async) {
       final feed = _Feed();
