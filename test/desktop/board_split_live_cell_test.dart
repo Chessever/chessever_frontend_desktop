@@ -112,6 +112,13 @@ class _PollRepository extends GameStreamRepository {
   int reads = 0;
 
   @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async => {
+    for (final id in gameIds) id: const LiveGameState(lastMove: 'news'),
+  };
+
+  @override
   Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
     reads++;
     return update;

@@ -104,18 +104,48 @@ class _BatchPollRepository extends GameStreamRepository {
   Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
     List<String> gameIds,
   ) async => onBatch(gameIds);
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    lightReads++;
+    return {for (final id in gameIds) id: const LiveGameState()};
+  }
+
+  int lightReads = 0;
 }
 
 class _PollRepository extends GameStreamRepository {
   _PollRepository(this.update);
 
-  final LiveGameUpdate? update;
+  LiveGameUpdate? update;
   int reads = 0;
+  int failures = 0;
 
   @override
   Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
-    reads++;
     return update;
+  }
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    reads++;
+    if (failures > 0) {
+      failures--;
+      throw Exception('statement timeout');
+    }
+    final update = this.update;
+    return {
+      if (update != null)
+        update.gameId: LiveGameState(
+          status: update.status,
+          lastMove: update.lastMove,
+          lastMoveTime: update.lastMoveTime,
+        ),
+    };
   }
 }
 
@@ -345,16 +375,19 @@ void main() {
       final removeA = poller.register(
         gameId: 'g1',
         isDue: () => true,
+        isNews: (_) => true,
         onUpdate: (u) => received.add('a:${u.gameId}'),
       );
       final removeB = poller.register(
         gameId: 'g2',
         isDue: () => true,
+        isNews: (_) => true,
         onUpdate: (u) => received.add('b:${u.gameId}'),
       );
       final removeQuiet = poller.register(
         gameId: 'g3',
         isDue: () => false,
+        isNews: (_) => true,
         onUpdate: (u) => received.add('q:${u.gameId}'),
       );
 
@@ -369,6 +402,35 @@ void main() {
       batches.clear();
       async.elapse(const Duration(seconds: 15));
       expect(batches, isEmpty);
+      poller.dispose();
+    });
+  });
+
+  test('a quiet board costs a light read every 10 s, the whole game only '
+      'after news', () {
+    fakeAsync((async) {
+      var fullReads = 0;
+      var news = false;
+      final repo = _BatchPollRepository(
+        onBatch: (ids) {
+          fullReads++;
+          news = false;
+          return {for (final id in ids) id: LiveGameUpdate(gameId: id)};
+        },
+      );
+      final poller = LiveBoardSafetyPoller(() => repo)..register(
+        gameId: 'g1',
+        isDue: () => true,
+        isNews: (_) => news,
+        onUpdate: (_) {},
+      );
+      async.elapse(const Duration(seconds: 5));
+      expect(repo.lightReads, 1);
+      async.elapse(const Duration(minutes: 10));
+      expect((repo.lightReads, fullReads), (61, 0));
+      news = true;
+      async.elapse(const Duration(seconds: 10));
+      expect(fullReads, 1);
       poller.dispose();
     });
   });
@@ -388,8 +450,12 @@ void main() {
           },
         ),
       );
-      VoidCallback board(String id) =>
-          poller.register(gameId: id, isDue: () => true, onUpdate: (_) {});
+      VoidCallback board(String id) => poller.register(
+        gameId: id,
+        isDue: () => true,
+        isNews: (_) => true,
+        onUpdate: (_) {},
+      );
 
       final removeG1 = board('g1');
       async.elapse(const Duration(seconds: 5));
@@ -401,7 +467,7 @@ void main() {
       // Opened again, the stalled game does not wait for its old read either.
       board('g1');
       async.elapse(const Duration(seconds: 5));
-      expect(batches.last, unorderedEquals(['g1', 'g2']));
+      expect(batches.last, ['g1']);
       poller.dispose();
     });
   });
@@ -416,7 +482,12 @@ void main() {
             return Completer<Map<String, LiveGameUpdate>>().future;
           },
         ),
-      )..register(gameId: 'g1', isDue: () => true, onUpdate: (_) {});
+      )..register(
+        gameId: 'g1',
+        isDue: () => true,
+        isNews: (_) => true,
+        onUpdate: (_) {},
+      );
 
       async.elapse(const Duration(seconds: 14));
       expect(reads, 1);
@@ -483,6 +554,67 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(repository.reads, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      await _letTimersRunOut(tester);
+    },
+  );
+
+  // Last: its moves wake the sound engine, which a later resume would miss.
+  testWidgets(
+    'the board gets a lost move that a card fetched first, and the last move '
+    'after a result, also when the first read fails',
+    (tester) async {
+      final repository = _PollRepository(_liveUpdate());
+      await _pumpLiveBoard(tester, repository);
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BoardPane)),
+      );
+      final shared = container.read(baseGameProvider('live-seed').notifier);
+      shared.state = mergeLiveGameUpdateWithBase(
+        baseGame: _preStartGame(),
+        update: repository.update!,
+      );
+      Future<void> wait(int seconds) async {
+        for (var i = 0; i < seconds; i += 5) {
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      expect(find.text('No move played yet.'), findsOneWidget);
+      await wait(15);
+      expect(find.text('No move played yet.'), findsNothing);
+
+      // The result comes, the move before it does not.
+      final before = repository.update!;
+      shared.state = shared.state!.copyWith(gameStatus: GameStatus.blackWins);
+      repository
+        ..failures = 1
+        ..update = LiveGameUpdate(
+          gameId: before.gameId,
+          pgn: _livePgn
+              .replaceFirst('[Result "*"]', '[Result "0-1"]')
+              .replaceFirst('2. e3 *', '2. e3 Bg4 0-1'),
+          fen:
+              'rn1qkbnr/ppp1pppp/8/3p4/6b1/4PN2/PPPP1PPP/RNBQKB1R w KQkq - 1 3',
+          lastMove: 'c8g4',
+          lastMoveTime:
+              DateTime.parse(
+                before.lastMoveTime!,
+              ).add(const Duration(seconds: 9)).toIso8601String(),
+          lastClockWhite: before.lastClockWhite,
+          lastClockBlack: before.lastClockBlack,
+          status: '0-1',
+          players: before.players,
+          isFullRow: true,
+        );
+      await wait(45);
+      expect(find.textContaining('Bg4', findRichText: true), findsWidgets);
+      final reads = repository.reads;
+      await wait(60);
+      expect(repository.reads, lessThanOrEqualTo(reads + 1));
 
       await tester.pumpWidget(const SizedBox());
       await _letTimersRunOut(tester);

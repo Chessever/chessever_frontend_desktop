@@ -120,6 +120,31 @@ class LiveGameUpdate {
   }
 }
 
+/// The few columns that tell whether a game moved on.
+class LiveGameState {
+  const LiveGameState({
+    this.status,
+    this.lastMove,
+    this.lastMoveTime,
+    this.lastClockWhite,
+    this.lastClockBlack,
+  });
+
+  final String? status;
+  final String? lastMove;
+  final String? lastMoveTime;
+  final num? lastClockWhite;
+  final num? lastClockBlack;
+
+  bool differsFrom(LiveGameUpdate row) =>
+      status != row.status ||
+      lastMove != row.lastMove ||
+      DateTime.tryParse(lastMoveTime ?? '') !=
+          DateTime.tryParse(row.lastMoveTime ?? '') ||
+      (lastClockWhite != null && lastClockWhite != row.lastClockWhite) ||
+      (lastClockBlack != null && lastClockBlack != row.lastClockBlack);
+}
+
 /// Repository provider for game streaming.
 final gameStreamRepositoryProvider = Provider<GameStreamRepository>((ref) {
   return GameStreamRepository();
@@ -173,6 +198,29 @@ class GameStreamRepository {
         .inFilter('id', uniqueIds);
     return <String, LiveGameUpdate>{
       for (final row in rows) row['id'] as String: LiveGameUpdate.fromRow(row),
+    };
+  }
+
+  /// Reads only what tells whether [gameIds] moved on, in one light request.
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    if (gameIds.isEmpty) return const <String, LiveGameState>{};
+    final rows = await Supabase.instance.client
+        .from('games')
+        .select(
+          'id,status,last_move,last_move_time,last_clock_white,last_clock_black',
+        )
+        .inFilter('id', gameIds.toList(growable: false));
+    return {
+      for (final row in rows)
+        row['id'] as String: LiveGameState(
+          status: row['status'] as String?,
+          lastMove: row['last_move'] as String?,
+          lastMoveTime: row['last_move_time'] as String?,
+          lastClockWhite: row['last_clock_white'] as num?,
+          lastClockBlack: row['last_clock_black'] as num?,
+        ),
     };
   }
 
