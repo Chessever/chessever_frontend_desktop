@@ -1,19 +1,5 @@
 [
  {
-  "name": "Mac Silicon 15",
-  "os": "macos-15",
-  "old": "Chessever.dmg",
-  "art": "macos-arm64-dmg",
-  "key": "macos"
- },
- {
-  "name": "Mac Intel 15",
-  "os": "macos-15",
-  "old": "Chessever-intel.dmg",
-  "art": "macos-x64-dmg",
-  "key": "macos-x64"
- },
- {
   "name": "Windows 2025",
   "os": "windows-2025",
   "old": "Chessever-Setup.exe",
@@ -35,8 +21,22 @@
   "key": "linux"
  },
  {
-  "name": "Mac Silicon 26",
+  "name": "Mac Intel package macos-15",
+  "os": "macos-15",
+  "old": "Chessever-intel.dmg",
+  "art": "macos-x64-dmg",
+  "key": "macos-x64"
+ },
+ {
+  "name": "Mac Intel package macos-26",
   "os": "macos-26",
+  "old": "Chessever-intel.dmg",
+  "art": "macos-x64-dmg",
+  "key": "macos-x64"
+ },
+ {
+  "name": "Mac Silicon package",
+  "os": "macos-15",
   "old": "Chessever.dmg",
   "art": "macos-arm64-dmg",
   "key": "macos"

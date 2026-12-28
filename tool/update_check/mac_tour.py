@@ -1,0 +1,45 @@
+"""mac_tour.py <dmg> <out> [x86_64]: opens game files in every state of the app and lets both engines move. Runs only on a throwaway GitHub Mac."""
+import os, pathlib, subprocess, sys, time
+import Quartz as Q
+dmg, out, arch = os.path.abspath(sys.argv[1]), pathlib.Path(sys.argv[2]), (sys.argv[3] if len(sys.argv) > 3 else 'arm64'); out.mkdir(exist_ok=True)
+app, exe, n, good = '/Applications/Chessever.app', '/Applications/Chessever.app/Contents/MacOS/chessever', [0], {}
+def sh(*a, t=60):
+    r = subprocess.run(a, capture_output=True, text=True, timeout=t); return (r.stdout + r.stderr).strip()
+def shot(name): n[0] += 1; sh('screencapture', '-x', str(out / f'{arch}-{n[0]:02}-{name}.png'))
+def say(name, ok, detail=''): good[name] = ok; print('PASS' if ok else 'LOOK', f'[{arch}]', name, detail, flush=True)
+def engine():
+    t, rows = 0.0, [r for r in sh('ps', '-axo', 'pid,time,command').splitlines() if 'stockfish' in r and 'ps -axo' not in r]
+    for r in rows: m, s = r.split()[1].split(':')[-2:]; t += int(m) * 60 + float(s)
+    return round(t, 1), len(rows)
+def window():
+    for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly, 0):
+        b = w['kCGWindowBounds']
+        if w['kCGWindowOwnerName'].lower() == 'chessever' and b['Width'] > 600: return b
+def click(fx, fy, wait=4):
+    b = window()
+    if not b: return print('no window to click', flush=True)
+    for t in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, t, (b['X'] + fx, b['Y'] + fy), Q.kCGMouseButtonLeft)); time.sleep(.15)
+    time.sleep(wait)
+def opened(name):
+    """The app remembers each opened file in its own database."""
+    d = pathlib.Path.home() / 'Library/Application Support/com.chessever.desktop'
+    return any(name.encode() in p.read_bytes() for p in d.rglob('chessever_app.db*'))
+def pgn(name, white):
+    p = pathlib.Path.home() / 'Games' / name; p.parent.mkdir(exist_ok=True)
+    p.write_text(f'[Event "Tour"]\n[White "{white}"]\n[Black "Other"]\n[Result "1-0"]\n\n1. e4 c5 2. Nf3 a6 3. g3 d6 4. Bg2 e5 1-0\n'); return str(p)
+def start(*files): sh('open', '--arch', arch, '-a', app, *files)
+def quit_app(): sh('osascript', '-e', 'tell application "ChessEver" to quit'); time.sleep(4); sh('pkill', '-f', exe); time.sleep(2)
+sh('rm', '-rf', app); sh('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', '/tmp/tour', dmg, t=200); sh('ditto', '/tmp/tour/Chessever.app', app, t=200); sh('hdiutil', 'detach', '/tmp/tour', '-force')
+print('version', sh('defaults', 'read', app + '/Contents/Info', 'CFBundleShortVersionString'), 'on', sh('uname', '-m'), 'as', arch, flush=True)
+start(); time.sleep(22); shot('home'); pid = sh('pgrep', '-f', exe).split()[:1]; print('code type', [l for l in sh('vmmap', '-summary', pid[0]).splitlines() if 'Code Type' in l] if pid else 'NOT RUNNING', flush=True); quit_app()
+a = pgn('closed app.pgn', 'Closed'); start(a); time.sleep(24); shot('file-app-closed'); say('file starts the app', opened('closed app.pgn'))
+b = pgn('Größe ünd  spaces é.pgn', 'Accents'); start(b); time.sleep(9); shot('file-app-open'); say('file with accents and spaces, app open', opened('spaces'))
+print(sh('osascript', '-e', 'tell application "System Events" to set value of attribute "AXMinimized" of window 1 of process "ChessEver" to true')[:160], flush=True); time.sleep(3); shot('minimised'); away = window() is None
+c = pgn('minimised.pgn', 'Minimised'); start(c); time.sleep(9); shot('file-app-minimised'); say('window comes back from the Dock', away and window() is not None, f'was away {away}'); say('file opened while minimised', opened('minimised.pgn'))
+if window() is None: sh('osascript', '-e', 'tell application "System Events" to set value of attribute "AXMinimized" of window 1 of process "ChessEver" to false'); time.sleep(3)
+two = [pgn('first of two.pgn', 'First'), pgn('second of two.pgn', 'Second')]; start(*two); time.sleep(11); shot('two-files'); say('two files at once', opened('first of two.pgn') and opened('second of two.pgn'))
+quit_app(); start(); time.sleep(20); w = window(); e0 = engine()
+if w: click(w['Width'] * .62, w['Height'] * .85, 14)
+shot('board'); time.sleep(8); e1 = engine(); shot('board-later'); say('board engine calculates', e1[0] - e0[0] > 3, f'{e0} -> {e1}')
+for name, y in (('play', 535),): click(37, y * 900 / 900, 8); shot(name)
+quit_app(); print('results', arch, good, flush=True)
