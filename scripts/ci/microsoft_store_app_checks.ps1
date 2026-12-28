@@ -49,15 +49,16 @@ Save-Picture '4-settings'
 Press 324 394
 Save-Picture '5-account'
 
-# "Sign in with Apple" opens the provider's page in the default browser.
+# "Sign in with Apple" opens the provider's page in the default browser. Edge's
+# own welcome would cover that page on a new computer.
+New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Set-ItemProperty -Name HideFirstRunExperience -Value 1 -Type DWord
 Press 840 268
-$page = Wait-Until {
-    Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='firefox.exe'" |
-        Where-Object { $_.CommandLine -match 'auth/v1/authorize|appleid\.apple\.com' } | Select-Object -First 1
-} 25
-Start-Sleep 8
+$title = Wait-Until {
+    Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -match 'Apple' | Select-Object -First 1 -ExpandProperty MainWindowTitle
+} 40
+Start-Sleep 2
 Save-Picture '6-sign-in'
-Check 'sign-in opens the provider''s page in the browser' ([bool]$page) "$(if ($page) { $page.Name }) picture 6-sign-in"
+Check 'sign-in opens the provider''s page in the browser' ([bool]$title) "window title: $title"
 Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # TEMP pictures and the way to the 3D board
@@ -67,14 +68,13 @@ Press 1193 200 2
 [Screen32]::Key(0x31, 0x11); Start-Sleep 4
 Press 685 410 9
 Press 268 72 2
-1..19 | ForEach-Object { [Screen32]::Key(0x27, 0) }
+1..19 | ForEach-Object { Press 1822 970 0.15 }
 Start-Sleep 9
 Save-Picture 'raw-dark-game'
 Start-Process 'chessever://analysis'; Start-Sleep 4
 Press 1290 1014 2
-Save-Picture 'raw-3d-menu'
-Start-Process 'chessever://rankings'; Start-Sleep 6
-Save-Picture 'raw-rankings'
+Press 1234 932 14
+Save-Picture 'raw-3d-board'
 
 # The 3D board is a web view; its files must stay in the package's folder.
 Check 'web view files stay in the package' (Test-Path "$private\LocalCache\WebView")
