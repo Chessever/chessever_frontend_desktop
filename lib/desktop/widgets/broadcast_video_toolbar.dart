@@ -497,7 +497,8 @@ class BroadcastVideoSourceBar extends StatelessWidget {
     final groups = toolbarBroadcastVideoGroups(
       streams,
       const <String>[],
-      64,
+      // No room for single streams: one group for each language.
+      0,
       selectedId: selectedId,
     );
     final current =

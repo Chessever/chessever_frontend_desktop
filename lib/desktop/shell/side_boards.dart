@@ -216,14 +216,17 @@ SideBoardsTiles _scrollingSideBoards(Size size, int boards, {Size? video}) {
         ? size.height
         : math.max(0, size.height - _videoHeight(stream, video!) - _gap),
   );
-  final places = _grid(Offset.zero, columns, Size(width, card));
+  // Cards and stream share one left edge, the wider of them in the middle.
+  final gridWidth = columns * width + (columns - 1) * _gap;
+  final left = (size.width - math.max(gridWidth, stream)) / 2;
+  final places = _grid(Offset(left, 0), columns, Size(width, card));
   return (
     boards: [for (var index = 0; index < boards; index++) places(index)],
     cards: cards,
     video:
         stream <= 0
             ? null
-            : Offset(0, cards.bottom + _gap) &
+            : Offset(left, cards.bottom + _gap) &
                 Size(stream, _videoHeight(stream, video!)),
   );
 }
