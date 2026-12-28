@@ -232,7 +232,11 @@ export function lastName(title) {
     short = shortTitle(title);
   if (/^\d+\./.test(short)) return short.match(/\(([^\d)][^)]*)\)$/)?.[1] || family;
   const parts = short.split(', ');
-  while (parts.length && bareMove.test(parts.at(-1))) parts.pop();
+  while (parts.length && (bareMove.test(parts.at(-1)) || /^(?:Normal|Modern Variations)$/.test(parts.at(-1))))
+    parts.pop();
+  // "Sicilian Defense: Open" is the Open Sicilian.
+  if (/^(?:Open|Closed|Classical)$/.test(parts.at(-1)))
+    return parts.at(-1) + ' ' + family.replace(/ (?:Defense|Opening|Game)$/, '');
   // The moves in brackets are on the board already.
   return (parts.at(-1) || family).replace(/ \((?=.*(?:\d|\.\.|Main))[^)]*\)$/, '');
 }
