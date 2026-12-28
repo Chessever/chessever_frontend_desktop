@@ -1,3 +1,4 @@
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/desktop/auth/web_pgn_access.dart';
 import 'package:flutter/material.dart';
@@ -242,9 +243,12 @@ String? _pgnDateFor(DateTime? date) {
 }
 
 String? _resolveEventName(GamesTourModel game) {
+  final named =
+      readableEventTitle(game.tourName) ?? readableEventTitle(game.eventName);
+  if (named != null) return named;
   final slug = game.tourSlug?.trim();
   if (slug != null && _isReadableEventName(slug)) {
-    return _humanizeSlug(slug);
+    return readableEventTitle(slug);
   }
   final id = game.tourId.trim();
   return _isReadableEventName(id) ? id : null;
@@ -257,15 +261,4 @@ bool _isReadableEventName(String value) {
     return false;
   }
   return true;
-}
-
-String _humanizeSlug(String value) {
-  return value
-      .split(RegExp(r'[-_]+'))
-      .where((part) => part.trim().isNotEmpty)
-      .map((part) {
-        final lower = part.toLowerCase();
-        return lower[0].toUpperCase() + lower.substring(1);
-      })
-      .join(' ');
 }

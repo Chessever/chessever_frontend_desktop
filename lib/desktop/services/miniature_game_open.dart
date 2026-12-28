@@ -12,6 +12,7 @@ import 'package:chessever/repository/gamebase/miniatures/miniatures_order.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/utils/event_title.dart';
 
 /// Title for the explanation shown when a miniature is not free to open.
 String miniatureGateTitle(GamesTourModel game, {DateTime? now}) {
@@ -85,7 +86,7 @@ Future<void> openMiniatureGame(
   await openTournamentGameTab(
     ref,
     game,
-    game.tourSlug ?? routeTitle,
+    gameEventTitle(game) ?? routeTitle,
     routeTitle: routeTitle,
     routeGames: boardGames.isEmpty ? <GamesTourModel>[game] : boardGames,
     viewSource: ChessboardView.tour,

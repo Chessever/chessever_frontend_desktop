@@ -8,6 +8,33 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 void main() {
+  // A card opened from a game's own link has no selected event, and its share
+  // picture once read "fide-world-rapid-blitz-championships-2026-rapid-open".
+  test('the card names its event, never the URL slug', () {
+    const event = 'FIDE World Rapid & Blitz Championships 2026';
+    GamesTourModel row(String slug, [String? section]) =>
+        GamesTourModel.fromGame(
+          _game('$slug-game', 'round-1', tourId: slug, tourName: section),
+        );
+    String title(List<GamesTourModel> games, [String? broadcast]) =>
+        playerScoreCardEventTitle(broadcastName: broadcast, games: games);
+    const slug = 'fide-world-rapid-blitz-championships-2026-rapid-open';
+    final open = row(slug, '$event | Rapid | Open');
+
+    expect(title([open]), '$event | Rapid | Open');
+    expect(title([open], event), '$event | Rapid | Open');
+    // Several sections, or no game yet: the event itself.
+    expect(title([open, row('blitz', '$event | Blitz | Open')], event), event);
+    expect(title(const [], event), event);
+    // A row without any name: words, not the address.
+    expect(
+      title([row(slug)]),
+      'FIDE World Rapid Blitz Championships 2026 Rapid Open',
+    );
+    // Archive rows keep the event's display name in the slug field.
+    expect(title([row('Tata Steel-A 2026')]), 'Tata Steel-A 2026');
+  });
+
   test('mixed FIDE and legacy-name rows retain every player round', () {
     final fideRound = _game('round-2-game', 'round-2');
     final legacyRound = _game('round-1-game', 'round-1');
@@ -277,6 +304,7 @@ Games _game(
   String roundId, {
   String status = '1-0',
   String tourId = 'huge-event',
+  String? tourName,
 }) {
   return Games(
     id: id,
@@ -284,6 +312,7 @@ Games _game(
     roundSlug: roundId,
     tourId: tourId,
     tourSlug: tourId,
+    tourName: tourName,
     players: <Player>[
       Player(
         name: 'Player, Exact',

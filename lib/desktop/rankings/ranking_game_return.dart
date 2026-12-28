@@ -12,6 +12,7 @@ import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/countrymen/provider/countrymen_combined_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/web/premium_return_memory.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -100,7 +101,7 @@ void useRankingGameReturn(
       await openTournamentGameTab(
         ref,
         game,
-        game.tourSlug ?? 'Countrymen',
+        gameEventTitle(game) ?? 'Countrymen',
         routeTitle: routeTitle,
         routeGames:
             games.any((row) => row.gameId == game.gameId)
