@@ -44,6 +44,18 @@ missing_secrets() {
     fi
   done
 }
+# The list can fail for a moment right after a deploy. An answer that never came
+# says nothing about the secrets: on 2026-12-28 it stopped a deploy between the
+# two Workers.
+list_secrets() {
+  local attempt
+  for attempt in 1 2 3; do
+    "${WRANGLER[@]}" secret list -c "$1" 2>/dev/null && return 0
+    [[ $attempt == 3 ]] || sleep "${SECRET_LIST_WAIT:-5}"
+  done
+  echo "warning: could not list the secrets of $1; they were not checked." >&2
+  return 1
+}
 for config in "${configs[@]}"; do
   catalog=()
   if [[ "$config" == wrangler.web.apex.jsonc ]]; then
@@ -55,10 +67,11 @@ for config in "${configs[@]}"; do
       catalog=(--keep-vars)
     fi
   fi
-  if secrets="$("${WRANGLER[@]}" secret list -c "$config" 2>/dev/null)"; then
+  if secrets="$(list_secrets "$config")"; then
     missing_secrets "$config" "$secrets" || exit 1
   fi
-  "${WRANGLER[@]}" deploy -c "$config" "${catalog[@]}" "$@"
-  secrets="$("${WRANGLER[@]}" secret list -c "$config" 2>/dev/null || true)"
-  missing_secrets "$config" "$secrets" || exit 1
+  "${WRANGLER[@]}" deploy -c "$config" ${catalog[@]+"${catalog[@]}"} "$@"
+  if secrets="$(list_secrets "$config")"; then
+    missing_secrets "$config" "$secrets" || exit 1
+  fi
 done
