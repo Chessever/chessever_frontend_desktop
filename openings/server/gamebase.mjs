@@ -4,6 +4,10 @@ import { Chess } from './rules.mjs';
 
 export const FREE_PLIES = 20;
 export const NORMAL_SIZE = 10;
+// Classical games of strong players: by rating (`top`) or the newest ones
+// (`recent`). The database answers the first quickly in all but the most
+// common positions and the second only there. `src/explorer.mjs` picks.
+const TOP = { size: 20, minRating: 2500, maxRating: 2870 };
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 // Games from broadcasts keep a short ID in the public games table.
@@ -63,15 +67,22 @@ export function requestFor(kind, params) {
   } else {
     const page = params.get('page') ?? '0';
     const sortBy = params.get('sort') ?? 'date';
-    if (!/^([0-9]|1[0-9])$/.test(page) || !['date', 'avgElo'].includes(sortBy)) return null;
+    if (!/^([0-9]|1[0-9])$/.test(page) || !['top', 'recent', 'date', 'avgElo'].includes(sortBy)) return null;
+    const top = sortBy === 'top' || sortBy === 'recent';
+    if (top) {
+      body.minRating ??= TOP.minRating;
+      body.timeControl ??= 'CLASSICAL';
+      body.isOnline = false;
+    }
+    const field = { top: 'avgElo', recent: 'date' }[sortBy] || sortBy;
     Object.assign(body, {
       pageNumber: +page,
-      pageSize: NORMAL_SIZE,
-      // Above every human rating, so games between computers stay out.
-      maxRating: 3000,
+      pageSize: top ? TOP.size : NORMAL_SIZE,
+      // Above every human rating, so most games between computers stay out.
+      maxRating: top ? TOP.maxRating : 3000,
       notationPlies: 16,
-      orderBy: [{ field: sortBy, direction: 'desc' }],
-      sortBy,
+      orderBy: [{ field, direction: 'desc' }],
+      sortBy: field,
       sortDirection: 'desc',
     });
   }
@@ -101,7 +112,7 @@ function player(g, side) {
     fed: country(g[side + 'FedCode']) || country(g[side + 'Fed']),
   };
 }
-export function normalize(kind, data, fen) {
+export function normalize(kind, data, fen, top = false) {
   if (kind === 'moves') {
     if (!Array.isArray(data?.data?.moves)) throw Error('Unexpected move data');
     const valid = new Map(new Chess(fen).moves({ verbose: true }).map((m) => [m.lan, m.san]));
@@ -129,8 +140,11 @@ export function normalize(kind, data, fen) {
   }
   if (!Array.isArray(data?.data)) throw Error('Unexpected game data');
   const games = [];
-  for (const g of data.data.slice(0, NORMAL_SIZE)) {
+  for (const g of data.data.slice(0, top ? TOP.size : NORMAL_SIZE)) {
     if (!ID.test(g?.id) || !['W', 'D', 'B'].includes(g.result)) continue;
+    if ([g.whiteTitle, g.blackTitle].includes('BOT')) continue;
+    // The database takes the only known rating for both, as in a simul.
+    if (top && !(g.whiteElo && g.blackElo)) continue;
     const continuation = Array.isArray(g.continuation) ? g.continuation.slice(0, 16) : [];
     games.push({
       id: g.id,
@@ -273,5 +287,5 @@ export async function readGamebase(kind, body, config, call = fetch) {
     throw error;
   }
   // Decode UTF-8 here, before any name reaches the client or a shared cache.
-  return normalize(kind, await response.json(), body.fen);
+  return normalize(kind, await response.json(), body.fen, body.pageSize === TOP.size);
 }

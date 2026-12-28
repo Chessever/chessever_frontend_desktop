@@ -220,8 +220,8 @@ export function gamePanel(models) {
       <div id="model-list"></div>
       <div id="all-games" ${models ? 'hidden' : ''}>
         <div class="games-tools">
-          <label class="control sort-menu"><span id="game-sort-name">Top rated</span>${icon('chevron-down', 14)}
-          <select id="game-sort" aria-label="Game order"><option value="avgElo">Top rated</option><option value="date">Latest</option></select></label>
+          <label class="control sort-menu"><span id="game-sort-name">Top games</span>${icon('chevron-down', 14)}
+          <select id="game-sort" aria-label="Game order"><option value="top">Top games</option><option value="date">Latest</option></select></label>
           <button class="control filter" data-filters>${icon('sliders-horizontal', 15)} Filters</button></div>
         <div id="db-games"></div>
       </div>

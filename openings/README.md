@@ -77,7 +77,7 @@ The pages follow the app's rules. Guides, lines, traps, the engine and the model
 
 Where no model game reached the position, the Games tab shows the whole database by itself, and goes back to the model games with the board.
 
-Ordering every game of a very common position by rating takes the database longer than a visitor waits. From 100,000 games on, "Top rated" therefore asks for games between players rated 2600 and up (`games` in `src/explorer.mjs`); the first pages were the same where both could be measured.
+"Top games" are classical games of players around 2500 and up, the highest rated first (`sort=top`). From 200,000 games on they are the newest ones instead (`sort=recent`), and a position with fewer than ten of them shows its highest rated games (`games` in `src/explorer.mjs`). The database has ready answers for a list without filters, but that one starts with computer games. With filters it searches: by rating it was quick (under 3 seconds, first request) in every position below that size, by date only above it. The other way round took up to 30 seconds, so measure before changing the order, the limits or the filters.
 
 ### Play from here
 

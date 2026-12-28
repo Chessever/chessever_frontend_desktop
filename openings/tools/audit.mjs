@@ -537,6 +537,15 @@ assert.equal(p.minRating, 2200);
 assert.equal(p.pageNumber, 19);
 assert.equal(p.yearFrom, 2020);
 assert.equal(p.orderBy[0].field, 'avgElo');
+// Top games are strong classical games over the board, by rating or by date.
+for (const [sort, field] of [['top', 'avgElo'], ['recent', 'date']]) {
+  const top = request('games', 'line=e2e4&sort=' + sort);
+  assert.deepEqual(
+    [top.sortBy, top.orderBy[0].field, top.timeControl, top.isOnline, top.minRating, top.maxRating],
+    [field, field, 'CLASSICAL', false, 2500, 2870],
+  );
+}
+assert.equal(request('games', 'line=e2e4&sort=top&timeControl=BLITZ&minRating=2700').minRating, 2700);
 const preCastle = request('moves', 'line=e2e4.e7e5.g1f3.b8c6.f1c4.g8f6');
 const m = { white: 10, black: 12, draws: 8, lastPlayed: '2026-06-01' };
 const valid = normalize(
