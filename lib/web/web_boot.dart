@@ -167,6 +167,28 @@ void _capImageCacheOnPhones() {
   }
 }
 
+/// Asks the server for the database worker's script again, before the browser
+/// starts it.
+///
+/// The script is kept for a day (`DATABASE_WORKER_CACHE` in
+/// web_worker/index.js) so that a visit does not wait for it, and not even a
+/// hard reload makes Chrome ask for it. A reload is how a reader, or the
+/// Update button, asks for the newest version.
+Future<void> _refreshDatabaseWorker() async {
+  try {
+    await () async {
+      final response =
+          await web.window
+              .fetch('sqflite_sw.js'.toJS, web.RequestInit(cache: 'no-cache'))
+              .toDart;
+      // The browser stores the answer once it has been read.
+      await response.arrayBuffer().toDart;
+    }().timeout(const Duration(seconds: 3));
+  } catch (_) {
+    // Offline or slow: the stored script still works, with its own engine.
+  }
+}
+
 void _dropDebugPrint(String? message, {int? wrapWidth}) {}
 
 Future<void> _boot() async {
@@ -251,6 +273,7 @@ Future<void> _boot() async {
     databaseFactory = databaseFactoryFfiWeb;
     try {
       if (!hasSharedWorker) throw StateError('no SharedWorker in this browser');
+      if (WebFileSystem.isPageReload()) await _refreshDatabaseWorker();
       await AppDatabase.instance.database;
       bootTimings.record('sqlite');
       print('[web] sqlite ready (${elapsed()})');

@@ -211,6 +211,25 @@ for asset, stub in loaded_by_name.items():
         raise SystemExit(f'Expected one hashed copy of {asset}, found {hashed}')
     plain.write_bytes(stub)
 
+# 5b. The database worker's engine. The app waits for the shared worker at
+# every start, and the worker for its engine: under a hashed name the browser
+# has it without asking. sqflite_sw.js names it, so the two always match. The
+# worker itself must keep its name: tabs with differently named workers each
+# hold their own copy of the reader's database and overwrite each other.
+# A browser may start a worker that is a day old, so the engines of earlier
+# versions (web/sqlite/) are there under their hashed names too. The plain
+# sqlite3.wasm stays for tabs opened before engines had hashed names.
+for path in [web / 'sqlite3.wasm', *sorted((web / 'sqlite').glob('*.wasm'))]:
+    engine = path.read_bytes()
+    engine_name = f'assets/sqlite3.{content_hash(engine)}.wasm'
+    (web / engine_name).write_bytes(engine)
+    if path.parent == web:
+        worker = (web / 'sqflite_sw.js').read_text()
+        if '"sqlite3.wasm"' not in worker:
+            raise SystemExit('sqflite_sw.js no longer names "sqlite3.wasm"')
+        (web / 'sqflite_sw.js').write_text(
+            worker.replace('"sqlite3.wasm"', json.dumps(engine_name)))
+
 # 6a. Entry preloads. flutter.js fetches main.dart.<hash>.wasm with a plain
 # fetch() (CORS mode, same-origin credentials) and import()s the .mjs, both
 # resolved against document.baseURI; `as="fetch" crossorigin` and
