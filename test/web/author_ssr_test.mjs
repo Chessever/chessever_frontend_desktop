@@ -16,6 +16,8 @@ const id = '0123456789abcdef0123456789abcdef';
 const request = (path, agent = 'Googlebot') => worker.fetch(new Request(site + path, {
   headers: { 'User-Agent': agent, Cookie: 'account=private', Authorization: 'Bearer private' },
 }), env);
+// Node takes redirect: 'error', Cloudflare Workers throw on it.
+const acceptedByWorkers = init => assert.ok(['follow', 'manual'].includes(init.redirect ?? 'follow'), init.redirect);
 const catalog = items => Response.json({ status: 'success', data: { items, total: items.length } });
 
 test('published account and credit profiles share canonical metadata and public links', async t => {
@@ -49,6 +51,7 @@ test('published account and credit profiles share canonical metadata and public 
   }
   assert.equal(api.mock.calls.length, 12);
   for (const { arguments: [url, init] } of api.mock.calls) {
+    acceptedByWorkers(init);
     assert.equal(url.origin, env.CATALOG_SUPABASE_URL);
     assert.equal(url.searchParams.get('offers'), 'stripe');
     assert.doesNotMatch(url.href, /private|tab=/);
@@ -83,6 +86,7 @@ test('Miniatures, private app shells and OAuth callbacks stay excluded', async t
 
 test('author sitemap uses anonymous catalog pagination and excludes invalid or unpublished identities', async t => {
   const api = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    acceptedByWorkers(init);
     assert.equal(url.searchParams.has('authorId'), false);
     assert.equal(init.headers.Cookie, undefined);
     const items = url.searchParams.get('offset') === '0'
@@ -97,6 +101,8 @@ test('author sitemap uses anonymous catalog pagination and excludes invalid or u
   assert.ok(xml.includes('<loc>' + site + '/app/collection-authors/credit:' + id + '</loc>'));
   assert.doesNotMatch(xml, /private|account:|fixture/);
   assert.equal(api.mock.calls.length, 2);
-  api.mock.mockImplementation(async () => new Response(null, { status: 503 }));
-  assert.equal((await request('/author-sitemap.xml')).status, 503);
+  for (const status of [503, 302]) {
+    api.mock.mockImplementation(async () => new Response(null, { status, headers: { Location: site } }));
+    assert.equal((await request('/author-sitemap.xml')).status, 503);
+  }
 });
