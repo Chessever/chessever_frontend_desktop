@@ -1,4 +1,4 @@
-import { escape as h, icon, num, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
+import { escape as h, icon, num, moveText, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
 import { $, $$, on, page, hash, readJSON, empty } from './ui.mjs';
 import { Line } from './chess.mjs';
 import { profile } from './player.mjs';
@@ -235,7 +235,8 @@ export class GameView {
     const back = this.study.split ? headline(page.title) : 'All games';
     return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} ${h(back)}</button>${
       id
-        ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>`
+        ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>
+          <button type="button" class="primary" data-game-return hidden>${icon('rotate-ccw', 15)}Back to the game</button>`
         : ''
     }</div>`;
   }
@@ -267,7 +268,8 @@ export class GameView {
     this.view.innerHTML = `<div class="note-now" hidden></div><header class="game-top">${this.bar(g.id)}
       <h3 class="sr-only" tabindex="-1">${h(g.w.name)} against ${h(g.b.name)}</h3>
       <div class="game-line open">${players(person(g.w), person(g.b), results[g.result])}</div>
-      <p class="game-facts">${facts.map((f) => `<span>${h(f)}</span>`).join(' ')}</p></header>
+      <p class="game-facts">${facts.map((f) => `<span>${h(f)}</span>`).join(' ')}</p>
+      <p class="game-facts own-line" role="status" hidden></p></header>
       ${notes ? credit(notes.from) : ''}
       <div class="move-table" role="group" aria-label="Moves of the game">
         <div class="mt-row mt-head"><i>#</i><span><i class="side white"></i>White</span><span><i class="side black"></i>Black</span></div>
@@ -312,15 +314,17 @@ export class GameView {
     if (inGame) hash('game=' + board.studyGame);
     this.name();
     for (const el of $$('.mt-body .active,.now', this.view)) el.classList.remove('active', 'now');
+    let noted = false;
     // While a move from a note is on the board, that note stays marked.
-    if (!inGame) {
+    if (!inGame)
       for (const b of $$('[data-note-move]', this.view))
         if (b.dataset.noteMove === board.u) {
+          noted = true;
           b.classList.add('now');
           b.closest('.mt-note')?.classList.add('active');
         }
-      return;
-    }
+    this.away(!inGame, noted);
+    if (!inGame) return;
     const now = $('.note-now', this.view);
     const text = g.notes?.at.get(p);
     now.hidden = !text;
@@ -331,6 +335,23 @@ export class GameView {
     cell.classList.add('active');
     // On a phone the board stays in view and shows the move itself.
     if (matchMedia('(min-width:861px)').matches) this.study.keepInView(cell.parentElement);
+  }
+  // Other moves than the game's are on the board: say which, and offer the way
+  // back to where they left it.
+  away(on, noted) {
+    const { board, game } = this;
+    const back = $('[data-game-return]', this.view);
+    if (!back) return;
+    back.hidden = !on;
+    $('.game-bar a', this.view).hidden = on;
+    const [facts, own] = $$('.game-facts', this.view);
+    facts.hidden = on;
+    own.hidden = !on;
+    if (!on) return;
+    const { moves, san, ply } = board.line;
+    this.left = moves.findIndex((m, i) => m !== game.moves[i]);
+    own.textContent =
+      (noted ? 'From the notes: ' : 'Your moves: ') + moveText(san.slice(this.left, Math.max(ply, this.left + 1)), this.left);
   }
   close(restore = false, quiet = false, stay = false) {
     this.request = null;
@@ -375,6 +396,7 @@ export class GameView {
       this.close(true);
       this.study.explorer.refresh(true);
     });
+    on('[data-game-return]', () => this.board.load(this.game.u, this.left));
     on('[data-game-ply]', (b) => {
       const ply = Number(b.dataset.gamePly);
       if (this.board.line.moves.join(' ') !== this.game.u) this.board.load(this.game.u, ply);

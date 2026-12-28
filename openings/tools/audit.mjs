@@ -215,11 +215,9 @@ function auditDoc(slug) {
         case 'h1':
           h1++;
           break;
-        case 'span':
-          if (a.class === 'code' && a.title?.startsWith('ECO ')) {
-            badge = text(node).trim();
-            check(a.title === 'ECO ' + badge, 'ECO tooltip differs from the opening code');
-          }
+        // The code is under the title and, for a phone, above the text.
+        case 'b':
+          if (a.class === 'eco') badge ||= text(node).trim();
           break;
         case 'p':
           paragraphs++;
@@ -480,6 +478,11 @@ for (const [text, id] of Object.entries({
   sicilain: 'sicilian-defense',
   grunfled: 'grunfeld-defense',
   'ruy lopes': 'ruy-lopez',
+  'c3 sicilian': 'sicilian-defense/alapin-variation',
+  'open sicilian': 'sicilian-defense/open',
+  'french winawer': 'french-defense/winawer-variation',
+  'nimzo e3': 'nimzo-indian-defense/rubinstein-system',
+  '1 e4 c5 2 nf3 d6 3 d4 cxd4 4 nxd4 nf6 5 nc3 a6': 'sicilian-defense/najdorf-variation',
 })) {
   const matches = findMatches(catalog, index, text, 1);
   const [found] = matches.length

@@ -14,6 +14,13 @@ export function asKey(input) {
     return '';
   }
 }
+// "nf3" typed in a hurry is Nf3.
+function written(game, text) {
+  if (!/^[nrqko]/.test(text)) return text;
+  const plain = (s) => s.toLowerCase().replace(/[x+#=-]/g, '');
+  const found = game.moves().filter((s) => plain(s) === plain(text));
+  return found.length === 1 ? found[0] : text;
+}
 export function parseMoves(value) {
   let s = value
     .trim()
@@ -21,7 +28,9 @@ export function parseMoves(value) {
     .replace(/\s*(?:1-0|0-1|1\/2-1\/2|½-½|\*)\s*$/, '')
     .replace(/…/g, '...')
     .replace(/\b0-0-0\b/g, 'O-O-O')
-    .replace(/\b0-0\b/g, 'O-O');
+    .replace(/\b0-0\b/g, 'O-O')
+    .replace(/(^|\s)\d{1,3}(?=\s)/g, '$1')
+    .trim();
   if (!s || s.length > 2048 || !/^(\d+\.|[a-h1-8NBQRK][a-h1-8x])/i.test(s)) return null;
   const tokens = words(
     s
@@ -35,7 +44,7 @@ export function parseMoves(value) {
     san = [];
   try {
     for (const text of tokens) {
-      const m = uciPattern.test(text) ? makeMove(game, text) : game.move(text, { strict: true });
+      const m = uciPattern.test(text) ? makeMove(game, text) : game.move(written(game, text), { strict: true });
       moves.push(m.lan);
       san.push(m.san);
     }

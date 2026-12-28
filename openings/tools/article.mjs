@@ -1,4 +1,5 @@
 import { storiesFor } from '../src/stories.mjs';
+import { starterCard } from '../src/library.mjs';
 import {
   icon,
   ib,
@@ -48,12 +49,7 @@ function starterPanel(data) {
     ...starters.map(([, , id]) => data.entries[id]),
     ...data.items.filter((o) => o.article).slice(0, 16),
   ];
-  return `<section class="starters"><h2 class="sr-only">Popular openings</h2>${list
-    .map(
-      (o) =>
-        `<a class="starter" href="${refPath(o)}">${miniBoard(o.lines[0].k, o.lines[0].u)}<span><strong>${h(o.title.replace(/ \(.*\)$/, ''))}</strong><small>${h(moveText(o.lines[0].s))}</small></span></a>`,
-    )
-    .join('')}</section>`;
+  return `<section class="starters" id="starters"><h2>Popular openings</h2>${list.map(starterCard).join('')}</section>`;
 }
 
 export function study(book, opts, params = {}) {
@@ -86,7 +82,7 @@ export function study(book, opts, params = {}) {
     let anchor = headline(parent.title);
     if (contextTitle && !named && !title.toLowerCase().startsWith(anchor.toLowerCase()))
       anchor = contextTitle;
-    path.push({ name: anchor, url: refPath(parent) });
+    path.push({ name: anchor.replace(/ \([^)]*\)$/, ''), url: refPath(parent) });
   }
   const canonical = guidePath(entry?.id || 'explore');
   const actionLink = `<a href="${guidePath(entry?.id)}">${h(entry?.title)}</a>`;
@@ -148,7 +144,7 @@ export function study(book, opts, params = {}) {
       (alternative
         ? `<div class="extra-order"><div><strong>${h(altTitle)}</strong>${altAction}</div>${scoreline(alternative)}</div>`
         : ''),
-    guide: article ? guideContent(article, entry, book, isRef) : '',
+    guide: article ? guideContent(article, entry, book, isRef, isRef ? entry.eco : badge) : '',
     lines: article ? linePanel(article, entry, linked, book, route) : starterPanel(book),
     traps: stories?.length ? storyPanel(stories, book.traps.all.length) : '',
     games: gamePanel(models),
@@ -174,9 +170,8 @@ export function study(book, opts, params = {}) {
       </div>
       <div class="intro-heading">
         <h1 class="${heading.length > 30 ? 'long' : ''}">${contextTitle && !named ? `<span class="sr-only">${h(contextTitle)}: </span>` : ''}${h(heading)}${named ? `<span class="sr-only">: ${h(shortTitle(title))}</span>` : ''}</h1>
-        ${badge ? `<span class="code" title="ECO ${h(badge)}">${h(badge)}</span>` : ''}
       </div>
-      ${article && !isRef ? suits(article) : ''}
+      ${badge ? suits(isRef ? null : article, badge) : ''}
       <p class="intro-deck">${sub}</p>
     </div>
     <div class="study">
