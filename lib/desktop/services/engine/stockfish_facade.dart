@@ -11,9 +11,6 @@ import 'package:chessever/utils/host_platform.dart';
 export 'package:chessever/web/shims/stockfish_upstream.dart'
     show StockfishState;
 
-/// Maximum time for the spawned process to finish the UCI handshake.
-const desktopStockfishUciHandshakeTimeout = Duration(seconds: 5);
-
 /// Readiness ceiling for a desktop cold start.
 ///
 /// This covers first-run extraction and Windows antivirus inspection before
@@ -85,10 +82,18 @@ class Stockfish {
     return s;
   }
 
+  @visibleForTesting
+  static Future<UciEngine?> Function() openEngine = _openBundledEngine;
+
+  static Future<UciEngine?> _openBundledEngine() async {
+    final binaryPath = await findStockfishBinary();
+    return binaryPath == null ? null : UciEngine.spawn(binaryPath);
+  }
+
   Future<void> _initDesktop() async {
     try {
-      final binaryPath = await findStockfishBinary();
-      if (binaryPath == null) {
+      final engine = await openEngine();
+      if (engine == null) {
         _desktopEngineUnavailable = true;
         if (kDebugMode) {
           debugPrint(
@@ -100,7 +105,6 @@ class Stockfish {
         return;
       }
 
-      final engine = await UciEngine.spawn(binaryPath);
       if (_disposed) {
         await engine.dispose();
         return;
@@ -114,10 +118,8 @@ class Stockfish {
       );
       _engine = engine;
 
-      // Run the standard UCI handshake (`uci` → `uciok` → `isready` → `readyok`).
-      // We do not pre-set MultiPV/Threads here because the singleton handles
-      // those via setoption commands once it sees the engine is ready.
-      final ok = await _doHandshake(engine);
+      // Threads and MultiPV follow from the singleton once the engine is ready.
+      final ok = await engine.initialize(multiPv: 1);
 
       if (_disposed) {
         await engine.dispose();
@@ -133,24 +135,6 @@ class Stockfish {
       }
       if (!_disposed) _state.value = upstream.StockfishState.error;
     }
-  }
-
-  Future<bool> _doHandshake(UciEngine engine) async {
-    final ready = Completer<bool>();
-    final sub = engine.lines.listen((line) {
-      if (line == 'uciok') {
-        engine.send('isready');
-      } else if (line == 'readyok') {
-        if (!ready.isCompleted) ready.complete(true);
-      }
-    });
-    engine.send('uci');
-    final ok = await ready.future.timeout(
-      desktopStockfishUciHandshakeTimeout,
-      onTimeout: () => false,
-    );
-    await sub.cancel();
-    return ok;
   }
 
   void _forwardUpstreamState() {

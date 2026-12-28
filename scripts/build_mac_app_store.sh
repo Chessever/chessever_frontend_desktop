@@ -129,7 +129,10 @@ while IFS= read -r -d '' framework; do sign_code "$framework"; done \
 # runs inside the app's sandbox, so a copy signed the same way is asked to move.
 cp "$APP/Contents/Helpers/stockfish" "$STORE_OUTPUT/stockfish-check"
 sign_code "$STORE_OUTPUT/stockfish-check"
-for architecture in arm64 x86_64; do
+# An Intel build machine cannot start the Silicon half.
+architectures=(x86_64)
+if [ "$(uname -m)" = arm64 ]; then architectures+=(arm64); fi
+for architecture in "${architectures[@]}"; do
   scripts/check_mac_stockfish.sh "$STORE_OUTPUT/stockfish-check" "$architecture" \
     "$APP/Contents/Resources/Engines"/nn-*.nnue
 done

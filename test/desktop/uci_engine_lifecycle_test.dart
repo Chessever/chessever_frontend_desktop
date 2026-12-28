@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chessever/desktop/services/engine/stockfish_facade.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 
 void main() {
@@ -37,29 +38,23 @@ void main() {
     expect(UciEngine.liveEngineCountForTesting, 0);
   });
 
-  test(
-    'an engine is told where its network lies before it gets ready',
-    () async {
-      for (final (path, told) in [
-        ('/Apps/Chess Ever/nn-1a2b.nnue', true),
-        (null, false),
-      ]) {
+  group('the network a Mac package brings along', () {
+    const asks = 'option name EvalFile type string default nn-1a2b.nnue';
+    const path = '/Apps/Chess Ever/nn-1a2b.nnue';
+    tearDown(() => UciEngine.networkFile = bundledStockfishNetwork);
+
+    test('is named to an engine before it gets ready', () async {
+      for (final found in [path, null]) {
+        UciEngine.networkFile = (name) => name == 'nn-1a2b.nnue' ? found : null;
         final process = _FakeProcess(events: [], exitOnQuit: true);
         final engine = UciEngine.fromProcessForTesting(process);
-        final asked = <String>[];
-        final ready = engine.initialize(
-          networkFile: (name) {
-            asked.add(name);
-            return path;
-          },
-        );
-        process.say('option name EvalFile type string default nn-1a2b.nnue');
+        final ready = engine.initialize();
+        process.say(asks);
         process.say('uciok');
         await pumpEventQueue();
-        expect(asked, ['nn-1a2b.nnue']);
         expect(process.commands, [
           'uci',
-          if (told) 'setoption name EvalFile value $path',
+          if (found != null) 'setoption name EvalFile value $path',
           'setoption name MultiPV value 3',
           'isready',
         ]);
@@ -67,8 +62,56 @@ void main() {
         expect(await ready, isTrue);
         await engine.dispose();
       }
-    },
-  );
+    });
+
+    test('is named to the engine behind the board too', () async {
+      UciEngine.networkFile = (_) => path;
+      final process = _FakeProcess(events: [], exitOnQuit: true);
+      final open = Stockfish.openEngine;
+      Stockfish.openEngine =
+          () async => UciEngine.fromProcessForTesting(process);
+      addTearDown(() => Stockfish.openEngine = open);
+      final board = Stockfish();
+      addTearDown(board.dispose);
+      await pumpEventQueue();
+      process.say(asks);
+      process.say('uciok');
+      await pumpEventQueue();
+      expect(process.commands, contains('setoption name EvalFile value $path'));
+      expect(process.commands.last, 'isready');
+      process.say('readyok');
+      await pumpEventQueue();
+      expect(board.state.value, StockfishState.ready);
+    });
+
+    test('is found in the website package and in the store edition', () async {
+      for (final folder in [
+        'Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine/macos',
+        'Resources/Engines',
+      ]) {
+        final app = await Directory.systemTemp.createTemp('network');
+        addTearDown(() => app.delete(recursive: true));
+        String? find() =>
+            bundledStockfishNetwork('nn-1a2b.nnue', appContents: app.path);
+        expect(find(), isNull);
+        final file = File('${app.path}/$folder/nn-1a2b.nnue');
+        await file.create(recursive: true);
+        expect(find(), file.path);
+      }
+    });
+  });
+
+  test('an engine that quits at once keeps nobody waiting', () async {
+    final process = _FakeProcess(events: [], exitOnQuit: true);
+    final engine = UciEngine.fromProcessForTesting(process);
+    final ready = engine.initialize();
+    process.completeExit(1);
+    expect(
+      await ready.timeout(const Duration(seconds: 1), onTimeout: () => true),
+      isFalse,
+    );
+    await engine.dispose();
+  });
 
   test('dispose force kills after the graceful exit timeout', () async {
     final events = <String>[];

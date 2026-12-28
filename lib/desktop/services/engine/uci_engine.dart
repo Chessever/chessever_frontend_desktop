@@ -14,6 +14,10 @@ import 'package:chessever/desktop/services/engine/direct_line_process.dart';
 import 'package:chessever/web/web_engine_process_stub.dart'
     if (dart.library.js_interop) 'package:chessever/web/web_engine_process.dart';
 
+/// Maximum time for a spawned engine to get ready. A network file of 100 MB may
+/// come from a slow disk.
+const uciHandshakeTimeout = Duration(seconds: 10);
+
 /// Minimal UCI engine driver that talks to a chess engine binary over
 /// stdin/stdout. Used on desktop where the `stockfish` Flutter package
 /// (Android/iOS only) cannot be loaded.
@@ -262,15 +266,17 @@ class UciEngine {
     _process.stdin.writeln(command);
   }
 
+  /// Where the network an engine asks for lies; see [bundledStockfishNetwork].
+  @visibleForTesting
+  static String? Function(String name) networkFile = bundledStockfishNetwork;
+
   /// Waits for the engine's `uciok` response, sets a few sensible default
   /// options, then waits for `readyok`. Returns true on success, false if
-  /// the engine never identifies as UCI.
-  Future<bool> initialize({
-    int? threads,
-    int? hashMb,
-    int multiPv = 3,
-    String? Function(String name) networkFile = bundledStockfishNetwork,
-  }) async {
+  /// the engine never identifies as UCI or quits.
+  ///
+  /// The one way to start an engine: without its network the Intel half of
+  /// Stockfish still gets ready, and quits at its first search.
+  Future<bool> initialize({int? threads, int? hashMb, int multiPv = 3}) async {
     if (_disposed) return false;
     final ready = Completer<bool>();
     String? network;
@@ -288,11 +294,15 @@ class UciEngine {
         if (!ready.isCompleted) ready.complete(true);
       }
     });
+    unawaited(
+      _process.exitCode.then((_) {
+        if (!ready.isCompleted) ready.complete(false);
+      }),
+    );
 
     send('uci');
-    // A network file of 100 MB may come from a slow disk.
     final ok = await ready.future.timeout(
-      const Duration(seconds: 10),
+      uciHandshakeTimeout,
       onTimeout: () => false,
     );
     await sub.cancel();
@@ -541,9 +551,10 @@ final _defaultNetwork = RegExp(
 /// inside the Silicon half. Signing the app moves that place, and the engine
 /// ends at its first search. So packages with an Intel half bring the network
 /// along, under the name the engine itself asks for.
-String? bundledStockfishNetwork(String name) {
-  if (kIsWeb || !hostIsMacOS) return null;
-  final contents = File(Platform.resolvedExecutable).parent.parent.path;
+String? bundledStockfishNetwork(String name, {String? appContents}) {
+  if (kIsWeb || (appContents == null && !hostIsMacOS)) return null;
+  final contents =
+      appContents ?? File(Platform.resolvedExecutable).parent.parent.path;
   for (final folder in const [
     'Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine/macos',
     'Resources/Engines',

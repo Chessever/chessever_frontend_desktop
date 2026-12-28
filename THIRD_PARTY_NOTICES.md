@@ -8,7 +8,7 @@ is `pubspec.lock`, and each package's license travels with it on pub.dev.
 
 ## Bundled binaries
 
-### Stockfish 17.1
+### Stockfish 19
 
 Chessever Desktop ships prebuilt Stockfish chess engine binaries:
 
@@ -17,15 +17,18 @@ Chessever Desktop ships prebuilt Stockfish chess engine binaries:
 
 - **Project:** Stockfish — https://stockfishchess.org/
 - **Source:** https://github.com/official-stockfish/Stockfish
-- **Version:** 17.1
+- **Version:** 19
 - **License:** GNU General Public License v3.0 (GPL-3.0)
 - **Provenance:** Official release builds downloaded from
-  https://stockfishchess.org/download/ (macOS Apple Silicon, Windows AVX2).
+  https://github.com/official-stockfish/Stockfish/releases/tag/sf_19
+  (universal builds).
   Refresh with `bash scripts/fetch_stockfish.sh`.
-- **Bundled SHA-256 (also recorded in
-  `lib/desktop/services/engine/desktop_engine_assets.md`):**
-  - macOS: `9345c44970093cabed9757be86a9ca86809a5b6ca1bdc654cf51a5eed7568858`
-  - Windows: `5f95eaea0d4eb697381989187ce6eb4d6ad59283c34421765ecc73cdb09ba766`
+- **Bundled SHA-256:** recorded in
+  `lib/desktop/services/engine/desktop_engine_assets.md`.
+- **Network `nn-1a298aa575a0.nnue`:** built into the engine, and also shipped as
+  its own file in the Intel macOS package and the Mac App Store edition.
+  Distributed unchanged from https://github.com/official-stockfish/networks
+  under CC0-1.0.
 
 **Written offer / source availability.** Stockfish is free software released
 under GPL-3.0. The complete corresponding source for the bundled binaries is
@@ -39,9 +42,10 @@ Chessever Desktop and the bundled Stockfish binaries.
 The dedicated Mac App Store package seals its executable engines inside
 `Contents/Helpers` and model data inside `Contents/Resources/Engines`:
 
-- **Stockfish 18:** official `sf_18` release, combined from the unmodified
-  Apple Silicon and Intel AVX2 executables. GPL-3.0; source and build files:
-  https://github.com/official-stockfish/Stockfish/tree/sf_18.
+- **Stockfish 19:** official `sf_19` universal executable, unmodified except
+  for the app's signature. GPL-3.0; source and build files:
+  https://github.com/official-stockfish/Stockfish/tree/sf_19. Its network is
+  the file named above.
 - **Leela Chess Zero 0.32.0:** official universal macOS executable,
   GPL-3.0-or-later. Source and build files:
   https://github.com/LeelaChessZero/lc0/tree/v0.32.0.

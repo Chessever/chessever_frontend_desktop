@@ -16,13 +16,16 @@ limit.start()
 option = f"setoption name EvalFile value {network}\n" if network else ""
 p.stdin.write(f"uci\n{option}isready\nposition startpos moves e2e4\ngo depth 8\n")
 p.stdin.flush()
-move = ""
+move, failed = "", False
 for line in p.stdout:
     if "ERROR" in line:
+        failed = True
         print(line.strip(), file=sys.stderr)
     if line.startswith("bestmove"):
         move = line.split()[1]
         break
+if failed or move == "(none)":
+    move = ""
 p.kill()
 print(move)
 PY

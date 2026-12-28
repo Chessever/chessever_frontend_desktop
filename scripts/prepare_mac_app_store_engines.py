@@ -75,10 +75,17 @@ for name in ("stockfish", "lc0"):
     if not {"arm64", "x86_64"}.issubset(architectures):
         raise RuntimeError(f"{name} is missing a required Mac architecture")
 
+# Stockfish names its network after the start of the checksum.
+network_digest = "1a298aa575a085434d29027978dc36867fe9c5bcea9376654b7a8eba1e52dfc2"
+network = f"nn-{network_digest[:12]}.nnue"
+if network.encode() not in (root / "stockfish").read_bytes():
+    raise RuntimeError(f"Stockfish asks for another network than {network}")
 for old in root.glob("nn-*.nnue"):
     old.unlink()
-subprocess.run([str(Path(__file__).with_name("export_stockfish_network.sh")), str(root / "stockfish"), str(root)], check=True)
-network = next(root.glob("nn-*.nnue")).name
+shutil.copyfile(fetch(network, [
+    f"https://data.stockfishchess.org/nn/{network}",
+    f"https://github.com/official-stockfish/networks/raw/master/{network}",
+], network_digest), root / network)
 
 manifest = {name: hashlib.file_digest((root / name).open("rb"), "sha256").hexdigest()
             for name in ("stockfish", "lc0", "weights.pb.gz", "maia3_simplified.onnx", network)}
