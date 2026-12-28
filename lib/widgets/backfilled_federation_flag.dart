@@ -1,4 +1,5 @@
 import 'package:chessever/providers/player_backfill_provider.dart';
+import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -37,10 +38,7 @@ class BackfilledFederationFlag extends ConsumerWidget {
   /// Space after the flag, left out when no flag is known.
   final double gapAfter;
 
-  bool _isFideMarker(String value) {
-    final upper = value.toUpperCase();
-    return upper == 'FID' || upper == 'FIDE';
-  }
+  bool _isFideMarker(String value) => CountryUtils.isWithoutCountry(value);
 
   bool _needsBackfill(String value) {
     if (value.isEmpty) return true;
