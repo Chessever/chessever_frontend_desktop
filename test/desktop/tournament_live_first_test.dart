@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:chessever/desktop/state/tournament_live_first.dart';
 import 'package:chessever/providers/group_event_category.dart';
+import 'package:chessever/repository/location/location_repository_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_event_feed.dart';
+import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/desktop/events/what_to_watch_games.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -286,6 +289,138 @@ void main() {
       'live-b',
       'personalized-c',
     ]);
+  });
+
+  group('what to watch', () {
+    final start = DateTime.utc(2026, 12, 27, 14);
+    test('the flag follows where the visitor is', () {
+      String? country(String place) =>
+          countryOfTrace('fl=1f1\nh=chessever.com\nip=1.1.1.1\n$place\ntls=1');
+      expect(country('loc=TR'), 'TR');
+      // Unknown, and the Tor network: the browser's language decides then.
+      expect(country('loc=XX'), isNull);
+      expect(country('loc=T1'), isNull);
+      expect(country('colo=IST'), isNull);
+    });
+
+    test('time trouble follows the clock', () {
+      final tracker = WatchTracker();
+      List<String> after({required int white, int black = 600}) {
+        tracker.updateBoards([
+          WatchBoard(
+            gameId: 'g',
+            fen: '8/8/8/8/8/8/8/8 w - - 0 40',
+            pool: 'rapid',
+            whiteClock: white,
+            blackClock: black,
+          ),
+        ]);
+        return tracker.timeTrouble(start);
+      }
+
+      expect(after(white: 29), ['g']);
+      // The increment lifts the clock a little: still in trouble.
+      expect(after(white: 45), ['g']);
+      expect(after(white: 60), isEmpty);
+      expect(after(white: 45), isEmpty);
+      // A feed without clocks sends zero.
+      expect(after(white: 0, black: 0), isEmpty);
+    });
+
+    test('the shortest running clock comes first, a dead feed goes', () {
+      WatchBoard running(String id, int white, int black, {int ago = 0}) =>
+          WatchBoard(
+            gameId: id,
+            fen: '8/8/8/8/8/8/8/8 w - - 0 40',
+            pool: 'rapid',
+            whiteClock: white,
+            blackClock: black,
+            lastMoveAt: start.subtract(Duration(seconds: ago)),
+          );
+      final tracker =
+          WatchTracker()..updateBoards([
+            running('calm', 28, 600),
+            // White has been thinking for 20 of these seconds.
+            running('thinking', 25, 600, ago: 20),
+            running('other side', 600, 9, ago: 100),
+            running('stopped', 5, 600, ago: 3600),
+          ]);
+      expect(tracker.timeTrouble(start), ['thinking', 'other side', 'calm']);
+    });
+
+    group('from the games of the event', () {
+      WatchSide player(int id, int rating, {String fed = 'NOR'}) =>
+          WatchSide(name: 'P$id', fideId: id, rating: rating, federation: fed);
+      // Player 1 beats somebody stronger in every round but [lost].
+      List<WatchGame> event({
+        required int rounds,
+        int? lost,
+        int opponents = 2500,
+        Set<int> missing = const {},
+      }) => [
+        for (var round = 1; round <= rounds; round++)
+          if (!missing.contains(round))
+            WatchGame(
+              id: 'r$round',
+              roundId: 'round-$round',
+              roundStart: start.add(Duration(hours: round)),
+              white: player(1, 2300),
+              black: player(100 + round, opponents, fed: 'GER'),
+              whitePoints: round == lost ? 0 : 1,
+              lastMoveAt: start.add(Duration(hours: round, minutes: 30)),
+            )
+          else
+            WatchGame(
+              id: 'other$round',
+              roundId: 'round-$round',
+              roundStart: start.add(Duration(hours: round)),
+              white: player(200 + round, 2300),
+              black: player(300 + round, 2300),
+              whitePoints: 1,
+            ),
+      ];
+
+      test('on fire counts every round so far and only with all its games', () {
+        final onFire = playersOnFire(event(rounds: 6));
+        expect(onFire.keys, ['r4', 'r5', 'r6']);
+        // 2300 beating 2500s every time performs at 3300.
+        expect(onFire['r4'], {'fide:1': 1000});
+        // A loss is counted at once, in its own round.
+        final beaten = playersOnFire([
+          ...event(rounds: 4, opponents: 2400),
+          WatchGame(
+            id: 'r5',
+            roundId: 'round-5',
+            roundStart: start.add(const Duration(hours: 5)),
+            white: player(1, 2300),
+            black: player(400, 1500),
+            whitePoints: 0,
+          ),
+        ]);
+        expect(beaten.keys, ['r4']);
+        // Only some boards were broadcast: the missing game may be a loss.
+        expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
+      });
+
+      test('a won upset stays, and a loss takes the shield at once', () {
+        Map<WatchFilter, Set<String>> matches(List<WatchGame> games) =>
+            watchMatchesOfGames(
+              games,
+              reader: const WatchReader(favorites: {'fide:103'}, country: 'DE'),
+              onFire: const {},
+              unbeaten: unbeatenPlayers(games, const {1: 17}),
+            );
+        final won = matches(event(rounds: 3));
+        expect(won[WatchFilter.upsets], {'r1', 'r2', 'r3'});
+        expect(won[WatchFilter.unbeaten], {'r1', 'r2', 'r3'});
+        expect(won[WatchFilter.favorites], {'r3'});
+        // FIDE writes GER where the reader's country is DE.
+        expect(won[WatchFilter.countrymen], {'r1', 'r2', 'r3'});
+        final lost = matches(event(rounds: 3, lost: 3));
+        expect(lost[WatchFilter.upsets], {'r1', 'r2'});
+        expect(lost[WatchFilter.unbeaten], isEmpty);
+      });
+    });
   });
 }
 

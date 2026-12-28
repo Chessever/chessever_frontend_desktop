@@ -43,6 +43,8 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
     show liveGameCardsPausedProvider;
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart';
+import 'package:chessever/desktop/widgets/player_form_marks.dart';
 import 'package:chessever/widgets/atomic_countdown_text.dart';
 import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
@@ -1357,6 +1359,8 @@ Widget? _listClock(
         fontWeight: FontWeight.w700,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
+      lowSeconds: EventPlayerMarks.lowClockOf(context),
+      lowColor: context.chessColors.error,
     ),
   );
 }
@@ -1555,6 +1559,12 @@ class _CardPlayerLine extends StatelessWidget {
     final won = finished && result == '1';
     final lost = finished && result == '0';
     final clock = _listClock(context, data, isWhite: isWhite);
+    final form = EventPlayerMarks.formOf(
+      context,
+      gameId: data.id,
+      fideId: isWhite ? data.whiteFideId : data.blackFideId,
+      name: isWhite ? data.whiteName : data.blackName,
+    );
     final nameColor =
         lost
             ? context.chessColors.subduedText(darkAlpha: 0.55)
@@ -1652,6 +1662,14 @@ class _CardPlayerLine extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (form != null)
+                  PlayerFormMarks(
+                    form: form,
+                    size: tight ? 13 : 14,
+                    gap: tight ? 3 : 4,
+                    // Easier to hit; other layouts have no line this tall.
+                    leading: board ? const SizedBox(height: 28) : null,
+                  ),
               ],
             ),
           ),
@@ -1679,6 +1697,7 @@ class _CardPlayerLine extends StatelessWidget {
   }
 }
 
+/// A player's points in the event so far, set apart from the rating beside it.
 class _GridLayout extends StatelessWidget {
   const _GridLayout({
     required this.onOpen,

@@ -1,0 +1,227 @@
+import 'package:chessever/desktop/events/what_to_watch.dart';
+import 'package:chessever/services/official_round_results.dart';
+import 'package:chessever/utils/country_utils.dart';
+
+/// One player of a [WatchGame].
+class WatchSide {
+  const WatchSide({
+    required this.name,
+    this.fideId = 0,
+    this.rating = 0,
+    this.federation = '',
+  });
+
+  final String name;
+  final int fideId;
+  final int rating;
+  final String federation;
+
+  /// Names the player across the rounds of one event.
+  String get key => watchPlayerKey(fideId: fideId, name: name);
+}
+
+String watchPlayerKey({required int? fideId, required String name}) =>
+    fideId != null && fideId > 0
+        ? 'fide:$fideId'
+        : 'name:${name.trim().toLowerCase()}';
+
+/// What the filters read from one game of an event, in any round.
+class WatchGame {
+  const WatchGame({
+    required this.id,
+    required this.roundId,
+    required this.white,
+    required this.black,
+    this.roundStart,
+    this.whitePoints,
+    this.played = true,
+    this.lastMoveAt,
+  });
+
+  final String id;
+  final String roundId;
+  final DateTime? roundStart;
+  final WatchSide white;
+  final WatchSide black;
+
+  /// Null until the game is over.
+  final double? whitePoints;
+
+  /// False for a result without a move, such as a forfeit.
+  final bool played;
+  final DateTime? lastMoveAt;
+
+  double? pointsOf(WatchSide side) => switch (whitePoints) {
+    null => null,
+    final points => identical(side, white) ? points : 1 - points,
+  };
+
+  WatchSide opponentOf(WatchSide side) =>
+      identical(side, white) ? black : white;
+}
+
+/// What a reader brings to the filters.
+class WatchReader {
+  const WatchReader({this.favorites = const {}, this.country = ''});
+
+  /// [watchPlayerKey] of every player followed.
+  final Set<String> favorites;
+
+  /// The reader's country as an ISO2 code, empty when unknown.
+  final String country;
+}
+
+/// The rounds of [games] in the order they are played, or nothing when a
+/// round has no start time to place it by.
+List<List<WatchGame>> _roundsInOrder(Iterable<WatchGame> games) {
+  final rounds = <String, List<WatchGame>>{};
+  final starts = <String, DateTime>{};
+  for (final game in games) {
+    (rounds[game.roundId] ??= []).add(game);
+    if (game.roundStart case final start?) starts[game.roundId] = start;
+  }
+  if (starts.length != rounds.length) return const [];
+  final ids =
+      rounds.keys.toList()..sort((a, b) => starts[a]!.compareTo(starts[b]!));
+  return [for (final id in ids) rounds[id]!];
+}
+
+const _onFireGames = 4;
+
+/// The players far above their rating in the event, as it stood in each round:
+/// the round's own result counts as soon as there is one. Game id to the keys
+/// of its players on fire, with the points each is above their rating.
+///
+/// A performance needs every game. A broadcast of the top boards loses the
+/// games a player had lower down, so a player counts only with a game in every
+/// round so far. Where nearly everybody has that, all boards were broadcast,
+/// and one game missing is a bye.
+Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
+  final rounds = _roundsInOrder(games);
+  if (rounds.length < _onFireGames) return const {};
+
+  final appearances = <String, int>{};
+  for (final round in rounds) {
+    for (final game in round) {
+      for (final side in [game.white, game.black]) {
+        appearances[side.key] = (appearances[side.key] ?? 0) + 1;
+      }
+    }
+  }
+  final everyRound =
+      appearances.values.where((count) => count >= rounds.length).length;
+  final missingAllowed = everyRound >= appearances.length * 0.9 ? 1 : 0;
+
+  final seen = <String, int>{};
+  final results = <String, List<ScorecardMetricGame>>{};
+  final onFire = <String, Map<String, int>>{};
+  for (final (index, round) in rounds.indexed) {
+    for (final game in round) {
+      for (final side in [game.white, game.black]) {
+        final key = side.key;
+        seen[key] = (seen[key] ?? 0) + 1;
+        final list = results[key] ??= [];
+        final points = game.pointsOf(side);
+        if (points != null && game.played) {
+          list.add(
+            ScorecardMetricGame(
+              points: points,
+              opponentRating: game.opponentOf(side).rating.toDouble(),
+            ),
+          );
+        }
+        if (side.rating <= 0 ||
+            list.length < _onFireGames ||
+            seen[key]! < index + 1 - missingAllowed) {
+          continue;
+        }
+        final rated = [
+          for (final game in list)
+            if (game.opponentRating! > 0) game,
+        ];
+        if (rated.length < _onFireGames) continue;
+        final score = rated.fold(0.0, (sum, game) => sum + game.points!);
+        // The number the player's own card shows for the event.
+        final performance =
+            calculateScorecardMetrics(
+              playerRating: null,
+              kFactor: null,
+              games: rated,
+            ).performanceRating;
+        if (score * 2 >= rated.length &&
+            performance != null &&
+            performance - side.rating >= onFireMargin) {
+          (onFire[game.id] ??= {})[key] = (performance - side.rating).round();
+        }
+      }
+    }
+  }
+  return onFire;
+}
+
+/// The players who wear a shield, by FIDE id, with how many games they have not
+/// lost. [shields] are the runs checked against FIDE, over all events. They
+/// take in a loss a little later, so one in this event counts here at once.
+Map<int, int> unbeatenPlayers(
+  Iterable<WatchGame> games,
+  Map<int, int> shields,
+) {
+  if (shields.isEmpty) return const {};
+  final sinceLoss = <int, int>{};
+  for (final round in _roundsInOrder(games)) {
+    for (final game in round) {
+      if (!game.played) continue;
+      for (final side in [game.white, game.black]) {
+        final id = side.fideId;
+        final points = game.pointsOf(side);
+        if (points == null || !shields.containsKey(id)) continue;
+        if (points == 0) {
+          sinceLoss[id] = 0;
+        } else if (sinceLoss[id] case final count?) {
+          sinceLoss[id] = count + 1;
+        }
+      }
+    }
+  }
+  return {
+    for (final MapEntry(key: id, value: count) in shields.entries)
+      if ((sinceLoss[id] ?? count) >= unbeatenRun) id: sinceLoss[id] ?? count,
+  };
+}
+
+/// The games of every filter that is about who plays or how a game ended,
+/// whether or not the round is still on.
+Map<WatchFilter, Set<String>> watchMatchesOfGames(
+  Iterable<WatchGame> games, {
+  required WatchReader reader,
+  required Map<String, Map<String, int>> onFire,
+  required Map<int, int> unbeaten,
+}) {
+  final country = reader.country.toUpperCase();
+  final home = <String, bool>{};
+  bool isCountryman(WatchSide side) =>
+      country.isNotEmpty &&
+      (home[side.federation] ??=
+          CountryUtils.toIso2Code(side.federation).toUpperCase() == country);
+  Set<String> where(bool Function(WatchGame game, WatchSide side) test) => {
+    for (final game in games)
+      if (test(game, game.white) || test(game, game.black)) game.id,
+  };
+  return {
+    WatchFilter.favorites: where(
+      (_, side) =>
+          reader.favorites.contains(side.key) ||
+          reader.favorites.contains(watchPlayerKey(fideId: 0, name: side.name)),
+    ),
+    WatchFilter.countrymen: where((_, side) => isCountryman(side)),
+    WatchFilter.onFire: onFire.keys.toSet(),
+    WatchFilter.upsets: where((game, side) {
+      final opponent = game.opponentOf(side);
+      return game.played &&
+          game.pointsOf(side) == 1 &&
+          side.rating > 0 &&
+          opponent.rating - side.rating >= upsetRatingGap;
+    }),
+    WatchFilter.unbeaten: where((_, side) => unbeaten.containsKey(side.fideId)),
+  };
+}

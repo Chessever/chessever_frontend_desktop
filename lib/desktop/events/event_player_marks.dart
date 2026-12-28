@@ -1,0 +1,85 @@
+import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:flutter/widgets.dart';
+
+/// Why a player wears a flame or a shield, with the player's own numbers.
+@immutable
+class PlayerForm {
+  const PlayerForm({
+    this.pointsAboveRating,
+    this.unbeatenGames,
+    required this.pool,
+  });
+
+  /// How far the player performs above their rating in the event; null when
+  /// not on fire.
+  final int? pointsAboveRating;
+
+  /// Games in a row without a loss over all events; null without a long run.
+  final int? unbeatenGames;
+
+  /// `standard`, `rapid` or `blitz`: the games [unbeatenGames] counts.
+  final String pool;
+
+  String get meaning => [
+    if (pointsAboveRating case final points?)
+      'On fire: performing $points points above their rating in this event',
+    if (unbeatenGames case final games?)
+      'Unbeaten: no loss in their last $games '
+          '${pool == 'standard' ? 'classical' : pool} games, in all events',
+  ].join('\n');
+}
+
+/// Tells the board cards below it which players are on fire or unbeaten, and
+/// when a clock is low.
+class EventPlayerMarks extends InheritedWidget {
+  const EventPlayerMarks({
+    super.key,
+    required this.onFire,
+    required this.unbeaten,
+    required this.pool,
+    this.lowClock,
+    required super.child,
+  });
+
+  /// As `playersOnFire` gives it.
+  final Map<String, Map<String, int>> onFire;
+
+  /// As `unbeatenPlayers` gives it.
+  final Map<int, int> unbeaten;
+  final String pool;
+
+  /// Seconds at which a player is in time trouble, null to mark no clock.
+  final int? lowClock;
+
+  static EventPlayerMarks? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EventPlayerMarks>();
+
+  static int? lowClockOf(BuildContext context) => _of(context)?.lowClock;
+
+  /// Null for a player without a mark.
+  static PlayerForm? formOf(
+    BuildContext context, {
+    required String gameId,
+    int? fideId,
+    required String name,
+  }) {
+    final marks = _of(context);
+    if (marks == null) return null;
+    final points =
+        marks.onFire[gameId]?[watchPlayerKey(fideId: fideId, name: name)];
+    final games = marks.unbeaten[fideId];
+    if (points == null && games == null) return null;
+    return PlayerForm(
+      pointsAboveRating: points,
+      unbeatenGames: games,
+      pool: marks.pool,
+    );
+  }
+
+  @override
+  bool updateShouldNotify(EventPlayerMarks oldWidget) =>
+      !identical(onFire, oldWidget.onFire) ||
+      !identical(unbeaten, oldWidget.unbeaten) ||
+      pool != oldWidget.pool ||
+      lowClock != oldWidget.lowClock;
+}
