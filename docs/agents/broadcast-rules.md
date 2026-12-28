@@ -35,6 +35,12 @@ used alone for rating math. The full rule is in the phone repo's
   row is never called a forfeit on its position alone (`isUnplayedListGame`);
   standings re-read those rows (`getGamesForUnplayedCheck`), and an unreadable
   row is rated.
+- A broadcast PGN can say `Unplayed` simply because the board had no move
+  coverage. For a result at the starting position, `tournamentGameRecord`
+  checks the verified pairing for that section, round, players, colours and
+  score. A normal result counts toward performance, Elo and the broadcast
+  head-to-head score. Official forfeits, byes and walkovers still score
+  without rating changes.
 - Est. perf. is the linear estimate shared with chessever.com, not FIDE's
   table, so it differs from the phone by a few points.
 - Tests: `test/desktop/player_score_card_rating_list_test.dart`,

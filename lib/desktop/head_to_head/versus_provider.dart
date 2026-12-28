@@ -3,7 +3,9 @@ import 'package:chessever/desktop/head_to_head/versus_models.dart';
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -43,9 +45,14 @@ class VersusResult {
     VersusPair pair,
     List<GamesTourModel> broadcasts, {
     this.relayAliases = const {},
+    this.verifiedResultIds = const {},
     this.missingCountrySource,
   }) : games = List.unmodifiable(broadcasts),
-       score = VersusScore.of(pair, broadcasts),
+       score = VersusScore.of(
+         pair,
+         broadcasts,
+         verifiedResultIds: verifiedResultIds,
+       ),
        _archive = null,
        filteredScore = null,
        hasMore = false;
@@ -53,6 +60,7 @@ class VersusResult {
   VersusResult.archive(List<VersusArchiveGame> archive)
     : missingCountrySource = null,
       relayAliases = const {},
+      verifiedResultIds = const {},
       games = List.unmodifiable(archive.map((game) => game.card)),
       score = versusScoreOfArchive(archive),
       _archive = archive,
@@ -66,11 +74,13 @@ class VersusResult {
     required this.hasMore,
     this.missingCountrySource,
   }) : _archive = null,
+       verifiedResultIds = const {},
        relayAliases = const {};
 
   final MissingCountrySource? missingCountrySource;
   final VersusScore? filteredScore;
   final Map<String, String> relayAliases;
+  final Set<String> verifiedResultIds;
   final bool hasMore;
   final List<GamesTourModel> games;
   final VersusScore score;
@@ -94,7 +104,10 @@ class VersusResult {
     }
     final shown =
         games.where((game) => narrowing.broadcast(pair, game)).toList();
-    return (score: VersusScore.of(pair, shown), games: shown);
+    return (
+      score: VersusScore.of(pair, shown, verifiedResultIds: verifiedResultIds),
+      games: shown,
+    );
   }
 }
 
@@ -184,7 +197,32 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
     offset += page.rawFetched;
     if (page.rawFetched < _pageSize) break;
   } while (true);
-  return VersusResult.broadcast(pair, games, relayAliases: aliases);
+  final candidates = [
+    for (final game in games)
+      if (game.gameStatus.isFinished &&
+          !game.isDoubleForfeit &&
+          !game.hasStarted)
+        game,
+  ];
+  final verified = <String>{};
+  if (candidates.isNotEmpty) {
+    final rounds = await ref
+        .read(officialRoundResultsRepositoryProvider)
+        .getByRoundIds({for (final game in candidates) game.roundId});
+    for (final game in candidates) {
+      final official = officialPairingForGame(game, rounds);
+      if (tournamentGameRecord(game, official: official) ==
+          TournamentGameRecord.resultOnly) {
+        verified.add(game.gameId);
+      }
+    }
+  }
+  return VersusResult.broadcast(
+    pair,
+    games,
+    relayAliases: aliases,
+    verifiedResultIds: verified,
+  );
 }
 
 final versusCountryBroadcastProvider = FutureProvider.autoDispose
@@ -261,6 +299,7 @@ class VersusResultNotifier
         return VersusResult.broadcast(
           pair,
           broadcasts.games,
+          verifiedResultIds: broadcasts.verifiedResultIds,
           missingCountrySource: MissingCountrySource.archive,
         );
       }
@@ -276,7 +315,7 @@ class VersusResultNotifier
               !covered.contains(game.gameId) &&
               !covered.contains(broadcasts.relayAliases[game.gameId]))
             game,
-      ]);
+      ], verifiedResultIds: broadcasts.verifiedResultIds);
       final shown = live.narrowed(
         pair,
         VersusNarrowing(filter: filter, query: query),

@@ -66,7 +66,7 @@ import 'package:chessever/screens/standings/providers/player_ratings_provider.da
 import 'package:chessever/screens/standings/providers/player_utils_provider.dart';
 import 'package:chessever/screens/standings/providers/twic_scorecard_event_games_provider.dart';
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart'
-    show scorecardRatingPools;
+    show TournamentGameRecord, scorecardRatingPools;
 import 'package:chessever/screens/standings/score_card_screen.dart'
     show
         scoreCardGamesContextProvider,
@@ -2855,7 +2855,7 @@ class _GamesPanel extends ConsumerWidget {
             opponentRatingChange: change?.toDouble(),
             opponentOverride: entry.opponent,
             result: resultGlyph(g, isWhite),
-            nonPlayed: entry.nonPlayed,
+            record: entry.record,
             selected: index == selectedIndex,
             onTap: () {
               onSelect(index);
@@ -2938,7 +2938,7 @@ class _GameRow extends StatefulWidget {
     required this.roundLabel,
     required this.opponentRatingChange,
     required this.result,
-    this.nonPlayed = false,
+    this.record = TournamentGameRecord.played,
     required this.selected,
     required this.onTap,
     required this.onMiddleClick,
@@ -2955,9 +2955,7 @@ class _GameRow extends StatefulWidget {
   final double? opponentRatingChange;
   final String result;
 
-  /// A forfeit or walkover: it scores in the event and has no rating change.
-  /// Said where the change would stand, so the result badge keeps its glyph.
-  final bool nonPlayed;
+  final TournamentGameRecord record;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onMiddleClick;
@@ -3145,14 +3143,18 @@ class _GameRowState extends State<_GameRow> {
                               ),
                             ),
                           ),
-                        ] else if (widget.nonPlayed) ...[
+                        ],
+                        if (widget.record != TournamentGameRecord.played) ...[
                           const SizedBox(width: 6),
                           _PlainTooltip(
                             message:
-                                'Not played. It scores in the event and is '
-                                'not rated.',
+                                widget.record == TournamentGameRecord.resultOnly
+                                    ? 'Moves were not broadcast. The result counts as a played game.'
+                                    : 'Not played. It scores in the event and is not rated.',
                             child: Text(
-                              'NP',
+                              widget.record == TournamentGameRecord.resultOnly
+                                  ? (compact ? 'NB' : 'Not broadcast')
+                                  : 'NP',
                               style: TextStyle(
                                 color: context.chessColors.muted,
                                 fontSize: 11,

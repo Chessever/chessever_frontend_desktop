@@ -14,6 +14,49 @@ class OfficialRoundResultsRepository {
   static const maxRounds = 200;
   static const maxPages = 20;
 
+  /// A matchup can span many events. Only read the rounds with a missing
+  /// move record, in batches, without fetching every round of each event.
+  Future<Map<String, OfficialRoundResults>> getByRoundIds(
+    Set<String> ids,
+  ) async {
+    final valid = RegExp(r'^[A-Za-z0-9_-]{1,160}$');
+    final pending = ids.where(valid.hasMatch).toList();
+    final results = <String, OfficialRoundResults>{};
+    final watch = Stopwatch()..start();
+    const batchSize = 20;
+    for (var i = 0; i < pending.length; i += batchSize) {
+      final remaining = timeout - watch.elapsed;
+      if (remaining <= Duration.zero) break;
+      final batch = pending.skip(i).take(batchSize).toList();
+      try {
+        final rows = await _client
+            .from('rounds')
+            .select(
+              'id,name,slug,tour_id,pairings,'
+              'tour:tours!rounds_tour_id_fkey!inner(id,info,players)',
+            )
+            .inFilter('id', batch)
+            .eq('pairings->>format', 'individual')
+            .timeout(remaining);
+        for (final row in rows) {
+          final tour = row['tour'];
+          if (!batch.contains(row['id']) ||
+              tour is! Map ||
+              tour['id'] != row['tour_id']) {
+            continue;
+          }
+          for (final round in normalizeOfficialRoundResults(tour, [row])) {
+            results[round.roundId] = round;
+          }
+        }
+      } catch (_) {
+        // An unavailable pairing must not hide games with recorded moves.
+        break;
+      }
+    }
+    return results;
+  }
+
   /// Any unavailable, legacy, incomplete or oversized snapshot is optional data.
   /// Exact counts prevent a server row cap from masquerading as a final page.
   Future<List<OfficialRoundResults>> getByTourId(
