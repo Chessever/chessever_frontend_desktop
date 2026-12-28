@@ -303,5 +303,11 @@ export async function readGamebase(kind, body, config, call = fetch) {
     throw error;
   }
   // Decode UTF-8 here, before any name reaches the client or a shared cache.
-  return normalize(kind, await response.json(), body.fen, body.pageSize === TOP.size);
+  try {
+    return normalize(kind, await response.json(), body.fen, body.pageSize === TOP.size);
+  } catch (error) {
+    // An answer that cannot be read is an answer; a timeout has its own code.
+    error.code ||= 500;
+    throw error;
+  }
 }

@@ -9,6 +9,8 @@ const LONGEST = 95000;
 // After this an unfiltered read may be lost with the visitor who asked it.
 const JOINED = 20000;
 const REMEMBERED = 60000;
+// An unfiltered read is quick, and the page offers to try it again.
+const REMEMBERED_PLAIN = 5000;
 
 // What the reader has set. The lists of strong players have a rating of their
 // own, which the Worker adds.
@@ -49,7 +51,8 @@ export function createGuard(now = Date.now) {
       },
       (error) => {
         if (!filtered || isAnswered(error)) end();
-        const wait = Math.min(REMEMBERED, error?.retry * 1000 || REMEMBERED);
+        const longest = filtered ? REMEMBERED : REMEMBERED_PLAIN;
+        const wait = Math.min(longest, error?.retry * 1000 || longest);
         failed.set(key, { error, until: now() + wait });
         throw error;
       },

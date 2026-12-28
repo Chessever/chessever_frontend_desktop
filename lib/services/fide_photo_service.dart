@@ -77,9 +77,11 @@ class FidePhotoService {
     if (forceRefresh || !checkSize) {
       return _lookUp(fideId, forceRefresh: forceRefresh, checkSize: checkSize);
     }
-    return _pending[fideId] ??= _lookUp(fideId).whenComplete(() {
-      _pending.remove(fideId);
-    });
+    return _pending[fideId] ??= _lookUp(fideId)
+        .timeout(const Duration(seconds: 30), onTimeout: () => null)
+        .whenComplete(() {
+          _pending.remove(fideId);
+        });
   }
 
   static Future<String?> _lookUp(

@@ -905,7 +905,7 @@ function openingReads({ limiter = async () => ({ success: true }) } = {}) {
     BOOK_CACHE: { store: new Map(), match(key) { return this.store.get(key.url)?.clone(); }, async put(key, value) { this.store.set(key.url, value); } },
     OPENINGS_FILTER_LIMITER: { limit: limiter },
     BOOK_FETCH: (url, options) => new Promise((resolve, reject) => upstream.push({ url, headers: options.headers, body: JSON.parse(options.body), reject,
-      answer: status => resolve(status ? new Response(null, { status, headers: { 'Retry-After': '30' } }) : Response.json({ data: url.includes('aggregates') ? { moves: [] } : [] })) })),
+      answer: status => resolve(status === 'nonsense' ? new Response('<html>') : status ? new Response(null, { status, headers: { 'Retry-After': '30' } }) : Response.json({ data: url.includes('aggregates') ? { moves: [] } : [] })) })),
   };
   const ask = (query, ip = '1', kind = 'moves') => openings(new Request('https://chessever.com/openings/api/' + kind + '?' + query, { headers: { 'CF-Connecting-IP': ip } }),
     env, { waitUntil: job => { job.catch(() => {}); } });
@@ -1005,6 +1005,31 @@ test('a count that Gamebase gave up says when to ask again', async () => {
   const response = await asked;
   assert.equal(response.status, 503);
   assert.equal(response.headers.get('Retry-After'), '30');
+});
+
+test('an unreadable answer frees its place, and an unfiltered failure passes quickly', async () => {
+  const { upstream, ask } = openingReads();
+  const lost = ['a2a4', 'c2c4'].map(move => ask('line=' + move + '&yearFrom=2020'));
+  await settled();
+  upstream.forEach(read => read.answer('nonsense'));
+  for (const answer of lost) assert.equal((await answer).status, 503);
+  const next = ask('line=f2f4&yearFrom=2020');
+  await settled();
+  assert.equal(upstream.length, 3);
+  upstream[2].answer();
+  assert.equal((await next).status, 200);
+
+  let time = 0;
+  let calls = 0;
+  const read = createGuard(() => time);
+  const plain = () => read('p', { filtered: false, keep: () => {} }, async () => { calls++; throw Error('down'); });
+  await assert.rejects(plain());
+  time = 4999;
+  await assert.rejects(plain());
+  assert.equal(calls, 1);
+  time = 5000;
+  await assert.rejects(plain());
+  assert.equal(calls, 2);
 });
 
 test('a broken filter limit closes only the filtered opening reads', async () => {

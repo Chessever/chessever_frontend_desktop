@@ -334,14 +334,12 @@ class _EventVideoAsideHostState extends ConsumerState<EventVideoAsideHost> {
   /// again after every result, from the event's games and its players.
   void _readTable(WidgetRef ref, {required bool hasRoom}) {
     final tour = widget.tableTour;
-    final chosen = _choice?.standings;
-    final reads = tour.isNotEmpty && hasRoom && (chosen ?? false);
+    final reads = tour.isNotEmpty && hasRoom && (_choice?.standings ?? true);
     if (reads) {
       _tableKnown = ref.watch(eventHasTableProvider(tour)) ?? _tableKnown;
     }
     _hasTable = tour.isNotEmpty && (_tableKnown ?? widget.offersStandings);
-    _tableSettled =
-        chosen != null && (!reads || _tableKnown != null || !_hasTable);
+    _tableSettled = !reads || _tableKnown != null || !_hasTable;
     _checkReady();
   }
 }
