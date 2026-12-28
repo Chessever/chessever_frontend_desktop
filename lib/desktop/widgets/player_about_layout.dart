@@ -26,7 +26,7 @@ class PlayerAboutLayout extends StatelessWidget {
   /// "At a glance". Left out when nothing is known.
   final Widget? facts;
 
-  /// "Chess record". Left out when there are no games, and on phones.
+  /// "Chess record". Left out when there are no games.
   final Widget? record;
 
   @override

@@ -6,6 +6,8 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
@@ -31,6 +33,15 @@ Games _gameInRound(String id, String roundId) {
 
 Games _serverGame(String id, String roundId, {String status = '*'}) =>
     _gameInRound(id, roundId).copyWith(status: status, fen: 'fen of $id');
+
+class _StartedGames extends LiveFeedCatchUp {
+  _StartedGames() : super(GameStreamRepository.new);
+
+  final started = <String>{};
+
+  @override
+  void expectStart(String gameId) => started.add(gameId);
+}
 
 class _GamesServer {
   _GamesServer() {
@@ -90,7 +101,10 @@ class _ServerGamesLocalStorage extends GamesLocalStorage {
     final answer = [
       for (final game in server.games.values)
         if (roundIds == null || roundIds.contains(game.roundId))
-          _gameInRound(game.id, game.roundId).copyWith(status: game.status),
+          _gameInRound(
+            game.id,
+            game.roundId,
+          ).copyWith(status: game.status, lastMoveTime: game.lastMoveTime),
     ];
     if (server.refreshTakes > Duration.zero) {
       await Future<void>.delayed(server.refreshTakes);
@@ -121,6 +135,7 @@ _openEvent(
   _GamesServer server, {
   List<String>? live,
   void Function()? onLiveChannel,
+  LiveFeedCatchUp? catchUp,
 }) {
   final start = DateTime.utc(2026, 12, 28, 11);
   final container = ProviderContainer(
@@ -131,6 +146,7 @@ _openEvent(
         return Stream.value(live ?? ['r2']);
       }),
       liveTourIdProvider.overrideWith((ref) => Stream.value(['tour'])),
+      if (catchUp != null) liveFeedCatchUpProvider.overrideWithValue(catchUp),
       onScreenTourRegistryProvider.overrideWithValue(null),
       tournamentGamesClockProvider.overrideWithValue(
         () => start.add(async.elapsed),
@@ -337,6 +353,24 @@ void main() {
       expect(shown, {
         for (final game in server.games.values) game.id: game.status,
       });
+      event.container.dispose();
+    });
+  });
+
+  // Under a dead feed every card stood at the start position: pairings are not
+  // asked for, and nobody said that the round had begun.
+  test('the refresh of a round in play tells the cards which games began', () {
+    fakeAsync((async) {
+      final server = _GamesServer();
+      final catchUp = _StartedGames();
+      final event = _openEvent(async, server, catchUp: catchUp);
+      async.elapse(const Duration(seconds: 8));
+      expect(catchUp.started, isEmpty);
+      server.put(
+        _serverGame('b2', 'r2').copyWith(lastMoveTime: DateTime.utc(2026)),
+      );
+      async.elapse(const Duration(seconds: 7));
+      expect(catchUp.started, {'b2'});
       event.container.dispose();
     });
   });
