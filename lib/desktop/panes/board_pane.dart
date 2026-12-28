@@ -3700,13 +3700,15 @@ class _BoardPaneContent extends HookConsumerWidget {
       void Function(String, LiveGameUpdate, {required String origin})?
     >(null);
     final lastLiveUpdateAt = useRef<DateTime?>(null);
+    final lastHandled = useRef<LiveGameUpdate?>(null);
 
     void handleLiveUpdate(
       String gameId,
       LiveGameUpdate update, {
       required String origin,
     }) {
-      lastLiveUpdateAt.value = DateTime.now();
+      lastLiveUpdateAt.value = clock.now();
+      lastHandled.value = update;
       if (!syncLiveGameRowWithDesktopSurfaces(gameId, update)) {
         confirmRejectedLiveRegression(gameId, update);
         return;
@@ -3857,40 +3859,48 @@ class _BoardPaneContent extends HookConsumerWidget {
                   ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
               if (current?.gameStatus.isFinished ?? false) {
                 // The result can arrive while the last move was lost: look
-                // once more, 15 s later.
+                // once more, 15 s later, until a read has answered.
                 if (!sawRunning) return false;
-                finishedAt ??= DateTime.now();
-                if (DateTime.now().difference(finishedAt!) <
+                finishedAt ??= clock.now();
+                if (clock.now().difference(finishedAt!) <
                     LiveFeedCatchUp.afterResult) {
                   return false;
                 }
-                sawRunning = false;
                 return true;
               }
               sawRunning = true;
               finishedAt = null;
               final last = lastLiveUpdateAt.value;
               if (last != null &&
-                  DateTime.now().difference(last) <
-                      LiveBoardSafetyPoller.every) {
+                  clock.now().difference(last) < LiveBoardSafetyPoller.every) {
                 return false;
               }
               return true;
             },
-            isNews:
-                (state) =>
-                    context.mounted &&
-                    liveGameStateIsNews(
-                      ref.read(baseGameProvider(gameId)) ??
-                          boardArgs?.sourceGame,
-                      state,
-                    ),
+            // A card can have written the shared row first: what counts is
+            // what this board has taken itself.
+            isNews: (state) {
+              if (!context.mounted) return false;
+              final handled = lastHandled.value;
+              final news =
+                  handled?.gameId != gameId ||
+                  state.differsFrom(handled!) ||
+                  liveGameStateIsNews(
+                    ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame,
+                    state,
+                  );
+              if (!news && finishedAt != null) sawRunning = false;
+              return news;
+            },
             onUpdate: (update) {
               if (cancelled || !context.mounted) return;
               if (!focusedGameIsStillActive(gameId)) return;
               final latest =
                   ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
-              if (!liveUpdateCarriesNewGameData(latest, update)) return;
+              if (lastHandled.value == update &&
+                  !liveUpdateCarriesNewGameData(latest, update)) {
+                return;
+              }
               livePollHandler.value?.call(
                 gameId,
                 update,

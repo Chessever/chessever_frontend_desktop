@@ -122,17 +122,27 @@ class LiveGameUpdate {
 
 /// The few columns that tell whether a game moved on.
 class LiveGameState {
-  const LiveGameState({this.status, this.lastMove, this.lastMoveTime});
+  const LiveGameState({
+    this.status,
+    this.lastMove,
+    this.lastMoveTime,
+    this.lastClockWhite,
+    this.lastClockBlack,
+  });
 
   final String? status;
   final String? lastMove;
   final String? lastMoveTime;
+  final num? lastClockWhite;
+  final num? lastClockBlack;
 
   bool differsFrom(LiveGameUpdate row) =>
       status != row.status ||
       lastMove != row.lastMove ||
       DateTime.tryParse(lastMoveTime ?? '') !=
-          DateTime.tryParse(row.lastMoveTime ?? '');
+          DateTime.tryParse(row.lastMoveTime ?? '') ||
+      (lastClockWhite != null && lastClockWhite != row.lastClockWhite) ||
+      (lastClockBlack != null && lastClockBlack != row.lastClockBlack);
 }
 
 /// Repository provider for game streaming.
@@ -198,7 +208,9 @@ class GameStreamRepository {
     if (gameIds.isEmpty) return const <String, LiveGameState>{};
     final rows = await Supabase.instance.client
         .from('games')
-        .select('id,status,last_move,last_move_time')
+        .select(
+          'id,status,last_move,last_move_time,last_clock_white,last_clock_black',
+        )
         .inFilter('id', gameIds.toList(growable: false));
     return {
       for (final row in rows)
@@ -206,6 +218,8 @@ class GameStreamRepository {
           status: row['status'] as String?,
           lastMove: row['last_move'] as String?,
           lastMoveTime: row['last_move_time'] as String?,
+          lastClockWhite: row['last_clock_white'] as num?,
+          lastClockBlack: row['last_clock_black'] as num?,
         ),
     };
   }

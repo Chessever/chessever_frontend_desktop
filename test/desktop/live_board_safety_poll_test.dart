@@ -119,8 +119,9 @@ class _BatchPollRepository extends GameStreamRepository {
 class _PollRepository extends GameStreamRepository {
   _PollRepository(this.update);
 
-  final LiveGameUpdate? update;
+  LiveGameUpdate? update;
   int reads = 0;
+  int failures = 0;
 
   @override
   Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
@@ -132,6 +133,10 @@ class _PollRepository extends GameStreamRepository {
     Set<String> gameIds,
   ) async {
     reads++;
+    if (failures > 0) {
+      failures--;
+      throw Exception('statement timeout');
+    }
     final update = this.update;
     return {
       if (update != null)
@@ -549,6 +554,67 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(repository.reads, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      await _letTimersRunOut(tester);
+    },
+  );
+
+  // Last: its moves wake the sound engine, which a later resume would miss.
+  testWidgets(
+    'the board gets a lost move that a card fetched first, and the last move '
+    'after a result, also when the first read fails',
+    (tester) async {
+      final repository = _PollRepository(_liveUpdate());
+      await _pumpLiveBoard(tester, repository);
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BoardPane)),
+      );
+      final shared = container.read(baseGameProvider('live-seed').notifier);
+      shared.state = mergeLiveGameUpdateWithBase(
+        baseGame: _preStartGame(),
+        update: repository.update!,
+      );
+      Future<void> wait(int seconds) async {
+        for (var i = 0; i < seconds; i += 5) {
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      expect(find.text('No move played yet.'), findsOneWidget);
+      await wait(15);
+      expect(find.text('No move played yet.'), findsNothing);
+
+      // The result comes, the move before it does not.
+      final before = repository.update!;
+      shared.state = shared.state!.copyWith(gameStatus: GameStatus.blackWins);
+      repository
+        ..failures = 1
+        ..update = LiveGameUpdate(
+          gameId: before.gameId,
+          pgn: _livePgn
+              .replaceFirst('[Result "*"]', '[Result "0-1"]')
+              .replaceFirst('2. e3 *', '2. e3 Bg4 0-1'),
+          fen:
+              'rn1qkbnr/ppp1pppp/8/3p4/6b1/4PN2/PPPP1PPP/RNBQKB1R w KQkq - 1 3',
+          lastMove: 'c8g4',
+          lastMoveTime:
+              DateTime.parse(
+                before.lastMoveTime!,
+              ).add(const Duration(seconds: 9)).toIso8601String(),
+          lastClockWhite: before.lastClockWhite,
+          lastClockBlack: before.lastClockBlack,
+          status: '0-1',
+          players: before.players,
+          isFullRow: true,
+        );
+      await wait(45);
+      expect(find.textContaining('Bg4', findRichText: true), findsWidgets);
+      final reads = repository.reads;
+      await wait(60);
+      expect(repository.reads, lessThanOrEqualTo(reads + 1));
 
       await tester.pumpWidget(const SizedBox());
       await _letTimersRunOut(tester);
