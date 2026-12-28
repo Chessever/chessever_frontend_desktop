@@ -654,10 +654,10 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 .key { border-radius: 50%; }
 
 /* A thin result bar: White's share at one end, Black's at the other */
-:is(.reply, .tile) .wdl { position: relative; height: 5px; margin: 5px 27px 5px; overflow: visible; background: none; }
-:is(.reply, .tile) .wdl:before, :is(.reply, .tile) .wdl:after { position: absolute; top: 50%; width: 27px; transform: translateY(-50%); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
-:is(.reply, .tile) .wdl:before { content: attr(data-white); right: 100%; text-align: left; }
-:is(.reply, .tile) .wdl:after { content: attr(data-black); left: 100%; text-align: right; }
+:is(.reply, .tile) .wdl { position: relative; height: 5px; margin: 5px 36px 5px; overflow: visible; background: none; }
+:is(.reply, .tile) .wdl:before, :is(.reply, .tile) .wdl:after { position: absolute; top: 50%; width: 36px; transform: translateY(-50%); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+:is(.reply, .tile) .wdl:before { content: attr(data-white) '%'; right: 100%; text-align: left; }
+:is(.reply, .tile) .wdl:after { content: attr(data-black) '%'; left: 100%; text-align: right; }
 :is(.reply, .tile) .wdl span { font-size: 0; }
 :is(.reply, .tile) .wdl .r0 { border-radius: 3px 0 0 3px; }
 :is(.reply, .tile) .wdl .r2 { border-radius: 0 3px 3px 0; }
@@ -868,3 +868,10 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 img.mark { width: 14px; height: 14px; margin-left: 4px; vertical-align: -2px; flex: none; }
 .trap-step b img.mark { width: 17px; height: 17px; margin-left: 0; }
 .no-marks img.mark { display: none; }
+
+/* Good first openings: White's four in one row, Black's four in the next */
+.shelf .first-openings { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.first-openings .trap-tile { align-items: start; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; }
+.first-openings .mini-board { width: 104px; }
+@container (max-width: 1179px) { .shelf .first-openings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 640px) { .shelf .first-openings { grid-template-columns: minmax(0, 1fr); gap: 20px; } }

@@ -15,6 +15,7 @@ import {
   moveText,
 } from '../src/format.mjs';
 import { totals, dailyTrap, trapTile } from '../src/library.mjs';
+import { starters, sideOf } from '../src/questions.mjs';
 
 export const safeJSON = (value) =>
   JSON.stringify(value)
@@ -205,6 +206,13 @@ function firstMoves(book) {
     })
     .join('');
 }
+// For someone who has no opening yet: what to try, for which side and why.
+function starterTile(o, why) {
+  const { k, u, s } = o.lines[0];
+  const white = sideOf(o) === 'white';
+  return `<a class="trap-tile" href="${refPath(o)}">${miniBoard(k, u)}<span><strong>${h(o.title.replace(/ \(.*\)$/, ''))}</strong>
+    <span class="trap-hook">${h(why)}</span><small><i class="side ${white ? 'white' : 'black'}"></i>${white ? 'For White' : `For Black against 1.${h(words(s)[0])}`}</small></span></a>`;
+}
 export function home(book, opts) {
   const { items } = book;
   const featured = items.filter((o) => o.article);
@@ -244,6 +252,8 @@ export function home(book, opts) {
     <div class="shelves">
       <section class="shelf" aria-labelledby="most-played"><div class="lib-head"><h2 id="most-played">Most played</h2><button type="button" class="text-link" data-show="all">All ${featured.length} guides</button></div>
         <div class="tiles">${mostPlayed.map((id) => tile(book.entries[id], book)).join('')}</div></section>
+      <section class="shelf" aria-labelledby="start-here"><h2 id="start-here">Good first openings</h2>
+        <div class="trap-tiles first-openings">${starters.map(([id, why]) => starterTile(book.entries[id], why)).join('')}</div></section>
       <section class="shelf" aria-labelledby="first-moves"><div class="lib-head"><h2 id="first-moves">By first move</h2>
         <a href="/openings/explore" class="text-link">Start from move one</a></div>
         <div class="list-cards">${firstMoves(book)}</div></section>
@@ -334,7 +344,7 @@ export function stage(line) {
       <div class="aux right">${ib('rotate-ccw', 'Return to the opening (R)', 'data-action="reset"', 18)}${ib('ellipsis', 'Position tools', 'data-board-tools', 21)}</div>
     </div>
     <section class="engine" aria-label="Engine">
-      <header><strong>SF 19</strong><span id="depth"></span><a class="control play-here" data-play-here href="${host}/play" aria-label="Play from here">${icon('play', 16)}<span>Play<i> from here</i></span></a><button role="switch" aria-checked="true" aria-label="Engine" type="button" data-engine class="switch"></button></header>
+      <header><strong>SF 19</strong><span id="depth"></span><a class="control play-here" data-play-here href="${host}/play" aria-label="Play from here">${icon('gamepad-2', 18)}<span>Play<i> from here</i></span></a><button role="switch" aria-checked="true" aria-label="Engine" type="button" data-engine class="switch"></button></header>
       <div id="engine-lines">${[0, 1, 2].map((n) => `<button type="button" class="pv" data-pv="${n}" disabled><b>${n ? '' : '…'}</b><span></span></button>`).join('')}</div>
     </section>
     <div id="session" hidden></div>

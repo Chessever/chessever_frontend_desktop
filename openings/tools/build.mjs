@@ -59,14 +59,35 @@ for (const [id, rows] of Object.entries(model.guides)) {
       return { id: game, from, line, d, e, w, b, r, u: words(u).slice(0, 36).join(' '), ...(why ? { why: why.replace(place, '') } : {}), notes: notedBy(game) };
     });
 }
+// An arrow starts at a piece of its side, or where another arrow brought one
+// (Nd2-f1, f1-g3). A plan for a pawn that is not there yet, b5-b4 while the pawn
+// stands on b7, is only text.
+function drawable(line, arrows) {
+  const board = new Chess(new Line(line).now);
+  let shown = [],
+    left = arrows.split(' ');
+  for (let more = true; more; ) {
+    const next = left.filter(
+      (a) =>
+        board.get(a.slice(1, 3))?.color === a[0] ||
+        shown.some((b) => b[0] === a[0] && b.slice(3, 5) === a.slice(1, 3)),
+    );
+    more = next.length > 0;
+    shown = shown.concat(next);
+    left = left.filter((a) => !next.includes(a));
+  }
+  return arrows.split(' ').filter((a) => shown.includes(a)).join(' ');
+}
 // Board positions and arrows for each article paragraph, in reading order.
 const scenes = json('data/scenes.json');
 for (const [id, guide] of Object.entries(guides)) {
   guide.sections.forEach((s, i) => {
     const list = scenes[id]?.[i];
     if (list?.length !== s.paragraphs.length) throw Error('Scenes are out of date for ' + id);
+    s.scenes = list.map((scene) =>
+      scene?.a ? { ...scene, a: drawable(scene.l || entries[id].lines[0].u, scene.a) } : scene,
+    );
     for (const scene of list) if (scene?.l) new Line(scene.l);
-    s.scenes = list;
   });
 }
 const manifest = json('data/analysis-videos.json');

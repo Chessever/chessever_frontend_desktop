@@ -18,6 +18,7 @@ import {
   openingGroups,
   openingSections,
 } from './library.mjs';
+import { answer } from './questions.mjs';
 import {
   $,
   $$,
@@ -191,7 +192,9 @@ function finder(value = '', scope = 'openings') {
     }
     const fen = /^[prnbqk1-8]+\/[prnbqk1-8/]+/i.test(query);
     const key = fen ? asKey(query) : '';
-    let list = fen ? [] : findMatches(data, lookup, query, 30);
+    // "How to beat the London" and "best opening for black" are questions.
+    const asked = fen || parseMoves(query) ? null : answer(data, lookup, query, 30);
+    let list = fen ? [] : asked?.list || findMatches(data, lookup, query, 30);
     // A slip of the keyboard, "sicilain", still finds what was meant.
     const meant = !fen && !list.length && !parseMoves(query) ? correction(lookup, query) : '';
     if (meant) list = findMatches(data, lookup, meant, 30);
@@ -233,6 +236,8 @@ function finder(value = '', scope = 'openings') {
     selected = 0;
     const caption = fen
       ? 'Exact position'
+      : asked
+      ? h(asked.caption)
       : meant && list.length
         ? `Results for “${h(meant)}”`
         : query

@@ -145,6 +145,7 @@ export class Study {
     }
     const tools = $('.tab-tools');
     if (tools) tools.hidden = this.tab !== 'guide';
+    this.paintMine();
   }
   keepInView(element) {
     reveal(element);
@@ -402,7 +403,8 @@ export class Study {
         })
         .catch(() => {});
     const guide = mine && this.book && this.reachedGuide();
-    box.hidden = !mine || (!guide && !(page.id && this.reading?.on));
+    box.hidden =
+      !mine || ['lines', 'traps'].includes(this.tab) || (!guide && !(page.id && this.reading?.on));
     if (box.hidden) {
       box.replaceChildren();
       return;
