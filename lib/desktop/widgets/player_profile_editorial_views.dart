@@ -61,14 +61,18 @@ class PlayerBiographyView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final stats = ref.watch(
-      twicPlayerStatsProvider(
-        TwicPlayerStatsRequest(
-          playerKey: playerKey,
-          scope: TwicStatsScope.allGames,
-        ),
-      ),
-    );
+    // A phone shows the life story alone; the results are on Overview.
+    final stats =
+        isCompactWebLayout(context)
+            ? const AsyncValue<PlayerAnalytics?>.data(null)
+            : ref.watch(
+              twicPlayerStatsProvider(
+                TwicPlayerStatsRequest(
+                  playerKey: playerKey,
+                  scope: TwicStatsScope.allGames,
+                ),
+              ),
+            );
     final analytics = stats.valueOrNull;
     final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
     final facts = _facts();

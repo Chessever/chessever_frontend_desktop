@@ -90,6 +90,10 @@ const ASSET_HEADERS = {
 const BUILD_PATH = /^\/(?:main\.dart\.[^/]+|assets\/.+)$/;
 const HASHED_NAME = /\.[0-9a-f]{8}(?:\.[A-Za-z0-9]+)?$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+// The shared database worker, which every start waits for. Its name must not
+// change (scripts/build_web.sh, 5b), so it is asked for once a day.
+const DATABASE_WORKER = '/sqflite_sw.js';
+const DATABASE_WORKER_CACHE = 'public, max-age=86400';
 
 export default {
   async fetch(request, env, ctx) {
@@ -609,6 +613,10 @@ async function serveAsset(request, env, documentPath) {
       (asset.status === 304 || (asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')))) {
     response.headers.delete('X-Robots-Tag');
     response.headers.append('Link', '<https://chessever.com/games/search>; rel="canonical"');
+  }
+  if (path === DATABASE_WORKER && (asset.status === 304 ||
+      (asset.ok && asset.headers.get('Content-Type')?.includes('javascript')))) {
+    response.headers.set('Cache-Control', DATABASE_WORKER_CACHE);
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {
