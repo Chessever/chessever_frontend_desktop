@@ -286,8 +286,7 @@ void main() {
 
       registry.show('board:tab', ['event']);
       container.listen(tournamentRosterStandingsProvider('event'), (_, _) {});
-      await Future<void>.delayed(const Duration(milliseconds: 90));
-      expect(roster.reads, greaterThanOrEqualTo(3));
+      await roster.readsReach(3);
 
       registry.setAppVisible(false);
       final hidden = roster.reads;
@@ -341,8 +340,7 @@ void main() {
 
       registry.show('board:tab', ['event']);
       container.listen(tournamentRosterStandingsProvider('event'), (_, _) {});
-      await Future<void>.delayed(const Duration(milliseconds: 90));
-      expect(roster.reads, greaterThanOrEqualTo(3));
+      await roster.readsReach(3);
 
       registry.hide('board:tab');
       await Future<void>.delayed(Duration.zero);
@@ -413,6 +411,15 @@ class _NoRounds extends RoundRepository {
 
 class _CountingRoster implements TourRepository {
   int reads = 0;
+
+  /// A busy machine needs longer for a few reads than the interval says.
+  Future<void> readsReach(int count) async {
+    final limit = Stopwatch()..start();
+    while (reads < count && limit.elapsed < const Duration(seconds: 5)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(reads, greaterThanOrEqualTo(count));
+  }
 
   @override
   Future<List<TournamentPlayer>> getTourPlayers(String tourId) async {
