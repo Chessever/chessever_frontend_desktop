@@ -258,8 +258,12 @@ void main() {
     expect(newest(DateTime.utc(2025, 12, 28, 15)), 'Older');
   });
 
+  // A finished year, so that a new champion changes nothing here.
+  PastWinnersHistory doha() =>
+      history('World Rapid & World Blitz 2025', year: 2025, finished: true)!;
+
   test('World Rapid & Blitz keeps its four titles apart', () {
-    final shown = history('World Rapid & World Blitz 2026')!;
+    final shown = doha();
     expect(
       [for (final tab in shown.tabs) (tab.speed, tab.group)],
       [
@@ -271,7 +275,7 @@ void main() {
     );
     String first(String? section) =>
         shown.tabFor(section).editions.first.winners.first.name;
-    const event = 'FIDE World Rapid & Blitz Championships 2026';
+    const event = 'FIDE World Rapid & Blitz Championships 2025';
     expect(first('$event | Rapid | Open'), 'Magnus Carlsen');
     expect(first('$event | Rapid | Women'), 'Aleksandra Goryachkina');
     expect(first('$event | Blitz | Women'), 'Bibisara Assaubayeva');
@@ -431,11 +435,11 @@ void main() {
   });
 
   test('titles are counted from the first, shared ones for each winner', () {
-    final rapid = history('World Rapid & World Blitz 2026')!.tabs.first;
+    final rapid = doha().tabs.first;
     expect(rapid.editions.first.winners.single.titles, 6);
     expect(rapid.record!.names, ['Magnus Carlsen']);
     expect(rapid.record!.titles, 6);
-    final blitz = history('World Rapid & World Blitz 2026')!.tabs[1];
+    final blitz = doha().tabs[1];
     final shared = blitz.editions.firstWhere((e) => e.year == 2024);
     expect(
       [for (final winner in shared.winners) winner.name],

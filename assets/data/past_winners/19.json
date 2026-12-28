@@ -161,6 +161,7 @@
 {"year":2014,"city":"Doha","winners":[{"name":"Yu Yangyi","fed":"CHN"}]}
 ]},
 "rapid":{"name":"World Rapid Championship","editions":[
+{"year":2026,"city":"Istanbul","winners":[{"name":"Pranav V","fed":"IND"}],"runnerUp":"Magnus Carlsen","end":"2026-12-28"},
 {"year":2025,"city":"Doha","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Vladislav Artemiev"},
 {"year":2024,"city":"New York","winners":[{"name":"Volodar Murzin","fed":"FID"}],"runnerUp":"Alexander Grischuk"},
 {"year":2023,"city":"Samarkand","winners":[{"name":"Magnus Carlsen","fed":"NOR"}],"runnerUp":"Vladimir Fedoseev"},
@@ -394,6 +395,7 @@
 {"year":1973,"city":"New York","winners":[{"name":"Walter Browne","fed":"USA"}]}
 ]},
 "wrapid":{"name":"Women's World Rapid Championship","editions":[
+{"year":2026,"city":"Istanbul","winners":[{"name":"Lei Tingjie","fed":"CHN"}],"runnerUp":"Kateryna Lagno","end":"2026-12-28"},
 {"year":2025,"city":"Doha","winners":[{"name":"Aleksandra Goryachkina","fed":"FID"}],"runnerUp":"Zhu Jiner"},
 {"year":2024,"city":"New York","winners":[{"name":"Humpy Koneru","fed":"IND"}],"runnerUp":"Ju Wenjun"},
 {"year":2023,"city":"Samarkand","winners":[{"name":"Anastasia Bodnaruk","fed":"RUS"}],"runnerUp":"Humpy Koneru"},
