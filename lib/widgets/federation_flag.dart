@@ -39,12 +39,12 @@ class FederationFlag extends StatelessWidget {
     final lowerRaw = raw.toLowerCase();
 
     // '?' still means unknown/missing and should not show a placeholder.
-    // Explicit FID/FIDE federation values are intentional PGN identity data and
-    // should render the bundled FIDE mark instead of disappearing.
+    // Explicit FID/FIDE (and NON, no country) values are intentional identity
+    // data and should render the bundled FIDE mark instead of disappearing.
     if (normalized == '?') {
       return _empty();
     }
-    if (normalized == 'FID' || normalized == 'FIDE') {
+    if (CountryUtils.isWithoutCountry(normalized)) {
       return _fideFlag();
     }
 

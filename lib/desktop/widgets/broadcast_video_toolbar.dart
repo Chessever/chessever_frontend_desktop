@@ -1539,8 +1539,8 @@ Widget? _rectangularFlagArtwork(String raw) {
   final code = raw.trim();
   if (code.isEmpty) return null;
   final upper = code.toUpperCase();
-  const special = <String>{'FID', 'FIDE', 'ENG', 'SCO', 'WLS', 'WAL'};
-  if (special.contains(upper)) {
+  const special = <String>{'ENG', 'SCO', 'WLS', 'WAL'};
+  if (special.contains(upper) || CountryUtils.isWithoutCountry(upper)) {
     return FederationFlag(
       federation: upper == 'WAL' ? 'WLS' : upper,
       width: _CircularLanguageFlag.flagWidth,
@@ -1553,7 +1553,7 @@ Widget? _rectangularFlagArtwork(String raw) {
     3 => CountryUtils.toIso2Code(upper),
     _ => CountryUtils.countryNameToIso2(code),
   };
-  if (iso2.length != 2) return null;
+  if (iso2.length != 2 || !RasterCountryFlag.exists(iso2)) return null;
   return RasterCountryFlag(
     iso2,
     width: _CircularLanguageFlag.flagWidth,

@@ -34,22 +34,20 @@ class RasterCountryFlag extends StatelessWidget {
 
   static final Map<String, String?> _flagCodeCache = <String, String?>{};
 
+  static String? _flagCode(String countryCode) => _flagCodeCache.putIfAbsent(
+    countryCode,
+    () => FlagCode.fromCountryCode(countryCode),
+  );
+
+  /// Whether there is a flag to draw for [countryCode]. Without one, as for
+  /// XX (no country), the widget takes no space: the package would draw a white
+  /// box larger than a flag.
+  static bool exists(String countryCode) => _flagCode(countryCode) != null;
+
   @override
   Widget build(BuildContext context) {
-    final flagCode = _flagCodeCache.putIfAbsent(
-      countryCode,
-      () => FlagCode.fromCountryCode(countryCode),
-    );
-    if (flagCode == null) {
-      final flag = CountryFlag.fromCountryCode(
-        countryCode,
-        theme: ImageTheme(width: width, height: height),
-      );
-      final radius = borderRadius;
-      return radius == null
-          ? flag
-          : ClipRRect(borderRadius: radius, child: flag);
-    }
+    final flagCode = _flagCode(countryCode);
+    if (flagCode == null) return const SizedBox.shrink();
     return SizedBox(
       width: width,
       height: height,

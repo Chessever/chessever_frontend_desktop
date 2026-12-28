@@ -758,7 +758,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Country flag
-                  if (effectiveFederation?.toUpperCase() == 'FID')
+                  if (CountryUtils.isWithoutCountry(effectiveFederation))
                     Image.asset(
                       PngAsset.fideLogo,
                       height: 16.h,
@@ -779,7 +779,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                     ),
 
                   if (countryCode.isNotEmpty ||
-                      effectiveFederation?.toUpperCase() == 'FID')
+                      CountryUtils.isWithoutCountry(effectiveFederation))
                     SizedBox(width: 8.w),
 
                   // Title and name
