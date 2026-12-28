@@ -1128,7 +1128,15 @@ class _TournamentGamesViewState extends ConsumerState<TournamentGamesView> {
     final watchRound =
         watchKey == null || searching
             ? null
-            : orderedRounds.where(hasRoundGames).firstOrNull;
+            : (compact
+                    ? phoneRoundOrder(
+                      orderedRounds,
+                      grouped.gamesByRound,
+                      selectedRound,
+                    )
+                    : orderedRounds)
+                .where(hasRoundGames)
+                .firstOrNull;
     final watchRoundGames =
         grouped.gamesByRound[watchRound?.id] ?? const <GamesTourModel>[];
     final offerWatch = watchRoundGames.length >= whatToWatchMinimumBoards;

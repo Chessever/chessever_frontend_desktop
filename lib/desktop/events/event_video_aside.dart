@@ -228,6 +228,9 @@ class _EventVideoAsideHostState extends ConsumerState<EventVideoAsideHost> {
   EventAsideChoice? _choice;
   bool _hasTable = false;
 
+  /// The last answer of [tableTour]'s table, for the time it is not watched.
+  bool? _tableKnown;
+
   /// The games are drawn and the standings are there, or have none to show.
   /// A page that is slow to get so far does not keep its stream any longer.
   static const _longestWait = Duration(seconds: 5);
@@ -246,6 +249,7 @@ class _EventVideoAsideHostState extends ConsumerState<EventVideoAsideHost> {
   void didUpdateWidget(EventVideoAsideHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tour != widget.tour) _startWait();
+    if (oldWidget.tableTour != widget.tableTour) _tableKnown = null;
   }
 
   void _startWait() {
@@ -303,11 +307,6 @@ class _EventVideoAsideHostState extends ConsumerState<EventVideoAsideHost> {
   @override
   Widget build(BuildContext context) {
     _choice = ref.watch(eventAsideChoiceProvider).valueOrNull;
-    final tour = widget.tableTour;
-    final table = tour.isEmpty ? false : ref.watch(eventHasTableProvider(tour));
-    _hasTable = table ?? widget.offersStandings;
-    _tableSettled = table != null || !_standingsShown;
-    _checkReady();
     return _EventMenus(
       menus: _menus,
       child: NotificationListener<EventGamesDrawn>(
@@ -319,10 +318,29 @@ class _EventVideoAsideHostState extends ConsumerState<EventVideoAsideHost> {
         },
         child: BucketedLayoutBuilder<double?>(
           bucket: EventVideoAside.playerHeightFor,
-          builder: (_, height) => widget.builder(height, _aside),
+          builder:
+              (_, height) => Consumer(
+                builder: (_, ref, _) {
+                  _readTable(ref, hasRoom: height != null);
+                  return widget.builder(height, _aside);
+                },
+              ),
         ),
       ),
     );
+  }
+
+  /// Only standings that are on the page may read their table: it is built
+  /// again after every result, from the event's games and its players.
+  void _readTable(WidgetRef ref, {required bool hasRoom}) {
+    final tour = widget.tableTour;
+    final reads = tour.isNotEmpty && hasRoom && (_choice?.standings ?? true);
+    if (reads) {
+      _tableKnown = ref.watch(eventHasTableProvider(tour)) ?? _tableKnown;
+    }
+    _hasTable = tour.isNotEmpty && (_tableKnown ?? widget.offersStandings);
+    _tableSettled = !reads || _tableKnown != null || !_hasTable;
+    _checkReady();
   }
 }
 
