@@ -1564,6 +1564,7 @@ class _CardPlayerLine extends StatelessWidget {
       gameId: data.id,
       fideId: isWhite ? data.whiteFideId : data.blackFideId,
       name: isWhite ? data.whiteName : data.blackName,
+      lost: lost,
     );
     final nameColor =
         lost

@@ -136,6 +136,10 @@ const String _gameUpdateSelectColumns =
     'id,round_id,round_slug,tour_id,tour_slug,name,search,board_nr,'
     'date_start,status';
 
+/// Who played whom and how it ended, for `GameRepository.getEventResults`.
+const String _gameResultSelectColumns =
+    'id,round_id,round_slug,tour_id,tour_slug,status,last_move,players';
+
 const String _gameListSelectColumns = '''
           $_gameSummarySelectColumns,
           pgn
@@ -861,6 +865,71 @@ class GameRepository extends BaseRepository {
           ),
       ];
     });
+  }
+
+  /// Every game of some events, with who played whom and how it ended only: a
+  /// list with a few games of an event cannot tell how its players are doing.
+  ///
+  /// The rows carry nothing else and must not replace a loaded game.
+  Future<Map<String, List<Games>>> getEventResults(Iterable<String> tourIds) {
+    return handleApiCall(() async {
+      final ids = tourIds.toSet().toList(growable: false);
+      if (ids.isEmpty) return const {};
+      final schedule = <String, Map<String, dynamic>>{
+        for (final chunk in _chunks(ids, kUnplayedCheckInFilterChunkSize))
+          for (final row in await supabase
+              .from('rounds')
+              .select('id,starts_at')
+              .inFilter('tour_id', chunk))
+            row['id'] as String: row,
+      };
+      Future<List<Games>> read(String tourId) =>
+          loadAllTournamentGamePages<Games>(
+            fetchPage: (limit, afterId) async {
+              var query = supabase
+                  .from('games')
+                  .select(_gameResultSelectColumns)
+                  .eq('tour_id', tourId);
+              if (afterId != null) query = query.gt('id', afterId);
+              final rows = await query
+                  .order('id', ascending: true)
+                  .limit(limit);
+              return _decodeGameRows([
+                for (final row in rows)
+                  {...row, 'round_schedule': schedule[row['round_id']]},
+              ]);
+            },
+            idOf: (game) => game.id,
+          );
+      return {
+        // A big country plays in dozens of events at once.
+        for (final chunk in _chunks(ids, 4))
+          for (final (index, games)
+              in (await Future.wait(chunk.map(read))).indexed)
+            chunk[index]: games,
+      };
+    });
+  }
+
+  /// The games of [roundIds] that are over, by id: how each ended, and whether
+  /// a move was played.
+  Future<Map<String, ({String status, bool played})>> getRoundResults(
+    Iterable<String> roundIds,
+  ) {
+    return handleApiCall(
+      () async => {
+        for (final chunk in _chunks(roundIds.toList(growable: false), 8))
+          for (final row in await supabase
+              .from('games')
+              .select('id,status,last_move')
+              .inFilter('round_id', chunk)
+              .neq('status', '*'))
+            row['id'] as String: (
+              status: row['status'] as String,
+              played: (row['last_move'] as String? ?? '').isNotEmpty,
+            ),
+      },
+    );
   }
 
   /// What can change about an event's games besides their moves: results,
