@@ -21,6 +21,7 @@
   "ratelimits": [
     {"name": "OPENINGS_LIMITER", "namespace_id": "1364546365", "simple": {"limit": 120, "period": 60}},
     {"name": "OPENINGS_FILTER_LIMITER", "namespace_id": "1364546366", "simple": {"limit": 12, "period": 60}},
+    {"name": "SHAPBOT_LIMITER", "namespace_id": "1364546367", "simple": {"limit": 10, "period": 60}},
     {"name": "MATCH_LIMITER", "namespace_id": "1364546364", "simple": {"limit": 120, "period": 60}},
     {"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}},
     {"name": "RANKING_SEARCH_LIMITER", "namespace_id": "1364546362", "simple": {"limit": 60, "period": 60}}
