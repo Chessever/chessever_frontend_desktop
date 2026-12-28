@@ -1,4 +1,4 @@
-import { escape as h, icon, num, host, assets, longDate, words, fileMode, positionKey, shortTitle, verdictIcon } from './format.mjs';
+import { escape as h, icon, num, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
 import { $, $$, on, page, hash, readJSON, empty } from './ui.mjs';
 import { Line } from './chess.mjs';
 import { profile } from './player.mjs';
@@ -229,7 +229,7 @@ export class GameView {
       row.classList.toggle('open-now', row.dataset.openGame === id);
   }
   bar(id) {
-    const back = this.study.split ? shortTitle(page.title) : 'All games';
+    const back = this.study.split ? headline(page.title) : 'All games';
     return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} ${h(back)}</button>${
       id
         ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>`
