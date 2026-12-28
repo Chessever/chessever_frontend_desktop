@@ -51,7 +51,7 @@ Save-Picture '5-account'
 
 # "Sign in with Apple" opens the provider's page in the default browser. Edge's
 # own welcome would cover that page on a new computer.
-New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Set-ItemProperty -Name HideFirstRunExperience -Value 1 -Type DWord
+reg.exe add HKLM\SOFTWARE\Policies\Microsoft\Edge /v HideFirstRunExperience /t REG_DWORD /d 1 /f | Out-Null
 Press 840 268
 $title = Wait-Until {
     Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -match 'Apple' | Select-Object -First 1 -ExpandProperty MainWindowTitle
