@@ -269,8 +269,7 @@ class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
                     railOpen ? multiBoardRailWidth : multiBoardClosedRailWidth,
                 top: 0,
                 bottom: 0,
-                right:
-                    size.width - pane + (toolsOpen ? multiBoardToolsWidth : 0),
+                right: size.width - pane,
                 child: const _MainBoardDrop(),
               ),
             // The first board on its way in covers the part of the screen
