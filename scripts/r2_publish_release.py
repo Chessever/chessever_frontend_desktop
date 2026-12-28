@@ -32,7 +32,7 @@ KEEP_RELEASES_PER_PLATFORM = 1
 # Installed apps show these lines in the update window. Rewrite them for each
 # release: four to six short lines, only what is in the desktop app.
 RELEASE_NOTES = (
-    "Watch several boards on one screen, with the stream beside them.",
+    "Watch several boards on one screen with Premium, with the stream beside them.",
     "An event's stream and standings now stand beside its boards.",
     "Big rounds show what to watch: upsets, unbeaten players and who is on fire.",
     "Standings move as soon as results come in, and live events load faster.",
