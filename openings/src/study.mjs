@@ -16,6 +16,7 @@ import { GameView, played } from './games.mjs';
 import { TrapView } from './traps.mjs';
 import { Reading } from './reading.mjs';
 import { lineBoards } from './line-boards.mjs';
+import { starterCard } from './library.mjs';
 import { Line, knownPosition } from './chess.mjs';
 
 // Wide screens show three panes, like a game on chessever.com: moves and
@@ -188,20 +189,26 @@ export class Study {
     const item = this.shows('explorer') ? this.reference : null;
     if (!item && !this.refHeader) return;
     const heading = $('.intro-heading');
-    const deck = $('.intro-deck');
+    const deck = $('.intro-deck'),
+      facts = $('.intro .suits'),
+      badge = facts && $('.eco', facts);
     if (item) {
       this.refHeader ??= {
         original: heading.innerHTML,
+        code: badge?.textContent,
         title: document.title,
       };
       const name = splitTitle(item.title);
       const code = item.lines[0].e || item.eco;
-      heading.innerHTML = `<h1 class="${name.length > 30 ? 'long' : ''}" title="${h(item.title)}">${h(name)}</h1>
-        <span class="code" title="ECO ${h(code)}">${h(code)}</span>`;
+      heading.innerHTML = `<h1 class="${name.length > 30 ? 'long' : ''}" title="${h(item.title)}">${h(name)}</h1>`;
+      if (badge) badge.textContent = code;
+      facts?.classList.add('of-line');
       document.title = item.title + ' | ChessEver' + (fileMode ? ' · Offline' : '');
       deck.hidden = true;
     } else {
       heading.innerHTML = this.refHeader.original;
+      if (badge) badge.textContent = this.refHeader.code;
+      facts?.classList.remove('of-line');
       document.title = this.refHeader.title;
       deck.hidden = false;
       this.refHeader = null;
@@ -407,11 +414,39 @@ export class Study {
         ? `<button type="button" class="link-button" data-action="reset">${icon('rotate-ccw', 15)}Reset board</button>`
         : '');
   }
+  // From move one: the openings that the moves on the board can still become.
+  async paintStarters() {
+    const box = $('#starters');
+    if (!box) return;
+    const { board } = this;
+    this.popular ??= box.innerHTML;
+    if (!board.u) {
+      box.innerHTML = this.popular;
+      return;
+    }
+    const { u, fen } = board;
+    let book;
+    try {
+      book = await catalog();
+    } catch {
+      return;
+    }
+    if (board.u !== u) return;
+    // Another move order of a known position counts as that position.
+    const paths = [u, knownPosition(book, fen, u)?.line.u].filter(Boolean);
+    const list = book.items
+      .filter((o) => o.article && o.lines.some((l) => paths.some((p) => (l.u + ' ').startsWith(p + ' '))))
+      .sort((a, b) => (b.pop || 0) - (a.pop || 0))
+      .slice(0, 20);
+    // Past the last guide the list stays with the openings on the way here.
+    if (list.length) box.innerHTML = `<h2>Openings from here</h2>` + list.map(starterCard).join('');
+  }
   bind() {
     const board = this.board;
     board.watch(() => {
       this.sync();
       this.paintMine();
+      this.paintStarters();
       // Reading moves the board too. Only a move someone made is a link.
       if (this.reading?.busy) return;
       if (

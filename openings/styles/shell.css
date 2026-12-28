@@ -172,10 +172,6 @@
   .intro-heading h1.long {
     font-size: clamp(22px, 1.87vw, 30px);
   }
-  .intro-heading .code {
-    font-size: 12px;
-    margin: 0;
-  }
   .intro-deck {
     font-size: 15px;
     line-height: 1.55;

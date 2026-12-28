@@ -211,6 +211,9 @@ function sectionNames(all) {
   });
   return names.map((name, i) => (names.indexOf(name) === names.lastIndexOf(name) ? name : all[i].title));
 }
+// The list beside the board on the page that starts from move one.
+export const starterCard = (o) =>
+  `<a class="starter" href="${refPath(o)}">${miniBoard(o.lines[0].k, o.lines[0].u)}<span><strong>${h(o.title.replace(/ \(.*\)$/, ''))}</strong><small>${h(moveText(o.lines[0].s))}</small></span></a>`;
 export function catalogCard(o, mode = '', name = '') {
   let target = '',
     prefix = '';
@@ -236,6 +239,21 @@ export function catalogCard(o, mode = '', name = '') {
   </article>`;
 }
 const joined = (s) => s.replaceAll(' ', '');
+// "kingsindian" starts King's Indian Defense. Three letters of the next word
+// have to be there, so "siciliana" is not "Sicilian, Anhanguera".
+function startsJoined(names, together, q) {
+  return together.some((s, i) => {
+    if (!s.startsWith(q)) return false;
+    let left = q.length;
+    for (const w of names[i].split(' ')) {
+      if (left <= w.length) return left >= Math.min(3, w.length);
+      left -= w.length;
+    }
+    return false;
+  });
+}
+// "french winawer" is the French Defense: Winawer Variation.
+const core = (s) => s.replace(/\b(?:the|defense|opening|game|variations?)\b/g, '').replace(/ +/g, ' ').trim();
 export function searchIndex(data) {
   return data.items.map((o, k) => {
     const title = searchFold(o.title);
@@ -243,12 +261,15 @@ export function searchIndex(data) {
     // "Ruy Lopez: Berlin Defense, Rio Gambit" also goes by its last name.
     const last = searchFold(o.title.split(/[:,] /).at(-1));
     const second = searchFold(o.title.match(/\(([^)]*)\)$/)?.[1] || '');
-    const own = [title, short, last, second].filter(Boolean);
+    // "Sicilian Defense: Open" is the Open Sicilian.
+    const spoken = /: (?:Open|Closed|Classical)\b(?=$|,)/.test(o.title) ? searchFold(lastName(o.title)) : '';
+    const own = [title, short, last, second, spoken].filter(Boolean);
     const names = Array.from(new Set([...own, ...o.alias.map(searchFold)]));
     return {
       o,
       k,
       own,
+      cores: own.map(core).filter(Boolean),
       ownWords: ' ' + title,
       names,
       joined: names.map(joined),
@@ -338,12 +359,17 @@ const shorthand = {
   bdg: 'blackmar diemer gambit',
 };
 // "e4", "1.d4 d5" and "Nf3" are moves, not the start of a name.
-const startsWithMove = /^(?:1\.\s*)?(?:[a-h][1-8]|N[acfh]3)(?![a-z0-9])/i;
+const isMove = (s) =>
+  /^(?:\d+\.*)?(?:(?:[nbrqk][a-h]?[1-8]?x?|[a-h]x)?[a-h][1-8](?:=?[qrbn])?|[o0]-?[o0](?:-?[o0])?)[+#!?]*$/i.test(s);
 export function findMatches(data, items, text, limit = 12) {
   const typed = searchFold(text),
     q = Object.hasOwn(shorthand, typed) ? shorthand[typed] : typed,
     moves = moveKey(text),
-    isLine = startsWithMove.test(text.trim());
+    typedWords = words(text.replace(/(^|\s)\d+\.*(?=\s)/g, ' ').replaceAll(',', ' ')),
+    isLine = typedWords.length > 0 && typedWords.every(isMove);
+  // "c3 sicilian": a name with a move of the line.
+  const named = typedWords.filter((w) => !isMove(w)).map(searchFold).filter(Boolean),
+    within = named.length < typedWords.length ? typedWords.filter(isMove).map(moveKey) : [];
   if (!q)
     return items
       .filter((x) => x.o.article)
@@ -360,22 +386,30 @@ export function findMatches(data, items, text, limit = 12) {
   const candidates = [];
   const q1 = joined(q);
   for (const item of items) {
-    const { o, all, names, own, ownWords } = item;
+    const { o, all, names, own, cores, ownWords } = item;
     if (result.some((m) => m.id === o.id)) continue;
     // The better the name fits, the higher. Among equal fits a guide goes
     // before a line, and an opening many people play before a rare one.
     let score = 0;
+    const called =
+      !isLine && !!core(q) && (o.article ? cores.includes(core(q)) : cores[0] === core(q));
     if (isLine) score = 0;
-    else if (names.includes(q)) score = 125;
+    else if (names.includes(q) || called) score = 125;
     else if (names.some((n) => n.startsWith(q + ' '))) score = 112;
     else if (names.some((n) => n.startsWith(q))) score = 108;
-    else if (q1.length > 3 && item.joined.some((n) => n.startsWith(q1))) score = 104;
+    else if (q1.length > 3 && startsJoined(names, item.joined, q1)) score = 104;
     else if (keys.every((k) => ownWords.includes(' ' + k))) score = 101;
     else if (keys.every((k) => all.includes(' ' + k))) score = 88;
     else if (q.length > 3 && keys.every((k) => all.includes(k))) score = 66;
     else if (/^[A-E]\d{1,2}$/.test(eco) && o.lines.some((l) => l.e?.startsWith(eco))) score = 66;
+    if (score < 99 && named.length && within.length && named.every((k) => all.includes(' ' + k)))
+      for (const l of o.lines) {
+        const played = words(l.s).map(moveKey);
+        if (within.every((m) => played.includes(m)))
+          score = Math.max(score, within.at(-1) === played.at(-1) ? 99 : 68);
+      }
     // Its own name before another name it goes by, a family before its lines.
-    if (score > 100 && (score === 101 || own.some((n) => n.startsWith(q) || joined(n).startsWith(q1))))
+    if (score > 100 && (called || score === 101 || own.some((n) => n.startsWith(q) || joined(n).startsWith(q1))))
       score += o.id.includes('/') ? 5 : 11;
     const exact = item.moves.indexOf(moves);
     const path = exact >= 0 ? exact : !!moves && item.moves.findIndex((l) => l.startsWith(moves));
@@ -397,6 +431,11 @@ export function findMatches(data, items, text, limit = 12) {
     }
     if (score) candidates.push({ o: choice, score: score + (o.article ? 14 : 0) + (o.pop || 0), k: item.k });
   }
+  // "B5" on the way to "B50" is a code after all.
+  if (!candidates.length && /^[A-E]\d$/.test(eco))
+    for (const { o, k } of items)
+      if (o.lines.some((l) => l.e?.startsWith(eco)))
+        candidates.push({ o, score: (o.article ? 14 : 0) + (o.pop || 0), k });
   // Traps have names people look for: "elephant", "stafford", "smothered".
   for (const [i, t] of (data.traps || []).entries()) {
     const name = searchFold(t.name);

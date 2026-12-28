@@ -345,7 +345,7 @@ export class Explorer {
   // In the most common positions "Top games" are the newest ones.
   nameSort(recent) {
     const option = $('#game-sort option[value="top"]');
-    option.textContent = recent ? `Recent, ${this.filters.minRating || 2500}+` : 'Top games';
+    option.textContent = recent ? 'Recent top games' : 'Top games';
     if (this.gameSort === 'top') $('#game-sort-name').textContent = option.textContent;
   }
   // ---------- Moves
@@ -360,6 +360,7 @@ export class Explorer {
     positionName(board);
     this.count(0);
     this.rows.innerHTML = loading;
+    this.all.hidden = true;
     if (saved) this.display(saved);
     const named = catalog()
       .then((data) => {

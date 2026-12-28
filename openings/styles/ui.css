@@ -152,6 +152,9 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 }
 .game-facts span:not(:last-child)::after { content: "·"; margin: 0 2px 0 5px; }
 .game-facts span { display: inline-block; }
+.own-line { color: var(--sky); font-weight: 600; }
+.game-bar .primary { min-height: 32px; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; white-space: nowrap; }
+.game-bar [hidden] { display: none; }
 .move-table { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 14px; }
 .mt-row { display: grid; grid-template-columns: 44px 1fr 1fr; align-items: stretch; min-height: 34px; }
 .mt-row > * { display: flex; align-items: center; padding: 0 10px; text-align: left; }
@@ -187,6 +190,7 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 .scoreline button.active span { color: var(--muted); }
 .stage .navigation { border-radius: 9px; }
 .crumbs { font-size: 13px; }
+.crumbs a:first-child { flex: none; }
 .intro-heading { margin-top: 5px; }
 .intro-heading h1 { line-height: 1.15; }
 .intro-heading h1.long { font-size: 22px; }
@@ -659,7 +663,6 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 /* One title at a time: the opening's name steps back for the trap's */
 .trap-open .intro-deck { display: none; }
 .trap-open .intro-heading h1 { font-size: 19px; letter-spacing: -0.015em; line-height: 1.3; }
-.trap-open .intro-heading .code { font-size: 11.5px; }
 #trap-view h2 { font-size: 34px; letter-spacing: -0.035em; line-height: 1.08; }
 .trap-lead { font-size: 16.5px; margin: 8px 0 18px; color: #c8c8ce; }
 
@@ -730,11 +733,12 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 /* The ECO code belongs to the last word of the title */
 .suits { display: flex; flex-wrap: wrap; gap: 3px 18px; margin: 9px 0 13px; font-size: 13.5px; line-height: 1.45; font-weight: 600; color: var(--heading); }
 .suits i { margin-right: 4px; font-style: normal; font-weight: 500; color: var(--muted); }
+.suits b { font-weight: inherit; }
+/* Level and style belong to the guide, not to the line of it on the board. */
+.suits.of-line span:not(:first-child) { display: none; }
 .trap-open .intro .suits { display: none; }
 .intro-heading { display: block; }
 .intro-heading h1 { display: inline; margin-right: 12px; }
-.intro-heading .code { position: static; display: inline-block; vertical-align: 0.42em; background: none; box-shadow: 0 0 0 1px var(--edge) inset; color: var(--muted); padding: 3px 8px; border-radius: 6px; line-height: 1.3; }
-.trap-open .intro-heading .code { vertical-align: 0.1em; padding: 1px 6px; }
 #here:not(:has(a)) .code { display: none; }
 #here strong { font-size: 16.5px; letter-spacing: -0.01em; }
 
@@ -786,6 +790,7 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 
 /* Lists of openings */
 .relative-link .code { flex: none; width: 66px; justify-content: flex-start; padding: 0; background: none; color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.starters h2 { margin: 4px 0 8px; font-size: 18px; letter-spacing: -0.015em; }
 .starter { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 15px; align-items: center; padding: 8px 0; }
 .starter .mini-board { width: 78px; }
 .starter strong { display: block; font-size: 15.5px; letter-spacing: -0.01em; color: var(--heading); }

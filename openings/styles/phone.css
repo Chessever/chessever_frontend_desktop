@@ -44,10 +44,6 @@
   .intro-deck {
     display: none;
   }
-  .intro-heading .code {
-    font-size: 12px;
-    padding: 4px 7px;
-  }
   .stage {
     width: 100%;
     margin-inline: auto;
@@ -292,6 +288,11 @@
   }
   .search-item {
     gap: 9px;
+  }
+  /* Names that differ at the end stay whole. */
+  .search-item .res-txt strong {
+    white-space: normal;
+    line-height: 1.3;
   }
   .res-type {
     display: none;

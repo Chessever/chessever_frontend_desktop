@@ -69,7 +69,7 @@ function sceneAttributes(scene) {
     (scene?.l ? ` data-scene-line="${scene.l}"` : '')
   );
 }
-export function guideContent(article, entry, data, context) {
+export function guideContent(article, entry, data, context, eco = entry.eco) {
   const sources = new Map();
   const history = article.history
     .map((s) => {
@@ -121,7 +121,7 @@ export function guideContent(article, entry, data, context) {
     .filter(Boolean);
   return `<div class="guide-reading">
     ${context ? `<div class="context-head"><span>Opening guide</span><h2><a href="${refPath(entry)}">${h(entry.title)}</a></h2></div>` : ''}
-    <div class="summary-repeat ${context ? 'always' : ''}">${suits(article)}<p>${annotated(article.summary)}</p></div>
+    <div class="summary-repeat ${context ? 'always' : ''}">${suits(article, eco)}<p>${annotated(article.summary)}</p></div>
     ${sections}
     ${history ? `<section class="prose" data-section id="history"><h2>History</h2>${history}</section>` : ''}
     ${people ? `<section class="prose" data-section id="players"><h2>Notable players</h2><ul class="players">${people}</ul></section>` : ''}
@@ -137,9 +137,11 @@ export function guideContent(article, entry, data, context) {
   </div>`;
 }
 
-// Who the opening is for and how it plays, right under its name.
-export const suits = (article) =>
-  `<p class="suits"><span><i>Level</i> ${h(article.level)}</span><span><i>Style</i> ${h(article.character)}</span></p>`;
+// The code of the opening, who it is for and how it plays, right under its name.
+export const suits = (article, eco) =>
+  `<p class="suits"><span><i>ECO</i> <b class="eco">${h(eco)}</b></span>${
+    article ? `<span><i>Level</i> ${h(article.level)}</span><span><i>Style</i> ${h(article.character)}</span>` : ''
+  }</p>`;
 
 let guides;
 export function linePanel(article, entry, linked, data, route) {

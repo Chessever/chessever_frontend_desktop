@@ -89,7 +89,7 @@ export function searchFold(input) {
 }
 export const moveKey = (s) =>
   s
-    .replace(/(?:^|\s)\d+\.(?:\.\.)?/g, '')
+    .replace(/(?:^|\s)\d+(?:\.(?:\.\.)?|(?=\s))/g, '')
     .replace(/[\s,.+#?!…]+/g, '')
     .replaceAll('0', 'o')
     .toLowerCase();
@@ -232,11 +232,13 @@ export function lastName(title) {
     short = shortTitle(title);
   if (/^\d+\./.test(short)) return short.match(/\(([^\d)][^)]*)\)$/)?.[1] || family;
   const parts = short.split(', ');
-  while (parts.length && (bareMove.test(parts.at(-1)) || /^(?:Normal|Modern Variations)$/.test(parts.at(-1))))
+  while (parts.length && (bareMove.test(parts.at(-1)) || /^(?:(?:Normal|Standard|Traditional)\b.*|Early Deviations|Modern Variations)$/.test(parts.at(-1))))
     parts.pop();
   // "Sicilian Defense: Open" is the Open Sicilian.
   if (/^(?:Open|Closed|Classical)$/.test(parts.at(-1)))
-    return parts.at(-1) + ' ' + family.replace(/ (?:Defense|Opening|Game)$/, '');
+    return parts.length > 1
+      ? parts.at(-2)
+      : parts[0] + ' ' + family.replace(/ (?:Defense|Opening|Game)$/, '');
   // The moves in brackets are on the board already.
   return (parts.at(-1) || family).replace(/ \((?=.*(?:\d|\.\.|Main))[^)]*\)$/, '');
 }
