@@ -263,8 +263,12 @@ String tobyVerdictLabel(TobyWdl wdl) {
 
 /// Why the view reads nothing for the board's position.
 enum TobyIdleReason {
-  /// The game is not standard chess.
+  /// The game follows other rules than chess (Crazyhouse, Atomic, ...).
   variant('Toby reads standard chess positions'),
+
+  /// A freestyle game in which somebody can still castle: Toby knows
+  /// standard castling only ([tobyReadableLine]).
+  castling('Toby joins once castling is over'),
 
   /// Checkmate, stalemate or a draw by rule.
   gameOver('Game over'),
@@ -302,22 +306,30 @@ class TobyTarget {
 }
 
 /// Decides what the view of one board reads. [request] is only built when
-/// the position can be read.
+/// nothing else speaks against reading, and is null while castling keeps
+/// Toby out of a freestyle game ([tobyReadableLine]).
+///
+/// [startIsKnown] is false for a freestyle game whose PGN names no start
+/// position: the standard start it falls back to is not the one played, so
+/// Toby never joins.
 TobyTarget resolveTobyTarget({
   required bool foreground,
   required bool previewing,
   required bool gameOver,
   required String? variant,
   required String positionKey,
-  required TobyRequest Function() request,
+  required TobyRequest? Function() request,
+  bool startIsKnown = true,
 }) {
-  if (!tobyReadsVariant(variant)) {
+  if (!tobyReadsVariant(variant) || !startIsKnown) {
     return const TobyTarget.idle(TobyIdleReason.variant);
   }
   if (!foreground) return const TobyTarget.idle(TobyIdleReason.background);
   if (previewing) return const TobyTarget.idle(TobyIdleReason.preview);
   if (gameOver) return const TobyTarget.idle(TobyIdleReason.gameOver);
-  return TobyTarget.read(request(), positionKey: positionKey);
+  final built = request();
+  if (built == null) return const TobyTarget.idle(TobyIdleReason.castling);
+  return TobyTarget.read(built, positionKey: positionKey);
 }
 
 /// The Toby Predicts tab's list area. The board pane builds it with an
