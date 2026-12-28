@@ -208,7 +208,7 @@ export function home(book, opts) {
   const famous = famousTraps.map((id) => traps.find((t) => t.id === id));
   const title = 'Chess Openings & Opening Explorer | ChessEver';
   const description =
-    'Search 3,230 chess openings by name, ECO code or moves. Play through 412 guides, compare results in ChessEver games and watch opening traps.';
+    'Search 3,259 chess openings by name, ECO code or moves. Play through 495 guides, compare results in ChessEver games and watch opening traps.';
   const filters = [
     ['', 'Any'],
     ['e4', '1.e4'],
@@ -263,7 +263,7 @@ export function home(book, opts) {
       <section id="video-collection" hidden aria-label="Attached videos"></section>
       <div class="cards" id="cards">${renderCards(featured, 24)}</div>
       <div class="more-guides"><button data-more-guides type="button" class="secondary">Show more openings ${icon('chevron-down', 16)}</button>
-      <span role="status" id="lib-total">24 of 412 guides</span></div>
+      <span role="status" id="lib-total">24 of 495 guides</span></div>
       <details class="directory" id="directory"><summary>A to Z ${icon('chevron-down')}</summary>
       <div class="letter-grid">${all}</div></details>
     </section>
