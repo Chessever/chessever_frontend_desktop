@@ -140,7 +140,9 @@ async function api(request, url, env, ctx) {
               ? 'public, max-age=3600, s-maxage=86400'
               : kind === 'moves'
                 ? 'public, max-age=90, s-maxage=3600'
-                : 'public, max-age=60, s-maxage=240',
+                : body.sortBy === 'avgElo'
+                  ? 'public, max-age=60, s-maxage=86400'
+                  : 'public, max-age=60, s-maxage=240',
           'X-Robots-Tag': 'noindex',
           'Content-Type': 'application/json; charset=utf-8',
         },

@@ -39,6 +39,10 @@ const memo = new Map();
 // A move that ten games or more have played is theory, as in the app. So are
 // the guide's own lines and every position with a name.
 const replies = new Map();
+const common = 100000;
+const strong = 2600;
+// Lists with filters that leave fewer than a page of strong games.
+const scarce = new Set();
 export async function isTheory(line) {
   const path = line.u + ' ';
   if ([page.line, ...(page.main || [])].some((l) => l && (l.u + ' ').startsWith(path))) return true;
@@ -257,9 +261,28 @@ export class Explorer {
     $('#model-list').hidden = list !== 'model';
     $('#all-games').hidden = list === 'model';
   }
+  // Ordering every game of a very common position by rating takes the database
+  // too long. The first pages are the same among the games of strong players.
+  async games(seq, sort, offset, signal) {
+    const params = this.query(seq);
+    const ask = (more) => listGames(seq, { sort, offset, params: { ...params, ...more } }, signal);
+    const list = JSON.stringify(params);
+    if (sort !== 'avgElo' || params.minRating >= strong || scarce.has(list)) return ask();
+    if ((await this.size(seq, signal)) < common) return ask();
+    const top = await ask({ minRating: strong });
+    if (offset || top.games.length === 10) return top;
+    scarce.add(list);
+    return ask();
+  }
+  async size(seq, signal) {
+    if (fileMode) return 0;
+    const line = new URLSearchParams({ line: seq.replaceAll(' ', '.') });
+    const rows = replies.get(seq) || (await read('/openings/api/moves?' + line, signal)).rows;
+    return rows.reduce((n, r) => n + r.n, 0);
+  }
   async showGames(box, seq, { sort, offset, few }, signal) {
     try {
-      const data = await listGames(seq, { sort, offset, params: this.query(seq) }, signal);
+      const data = await this.games(seq, sort, offset, signal);
       if (signal.aborted) return false;
       box.innerHTML = gameTable(data, !few, offset, this.narrowed);
       this.onList?.();

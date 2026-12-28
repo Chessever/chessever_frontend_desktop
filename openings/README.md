@@ -77,6 +77,8 @@ The pages follow the app's rules. Guides, lines, traps, the engine and the model
 
 Where no model game reached the position, the Games tab shows the whole database by itself, and goes back to the model games with the board.
 
+Ordering every game of a very common position by rating takes the database longer than a visitor waits. From 100,000 games on, "Top rated" therefore asks for games between players rated 2600 and up (`games` in `src/explorer.mjs`); the first pages were the same where both could be measured.
+
 ### Play from here
 
 The button under the board is a link to `/play?moves=<uci.uci...>` on chessever.com (`playFromHere` in `src/tools.mjs`). The app opens its board on that position with its own Play from here dialog, bots and clocks included, and checks the membership when the game starts (`lib/desktop/services/position_board.dart`). The pages play no games themselves.
