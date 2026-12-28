@@ -76,16 +76,32 @@ GestureMultiDragStartCallback escapable(GestureMultiDragStartCallback start) =>
 class _EscapableDrag extends Drag {
   _EscapableDrag(this._drag) {
     _escape.start();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
   }
 
   final Drag _drag;
   bool _over = false;
-  late final _escape = DragEscape(_giveUp);
+  bool _watching = true;
+  late final _escape = DragEscape(() {
+    if (!_over) {
+      _over = true;
+      _drag.cancel();
+    }
+    _release();
+  });
 
-  void _giveUp() {
-    if (_over) return;
-    _over = true;
-    _drag.cancel();
+  /// Gives the key back. Not every owner reports the end of a drag: a tab
+  /// strip drops its recognizer with a cancelled one. The button always comes
+  /// up, and Escape must never stay taken.
+  void _release() {
+    _escape.stop();
+    if (!_watching) return;
+    _watching = false;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+  }
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) _release();
   }
 
   @override
@@ -95,7 +111,7 @@ class _EscapableDrag extends Drag {
 
   @override
   void end(DragEndDetails details) {
-    _escape.stop();
+    _release();
     if (_over) return;
     _over = true;
     _drag.end(details);
@@ -103,7 +119,9 @@ class _EscapableDrag extends Drag {
 
   @override
   void cancel() {
-    _escape.stop();
-    _giveUp();
+    _release();
+    if (_over) return;
+    _over = true;
+    _drag.cancel();
   }
 }

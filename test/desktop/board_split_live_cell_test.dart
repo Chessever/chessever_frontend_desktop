@@ -673,6 +673,22 @@ void main() {
                     child: SizedBox(width: 100, height: 40),
                   ),
                 ),
+                SizedBox(
+                  height: 40,
+                  child: ReorderableListView(
+                    scrollDirection: Axis.horizontal,
+                    buildDefaultDragHandles: false,
+                    onReorder: (from, to) => dropped.add('$from to $to'),
+                    children: [
+                      for (final (index, name) in ['A', 'B'].indexed)
+                        _EscapableStart(
+                          key: ValueKey(name),
+                          index: index,
+                          child: SizedBox(width: 100, child: Text(name)),
+                        ),
+                    ],
+                  ),
+                ),
                 DragTarget<Object>(
                   onAcceptWithDetails: (details) => dropped.add(details.data),
                   builder: (_, _, _) => const SizedBox(width: 100, height: 40),
@@ -695,8 +711,9 @@ void main() {
       await tester.pump();
       expect(find.text(label), findsOneWidget);
       if (give) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
         await tester.pump();
         expect(find.text(label), findsNothing);
       }
@@ -709,6 +726,18 @@ void main() {
     final folder = find.byType(EscapableDraggable<String>);
     await drag(game, 'Carlsen vs Pranav', give: true);
     await drag(folder, 'Folder', give: true);
+    final tab = await tester.startGesture(
+      tester.getCenter(find.text('A')),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 9; i++) {
+      await tab.moveBy(const Offset(15, 0));
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tab.up();
+    await tester.pumpAndSettle();
     expect(closed, 0);
     expect(dropped, isEmpty);
 
@@ -881,4 +910,21 @@ void main() {
     await input.close();
     await closeBoard(tester);
   });
+}
+
+class _EscapableStart extends ReorderableDragStartListener {
+  const _EscapableStart({
+    super.key,
+    required super.child,
+    required super.index,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer() => _EscapableRecognizer();
+}
+
+class _EscapableRecognizer extends ImmediateMultiDragGestureRecognizer {
+  @override
+  set onStart(GestureMultiDragStartCallback? start) =>
+      super.onStart = start == null ? null : escapable(start);
 }
