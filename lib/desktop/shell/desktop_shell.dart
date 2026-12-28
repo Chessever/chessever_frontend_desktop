@@ -27,6 +27,7 @@ import 'package:chessever/desktop/services/desktop_shutdown_coordinator.dart';
 import 'package:chessever/desktop/services/import_jobs/import_dock.dart';
 import 'package:chessever/desktop/state/import_jobs.dart';
 import 'package:chessever/desktop/panes/inbox_pane.dart';
+
 import 'dart:async';
 
 import 'package:chessever/desktop/events/desktop_events.dart';
@@ -41,7 +42,6 @@ import 'package:chessever/desktop/auth/web_visitor.dart';
 
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
-import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
 import 'package:chessever/desktop/shell/browser_safe_shortcuts.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -62,7 +62,6 @@ import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
-import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
 import 'package:chessever/desktop/setup/account_visitor_pages.dart';
@@ -178,6 +177,13 @@ class DesktopShell extends HookConsumerWidget {
       // Public tabs survive a session change. Drop account-owned content and
       // invalidate long-lived lists even when the next user signs in directly.
       ref.listen(desktopAccountIdentityProvider, (old, account) {
+        // The session of a sign-in that left the page can arrive after the
+        // guest's was restored.
+        if (old?.isGuest == true && account.isPermanent) {
+          unawaited(
+            retryPendingDesktopGuestMerge(ref, guestUserId: old!.userId),
+          );
+        }
         if (old?.userId == account.userId &&
             old?.isPermanent == account.isPermanent) {
           return;
@@ -362,6 +368,13 @@ class DesktopShell extends HookConsumerWidget {
             : null;
     final sidebarExpandedPreference = useState<bool>(true);
     final compactSidebarExpanded = useState<bool>(false);
+    // While boards share the screen the sidebar starts as the icon strip and
+    // then stays as the reader left it. The preference for every other page
+    // is untouched, so leaving those boards brings it back.
+    final boardsShareScreen = ref.watch(
+      visibleBoardSplitProvider.select((group) => group != null),
+    );
+    final sharedScreenSidebarExpanded = useState<bool>(false);
     final sidebarPreferenceTouched = useRef<bool>(false);
     final tabPageStorageBucket = useMemoized(PageStorageBucket.new);
     final feedbackScreenshotKey = useMemoized(GlobalKey.new);
@@ -604,11 +617,17 @@ class DesktopShell extends HookConsumerWidget {
           final compactKeyboardVisible =
               compactWeb && MediaQuery.viewInsetsOf(context).bottom > 0;
           final sidebarExpanded =
-              autoCollapsed
+              boardsShareScreen
+                  ? sharedScreenSidebarExpanded.value
+                  : autoCollapsed
                   ? compactSidebarExpanded.value
                   : sidebarExpandedPreference.value;
 
           void setSidebarExpanded(bool expanded) {
+            if (boardsShareScreen) {
+              sharedScreenSidebarExpanded.value = expanded;
+              return;
+            }
             if (autoCollapsed) {
               compactSidebarExpanded.value = expanded;
               return;
@@ -1288,7 +1307,6 @@ class _ShellWorkspaces extends ConsumerWidget {
                 arrivalPending: ref.watch(webArrivalPendingProvider),
                 feedbackScreenshotKey: feedbackScreenshotKey,
                 split: compact ? null : split,
-                onActivateCell: onActivate,
               ),
         ),
       ),
@@ -1472,7 +1490,6 @@ class DesktopWorkspaceStack extends StatefulWidget {
     required this.feedbackScreenshotKey,
     this.contentBuilder,
     this.split,
-    this.onActivateCell,
     this.arrivalPending = false,
   });
 
@@ -1484,11 +1501,8 @@ class DesktopWorkspaceStack extends StatefulWidget {
   final GlobalKey feedbackScreenshotKey;
   final Widget Function(DesktopTab tab)? contentBuilder;
 
-  /// The active board's Round Wall. Every member must be an open tab.
+  /// The boards sharing the active board's screen, all of them open tabs.
   final BoardSplitLayout? split;
-
-  /// Promotes a watched board to the main pane.
-  final ValueChanged<String>? onActivateCell;
 
   @override
   State<DesktopWorkspaceStack> createState() => _DesktopWorkspaceStackState();
@@ -1563,7 +1577,6 @@ class _DesktopWorkspaceStackState extends State<DesktopWorkspaceStack> {
               ? 0
               : activeIndex + 1,
       split: visibleSplit,
-      onActivateCell: widget.onActivateCell,
       pages: [
         for (final tab in pages)
           DesktopWorkspacePage(
@@ -1750,25 +1763,6 @@ Widget resolveDesktopTabContent(
       return const SettingsPane();
     case TabKind.howToUse:
       return const TournamentsPane(tabId: desktopHomeTabId);
-    case TabKind.openingExplorer:
-      // Desktop-native master/detail layout — board on the left,
-      // move-stats table in the middle, persistent filter panel on the
-      // right. Replaces embedding the mobile screen (which spawned
-      // bottom sheets for filters / sort / position-games).
-      return ProviderScope(
-        key: ValueKey('opening-explorer-scope-${tab.id}'),
-        overrides: [
-          gamebaseExplorerProvider.overrideWith(
-            (ref) => GamebaseExplorerNotifier(
-              ref,
-              accessCheck:
-                  (state, advance) =>
-                      desktopExplorerFetchAllowed(ref.read, state, advance),
-            ),
-          ),
-        ],
-        child: OpeningExplorerPane(tabId: tab.id),
-      );
     case TabKind.boardEditor:
       return const BoardEditorPane();
     case TabKind.watch:
@@ -1783,7 +1777,7 @@ Widget resolveDesktopTabContent(
       if (!contestWebEnabled) return const SizedBox.shrink();
       return const WebAccountSignInPane(
         action: 'join the referral contest',
-        gate: VisitorGateAction.openProfile,
+        gate: VisitorGateAction.inviteContest,
         preview: ReferralContest(visitor: true),
         child: ReferralContest(),
       );
@@ -1792,7 +1786,7 @@ Widget resolveDesktopTabContent(
       if (!kIsWeb && isMacAppStore) return const SitePageUnavailable();
       return WebAccountSignInPane(
         action: 'view your referrals and points',
-        gate: VisitorGateAction.openProfile,
+        gate: VisitorGateAction.inviteFriends,
         child: RewardDetails(points: tab.kind == TabKind.points),
       );
     case TabKind.userProfile:

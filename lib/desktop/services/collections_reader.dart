@@ -130,7 +130,7 @@ CollectionGame? collectionGameFromCard(CollectionGameCard card, int index) {
     );
     final white = (game.metadata['White']?.toString() ?? '').trim();
     final black = (game.metadata['Black']?.toString() ?? '').trim();
-    final at = _rowEpoch.add(Duration(seconds: index));
+    final at = _rowEpoch.subtract(Duration(seconds: index));
     return CollectionGame(
       card: card,
       pgn: pgn,
@@ -236,7 +236,7 @@ List<CollectionGame> collectionGamesNewestFirst(List<CollectionGame> games) {
     for (var i = 0; i < indexed.length; i++)
       () {
         final game = indexed[i].$3;
-        final at = _rowEpoch.add(Duration(seconds: i));
+        final at = _rowEpoch.subtract(Duration(seconds: i));
         return CollectionGame(
           card: game.card,
           pgn: game.pgn,

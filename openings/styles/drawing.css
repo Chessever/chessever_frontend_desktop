@@ -1,0 +1,63 @@
+.stage {
+  container-name: chess-stage;
+  container-type: inline-size;
+}
+.draw-switch:is(:hover, [aria-pressed='true']) {
+  color: var(--sky);
+  background: #04b9e61c;
+}
+.drawing .board,
+.drawing .board .square {
+  touch-action: none;
+  cursor: crosshair;
+}
+.drawing .board-note {
+  pointer-events: none;
+  font-size: 12px;
+}
+@container chess-stage (max-width:530px) {
+  
+  
+  
+  .draw-tools .draw-note {
+    display: none;
+  }
+  .draw-switch span {
+    display: none;
+  }
+  .draw-switch {
+    width: 30px;
+    padding: 3px;
+    justify-content: center;
+    margin: 0;
+  }
+  .draw-tools {
+    gap: 0;
+  }
+  .draw-tools button {
+    width: 32px;
+  }
+}
+@container chess-stage (max-width:440px) {
+  
+  
+  
+  
+  .drawing .board-note {
+    font-size: 11.5px;
+    padding-inline: 8px;
+  }
+}
+
+@container chess-stage (max-width:319px) {
+  
+  .draw-tools button {
+    width: 28px;
+    height: 30px;
+  }
+  
+  .draw-tools .swatch i {
+    width: 18px;
+    height: 18px;
+  }
+}

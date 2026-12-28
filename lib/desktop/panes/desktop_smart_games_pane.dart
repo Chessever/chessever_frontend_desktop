@@ -54,6 +54,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_pr
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/widgets/live_indicator.dart';
+import 'package:chessever/utils/event_title.dart';
 
 class DesktopSmartGamesPane extends ConsumerStatefulWidget {
   const DesktopSmartGamesPane({super.key, required this.tabId});
@@ -864,7 +865,7 @@ Future<void> _openSmartGame(
   await openTournamentGameTab(
     ref,
     game,
-    game.tourSlug ?? routeTitle,
+    gameEventTitle(game) ?? routeTitle,
     routeTitle: routeTitle,
     routeGames: routeGames,
     routeGamesContinuation: smartGamesBoardContinuationFor(type),
@@ -916,8 +917,8 @@ String _smartGameTournamentTitle(GamesTourModel game, String fallback) {
     game.roundSlug,
     fallback,
   ]) {
-    final title = value?.trim();
-    if (title != null && title.isNotEmpty) return title;
+    final title = readableEventTitle(value);
+    if (title != null) return title;
   }
   return fallback;
 }
@@ -1406,8 +1407,8 @@ String _smartGameEventLabel(GamesTourModel game) {
     game.tourSlug,
     game.openingName,
   ]) {
-    final trimmed = value?.trim();
-    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    final title = readableEventTitle(value);
+    if (title != null) return title;
   }
   return '—';
 }

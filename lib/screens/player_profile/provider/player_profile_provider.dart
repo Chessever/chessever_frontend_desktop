@@ -21,6 +21,7 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/twic_player_enrichment.dart';
 import 'package:chessever/utils/gamebase_row_player_name.dart';
 
@@ -1838,7 +1839,7 @@ Future<List<PlayerEventData>> _getPlayerEventsFromGamesWithKey(
           tourId: tourId,
           tourName:
               tour?['name'] as String? ??
-              data['tour_slug'] as String? ??
+              readableEventTitle(data['tour_slug'] as String?) ??
               'Unknown Tournament',
           tourSlug: tour?['slug'] as String? ?? data['tour_slug'] as String?,
           gamesPlayed: data['count'] as int,
@@ -2022,7 +2023,7 @@ Future<List<PlayerEventData>> _getPlayerEventsFromGames(
           tourId: tourId,
           tourName:
               tour?['name'] as String? ??
-              data['tour_slug'] as String? ??
+              readableEventTitle(data['tour_slug'] as String?) ??
               'Unknown Tournament',
           tourSlug: tour?['slug'] as String? ?? data['tour_slug'] as String?,
           gamesPlayed: data['count'] as int,

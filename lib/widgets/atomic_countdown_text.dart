@@ -14,6 +14,8 @@ class AtomicCountdownText extends ConsumerWidget {
     required this.lastMoveTime,
     required this.isActive,
     required this.style,
+    this.lowSeconds,
+    this.lowColor,
   });
 
   final String? moveTime; // Legacy: for chessboard screen with PGN parsing
@@ -24,6 +26,21 @@ class AtomicCountdownText extends ConsumerWidget {
   final DateTime? lastMoveTime;
   final bool isActive;
   final TextStyle style;
+
+  /// At this many seconds or fewer the clock is drawn in [lowColor].
+  final int? lowSeconds;
+  final Color? lowColor;
+
+  Widget _clock(String shown) {
+    final low = lowSeconds;
+    return Text(
+      shown,
+      style:
+          low != null && _parseTimeToSeconds(shown) <= low
+              ? style.copyWith(color: lowColor)
+              : style,
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -47,12 +64,12 @@ class AtomicCountdownText extends ConsumerWidget {
         !TickerMode.valuesOf(context).enabled) {
       if (useClockSeconds) {
         final staticTime = _formatTimeFromSeconds(clockSeconds!);
-        return Text(_formatTimeWithHours(staticTime), style: style);
+        return _clock(_formatTimeWithHours(staticTime));
       } else if (useCalculatedTime) {
-        return Text(_formatTimeWithHours(moveTime!), style: style);
+        return _clock(_formatTimeWithHours(moveTime!));
       } else {
         final staticTime = _formatTimeFromMs(clockCentiseconds * 10);
-        return Text(_formatTimeWithHours(staticTime), style: style);
+        return _clock(_formatTimeWithHours(staticTime));
       }
     }
 
@@ -111,7 +128,7 @@ class AtomicCountdownText extends ConsumerWidget {
       }),
     );
 
-    return Text(displayTime, style: style);
+    return _clock(displayTime);
   }
 
   /// Formats milliseconds to MM:SS format

@@ -32,9 +32,14 @@ class RasterCountryFlag extends StatelessWidget {
   final double height;
   final BorderRadius? borderRadius;
 
+  static final Map<String, String?> _flagCodeCache = <String, String?>{};
+
   @override
   Widget build(BuildContext context) {
-    final flagCode = FlagCode.fromCountryCode(countryCode);
+    final flagCode = _flagCodeCache.putIfAbsent(
+      countryCode,
+      () => FlagCode.fromCountryCode(countryCode),
+    );
     if (flagCode == null) {
       final flag = CountryFlag.fromCountryCode(
         countryCode,
@@ -143,8 +148,7 @@ class _FlagImage extends ImageProvider<_FlagImageKey> {
   }
 
   static Future<ByteData> _loadSiBytes(AssetBundle bundle, String flagCode) {
-    final cache =
-        _siBytesByBundle[bundle] ??= <String, Future<ByteData>>{};
+    final cache = _siBytesByBundle[bundle] ??= <String, Future<ByteData>>{};
     final existing = cache[flagCode];
     if (existing != null) return existing;
 

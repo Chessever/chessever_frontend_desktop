@@ -153,3 +153,34 @@ test('the shader preparation can be switched off without a build', async () => {
   assert.deepEqual(await (await list()).json(), { id: 'list1' });
   assert.equal((await list({ SHADER_PREP: 'off' })).status, 204);
 });
+
+test('the database worker is asked for once a day, its engine never again', async () => {
+  const engine = '/assets/sqlite3.0123abcd.wasm';
+  const files = env(async req => {
+    const path = new URL(req.url).pathname;
+    if (path === engine) return new Response('engine', { headers: { 'Content-Type': 'application/wasm' } });
+    if (path === '/sqflite_sw.js') return new Response('worker', { headers: { 'Content-Type': 'text/javascript' } });
+    return new Response('<html>', { headers: { 'Content-Type': 'text/html' } });
+  });
+  const cache = async path => (await worker.fetch(request(path), files, ctx)).headers.get('Cache-Control');
+  assert.equal(await cache('/sqflite_sw.js'), 'public, max-age=86400');
+  assert.match(await cache(engine), /max-age=31536000, immutable/);
+  // An engine of another build is a 404 nobody stores: the app then opens the
+  // same database on the main thread.
+  const missing = await worker.fetch(request('/assets/sqlite3.99999999.wasm'), files, ctx);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('Cache-Control'), 'no-store');
+  // A page sent in the worker's place must not stay for a day.
+  const page = env(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }));
+  assert.equal((await worker.fetch(request('/sqflite_sw.js'), page, ctx)).headers.get('Cache-Control'), null);
+});
+
+test('both web workers run for the database worker script', () => {
+  for (const config of ['wrangler.web.jsonc', 'wrangler.web.uat.jsonc']) {
+    const text = readFileSync(fileURLToPath(new URL('../../' + config, import.meta.url)), 'utf8');
+    const json = text.replace(/^\s*\/\/.*$/gm, '');
+    const parsed = JSON.parse(json);
+    assert.ok(parsed.assets.run_worker_first.includes('/sqflite_sw.js'),
+      config + ' must run the Worker for /sqflite_sw.js');
+  }
+});

@@ -1,6 +1,7 @@
 import { loadAuthorDocument } from './author_ssr.js';
 import { discoveryFile } from './discovery.js';
 import { eventSource, fallbackHead } from './public_seo.js';
+import { isBookPath, openingAlias, openings, openingsOn } from '../openings/server/worker.mjs';
 import { billingRead } from './billing_read.js';
 import { contestPath, homeHead } from '../web/home_seo.js';
 import { GIFT_CHECKOUT_PATH, relayGiftCheckout } from './gift_checkout.js';
@@ -11,6 +12,7 @@ import { appRatings } from './app_ratings.js';
 import { BR_PREFIX, brotliVariant, isBootAsset } from './boot_assets.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
+import { shapBotLimit } from './shapbot_limit.js';
 import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
 import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
@@ -88,10 +90,17 @@ const ASSET_HEADERS = {
 const BUILD_PATH = /^\/(?:main\.dart\.[^/]+|assets\/.+)$/;
 const HASHED_NAME = /\.[0-9a-f]{8}(?:\.[A-Za-z0-9]+)?$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+// The shared database worker, which every start waits for. Its name must not
+// change (scripts/build_web.sh, 5b), so it is asked for once a day.
+const DATABASE_WORKER = '/sqflite_sw.js';
+const DATABASE_WORKER_CACHE = 'public, max-age=86400';
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // The three web hosts share a build. Only the public, canonical routes
+    // below may serve opening documents. Direct file paths stay private.
+    if (url.pathname.startsWith('/_book/')) return new Response(null, { status: 404 });
     if (env.WEB_APEX_CUTOVER === '1' && url.hostname === MOUNT_HOST) {
       return serveApex(request, url, env, ctx);
     }
@@ -114,12 +123,22 @@ function eventsUnavailable() {
 const APEX_REDIRECTS = new Map([['/use-cases', '/use-cases/game-analysis']]);
 
 async function serveApex(request, url, env, ctx) {
+  // Before anything that asks a backend.
+  const limited = await shapBotLimit(request, url, env);
+  if (limited) return limited;
+
   const alias = publicRedirect(request, url, { apex: true });
   if (alias) return alias;
 
   const path = url.pathname;
   if (isDocumentRequest(request) && ['/sitemap.xml', '/video-sitemap.xml', '/author-sitemap.xml', '/robots.txt'].includes(path)) {
     return discoveryFile(request, url, env);
+  }
+  // The opening pages have their own documents, apart from the app.
+  if (openingsOn(env)) {
+    if (isBookPath(path)) return openings(request, env, ctx);
+    const opening = isDocumentRequest(request) && openingAlias(url);
+    if (opening) return opening;
   }
   // Public profiles never mint a click until the visitor chooses to join.
   const profile = /^\/@([a-z][a-z0-9_]{2,23})\/?$/i.exec(path);
@@ -425,13 +444,13 @@ async function serveAppDocument(request, url, env, ctx) {
               ? publicPage.source : new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
-  const eventMarkup = crawler && event ? loadEventDocument(site, event, document) : null;
+  const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx) : null;
   if (publicPage || player || page?.authorId) {
     let result = await document;
     // A 200 response with only a robots tag can be a failed metadata
     // render. Trust a confirmed catalog page, never override a 404 or 410.
     if (event && result.missing && !result.status) {
-      const preview = await (eventMarkup || loadEventDocument(site, event, document));
+      const preview = await (eventMarkup || loadEventDocument(site, event, document, ctx));
       if (preview.markup) {
         result = { head: fallbackHead({ ...publicPage, title: preview.seo?.name || publicPage.title }) };
       }
@@ -440,6 +459,12 @@ async function serveAppDocument(request, url, env, ctx) {
       asset.headers.delete('Link');
       asset.headers.set('Retry-After', '300');
       return previewHeaders(new Response(shell, { status: 503, headers: asset.headers }));
+    }
+    // A complete article is already readable. Flutter would replace it with
+    // a viewport-sized canvas before a crawler can capture the full page.
+    if (crawler && result.newsDocument) {
+      shell = shell.replace('<body>', '<body data-news-document>')
+        .replace(/<script id="flutter-bootstrap">[\s\S]*?<\/script>/, '');
     }
     let { canonical: target, robots } = result;
     // The country preview streams its CollectionPage with the visible rows. There is
@@ -588,6 +613,10 @@ async function serveAsset(request, env, documentPath) {
       (asset.status === 304 || (asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')))) {
     response.headers.delete('X-Robots-Tag');
     response.headers.append('Link', '<https://chessever.com/games/search>; rel="canonical"');
+  }
+  if (path === DATABASE_WORKER && (asset.status === 304 ||
+      (asset.ok && asset.headers.get('Content-Type')?.includes('javascript')))) {
+    response.headers.set('Cache-Control', DATABASE_WORKER_CACHE);
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {

@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
+import 'package:chessever/desktop/auth/desktop_access_context.dart';
+import 'package:chessever/desktop/auth/desktop_access_decision.dart';
+import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/auth/web_prep_access.dart';
@@ -14,7 +19,9 @@ import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/phone_game_layout.dart'
-    show PhoneGameBackFrame;
+    show PhoneGameBackFrame, goBackFromPhoneGame;
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show PaywallGame, paywallPlayer;
 import 'package:chessever/theme/app_theme.dart';
 
 /// Browser clean boards recheck membership; admitted native sessions retain
@@ -33,7 +40,8 @@ final desktopBoardMembershipRecheckEnabledProvider = Provider<bool>(
 /// * Anything else (restored state, detached boot, PiP restore, legacy
 ///   payloads) is decided here from the tab's provenance. Until it is
 ///   admitted the board content is NOT built, so no PGN hydrate, live stream
-///   or engine starts. Rendering the locked surface never opens a paywall.
+///   or engine starts. Rendering the locked surface opens no paywall, except
+///   once for a game just picked on a web page ([pickedGameOfferProvider]).
 class DesktopBoardAccessGate extends ConsumerStatefulWidget {
   const DesktopBoardAccessGate({
     super.key,
@@ -57,9 +65,39 @@ class _DesktopBoardAccessGateState
     _admittedKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _endOffer(key);
       final notifier = ref.read(boardTabAdmissionByTabIdProvider.notifier);
       if (notifier.state[widget.tabId] == key) return;
       notifier.update((m) => <String, String>{...m, widget.tabId: key});
+    });
+  }
+
+  /// Whether this game's offer was still open. An admitted game ends it too:
+  /// a pass that runs out later must not open a paywall by itself.
+  bool _endOffer(String key) {
+    final offer = ref.read(pickedGameOfferProvider.notifier);
+    if (offer.state != (tabId: widget.tabId, key: key)) return false;
+    offer.state = null;
+    return true;
+  }
+
+  void _openPaywallOnce(
+    String key,
+    DesktopAccessDecision decision,
+    DesktopAccessContext accessContext,
+    PaywallGame? game,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_endOffer(key)) return;
+      unawaited(
+        showDesktopPaywall(
+          context,
+          decision,
+          accessContext: accessContext,
+          game: game,
+          surface: 'game_link',
+        ),
+      );
     });
   }
 
@@ -169,12 +207,47 @@ class _DesktopBoardAccessGateState
       _latch(key);
       return widget.child;
     }
+    final game = _pressedGame(args);
+    if (ref.watch(pickedGameOfferProvider) == (tabId: tabId, key: key) &&
+        (decision.mayOfferPurchase ||
+            decision.outcome == DesktopAccess.accountRequired)) {
+      _openPaywallOnce(key, decision, accessContext, game);
+    }
     return DesktopAccessLockedSurface(
       decision: decision,
       accessContext: accessContext,
       surface: 'board_locked',
+      game: game,
+      // A phone game keeps Back in its own bar.
+      onBack:
+          isCompactWebLayout(context) ? null : () => goBackFromPhoneGame(ref),
     );
   }
+}
+
+/// The game behind [args], when both players are known by name.
+PaywallGame? _pressedGame(BoardTabGameArgs args) {
+  final source = args.sourceGame;
+  if (source != null) return PaywallGame.of(source);
+  bool unknown(String name) =>
+      const {'', '?', 'White', 'Black'}.contains(name.trim());
+  if (unknown(args.whiteName) || unknown(args.blackName)) return null;
+  return PaywallGame(
+    paywallPlayer(
+      name: args.whiteName,
+      title: args.whiteTitle,
+      federation: args.whiteFederation,
+      rating: args.whiteRating,
+      fideId: args.whiteFideId,
+    ),
+    paywallPlayer(
+      name: args.blackName,
+      title: args.blackTitle,
+      federation: args.blackFederation,
+      rating: args.blackRating,
+      fideId: args.blackFideId,
+    ),
+  );
 }
 
 /// Progress for a board that is still being admitted.

@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/services/engine/game_analysis_report.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 
 /// Opening-tree lookup backed by the game database.
 ///
@@ -13,13 +14,21 @@ import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 ///
 /// Takes the repository rather than a `Ref` so the desktop panel (which holds a
 /// `WidgetRef`) and a test (which holds neither) can both reach it.
-GameReportBookLookup? gamebaseBookLookup(GamebaseRepository repository) {
+GameReportBookLookup? gamebaseBookLookup(
+  GamebaseRepository repository,
+  MoveCountQueue queue,
+) {
   if (!repository.isConfigured) return null;
   return (fen, uci, path) async {
     // Same request the board's opening-explorer panel makes: handing over the
     // move line is what lets the backend answer past its indexed opening
     // window, where a fen-only query returns an empty tree.
-    final response = await repository.getMoveAggregates(fen: fen, moves: path);
+    final response = await queue.ask(
+      asker: MoveCountAsker.report,
+      fen: fen,
+      moves: path,
+      send: () => repository.getMoveAggregates(fen: fen, moves: path),
+    );
     for (final aggregate in response.data.moves) {
       if (gamebaseAggregateMatchesMove(aggregate.uci, uci)) {
         return aggregate.total;

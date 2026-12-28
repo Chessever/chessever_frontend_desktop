@@ -391,8 +391,8 @@ class PhoneHomeTiles extends StatelessWidget {
     );
     Widget rankingsArt() => Consumer(
       builder: (_, ref, _) {
-        final faces = ref.watch(desktopMosaicFacesProvider(false));
-        if (faces.valueOrNull?.isNotEmpty == true) {
+        final players = ref.watch(desktopMosaicPlayersProvider(false));
+        if (players.valueOrNull?.isNotEmpty == true) {
           return const DesktopFavoritesMosaic(
             useFavorites: false,
             animate: false,
@@ -742,7 +742,14 @@ class _TileArt extends ConsumerWidget {
           bottom: 0,
           width: width * (fills ? 1 : 0.66),
           child: _FeatherLeft(
-            child: DesktopCountryFlagBackground(readOnlyPresentation: readOnly),
+            // At a fraction of a pixel the fade covers its first column only
+            // in part: the flag starts behind it, or a hairline shows.
+            child: Padding(
+              padding: const EdgeInsets.only(left: 1),
+              child: DesktopCountryFlagBackground(
+                readOnlyPresentation: readOnly,
+              ),
+            ),
           ),
         );
       default:
@@ -841,6 +848,8 @@ class DesktopCountryFlagBackground extends ConsumerWidget {
       children: [
         FittedBox(
           fit: BoxFit.cover,
+          // What stands out of the box lies beyond the veil and the fade.
+          clipBehavior: Clip.hardEdge,
           child: RasterCountryFlag(
             country.countryCode,
             width: 120,

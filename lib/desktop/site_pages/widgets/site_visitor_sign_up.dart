@@ -88,7 +88,7 @@ class SiteVisitorSignUp extends ConsumerWidget {
                 ),
                 const SizedBox(height: PageGrid.space2),
                 Text(
-                  VisitorGateAction.generic.value,
+                  'A free account keeps your favorites, library and analysis safe.',
                   style: PageTitleRow.subtitleStyle,
                 ),
                 const SizedBox(height: PageGrid.space4),

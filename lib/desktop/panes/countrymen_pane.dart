@@ -14,6 +14,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/state/game_list_live_first.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 import 'package:chessever/providers/country_dropdown_provider.dart';
@@ -36,6 +37,12 @@ import 'package:chessever/desktop/widgets/game_view_mode_toggle.dart';
 import 'package:chessever/desktop/widgets/list_keyboard_scroll.dart';
 import 'package:chessever/desktop/widgets/live_cards_scroll_pause.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/events/event_player_marks.dart'
+    show EventPlayerMarks;
+import 'package:chessever/desktop/events/watched_games.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart'
+    show whatToWatchMinimumBoards;
+import 'package:chessever/desktop/widgets/what_to_watch_bar.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show LiveDesktopGameCard, openTournamentGameTab;
 import 'package:chessever/desktop/state/active_board_game.dart';
@@ -664,11 +671,38 @@ class _CountrymenGamesView extends ConsumerWidget {
                 : null,
       );
     }
+    final watched = ref.watch(countrymenWatchProvider(federation));
+    final watch = watched.watch;
+    // A short list is read at a glance.
+    final offerWatch = games.length >= whatToWatchMinimumBoards;
+    final watchFilter = offerWatch ? watch.selected : null;
     return _CountrymenGames(
       key: const ValueKey('list'),
       federation: federation,
       acceptLiveGame: federation == null ? null : notifier.acceptLiveGame,
-      games: games,
+      games:
+          watchFilter == null
+              ? games
+              : [
+                for (final game in games)
+                  if (watch.gamesOf(watchFilter).contains(game.gameId)) game,
+              ],
+      marks: watched.events,
+      watchBar:
+          offerWatch
+              ? (gutter, onPicked) => WhatToWatchBar(
+                watch: watch,
+                selected: watchFilter,
+                games: games,
+                gutter: gutter,
+                onPress: (filter) {
+                  ref
+                      .read(countrymenWatchProvider(federation).notifier)
+                      .toggle(filter);
+                  onPicked();
+                },
+              )
+              : null,
       liveFirst: ref.watch(
         gameListLiveFirstProvider(GameListLiveFirstSurface.countrymen),
       ),
@@ -1283,6 +1317,8 @@ class _CountrymenGames extends ConsumerStatefulWidget {
     required this.federation,
     required this.acceptLiveGame,
     required this.games,
+    required this.marks,
+    required this.watchBar,
     this.liveFirst = false,
     required this.routeTitle,
     required this.hasMore,
@@ -1291,6 +1327,13 @@ class _CountrymenGames extends ConsumerStatefulWidget {
   });
 
   final List<GamesTourModel> games;
+
+  /// Who is on fire and unbeaten, by event.
+  final Map<String, EventMarks> marks;
+
+  /// The filters above the games, given the page's side inset and what to do
+  /// once one is picked. Null for a short list.
+  final Widget Function(double gutter, VoidCallback onPicked)? watchBar;
   final String? federation;
   final bool Function(GamesTourModel, GamesTourModel)? acceptLiveGame;
 
@@ -1351,6 +1394,9 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
     final streamingEnabled =
         TickerMode.valuesOf(context).enabled &&
         ref.watch(activeTabKindProvider.select((kind) => kind == activeKind));
+    ref
+        .read(countrymenWatchProvider(widget.federation).notifier)
+        .setActive(streamingEnabled);
     final continuation = BoardTabGamesContinuation.countrymen(
       widget.federation,
     );
@@ -1384,6 +1430,14 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
           controller: _scrollController,
           physics: const DesktopScrollPhysics(),
           slivers: [
+            if (widget.watchBar case final bar?)
+              SliverToBoxAdapter(
+                child: bar(inset.left, () {
+                  if (_scrollController.hasClients) {
+                    _scrollController.jumpTo(0);
+                  }
+                }),
+              ),
             for (final (groupIndex, group) in groups.indexed) ...[
               SliverPadding(
                 padding: inset.copyWith(
@@ -1405,26 +1459,32 @@ class _CountrymenGamesState extends ConsumerState<_CountrymenGames>
                 itemCount: group.games.length,
                 itemBuilder: (context, i) {
                   final game = group.games[i];
+                  final marks = widget.marks[game.tourId];
                   return DesktopGroupedGameKeyboardItem(
                     itemKey: keyForGame(group.key, game.gameId),
                     groupId: group.key,
                     gameId: game.gameId,
                     onSelect: selectGame,
-                    child: LiveDesktopGameCard(
-                      game: game,
-                      tournamentTitle: game.tourSlug ?? 'Countrymen',
-                      routeTitle: widget.routeTitle,
-                      routeGames: widget.games,
-                      routeGamesContinuation: continuation,
-                      layout: layout,
-                      selected:
-                          !isCompactWebLayout(context) &&
-                          selection?.groupId == group.key &&
-                          selection?.gameId == game.gameId,
-                      viewSource: ChessboardView.countryman,
-                      streamingEnabled: streamingEnabled,
-                      acceptLiveGame: widget.acceptLiveGame,
-                      allowStockfishFallback: true,
+                    child: EventPlayerMarks(
+                      onFire: marks?.onFire ?? const {},
+                      unbeaten: marks?.unbeaten ?? const {},
+                      pool: marks?.pool ?? 'standard',
+                      child: LiveDesktopGameCard(
+                        game: game,
+                        tournamentTitle: gameEventTitle(game) ?? 'Countrymen',
+                        routeTitle: widget.routeTitle,
+                        routeGames: widget.games,
+                        routeGamesContinuation: continuation,
+                        layout: layout,
+                        selected:
+                            !isCompactWebLayout(context) &&
+                            selection?.groupId == group.key &&
+                            selection?.gameId == game.gameId,
+                        viewSource: ChessboardView.countryman,
+                        streamingEnabled: streamingEnabled,
+                        acceptLiveGame: widget.acceptLiveGame,
+                        allowStockfishFallback: true,
+                      ),
                     ),
                   );
                 },
@@ -1464,7 +1524,7 @@ void _openCountrymenGame(
   openTournamentGameTab(
     ref,
     game,
-    game.tourSlug ?? 'Countrymen',
+    gameEventTitle(game) ?? 'Countrymen',
     routeTitle: routeTitle,
     routeGames: routeGames,
     routeGamesContinuation: continuation,

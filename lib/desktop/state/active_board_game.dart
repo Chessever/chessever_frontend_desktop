@@ -804,9 +804,20 @@ final boardTabGameArgsByTabIdProvider =
 /// A direct link previews only the current visit. Changing tabs, navigating
 /// in place or replacing the game resets this state, even on Back. PGN and
 /// position updates keep the same key. Never serialize or latch this grant.
-final directGamePreviewProvider = StateProvider<({String tabId, String key})?>((
-  ref,
-) {
+final directGamePreviewProvider = StateProvider<({String tabId, String key})?>(
+  _untilGameChanges,
+);
+
+/// A locked game the reader just picked from a list on one of our web pages.
+/// The board opens its paywall by itself, once, and ends the offer. It also
+/// ends like [directGamePreviewProvider], so no paywall opens over another
+/// tab or over a game the reader comes back to later.
+final pickedGameOfferProvider = StateProvider<({String tabId, String key})?>(
+  _untilGameChanges,
+);
+
+/// Null again as soon as another tab or another game is on screen.
+({String tabId, String key})? _untilGameChanges(Ref ref) {
   final active = ref.watch(
     desktopTabsProvider.select((tabs) => (tabs.activeId, tabs.active?.kind)),
   );
@@ -817,7 +828,7 @@ final directGamePreviewProvider = StateProvider<({String tabId, String key})?>((
     }),
   );
   return null;
-});
+}
 
 /// Sticky board admission: tab id -> [boardAdmissionKey] of the game that was
 /// admitted in it. Once a game is admitted its board stays mounted for that
@@ -865,6 +876,11 @@ enum DesktopBoardAdmission {
 
   /// External game link on browser arrival or OS delivery.
   directLink,
+
+  /// A game picked from a list on one of our web pages. The tab always opens,
+  /// since the page the reader came from is not in it, and a locked board
+  /// opens its paywall by itself.
+  pickedLink,
 }
 
 /// Mutable save identity attached after a scratch/detached Board tab saves
@@ -1190,6 +1206,13 @@ String openBoardGameTabFromContainer(
     );
   } else if (decision.isAllowed && tabId.isNotEmpty) {
     _latchBoardAdmission(container, tabId, args);
+  } else if (admission == DesktopBoardAdmission.pickedLink &&
+      focus &&
+      tabId.isNotEmpty) {
+    container.read(pickedGameOfferProvider.notifier).state = (
+      tabId: tabId,
+      key: boardAdmissionKey(args),
+    );
   }
   return tabId;
 }

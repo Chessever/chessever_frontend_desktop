@@ -4,6 +4,8 @@ import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever/desktop/widgets/desktop_paywall_dialog.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show paywallPlayer;
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
@@ -83,7 +85,19 @@ Future<void> setDesktopPlayerFavorite(
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final beforeAuth = container.read(desktopAccountIdentityProvider);
-  if (!await requestVisitorGate(context, VisitorGateAction.favoritePlayer) ||
+  if (!await requestVisitorGate(
+        context,
+        VisitorGateAction.favoritePlayer,
+        about: VisitorGateAbout(
+          player: paywallPlayer(
+            name: playerName,
+            title: title,
+            federation: countryCode,
+            rating: rating,
+            fideId: int.tryParse(fideId ?? ''),
+          ),
+        ),
+      ) ||
       !context.mounted) {
     return;
   }

@@ -294,7 +294,8 @@ class _DesktopTabBarState extends ConsumerState<DesktopTabBar>
     }
 
     bool canReturn(BoardTabDragPayload payload) =>
-        payload.fromWall &&
+        payload.fromSide &&
+        !payload.isCancelled &&
         (ref.read(visibleBoardSplitProvider)?.isWatched(payload.tabId) ??
             false);
 
@@ -1238,7 +1239,7 @@ class _TabChipState extends ConsumerState<_TabChip>
             value: _TabAction.openBeside,
             child: _MenuRow(
               icon: Icons.vertical_split_rounded,
-              label: 'Add to Round Wall',
+              label: 'Show beside this board',
             ),
           ),
         if (inSplit)
@@ -1246,7 +1247,7 @@ class _TabChipState extends ConsumerState<_TabChip>
             value: _TabAction.leaveSplit,
             child: _MenuRow(
               icon: Icons.open_in_full_rounded,
-              label: 'Move out of split view',
+              label: 'Move each board to its own tab',
             ),
           ),
         if (canMoveToWindow)
@@ -1290,8 +1291,7 @@ class _TabChipState extends ConsumerState<_TabChip>
       case _TabAction.openBeside:
         _openBesideActiveBoard();
       case _TabAction.leaveSplit:
-        ref.read(boardSplitProvider.notifier).remove(widget.tab.id);
-        notifier.activate(widget.tab.id);
+        ref.read(boardSplitProvider.notifier).separate(widget.tab.id);
       case _TabAction.moveToWindow:
         await _moveToNewWindow();
       case _TabAction.close:

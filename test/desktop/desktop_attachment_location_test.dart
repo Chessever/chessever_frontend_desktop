@@ -12,12 +12,15 @@ import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/desktop_file_open_service.dart';
 import 'package:chessever/desktop/services/desktop_web_navigation.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart';
+import 'package:chessever/desktop/services/position_board.dart';
 import 'package:chessever/desktop/services/editorial/inbox_provider.dart';
+import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/community_likes_providers.dart';
 import 'package:chessever/desktop/state/desktop_smart_games.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/library_destination.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/widgets/notation_opening_panel.dart'
+    show rightRailActivePageProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -302,12 +305,42 @@ void main() {
     expect(container.read(desktopInboxSelectionProvider(id)), null);
     await go('search');
     expect(container.read(desktopSearchRequestedProvider), isTrue);
-    await go('explorer?moves=e4%20e5');
-    expect(container.read(openingExplorerSeedProvider)?.moves, [
-      'e2e4',
-      'e7e5',
-    ]);
+    // Explorer links open a new board on the position, its Explorer showing.
+    for (final (link, pgn) in [
+      ('explorer?moves=e4%20e5', '1.e4 e5 *'),
+      ('explorer?moves=1.e4%20e5', '1.e4 e5 *'),
+      ('openings/C20', '1.e4 e5 *'),
+      ('openings/C20?moves=e2e4.e7e5.g1f3', '1.e4 e5 2.Nf3 *'),
+      ('explorer', '*'),
+    ]) {
+      final before = container.read(desktopTabsProvider).activeId;
+      expect(await go(link), true, reason: link);
+      final tab = container.read(desktopTabsProvider).active!;
+      expect(tab.id, isNot(before), reason: link);
+      expect(tab.kind, TabKind.board, reason: link);
+      expect(container.read(rightRailActivePageProvider(tab.id)), 1);
+      final game = container.read(boardTabGameArgsByTabIdProvider)[tab.id]!;
+      expect(game.pgn, pgn, reason: link);
+    }
+    await go('positions?fen=4k3/8/8/8/8/8/8/4K3%20w%20-%20-%200%201');
+    final lone = container.read(desktopTabsProvider).activeId!;
+    expect(
+      container.read(boardTabGameArgsByTabIdProvider)[lone]!.pgn,
+      '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n\n*',
+    );
     expect(await go('positions?fen=missing'), false);
+    // Play from here on an opening page: the board and its own dialog. A line
+    // that cannot be read opens the Play page.
+    await go('play?moves=e2e4.c7c5');
+    final play = container.read(desktopTabsProvider).active!;
+    expect(play.kind, TabKind.board);
+    expect(container.read(playFromHereRequestProvider)?.tabId, play.id);
+    expect(
+      container.read(boardTabGameArgsByTabIdProvider)[play.id]!.pgn,
+      '1.e4 c5 *',
+    );
+    await go('play?moves=e2e5');
+    expect(container.read(desktopTabsProvider).active!.kind, TabKind.play);
     expect(desktopLinkedSmartPreset('super-gm')?.minElo, 2700);
     expect(desktopLinkedSmartPreset('classical')?.formatsAndStates, {
       'standard',
@@ -320,6 +353,8 @@ void main() {
       'broadcast/signin',
       'broadcast/some-hub',
       'broadcast/4TdB92Cj/teams',
+      'openings',
+      'openings/sicilian-defense/najdorf-variation',
     ]) {
       final link = desktopAttachmentLocation(
         Uri.parse('https://chessever.com/$path'),
@@ -380,4 +415,33 @@ void main() {
       );
     },
   );
+
+  test('files from the system wait for the app and open one by one', () async {
+    final opened = <String>[];
+    final reading = Completer<void>();
+    final delivery = DesktopAttachmentDelivery((_) async {
+      opened.add('link');
+      return true;
+    });
+    unawaited(
+      delivery
+          .deliverFiles(() async {
+            opened.add('first');
+            await reading.future;
+            throw StateError('locked');
+          })
+          .catchError((Object _) {}),
+    );
+    final second = delivery.deliverFiles(() async => opened.add('second'));
+    await pumpEventQueue();
+    expect(opened, isEmpty);
+
+    delivery.ready();
+    await delivery.deliver(Uri.parse('https://chessever.com/app/feed'));
+    expect(opened, ['first', 'link'], reason: 'a long import holds up no link');
+
+    reading.complete();
+    await second;
+    expect(opened, ['first', 'link', 'second']);
+  });
 }

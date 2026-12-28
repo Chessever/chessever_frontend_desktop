@@ -45,6 +45,24 @@ class FidePhotoService {
     return status == _PhotoValidity.valid ? url : null;
   }
 
+  /// Where the photo of [fideId] lies when there is one: the address the
+  /// photo service would answer with, without asking it. Loading it fails for
+  /// a player whose photo was never stored.
+  static String storedPhotoUrl(
+    String fideId, {
+    String Function(String path)? publicUrl,
+  }) {
+    final path = 'fide/$fideId.jpg';
+    final url =
+        publicUrl != null
+            ? publicUrl(path)
+            : Supabase.instance.client.storage
+                .from('player-photos')
+                .getPublicUrl(path);
+    return '${url.replaceFirst('/object/public/', '/render/image/public/')}'
+        '?width=300&height=300&resize=cover&quality=80';
+  }
+
   /// How long to wait before retrying after a transient failure.
   static const Duration _transientRetryBackoff = Duration(minutes: 2);
 
@@ -58,6 +76,9 @@ class FidePhotoService {
   /// Transient-failure timestamps. Entries expire after [_transientRetryBackoff].
   static final Map<String, DateTime> _transientFailures = {};
 
+  /// Lookups on their way. A table asks for its photos at every build.
+  static final Map<String, Future<String?>> _pending = {};
+
   /// Fetches or retrieves a cached FIDE profile photo URL.
   ///
   /// Returns null if no valid photo exists for the player.
@@ -67,6 +88,21 @@ class FidePhotoService {
   /// [checkSize] false trusts the edge function and saves the extra request
   /// behind that threshold, for pictures that are only decoration.
   static Future<String?> getPhotoUrl(
+    String fideId, {
+    bool forceRefresh = false,
+    bool checkSize = true,
+  }) {
+    if (forceRefresh || !checkSize) {
+      return _lookUp(fideId, forceRefresh: forceRefresh, checkSize: checkSize);
+    }
+    return _pending[fideId] ??= _lookUp(fideId)
+        .timeout(const Duration(seconds: 30), onTimeout: () => null)
+        .whenComplete(() {
+          _pending.remove(fideId);
+        });
+  }
+
+  static Future<String?> _lookUp(
     String fideId, {
     bool forceRefresh = false,
     bool checkSize = true,

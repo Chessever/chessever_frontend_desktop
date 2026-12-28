@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker, { RankingsMatch } from '../../web_worker/apex.js';
 import { isApexAppPage, isCrawlerRequest, publicRedirect } from '../../web_worker/public_routes.js';
+import { openings } from '../../openings/server/worker.mjs';
+import { createGuard } from '../../openings/server/guard.mjs';
+import { question, requestFor } from '../../openings/server/gamebase.mjs';
 
 const apex = 'https://chessever.com';
 const app = 'https://app.chessever.com';
@@ -849,6 +852,23 @@ test('sitemap resolves canonical locations, filters excluded pages and preserves
   }
 });
 
+test('the sitemap lists the opening guides instead of the plain ECO addresses and the old explorer', async () => {
+  const env = environment({
+    website: () => new Response('<urlset><url><loc>' + apex + '/news/456/name</loc></url><url><loc>' + apex +
+      '/openings/B90</loc></url></urlset>', { headers: { 'Content-Type': 'application/xml' } }),
+    assets: input => new URL(input.url).pathname === '/_book/sitemap.xml'
+      ? new Response('<urlset xmlns="x"><url><loc>' + apex + '/openings/sicilian-defense</loc></url></urlset>')
+      : new Response(null, { status: 404 }),
+  });
+  env.OPENINGS_ENABLED = '1';
+  const body = await (await worker.fetch(new Request(apex + '/sitemap.xml'), env)).text();
+  const urls = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.deepEqual(urls.filter(url => /opening|explorer/.test(url)), [
+    apex + '/use-cases/chess-opening-training', apex + '/openings/sicilian-defense']);
+  assert.ok(urls.includes(apex + '/news/456/name'));
+  assert.ok(urls.includes(apex + '/players'));
+});
+
 test('robots keeps content and crawler policies, permits only the download landing and advertises each feed once', async () => {
   const policy = 'User-Agent: *\nContent-Signal: search=yes,ai-train=no\nDisallow: /download/\nDisallow: /api/\n\n' +
     'User-Agent: Googlebot\nDisallow: /download/\n\nUser-Agent: GPTBot\nDisallow: /\n\nSitemap: ' + apex + '/sitemap.xml\n';
@@ -874,4 +894,164 @@ test('the video sitemap only lists unique public playback destinations', async (
     '<url><loc>' + apex + path + '</loc><video:video/></url>').join('') + '</urlset>', { headers: { 'Content-Type': 'text/xml' } }) });
   assert.equal(await (await worker.fetch(request('/video-sitemap.xml'), env)).text(),
     '<urlset><url><loc>' + apex + rows[0] + '</loc><video:video/></url></urlset>');
+});
+
+// Gamebase stops no count, so a visitor with a filter must not start many.
+function openingReads({ limiter = async () => ({ success: true }) } = {}) {
+  const upstream = [];
+  const env = {
+    SUPABASE_URL: 'https://guest.invalid', SUPABASE_ANON_KEY: 'public',
+    ASSETS: { fetch: async () => new Response('<h1>Guide</h1>') },
+    BOOK_CACHE: { store: new Map(), match(key) { return this.store.get(key.url)?.clone(); }, async put(key, value) { this.store.set(key.url, value); } },
+    OPENINGS_FILTER_LIMITER: { limit: limiter },
+    BOOK_FETCH: (url, options) => new Promise((resolve, reject) => upstream.push({ url, headers: options.headers, body: JSON.parse(options.body), reject,
+      answer: status => resolve(status === 'nonsense' ? new Response('<html>') : status ? new Response(null, { status, headers: { 'Retry-After': '30' } }) : Response.json({ data: url.includes('aggregates') ? { moves: [] } : [] })) })),
+  };
+  const ask = (query, ip = '1', kind = 'moves') => openings(new Request('https://chessever.com/openings/api/' + kind + '?' + query, { headers: { 'CF-Connecting-IP': ip } }),
+    env, { waitUntil: job => { job.catch(() => {}); } });
+  return { upstream, env, ask };
+}
+const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('fifty visitors on one opening position are one Gamebase read', async () => {
+  for (const [i, query] of ['line=a2a3', 'line=a2a3&minRating=2200'].entries()) {
+    const { upstream, ask } = openingReads();
+    const asked = Array.from({ length: 50 }, (_, ip) => ask(query, String(ip)));
+    await settled();
+    assert.equal(upstream.length, 1, query);
+    assert.equal(upstream[0].headers['x-chessever-source'], 'openings');
+    assert.equal(upstream[0].body.prewarmGames, false);
+    upstream[0].answer();
+    for (const response of await Promise.all(asked)) assert.deepEqual((await response.json()).rows, []);
+    assert.equal((await ask(query)).status, 200);
+    assert.equal(upstream.length, 1, 'kept: ' + i);
+  }
+});
+
+test('filtered opening reads run two at a time and no more than the limit for a visitor', async () => {
+  let minute = 0;
+  const { upstream, ask } = openingReads({ limiter: async () => ({ success: ++minute <= 6 }) });
+  const line = i => 'line=b2b3.' + 'abcdefgh'[i % 8] + '7' + 'abcdefgh'[i % 8] + (i < 8 ? '6' : '5') + '&yearFrom=2020';
+  const first = [ask(line(0)), ask(line(1))];
+  await settled();
+  // Both places are taken, whoever asks. Other reads are not concerned.
+  assert.equal((await ask(line(2), '2')).status, 429);
+  assert.equal(upstream.length, 2);
+  // Nor are the lists of strong players, whose rating the Worker sets.
+  const plain = [ask('line=b2b3'), ...['top', 'recent', 'avgElo'].map(sort => ask('line=b2b3&sort=' + sort, '2', 'games'))];
+  await settled();
+  assert.equal(upstream.length, 6);
+  upstream.forEach(read => read.answer());
+  assert.deepEqual((await Promise.all([...first, ...plain])).map(r => r.status), Array(6).fill(200));
+  const statuses = [];
+  for (let i = 2; i < 10; i++) {
+    const response = ask(line(i));
+    await settled();
+    upstream.at(-1).answer();
+    statuses.push((await response).status);
+  }
+  assert.deepEqual(statuses, [200, 200, 200, 200, 429, 429, 429, 429]);
+});
+
+test('a filtered opening read keeps its place until Gamebase has answered', async () => {
+  let time = 0;
+  const read = createGuard(() => time);
+  const asked = [];
+  const ask = key => read(key, { filtered: true, admit: async () => true, keep: () => {} },
+    () => new Promise((resolve, reject) => asked.push({ resolve, reject })));
+  const timeout = new DOMException('late', 'TimeoutError');
+  const lost = [ask('a'), ask('b')];
+  await settled();
+  asked[0].reject(timeout);
+  asked[1].reject(Object.assign(Error(), { code: 504 }));
+  for (const answer of lost) await assert.rejects(answer);
+  // The Worker gave up, Gamebase did not.
+  await assert.rejects(ask('c'), { code: 429 });
+  await assert.rejects(ask('a'), timeout);
+  time = 179000;
+  await assert.rejects(ask('a'), { code: 429 });
+  time = 180000;
+  const next = ask('a');
+  await settled();
+  asked[2].reject(Object.assign(Error(), { code: 500 }));
+  await assert.rejects(next);
+  // A failed question is not asked again for a minute, others are.
+  time += 59000;
+  await assert.rejects(ask('a'), { code: 500 });
+  assert.equal(asked.length, 3);
+  // Gamebase has given up a count itself and says when to come back.
+  const busy = [ask('d'), ask('e')];
+  await settled();
+  asked.slice(3).forEach(({ reject }) => reject(Object.assign(Error(), { code: 503, retry: '30' })));
+  for (const answer of busy) await assert.rejects(answer, { code: 503 });
+  const other = [ask('f'), ask('g')];
+  await settled();
+  asked.slice(5).forEach(({ resolve }) => resolve(1));
+  assert.deepEqual(await Promise.all(other), [1, 1]);
+  time += 29000;
+  await assert.rejects(ask('d'), { code: 503 });
+  time += 1000;
+  const again = ask('d');
+  await settled();
+  asked[7].resolve(2);
+  assert.equal(await again, 2);
+});
+
+test('a count that Gamebase gave up says when to ask again', async () => {
+  const { upstream, ask } = openingReads();
+  const asked = ask('line=h2h3&yearFrom=2020');
+  await settled();
+  upstream[0].answer(503);
+  const response = await asked;
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('Retry-After'), '30');
+});
+
+test('an unreadable answer frees its place, and an unfiltered failure passes quickly', async () => {
+  const { upstream, ask } = openingReads();
+  const lost = ['a2a4', 'c2c4'].map(move => ask('line=' + move + '&yearFrom=2020'));
+  await settled();
+  upstream.forEach(read => read.answer('nonsense'));
+  for (const answer of lost) assert.equal((await answer).status, 503);
+  const next = ask('line=f2f4&yearFrom=2020');
+  await settled();
+  assert.equal(upstream.length, 3);
+  upstream[2].answer();
+  assert.equal((await next).status, 200);
+
+  let time = 0;
+  let calls = 0;
+  const read = createGuard(() => time);
+  const plain = () => read('p', { filtered: false, keep: () => {} }, async () => { calls++; throw Error('down'); });
+  await assert.rejects(plain());
+  time = 4999;
+  await assert.rejects(plain());
+  assert.equal(calls, 1);
+  time = 5000;
+  await assert.rejects(plain());
+  assert.equal(calls, 2);
+});
+
+test('a broken filter limit closes only the filtered opening reads', async () => {
+  const { upstream, env, ask } = openingReads({ limiter: async () => { throw Error('down'); } });
+  assert.equal((await ask('minRating=2000')).status, 503);
+  const plain = ask('');
+  await settled();
+  upstream[0].answer();
+  assert.equal((await plain).status, 200);
+  assert.equal((await openings(new Request('https://chessever.com/openings/B90'), env, {})).status, 200);
+});
+
+test('counts with a filter leave out the moves while Gamebase has them ready', () => {
+  const line = 'g1f3.g8f6.f3g1.f6g8.'.repeat(5).split('.').filter(Boolean);
+  const sent = (plies, query = '', kind = 'moves') => {
+    const body = requestFor(kind, new URLSearchParams('line=' + line.slice(0, plies).join('.') + query));
+    const asked = question(kind, body);
+    assert.deepEqual({ ...asked, moves: body.moves }, body);
+    return asked.moves.length;
+  };
+  for (const filter of ['&yearFrom=2020', '&minRating=2200', '&minRating=2200&timeControl=RAPID']) {
+    assert.deepEqual([sent(4, filter), sent(19, filter), sent(20, filter)], [0, 0, 20], filter);
+  }
+  assert.deepEqual([sent(4), sent(20), sent(4, '&timeControl=RAPID'), sent(4, '&yearFrom=2020', 'games')], [4, 20, 4, 4]);
 });

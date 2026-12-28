@@ -57,7 +57,7 @@
 		</dict>
 	</array>
 	<!-- Chess file/database document types. Finder/Open With delivers these
-	     paths to AppDelegate.application(_:openFiles:), which forwards them
+	     paths to AppDelegate.application(_:open:), which forwards them
 	     through chessever.desktop/file_open into the local Library browser. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
@@ -71,11 +71,6 @@
 			<key>CFBundleTypeExtensions</key>
 			<array>
 				<string>pgn</string>
-				<string>pgn.gz</string>
-				<!-- Finder dispatches compressed PGNs by the final extension. -->
-				<string>gz</string>
-				<string>fen</string>
-				<string>epd</string>
 				<string>cbh</string>
 				<string>cbv</string>
 				<string>cbf</string>

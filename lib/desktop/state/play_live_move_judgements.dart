@@ -6,6 +6,7 @@ import 'package:chessever/desktop/services/play/play_live_move_classifier.dart';
 import 'package:chessever/desktop/services/play/play_models.dart';
 import 'package:chessever/desktop/state/play_session.dart';
 import 'package:chessever/desktop/state/play_help_modules.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 
 /// The report's verdict on every move of one Play tab's game, judged while
@@ -62,7 +63,10 @@ final playLiveMoveJudgementsProvider = StateNotifierProvider.autoDispose.family<
       return engine?.evaluate;
     },
     closeEvaluator: () async => engine?.close(),
-    bookLookup: gamebaseBookLookup(ref.read(gamebaseRepositoryProvider)),
+    bookLookup: gamebaseBookLookup(
+      ref.read(gamebaseRepositoryProvider),
+      ref.read(moveCountQueueProvider),
+    ),
   );
   // Alive for as long as the tab has a game, watched or not: the shell
   // unmounts hidden tabs, and coming back must not search the game again.

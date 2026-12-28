@@ -16,6 +16,7 @@ import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_segmented_tabs.dart';
 import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
+import 'package:chessever/desktop/widgets/standings_tiebreaks_toggle.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/standings/team_standing_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
@@ -130,6 +131,7 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final standings = ref.watch(teamStandingsProvider);
+    final tiebreaksOpen = ref.watch(standingsTiebreaksOpenProvider);
     return standings.when(
       skipLoadingOnRefresh: true,
       skipLoadingOnReload: true,
@@ -186,12 +188,21 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
         final lead = officialRound == null ? 1 : 2;
         // Published MP/GP tiebreaks that repeat the MP and GP columns are
         // dropped; derived ones (BH:MP, EMMSB, ...) stay.
-        final tiebreaks = TeamStandingModel.tableTiebreakColumns(teams);
+        final published = TeamStandingModel.tableTiebreakColumns(teams);
+        final tiebreaksToggle = StandingsTiebreaksToggle.worthFolding(
+          published.length,
+        );
+        final tiebreaks =
+            tiebreaksToggle && !tiebreaksOpen
+                ? const <PublishedTiebreak>[]
+                : published;
         return LayoutBuilder(
           builder: (context, constraints) {
             final width = math.max(
               constraints.maxWidth,
-              720.0 + tiebreaks.length * 80,
+              720.0 +
+                  (tiebreaksToggle ? StandingsTiebreaksToggle.width : 0) +
+                  tiebreaks.length * 80,
             );
             return DesktopScrollHost(
               child: SingleChildScrollView(
@@ -220,12 +231,16 @@ class DesktopTeamStandingsTable extends ConsumerWidget {
                           );
                         }
                         if (index == lead - 1) {
-                          return _TeamHeaderRow(tiebreaks: tiebreaks);
+                          return _TeamHeaderRow(
+                            tiebreaks: tiebreaks,
+                            tiebreaksToggle: tiebreaksToggle,
+                          );
                         }
                         final team = teams[index - lead];
                         return _TeamRow(
                           team: team,
                           tiebreaks: tiebreaks,
+                          tiebreaksToggle: tiebreaksToggle,
                           onOpen: () => openTeam(team),
                         );
                       },
@@ -381,8 +396,12 @@ class _PhoneTeamRow extends StatelessWidget {
 }
 
 class _TeamHeaderRow extends StatelessWidget {
-  const _TeamHeaderRow({required this.tiebreaks});
+  const _TeamHeaderRow({
+    required this.tiebreaks,
+    required this.tiebreaksToggle,
+  });
   final List<PublishedTiebreak> tiebreaks;
+  final bool tiebreaksToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -402,6 +421,7 @@ class _TeamHeaderRow extends StatelessWidget {
           _Cell('Board pts', style: style, width: 88),
           _Cell('W · D · L', style: style, width: 96),
           _Cell('Players', style: style),
+          if (tiebreaksToggle) const StandingsTiebreaksToggle(),
           for (final value in tiebreaks)
             DesktopTooltip(
               message: value.description,
@@ -417,10 +437,12 @@ class _TeamRow extends StatefulWidget {
   const _TeamRow({
     required this.team,
     required this.tiebreaks,
+    required this.tiebreaksToggle,
     required this.onOpen,
   });
 
   final List<PublishedTiebreak> tiebreaks;
+  final bool tiebreaksToggle;
 
   final TeamStandingModel team;
   final VoidCallback onOpen;
@@ -510,6 +532,8 @@ class _TeamRowState extends State<_TeamRow> {
                   team.players.isEmpty ? '—' : '${team.players.length}',
                   style: numberStyle,
                 ),
+                if (widget.tiebreaksToggle)
+                  const SizedBox(width: StandingsTiebreaksToggle.width),
                 for (final definition in widget.tiebreaks)
                   _Cell(
                     values[definition.identity] ?? '',

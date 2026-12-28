@@ -1,4 +1,5 @@
 import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
+import { completeNewsArticle, newsEvents } from './news_ssr.js';
 import { watchMetadata } from './watch_thumbnail.js';
 import { collectPublicHead, fallbackHead, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
@@ -556,6 +557,7 @@ export async function loadPageDocument(site, page) {
     const headers = { Accept: 'text/html' };
     headers['User-Agent'] = 'ChessEver-Preview (compatible; Twitterbot/1.0)';
     const read = (url) => site.fetch(new Request(url, { headers, redirect: 'manual', signal }));
+    const tournaments = newsEvents(site, page.source.pathname).catch(() => []);
     let response = await read(page.source);
     if ([301, 302, 307, 308].includes(response.status)) {
       const location = response.headers.get('Location');
@@ -584,8 +586,10 @@ export async function loadPageDocument(site, page) {
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl, page.canonical);
     if (content.seo?.missing) return missingPage();
+    if (content.seo.news) completeNewsArticle(content, await tournaments);
     return {
-      ...content.seo,
+      robots: content.seo.robots,
+      newsDocument: Boolean(content.seo.news && content.blocks.length),
       canonical: content.seo.canonical || (page.watchEmbed ? page.canonical : undefined),
       head: page.watchEmbed ? await watchMetadata(page, content, content.seo.head || '') : content.seo.head,
       schema: content.schema,

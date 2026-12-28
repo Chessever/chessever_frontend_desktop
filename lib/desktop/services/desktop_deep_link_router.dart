@@ -18,6 +18,7 @@ import 'package:chessever/desktop/panes/library_pane.dart'
     show DatabaseWorkspaceArgs, openDatabaseWorkspaceTabForContainer;
 import 'package:chessever/desktop/services/collections_reader.dart';
 import 'package:chessever/desktop/services/desktop_build_identity.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:chessever/desktop/services/likes/community_likes_link.dart';
 import 'package:chessever/desktop/state/active_player.dart';
@@ -97,9 +98,14 @@ class DesktopGameDeepLink {
     this.tour,
     this.round,
     this.fromGamebase = false,
+    this.fromList = false,
     this.fen,
   });
   final bool fromGamebase;
+
+  /// A row in a game list of an opening page, not a game somebody shared. The
+  /// board admits it like a row in the app's own lists, paywall included.
+  final bool fromList;
 
   /// Focused-move position from a pinned-game link (the fen query
   /// parameter), already validated. The board opens on that move when it
@@ -210,6 +216,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
     return DesktopGameDeepLink(
       id: uri.pathSegments[1],
       fromGamebase: uri.queryParameters['src'] == 'gamebase',
+      fromList: uri.queryParameters['from'] == 'openings',
       tour: _nonEmptyQueryValue(uri, 'tour'),
       round: _nonEmptyQueryValue(uri, 'round'),
       fen: _deepLinkFen(uri),
@@ -220,6 +227,7 @@ DesktopGameDeepLink? parseDesktopGameDeepLink(Uri uri) {
   return DesktopGameDeepLink(
     id: uri.pathSegments.first,
     fromGamebase: uri.queryParameters['src'] == 'gamebase',
+    fromList: uri.queryParameters['from'] == 'openings',
     tour: _nonEmptyQueryValue(uri, 'tour'),
     round: _nonEmptyQueryValue(uri, 'round'),
     fen: _deepLinkFen(uri),
@@ -1344,7 +1352,9 @@ class DesktopDeepLinkRouter {
       ),
       admission:
           directEntry
-              ? DesktopBoardAdmission.directLink
+              ? link.fromList
+                  ? DesktopBoardAdmission.pickedLink
+                  : DesktopBoardAdmission.directLink
               : DesktopBoardAdmission.interactive,
     );
     return (tabId: tabId, accessDenied: false);
@@ -1393,7 +1403,8 @@ class DesktopDeepLinkRouter {
       initialFen: link.fen,
       sourceGame: game.copyWith(pgn: pgn.isEmpty ? game.pgn : pgn),
       viewSource: ChessboardView.tour,
-      tournamentTitle: link.tour ?? game.tourSlug ?? game.tourId,
+      tournamentTitle:
+          gameEventTitle(game) ?? readableEventTitle(link.tour) ?? game.tourId,
       eventGames: [TournamentGameSummary.fromGamesTourModel(game)],
       // Round context for the rail, like a tournament open: the server
       // rail loads the round's games around this one instead of leaving

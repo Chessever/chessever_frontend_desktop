@@ -233,6 +233,7 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
     this.localOpeningTreeIndex,
     this.localOpeningTreeTitle = '',
     this.positionAutoplaying = false,
+    this.afterMoveCounts = false,
   });
 
   /// Optional bridge for host-driven keyboard navigation. The host calls
@@ -279,6 +280,10 @@ class DesktopPositionGamesTable extends ConsumerStatefulWidget {
   /// Player id for the Build Tree scope. Supplying this prevents the first
   /// frame from fetching unscoped games before global explorer filters apply.
   final String? playerOpeningTreePlayerId;
+
+  /// The Explorer counts the moves of the same position beside this table: ask
+  /// for the games only once those counts are there.
+  final bool afterMoveCounts;
 
   /// Local PGN database tree for board tabs opened from an imported database.
   /// When present, pages and sorts are served directly from this index.
@@ -832,7 +837,21 @@ class _DesktopPositionGamesTableState
     if (held.current) _resumeDeferredPaging();
   }
 
+  /// Page 0 waits for the counts of its position.
+  bool _afterMoveCounts = false;
+
+  bool get _moveCountsPending =>
+      widget.afterMoveCounts &&
+      !ref.read(gamebaseExplorerProvider.notifier).countsArrivedFor(widget.fen);
+
+  void _onMoveCounts() {
+    if (!_afterMoveCounts || _moveCountsPending) return;
+    _afterMoveCounts = false;
+    if (widget.active) unawaited(_fetchPage(reset: true));
+  }
+
   void _cancelPendingResetFetch({bool invalidate = false}) {
+    _afterMoveCounts = false;
     _resetFetchDebounce?.cancel();
     _resetFetchDebounce = null;
     if (invalidate) _requestToken += 1;
@@ -1043,6 +1062,9 @@ class _DesktopPositionGamesTableState
     } else {
       setState(() => _isLoadingMore = true);
     }
+    // One question at a time: the games follow once the moves are counted.
+    _afterMoveCounts = reset && global && _moveCountsPending;
+    if (_afterMoveCounts) return;
     final requestToken = _requestToken;
     final stopwatch = Stopwatch()..start();
 
@@ -2084,6 +2106,9 @@ class _DesktopPositionGamesTableState
         unawaited(_fetchPage(reset: true));
       }
     });
+    if (widget.afterMoveCounts) {
+      ref.listen(gamebaseExplorerProvider, (_, _) => _onMoveCounts());
+    }
     // Re-run the query whenever the explorer's filter slice changes
     // (toggle a chip, set a rating range, pick a player, etc).
     ref.listen<GamebaseFilters>(

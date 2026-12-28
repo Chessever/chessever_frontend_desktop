@@ -3,6 +3,7 @@
 // editor's text) follows the reader's verdicts and the game's copy level.
 import 'package:chessever/desktop/panes/board_pane.dart'
     show PlayFromHereSeedKind, collectionPlayFromHereSeed;
+import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/collections/collection_actions.dart';
@@ -162,6 +163,38 @@ void main() {
       expect(args.offersGameCopy, isFalse);
       expect(args.offersGameSave, isFalse);
     });
+  });
+
+  // Its card would otherwise save, like or share what the board refuses.
+  test('a protected collection game gets no saving card beside a board', () {
+    BoardTabGameArgs args(CollectionCopyLevel level, {required bool may}) =>
+        BoardTabGameArgs(
+          pgn: '1. e4 *',
+          label: 'A vs B',
+          whiteName: 'A',
+          blackName: 'B',
+          accessContext: collectionAccessContext,
+          allowGameCopy: may,
+          allowGameSave: may,
+          gameListSelectedId: 'g1',
+          gameCopyLevels: {'g1': level},
+        );
+    expect(
+      sideCardMayLeave(args(CollectionCopyLevel.none, may: false)),
+      isFalse,
+    );
+    expect(
+      sideCardMayLeave(args(CollectionCopyLevel.moves, may: true)),
+      isFalse,
+    );
+    expect(sideCardMayLeave(args(CollectionCopyLevel.full, may: true)), isTrue);
+    const plain = BoardTabGameArgs(
+      pgn: '1. e4 *',
+      label: 'A vs B',
+      whiteName: 'A',
+      blackName: 'B',
+    );
+    expect(sideCardMayLeave(plain), isTrue);
   });
 
   group('Like and Save', () {

@@ -3,6 +3,7 @@ import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/player_opening_tree_filter_adapter.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/memorial_tree_scope.dart';
+import 'package:chessever/repository/gamebase/move_count_queue.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/screens/gamebase/models/models.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
@@ -36,21 +37,6 @@ String normalizeFenForGamebase(String fen) {
 
 String _positionKeyForComparison(String fen) =>
     normalizeFenForGamebase(fen).split(RegExp(r'\s+')).take(4).join(' ');
-
-/// Backend exact indexed coverage ends at positions after 60 played plies
-/// (30 full moves). The next position after this enters the replay-backed
-/// cold path, so broad prefetch should stop before crossing that boundary.
-const int _kExactIndexedExplorerMaxPly = 60;
-
-/// Convert a 6-field FEN into number of played plies.
-int _pliesFromFen(String fen) {
-  final parts = fen.trim().split(RegExp(r'\s+'));
-  if (parts.length < 6) return 0;
-  final turn = parts[1];
-  final fullMove = int.tryParse(parts[5]) ?? 1;
-  final base = (fullMove - 1) * 2;
-  return base + (turn == 'b' ? 1 : 0);
-}
 
 /// StateNotifier for managing Gamebase explorer state.
 class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
@@ -97,6 +83,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   /// Denied: drop statistics for the new position (never leave the previous
   /// position's numbers on screen) and start no request.
   void _clearDeniedStatistics() {
+    _answeredFen = state.currentFen;
     state = state.copyWith(
       moveAggregates: const [],
       isLoading: false,
@@ -118,8 +105,6 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   static const int _memoryCacheMaxEntries = 300;
   final LinkedHashMap<String, _PositionAggregateCacheEntry> _positionCache =
       LinkedHashMap<String, _PositionAggregateCacheEntry>();
-  final Map<String, Future<List<MoveAggregate>>> _inFlightAggregateRequests =
-      {};
   String? _enabledLocalPlayerTreeId;
   bool _localDatabaseTreeMode = false;
 
@@ -151,84 +136,84 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
     }
   }
 
-  void _scheduleFetch([Duration delay = const Duration(milliseconds: 200)]) {
+  late final MoveCountQueue _counts = ref.read(moveCountQueueProvider);
+
+  /// Runs while the board has not stood still for [MoveCountQueue.rest].
+  Timer? _moving;
+
+  /// No position was asked about yet: the panel just opened.
+  bool _justOpened = true;
+
+  /// The position whose counts are there, or are known not to come.
+  String? _answeredFen;
+
+  Future<GamebaseResponse>? _question;
+
+  /// A question of this board that another board's took the place of.
+  bool _superseded = false;
+
+  /// Whether the counts for [fen] have arrived (or failed, or are refused).
+  bool countsArrivedFor(String fen) =>
+      _answeredFen == state.currentFen &&
+      _positionKeyForComparison(state.currentFen) ==
+          _positionKeyForComparison(fen);
+
+  /// Asks once the board stands still. The first position after opening and a
+  /// move the reader clicks after a pause are asked about at once: after a
+  /// blink, so a board that is still loading asks for its last position only.
+  void _scheduleFetch() {
+    final chosen = _counts.takeChosen();
+    final atOnce = _justOpened || (chosen && !(_moving?.isActive ?? false));
+    _justOpened = false;
+    _answeredFen = null;
+    _moving?.cancel();
+    _moving = Timer(MoveCountQueue.rest, () {});
+    // What waited here belongs to a position the board has left.
+    _counts.withdraw(MoveCountAsker.explorer);
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(delay, _fetchMoveAggregates);
+    _debounceTimer = Timer(
+      atOnce ? const Duration(milliseconds: 50) : _counts.currentRest,
+      _fetchMoveAggregates,
+    );
   }
 
-  bool _isPlayerScopedOnlyFilter(GamebaseFilters f) {
-    // Safe aggressive prefetch mode: player-scoped explorer with no extra
-    // filters (color is fine — same player, same index). Keeps load bounded
-    // while making per-move navigation feel instant.
-    return f.playerIds.length == 1 &&
-        f.timeControls.isEmpty &&
-        f.minRating == null &&
-        f.maxRating == null &&
-        f.yearFrom == null &&
-        f.yearTo == null &&
-        f.isOnline == null;
+  /// The replay stopped: the position now on the board is read like any other.
+  void replayStopped() {
+    if (_debounceTimer?.isActive ?? false) _scheduleFetch();
   }
 
-  bool _hasActiveFilters(GamebaseFilters f) {
-    return f.playerIds.isNotEmpty ||
-        f.timeControls.isNotEmpty ||
-        f.minRating != null ||
-        f.maxRating != null ||
-        f.yearFrom != null ||
-        f.yearTo != null ||
-        f.playerColor != null ||
-        f.gameResult != null ||
-        f.isOnline != null;
-  }
-
-  Future<List<MoveAggregate>> _getOrStartAggregatesRequest({
-    required String cacheKey,
-    required GamebaseRepository repository,
+  Future<List<MoveAggregate>> _askMoveCounts({
     required String fen,
     required List<String> exploredMoves,
     required GamebaseFilters filters,
-  }) {
-    final existing = _inFlightAggregateRequests[cacheKey];
-    if (existing != null) return existing;
-
-    final future = () async {
-      final response = await repository.getMoveAggregates(
-        fen: fen,
-        moves: exploredMoves,
-        timeControl: filters.requestTimeControl,
-        minRating: filters.minRating,
-        maxRating: filters.maxRating,
-        playerId: filters.requestPlayerId,
-        color: filters.requestColor,
-        result: filters.requestResult,
-        yearFrom: filters.yearFrom,
-        yearTo: filters.yearTo,
-        isOnline: filters.isOnline,
-      );
-
-      final aggregates = response.data.moves
-          .where((m) => _isLegalUciForFen(m.uci, fen))
-          .toList(growable: false);
-      aggregates.sort((a, b) => b.total.compareTo(a.total));
-      return aggregates;
-    }();
-
-    _inFlightAggregateRequests[cacheKey] = future;
-    unawaited(
-      future
-          .whenComplete(() {
-            if (identical(_inFlightAggregateRequests[cacheKey], future)) {
-              _inFlightAggregateRequests.remove(cacheKey);
-            }
-          })
-          .catchError((_) {
-            // The request owner handles the failure. This cleanup future must
-            // not rethrow into the desktop zone.
-            return const <MoveAggregate>[];
-          }),
-    );
-
-    return future;
+  }) async {
+    final repository = ref.read(gamebaseRepositoryProvider);
+    final question =
+        _question = _counts.ask(
+          asker: MoveCountAsker.explorer,
+          fen: fen,
+          moves: exploredMoves,
+          filters: _filtersKey(filters),
+          send:
+              () => repository.getMoveAggregates(
+                fen: fen,
+                moves: exploredMoves,
+                timeControl: filters.requestTimeControl,
+                minRating: filters.minRating,
+                maxRating: filters.maxRating,
+                playerId: filters.requestPlayerId,
+                color: filters.requestColor,
+                result: filters.requestResult,
+                yearFrom: filters.yearFrom,
+                yearTo: filters.yearTo,
+                isOnline: filters.isOnline,
+              ),
+        );
+    final response = await question;
+    return response.data.moves
+        .where((m) => _isLegalUciForFen(m.uci, fen))
+        .toList()
+      ..sort((a, b) => b.total.compareTo(a.total));
   }
 
   bool _isInitialFen(String fen) {
@@ -253,6 +238,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
       return;
     }
     final fetchId = ++_fetchToken;
+    _superseded = false;
     final requestedFen = state.currentFen;
     final filtersSnapshot = state.filters;
 
@@ -260,6 +246,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
     if (localPlayerId != null && isLocalPlayerTreeEnabledFor(localPlayerId)) {
       final localState = ref.read(playerOpeningTreeProvider(localPlayerId));
       ref.read(playerOpeningTreeProvider(localPlayerId).notifier).start();
+      _answeredFen = requestedFen;
       final localMoves = localState.index.movesForFen(
         requestedFen,
         filters: _localTreeCriteria(filtersSnapshot, localPlayerId),
@@ -294,6 +281,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
     );
     final cached = _getFreshCacheEntry(cacheKey);
     if (cached != null) {
+      _answeredFen = requestedFen;
       state = state.copyWith(
         moveAggregates: cached,
         isLoading: false,
@@ -311,15 +299,13 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
     );
 
     try {
-      final repository = ref.read(gamebaseRepositoryProvider);
-      final aggregates = await _getOrStartAggregatesRequest(
-        cacheKey: cacheKey,
-        repository: repository,
+      final aggregates = await _askMoveCounts(
         fen: requestedFen,
         exploredMoves: exploredMoves,
         filters: filtersSnapshot,
       );
 
+      if (mounted) _putCacheEntry(cacheKey, aggregates);
       // Ignore if a newer request started or FEN changed while awaiting.
       if (!mounted ||
           fetchId != _fetchToken ||
@@ -332,132 +318,15 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
         return;
       }
 
-      _putCacheEntry(cacheKey, aggregates);
+      _answeredFen = requestedFen;
       state = state.copyWith(moveAggregates: aggregates, isLoading: false);
-
-      // Opportunistically prefetch a few likely next positions to make the
-      // explorer feel instantaneous even when backend caches are cold.
-      // Skip prefetch when filters are active because those paths can be slow.
-      if (!_fetchDenied(1) &&
-          (!_hasActiveFilters(filtersSnapshot) ||
-              _isPlayerScopedOnlyFilter(filtersSnapshot))) {
-        _prefetchNextPositions(
-          repository: repository,
-          baseFen: requestedFen,
-          exploredMoves: exploredMoves,
-          aggregates: aggregates,
-          filters: filtersSnapshot,
-        );
-      }
+    } on MoveCountSuperseded {
+      // Another board asked since. Coming back to this one asks again.
+      if (mounted && fetchId == _fetchToken) _superseded = true;
     } catch (e) {
       if (!mounted || fetchId != _fetchToken) return;
+      _answeredFen = requestedFen;
       state = state.copyWith(isLoading: false, error: e.toString());
-    }
-  }
-
-  void _prefetchNextPositions({
-    required GamebaseRepository repository,
-    required String baseFen,
-    required List<String> exploredMoves,
-    required List<MoveAggregate> aggregates,
-    required GamebaseFilters filters,
-  }) {
-    // Keep this conservative: it's a perf win, but we don't want to DDOS our own API.
-    // The backend now serves exact indexed explorer data through 30 full moves
-    // (60 played plies). Keep normal fanout inside that fast indexed window,
-    // then throttle once prefetching the next position would use replay.
-    final playerScoped = _isPlayerScopedOnlyFilter(filters);
-    final currentPly = _pliesFromFen(baseFen);
-    final nextPositionRequiresReplay =
-        currentPly >= _kExactIndexedExplorerMaxPly;
-    final maxPrefetch =
-        nextPositionRequiresReplay
-            ? (playerScoped ? 1 : 0)
-            : (playerScoped ? 4 : 3);
-    if (maxPrefetch <= 0) return;
-    final candidates =
-        aggregates.length <= maxPrefetch
-            ? aggregates
-            : aggregates.sublist(0, maxPrefetch);
-
-    for (var i = 0; i < candidates.length; i++) {
-      final a = candidates[i];
-      try {
-        final position = Position.setupPosition(
-          Rule.chess,
-          Setup.parseFen(baseFen),
-        );
-        final move = NormalMove.fromUci(a.uci);
-        if (!position.isLegal(move)) continue;
-
-        final nextPosition = position.play(move);
-        final nextFen = normalizeFenForGamebase(nextPosition.fen);
-        final nextMoves = <String>[...exploredMoves, a.uci];
-        final nextCacheKey = _buildCacheKey(
-          fen: nextFen,
-          exploredMoves: nextMoves,
-          filters: filters,
-        );
-
-        if (_getFreshCacheEntry(nextCacheKey) != null ||
-            _inFlightAggregateRequests.containsKey(nextCacheKey)) {
-          continue;
-        }
-
-        // Fire-and-forget; cache fill only.
-        unawaited(() async {
-          try {
-            final prefetched = await _getOrStartAggregatesRequest(
-              cacheKey: nextCacheKey,
-              repository: repository,
-              fen: nextFen,
-              exploredMoves: nextMoves,
-              filters: filters,
-            );
-            _putCacheEntry(nextCacheKey, prefetched);
-
-            // Prefetch one extra ply from top branches in player mode only.
-            // Skip this in the replay zone to avoid overloading backend.
-            if (!nextPositionRequiresReplay &&
-                playerScoped &&
-                i < 2 &&
-                prefetched.isNotEmpty) {
-              final reply = prefetched.first;
-              final replyPosition = nextPosition;
-              final replyMove = NormalMove.fromUci(reply.uci);
-              if (replyPosition.isLegal(replyMove)) {
-                final nextReplyPosition = replyPosition.play(replyMove);
-                final replyFen = normalizeFenForGamebase(nextReplyPosition.fen);
-                final replyMoves = <String>[...nextMoves, reply.uci];
-                final replyCacheKey = _buildCacheKey(
-                  fen: replyFen,
-                  exploredMoves: replyMoves,
-                  filters: filters,
-                );
-                if (_getFreshCacheEntry(replyCacheKey) == null &&
-                    !_inFlightAggregateRequests.containsKey(replyCacheKey)) {
-                  unawaited(
-                    _getOrStartAggregatesRequest(
-                      cacheKey: replyCacheKey,
-                      repository: repository,
-                      fen: replyFen,
-                      exploredMoves: replyMoves,
-                      filters: filters,
-                    ).catchError((_) {
-                      // Ignore second-level prefetch failures.
-                      return const <MoveAggregate>[];
-                    }),
-                  );
-                }
-              }
-            }
-          } catch (_) {
-            // Ignore prefetch failures.
-          }
-        }());
-      } catch (_) {
-        // Ignore prefetch failures.
-      }
     }
   }
 
@@ -626,7 +495,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
         }
       }
 
-      _scheduleFetch(); // Use default debounce
+      _scheduleFetch();
     } catch (e) {
       debugPrint('[GamebaseExplorer] makeMove error for $normalizedUci: $e');
     }
@@ -1019,7 +888,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
       // forever, and the embedded board explorer panel would render a bogus
       // "No games found" at the opening position.
       final needsInitialFetch =
-          state.moveAggregates.isEmpty && !state.isLoading;
+          state.moveAggregates.isEmpty && (!state.isLoading || _superseded);
 
       if (state.game != null && state.game!.startingFen == actualStartingFen) {
         final existingPointer = _findPointerForPath(
@@ -1141,10 +1010,15 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   }) {
     final cached = fetchAggregates ? _freshCachedAggregatesFor(next) : null;
     if (cached == null) {
+      _answeredFen = null;
       state = next;
       if (fetchAggregates) _scheduleFetch();
       return;
     }
+    _justOpened = false;
+    _counts.takeChosen();
+    _counts.withdraw(MoveCountAsker.explorer);
+    _answeredFen = next.currentFen;
     state = next.copyWith(moveAggregates: cached, isLoading: false);
     // Nothing left to fetch: drop a pending debounce and let any request
     // still in flight for an earlier position land as stale.
@@ -1236,6 +1110,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   /// Update filters and refetch data
   void updateFilters(GamebaseFilters filters) {
     _fetchToken++;
+    _answeredFen = null;
     state = state.copyWith(
       filters: filters,
       isLoading: !_localDatabaseTreeMode,
@@ -1454,6 +1329,10 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    _moving?.cancel();
+    if (_question case final question?) {
+      _counts.withdraw(MoveCountAsker.explorer, question);
+    }
     super.dispose();
   }
 
@@ -1461,7 +1340,10 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
     required String fen,
     required List<String> exploredMoves,
     required GamebaseFilters filters,
-  }) {
+  }) => '$fen|${exploredMoves.join(',')}|${_filtersKey(filters)}';
+
+  /// Empty without filters, as [MoveCountQueue] expects of a plain question.
+  static String _filtersKey(GamebaseFilters filters) {
     final timeControl =
         filters.timeControls.isNotEmpty
             ? filters.timeControls.first.name
@@ -1477,9 +1359,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
     final yearTo = filters.yearTo?.toString() ?? 'any';
     final isOnline = filters.isOnline?.toString() ?? 'any';
 
-    return [
-      fen,
-      exploredMoves.join(','),
+    final key = [
       timeControl,
       playerId,
       minRating,
@@ -1489,7 +1369,8 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
       yearFrom,
       yearTo,
       isOnline,
-    ].join('|');
+    ];
+    return key.every((part) => part == 'any') ? '' : key.join('|');
   }
 
   List<MoveAggregate>? _getFreshCacheEntry(String key) {

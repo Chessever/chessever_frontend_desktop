@@ -74,6 +74,52 @@ test('a working Events API read is relayed unchanged', async () => {
   assert.match(response.headers.get('Server-Timing'), /event-api;dur=/);
 });
 
+test('only ShapBot is slowed, before any backend is asked, and it can be switched off', async () => {
+  const SHAPBOT = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ShapBot/0.1.0';
+  let reads = 0, counted = 0;
+  const env = apexEnv(() => { reads++; return Response.json({ ok: 1 }); });
+  env.SHAPBOT_LIMITER = { limit: async () => ({ success: ++counted <= 10 }) };
+  const read = (path, ua = SHAPBOT, asn = 396982) => {
+    const request = new Request('https://chessever.com' + path, {
+      headers: { 'User-Agent': ua, Accept: 'text/html' },
+    });
+    Object.defineProperty(request, 'cf', { value: { asn } });
+    return worker.fetch(request, env, ctx);
+  };
+  const detail = '/api/events/detail?slug=some-open-2026';
+  for (let i = 0; i < 10; i++) assert.equal((await read(detail)).status, 200);
+  assert.equal(reads, 10);
+
+  for (const path of [detail, '/events/some-open-2026/games', '/broadcast/some-open/AbCd1234',
+    '/games/AbCd1234', '/player/some-name/1503014', '/calendar/some-open/fide-1']) {
+    const refused = await read(path);
+    assert.equal(refused.status, 429, path);
+    assert.equal(refused.headers.get('Retry-After'), '60');
+    assert.equal(refused.headers.get('Cache-Control'), 'no-store');
+  }
+  assert.equal(reads, 10, 'a refused request asks no backend');
+
+  const before = counted;
+  for (const path of ['/robots.txt', '/sitemap.xml', '/ssr.css', '/main.dart.0a1b2c3d.mjs']) {
+    assert.notEqual((await read(path)).status, 429, path);
+  }
+  for (const [ua, asn] of [
+    ['Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +searchbot@anthropic.com)', 16509],
+    ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 15169],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 9121],
+    // A reader behind a Google Cloud address, and somebody else using the name.
+    ['Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', 396982],
+    [SHAPBOT, 9121],
+  ]) assert.equal((await read(detail, ua, asn)).status, 200, ua);
+  assert.equal(counted, before, 'nobody else is counted');
+
+  env.SHAPBOT = 'off';
+  assert.equal((await read(detail)).status, 200);
+  delete env.SHAPBOT;
+  env.SHAPBOT_LIMITER.limit = async () => { throw new Error('limiter down'); };
+  assert.equal((await read(detail)).status, 200);
+});
+
 test('the bare /use-cases moves to the game analysis guide', async () => {
   const env = apexEnv(() => { throw new Error('must not reach the website'); });
   for (const path of ['/use-cases', '/use-cases/']) {
@@ -167,4 +213,57 @@ test('a public profile resolves its path without creating a referral click', asy
   const response = await worker.fetch(
     new Request('https://chessever.com/@Knight_23?username=someone'), env, ctx);
   assert.equal((await response.json()).url, 'https://chessever.com/api/friends/profile?username=knight_23');
+});
+
+test('the opening library is opt-in on the public apex and replaces the old explorer', async () => {
+  const env = apexEnv(() => new Response('legacy site'));
+  const get = (path, host = 'chessever.com') => worker.fetch(new Request('https://' + host + path), env, ctx);
+  const place = 'r2q1rk1/pp2ppbp/4b1p1/n7/3PP3/3BBP2/P3N1PP/R2Q1RK1 w';
+  const asset = async req => {
+    const path = new URL(req.url).pathname;
+    if (path === '/_book/B90.html') return new Response('Najdorf');
+    if (path === '/_book/home.html') return new Response('Opening library');
+    if (path === '/_book/404.html') return new Response('No opening');
+    if (path === '/_book/reached.json') return Response.json({ [place]: '/openings/grunfeld-defense/exchange-variation' });
+    return new Response(null, { status: 404 });
+  };
+  env.ASSETS.fetch = asset;
+  assert.equal(await (await get('/openings')).text(), 'legacy site');
+  env.OPENINGS_ENABLED = '1';
+  assert.equal(await (await get('/openings?traps=1')).text(), 'Opening library');
+  assert.equal(await (await get('/openings/B90')).text(), 'Najdorf');
+  assert.equal((await get('/openings/missing')).status, 404);
+  for (const host of ['chessever.com', 'app.chessever.com', 'uat.app.chessever.com']) {
+    assert.equal((await get('/_book/B90.html', host)).status, 404);
+  }
+
+  // A game's opening label. Both spellings of castling, and a later move that
+  // has no name, lead to the opening the game reached.
+  const line = 'd2d4.g8f6.c2c4.g7g6.b1c3.d7d5.c4d5.f6d5.e2e4.d5c3.b2c3.f8g7.f1c4.CASTLE.g1e2.c7c5.e1g1.b8c6.c1e3.c5d4.c3d4.c8g4.f2f3.c6a5.c4d3.g4e6.a1c1';
+  for (const [path, target] of [
+    ['/openings/D89?moves=' + line.replace('CASTLE', 'e8g8'), '/openings/grunfeld-defense/exchange-variation'],
+    ['/openings/D89?moves=' + line.replace('CASTLE', 'e8h8'), '/openings/grunfeld-defense/exchange-variation'],
+    ['/openings/D89?moves=e2e4', '/openings/D89'],
+    ['/openings?moves=e2e4', '/openings'],
+    ['/openings/b90', '/openings/B90'],
+    ['/opening', '/openings'], ['/opening/', '/openings'], ['/opening/B90?a=1', '/openings/B90?a=1'],
+    ['/explorer', '/openings'], ['/app/explorer/', '/openings'],
+  ]) assert.equal((await get(path)).headers.get('Location'), target, path);
+
+  // Links to one position, and the phone's own links, keep their own handler.
+  const paths = [];
+  env.ASSETS.fetch = req => {
+    paths.push(new URL(req.url).pathname);
+    return new Response('workspace');
+  };
+  for (const path of ['/explorer?moves=e2e4', '/app/openings/B90']) {
+    assert.equal((await get(path)).headers.get('Location'), null);
+  }
+  assert.ok(paths.length);
+  assert.ok(paths.every(path => !path.startsWith('/_book/')));
+
+  // The off switch needs no new build.
+  env.ASSETS.fetch = asset;
+  env.OPENINGS = 'off';
+  assert.equal(await (await get('/openings')).text(), 'legacy site');
 });

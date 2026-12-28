@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
@@ -490,7 +491,7 @@ Map<String, String> _headersForGame(
   if (game.blackPlayer.rating > 0) {
     putIfEmpty('BlackElo', game.blackPlayer.rating.toString());
   }
-  putIfEmpty('Event', game.tourSlug ?? game.tourId);
+  putIfEmpty('Event', gameEventTitle(game) ?? game.tourId);
   putIfEmpty('Round', game.roundSlug);
   putIfEmpty('Result', game.gameStatus.displayText);
   _applyChesseverPgnSource(headers, shareUrl);

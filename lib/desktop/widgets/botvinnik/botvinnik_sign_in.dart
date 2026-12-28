@@ -1,18 +1,19 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
-import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
+import 'package:chessever/desktop/services/auth/desktop_guest_upgrade.dart';
 import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// Desktop sign-in for Botvinnik, one of the two places a permanent account
-/// is required. Uses the same loopback OAuth as the Welcome screen, so it
-/// works inside the shell without any mobile route. Returns true once a
+/// is required. Signs in as every other button does, so what the guest made
+/// comes along, and works inside the shell without any mobile route. Returns true once a
 /// non-anonymous session exists.
 ///
 /// In the browser it is the one visitor sign-in sheet with Botvinnik's copy
@@ -49,30 +50,25 @@ bool botvinnikHasPermanentSession() {
   }
 }
 
-class _BotvinnikSignInBody extends StatefulWidget {
+class _BotvinnikSignInBody extends ConsumerStatefulWidget {
   const _BotvinnikSignInBody();
 
   @override
-  State<_BotvinnikSignInBody> createState() => _BotvinnikSignInBodyState();
+  ConsumerState<_BotvinnikSignInBody> createState() =>
+      _BotvinnikSignInBodyState();
 }
 
-enum _Provider { google, apple }
-
-class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
-  _Provider? _busy;
+class _BotvinnikSignInBodyState extends ConsumerState<_BotvinnikSignInBody> {
+  DesktopAccountProvider? _busy;
   String? _error;
 
-  Future<void> _signIn(_Provider provider) async {
+  Future<void> _signIn(DesktopAccountProvider provider) async {
     setState(() {
       _busy = provider;
       _error = null;
     });
     try {
-      if (provider == _Provider.google) {
-        await DesktopAuthService.instance.signInWithGoogle();
-      } else {
-        await DesktopAuthService.instance.signInWithApple();
-      }
+      await signInDesktopPermanentAccount(ref, provider, surface: 'botvinnik');
       if (!mounted) return;
       if (botvinnikHasPermanentSession()) {
         Navigator.of(context).pop(true);
@@ -82,7 +78,13 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
     } catch (error) {
       if (kDebugMode) debugPrint('[Botvinnik] sign-in failed: $error');
       if (mounted) {
-        setState(() => _error = 'Sign-in did not finish. Try again.');
+        setState(
+          () =>
+              _error =
+                  error is DesktopGuestDataCaptureException
+                      ? desktopSignInErrorMessage(error)
+                      : 'Sign-in did not finish. Try again.',
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = null);
@@ -109,18 +111,24 @@ class _BotvinnikSignInBodyState extends State<_BotvinnikSignInBody> {
           const SizedBox(height: 20),
           SignInWithGoogleButton(
             label:
-                _busy == _Provider.google
+                _busy == DesktopAccountProvider.google
                     ? (kIsWeb
                         ? 'Taking you to Google'
                         : DesktopAuthBrowser.inApp
                         ? 'Signing in'
                         : 'Opening browser')
                     : 'Continue with Google',
-            onPressed: _busy == null ? () => _signIn(_Provider.google) : null,
+            onPressed:
+                _busy == null
+                    ? () => _signIn(DesktopAccountProvider.google)
+                    : null,
           ),
           const SizedBox(height: 10),
           SignInWithAppleButton(
-            onPressed: _busy == null ? () => _signIn(_Provider.apple) : null,
+            onPressed:
+                _busy == null
+                    ? () => _signIn(DesktopAccountProvider.apple)
+                    : null,
           ),
           if (_error != null) ...[
             const SizedBox(height: 14),

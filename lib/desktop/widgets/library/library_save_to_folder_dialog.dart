@@ -9,6 +9,8 @@ import '../../state/active_board_game.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show PaywallGame, paywallPlayer;
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/pgn_attribution_editor.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +43,7 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
+import 'package:chessever/repository/library/saved_game_order.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/library/providers/library_folders_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -603,6 +606,23 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     super.dispose();
   }
 
+  /// The game being saved, where it is a single one with both names.
+  PaywallGame? _onlyGame() {
+    if (_gameCount != 1 || widget.games.length != 1) return null;
+    final game = widget.games.first;
+    String tag(String key) => game.metadata[key]?.toString().trim() ?? '';
+    final white = tag('White'), black = tag('Black');
+    if (white.isEmpty || black.isEmpty || white == '?' || black == '?') {
+      return null;
+    }
+    return PaywallGame(
+      paywallPlayer(name: white, federation: tag('WhiteFed')),
+      paywallPlayer(name: black, federation: tag('BlackFed')),
+      fen: game.mainline.lastOrNull?.fen ?? game.startingFen,
+      move: game.mainline.lastOrNull?.uci,
+    );
+  }
+
   /// Games this save covers.
   ///
   /// A paged whole-database source reports its own total, so the header, the
@@ -908,6 +928,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     required List<ChessGame> batch,
     required List<String> folderIds,
     required DateTime now,
+    required SavedGameFileOrder order,
     required void Function() onProgress,
   }) async {
     const chunkSize = 250;
@@ -926,7 +947,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
             lastViewedPosition: -1,
             tags: const [],
             isFavorite: false,
-            createdAt: now,
+            createdAt: order.next(),
             updatedAt: now,
           ),
     ];
@@ -954,6 +975,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
         (!await requestVisitorGate(
               context,
               VisitorGateAction.saveToCloudLibrary,
+              about: VisitorGateAbout(game: _onlyGame()),
             ) ||
             !mounted)) {
       return;
@@ -1133,6 +1155,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
             newCloudDatabaseNames.add(created.name);
             createdFolderIds.add(created.id);
           }
+          final order = await repo.startFileOrder();
           // Whole-database save: one bounded batch per page of the local
           // database, hydrated off the UI isolate, written and forgotten.
           await for (final batch in _gameBatches(effectiveGames)) {
@@ -1142,6 +1165,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
               batch: batch,
               folderIds: createdFolderIds,
               now: now,
+              order: order,
               onProgress: retainCommittedOutcome,
             );
             cloudFoldersUsed = newCloudDatabaseNames.length;
@@ -1182,6 +1206,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 .map((folder) => folder.id)
                 .toList(growable: false);
             final writtenFolderIds = <String>{};
+            final order = await repo.startFileOrder();
             await for (final batch in _gameBatches(effectiveGames)) {
               final written = await _writeGamesBatch(
                 repo: repo,
@@ -1189,6 +1214,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 batch: batch,
                 folderIds: folderIds,
                 now: now,
+                order: order,
                 onProgress: retainCommittedOutcome,
               );
               if (written > 0) writtenFolderIds.addAll(folderIds);

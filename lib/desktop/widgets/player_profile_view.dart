@@ -10,6 +10,7 @@ import 'package:chessever/desktop/share/share_poster.dart'
     show loadSharePhoto, sharePosterName;
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/unfinished_work.dart';
 import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
@@ -53,7 +54,7 @@ import 'package:chessever/desktop/state/active_player.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/board_explorer_scope.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
+import 'package:chessever/desktop/services/position_board.dart';
 import 'package:chessever/desktop/services/editorial/editorial_links.dart'
     show desktopEditorialLinkOpenerProvider;
 import 'package:chessever/desktop/state/player_workspace.dart';
@@ -374,8 +375,6 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     required int? fideId,
     required int? rating,
   }) {
-    const initialFen =
-        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     final player = GamebasePlayer(
       id: memorialTreeScopeKey(sourceIdentity),
       fideId: fideId != null && fideId > 0 ? fideId.toString() : '',
@@ -385,21 +384,11 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       title: title,
       ratingClassical: rating,
     );
-    ref.read(openingExplorerSeedProvider.notifier).state = OpeningExplorerSeed(
-      fen: initialFen,
-      player: player,
-      filters: GamebaseFilters(
-        playerIds: <String>[player.id],
-        selectedPlayers: <GamebasePlayer>[player],
-      ),
+    openPositionBoard(
+      ProviderScope.containerOf(context, listen: false),
+      scope: BoardExplorerScope(player: player),
+      label: '${_Header._formatDisplayName(name, federation)} · Opening Tree',
     );
-    ref
-        .read(desktopTabsProvider.notifier)
-        .open(
-          TabKind.openingExplorer,
-          title: '${_Header._formatDisplayName(name, federation)} tree',
-          reuseExisting: false,
-        );
   }
 
   Future<void> _openOrBuildPlayerWorkspace(int fideId) async {
@@ -5506,9 +5495,8 @@ class _GamesBodyState extends ConsumerState<_GamesBody> {
     if (fromCard != null && fromCard.isNotEmpty) return fromCard;
     final fromEvent = event?.tourName.trim();
     if (fromEvent != null && fromEvent.isNotEmpty) return fromEvent;
-    final fromGame = games.isEmpty ? null : games.first.tourSlug?.trim();
-    if (fromGame != null && fromGame.isNotEmpty) return fromGame;
-    return tourId;
+    final fromGame = games.isEmpty ? null : gameEventTitle(games.first);
+    return fromGame ?? tourId;
   }
 
   double _computePlayerScore(List<GamesTourModel> eventGames) {

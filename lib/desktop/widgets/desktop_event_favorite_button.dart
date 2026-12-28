@@ -150,6 +150,7 @@ Future<bool?> toggleDesktopEventFavorite({
   final allowed = await requestVisitorGate(
     context,
     VisitorGateAction.favoriteEvent,
+    about: VisitorGateAbout(event: event),
   );
   if (!allowed || !context.mounted) return null;
 

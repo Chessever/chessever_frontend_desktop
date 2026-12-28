@@ -12,6 +12,8 @@ String rawPgnModeMenuLabel(bool rawPgnMode) =>
     rawPgnMode ? 'Show annotations (Raw PGN off)' : 'Raw PGN: mainline only';
 
 enum _BoardContextAction {
+  openOnItsOwn,
+  backToBoards,
   share,
   attachVideo,
   flipBoard,
@@ -171,6 +173,10 @@ Future<void> showBoardContextMenu(
   // Null hides the row.
   bool rawPgnMode = false,
   VoidCallback? onToggleRawPgnMode,
+  // Beside other boards: this board alone, with its full analysis, and the
+  // way back.
+  VoidCallback? onOpenOnItsOwn,
+  VoidCallback? onBackToBoards,
 }) async {
   final shortcuts =
       ref.read(keyboardShortcutsProvider).valueOrNull ??
@@ -224,6 +230,19 @@ Future<void> showBoardContextMenu(
             onOpenPictureInPicture != null,
           ),
       ]),
+      if (onOpenOnItsOwn != null)
+        const DesktopContextMenuItem(
+          value: _BoardContextAction.openOnItsOwn,
+          icon: Icons.menu_book_outlined,
+          label: 'Open on its own, with analysis',
+        )
+      else if (onBackToBoards != null)
+        const DesktopContextMenuItem(
+          value: _BoardContextAction.backToBoards,
+          icon: Icons.grid_view_rounded,
+          label: 'Back to all boards',
+          shortcut: 'Esc',
+        ),
       _heading('Save'),
       DesktopContextMenuItem(
         value: _BoardContextAction.saveGameToLibrary,
@@ -320,6 +339,10 @@ Future<void> showBoardContextMenu(
   if (selected == null || !context.mounted) return;
 
   switch (selected) {
+    case _BoardContextAction.openOnItsOwn:
+      onOpenOnItsOwn?.call();
+    case _BoardContextAction.backToBoards:
+      onBackToBoards?.call();
     case _BoardContextAction.share:
       onShareGame();
     case _BoardContextAction.flipBoard:

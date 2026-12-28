@@ -79,6 +79,7 @@ done
 mkdir -p "$APP/Contents/Helpers" "$APP/Contents/Resources/Engines"
 cp "$STORE_OUTPUT/engines/stockfish" "$APP/Contents/Helpers/stockfish"
 cp "$STORE_OUTPUT/engines/lc0" "$APP/Contents/Helpers/lc0"
+cp "$STORE_OUTPUT"/engines/nn-*.nnue "$APP/Contents/Resources/Engines/"
 cp "$STORE_OUTPUT/engines/weights.pb.gz" "$APP/Contents/Resources/Engines/"
 cp "$STORE_OUTPUT/engines/maia3_simplified.onnx" "$APP/Contents/Resources/Engines/"
 cp "$STORE_OUTPUT/engines/Stockfish-LICENSE.txt" "$APP/Contents/Resources/Engines/"
@@ -124,6 +125,18 @@ while IFS= read -r -d '' code; do
 done < <(find "$APP/Contents/Frameworks" -type f -print0)
 while IFS= read -r -d '' framework; do sign_code "$framework"; done \
   < <(find "$APP/Contents/Frameworks" -depth -type d -name '*.framework' -print0)
+# Signing is what can cut Stockfish off from its network. The helper itself only
+# runs inside the app's sandbox, so a copy signed the same way is asked to move.
+cp "$APP/Contents/Helpers/stockfish" "$STORE_OUTPUT/stockfish-check"
+sign_code "$STORE_OUTPUT/stockfish-check"
+# An Intel build machine cannot start the Silicon half.
+architectures=(x86_64)
+if [ "$(uname -m)" = arm64 ]; then architectures+=(arm64); fi
+for architecture in "${architectures[@]}"; do
+  scripts/check_mac_stockfish.sh "$STORE_OUTPUT/stockfish-check" "$architecture" \
+    "$APP/Contents/Resources/Engines"/nn-*.nnue
+done
+rm "$STORE_OUTPUT/stockfish-check"
 for helper in stockfish lc0; do
   sign_code --entitlements macos/Runner/AppStoreHelper.entitlements "$APP/Contents/Helpers/$helper"
 done

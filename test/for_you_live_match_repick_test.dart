@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
 import 'package:chessever/providers/for_you_games_logic.dart';
@@ -213,6 +215,168 @@ void main() {
 // Home stayed old until a reload on 2026-12-22: nothing read the event list
 // again while the page was open, and a failed read was never repeated.
 void _refreshRuleTests() {
+  test('an open feed reads its boards at most every two minutes, a feed '
+      'nobody sees not at all', () {
+    fakeAsync((async) {
+      // One Swiss round: 60 boards, one finishes every 20 s, and another
+      // event goes live or ends every 55 s.
+      var left = [for (var i = 0; i < 60; i++) _live('swiss-$i')];
+      final games = _Boards()..inPlay = left;
+      final liveIds = StreamController<List<String>>();
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(_Feed()),
+          gameRepositoryProvider.overrideWithValue(games),
+          favoriteEventsProvider.overrideWith(_Stars.new),
+          favoritePlayersProviderNew.overrideWith(_Players.new),
+          liveGroupBroadcastIdsProvider.overrideWith((ref) => liveIds.stream),
+          liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
+          forYouGamesPerEventLimitProvider.overrideWithValue(
+            kDesktopForYouGamesPerEvent,
+          ),
+        ],
+      );
+      final feed = container.listen(forYouEventsProvider, (_, _) {});
+      liveIds.add(const [_eventId]);
+      async.elapse(const Duration(milliseconds: 100));
+      var screen = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      List<String> shown() => [
+        for (final game in container
+            .read(forYouTopGamesSnapshotCacheProvider)[_eventId]!
+            .visibleGames
+            .take(kDesktopForYouGamesPerEvent))
+          game.gameId,
+      ];
+      var second = 0;
+      int readsIn(Duration time) {
+        final before = games.topGameReads;
+        for (final end = second + time.inSeconds; second < end;) {
+          async.elapse(const Duration(seconds: 1));
+          second++;
+          if (second % 20 == 0 && left.length > 12) {
+            final gone = left[second * 7919 % left.length].id;
+            games.inPlay =
+                left = [
+                  for (final game in left)
+                    if (game.id != gone) game,
+                ];
+            if (shown().contains(gone)) {
+              container
+                  .read(forYouEventsProvider.notifier)
+                  .refreshTopGamesForEvent(
+                    _eventId,
+                    finishedGameId: gone,
+                    finishedStatus: '1-0',
+                  );
+            }
+          }
+          if (second % 55 == 0) {
+            liveIds.add([_eventId, if (second % 110 == 0) 'another']);
+          }
+        }
+        return games.topGameReads - before;
+      }
+
+      // Five, and one with the list's own five-minute read. It was about 22.
+      expect(readsIn(const Duration(minutes: 10)), inInclusiveRange(4, 6));
+
+      // On another page, or with the window hidden, nothing is read.
+      screen.close();
+      expect(readsIn(const Duration(minutes: 5)), 0);
+
+      // Back again it reads at once, and a reader's own refresh never waits.
+      screen = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      expect(readsIn(const Duration(seconds: 1)), 1);
+      final before = games.topGameReads;
+      container.read(forYouEventsProvider.notifier).refresh();
+      async.elapse(const Duration(milliseconds: 100));
+      expect(games.topGameReads, greaterThan(before));
+
+      // The next round starts: the row shows none of its boards yet.
+      games.inPlay = left = [_live('next-round-1'), _live('next-round-2')];
+      async.elapse(kForYouLiveBoardCheckInterval);
+      expect(shown().take(2), ['next-round-1', 'next-round-2']);
+
+      screen.close();
+      feed.close();
+      container.dispose();
+      liveIds.close();
+    });
+  });
+
+  // On 2026-12-28 the database stopped two of three visitors' questions for 30
+  // events and more at once, and each was asked again as a whole.
+  test('a long feed asks in parts; a part that fails waits longer each time '
+      'and costs the others nothing', () {
+    fakeAsync((async) {
+      final ids = [for (var i = 0; i < 29; i++) 'event-$i'];
+      final games =
+          _Boards()
+            ..answersAfter = const Duration(seconds: 1)
+            ..broken = {ids[15]};
+      var session = false;
+      final liveIds = StreamController<List<String>>();
+      final container = ProviderContainer(
+        overrides: [
+          forYouHasSessionProvider.overrideWithValue(() => session),
+          groupBroadcastRepositoryProvider.overrideWithValue(
+            _Feed()..newEvents = ids,
+          ),
+          gameRepositoryProvider.overrideWithValue(games),
+          favoriteEventsProvider.overrideWith(_Stars.new),
+          favoritePlayersProviderNew.overrideWith(_Players.new),
+          liveGroupBroadcastIdsProvider.overrideWith((ref) => liveIds.stream),
+          liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
+        ],
+      );
+      liveIds.add(const []);
+      container.listen(forYouEventsProvider, (_, _) {});
+      final notifier = container.read(forYouEventsProvider.notifier);
+      bool? filled(int i) =>
+          container.read(forYouTopGamesSnapshotCacheProvider)[ids[i]]?.hasGames;
+
+      // The first rows show the list; it does not wait for the others.
+      async.elapse(const Duration(milliseconds: 1100));
+      expect(container.read(forYouEventsProvider).isLoading, isFalse);
+      expect(container.read(forYouEventsProvider).events, hasLength(30));
+      expect((filled(0), filled(11), filled(12)), (true, true, null));
+
+      async.elapse(const Duration(seconds: 2));
+      expect(games.asked.map((part) => part.length), [12, 12, 6]);
+      expect(games.overlapped, isFalse);
+      expect((filled(12), filled(24)), (false, true));
+
+      // Only that part is asked again, after 3, 10, 30, 60 and 120 s, however
+      // often its events go live or the open page checks the boards in play.
+      games.asked.clear();
+      final screen = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      for (var i = 0; i < 12; i++) {
+        liveIds.add(i.isEven ? ids : ids.sublist(0, 20));
+        async.elapse(const Duration(seconds: 20));
+      }
+      screen.close();
+      final again = games.asked.where((part) => part.contains(ids[15]));
+      expect(again, hasLength(5));
+      for (final part in again) {
+        expect(part, ids.sublist(12, 24));
+      }
+
+      games.broken = const {};
+      async.elapse(const Duration(minutes: 3));
+      expect(filled(12), isTrue);
+      games.asked.clear();
+      async.elapse(const Duration(minutes: 10));
+      expect(games.asked, isEmpty);
+
+      // Signed in there is time enough for one question.
+      session = true;
+      notifier.refresh();
+      async.elapse(const Duration(seconds: 2));
+      expect(games.asked.map((part) => part.length), [30]);
+      container.dispose();
+    });
+  });
+
   test('an open feed re-reads its list, and recovers from failed reads', () {
     fakeAsync((async) {
       final feed = _Feed();
@@ -422,20 +586,35 @@ class _Boards implements GameRepository {
   bool down = false;
   int liveChecks = 0;
 
+  /// What each question asked for, and what the server cannot answer.
+  final asked = <List<String>>[];
+  Set<String> broken = const {};
+  Duration answersAfter = Duration.zero;
+  int _open = 0;
+  bool overlapped = false;
+
   @override
   Future<Map<String, List<Games>>> getForYouTopGamesByEventIds({
     required List<String> eventIds,
     int boardsPerEvent = 4,
   }) async {
     topGameReads++;
-    if (down) throw Exception('statement timeout');
+    asked.add(eventIds);
+    if (answersAfter > Duration.zero) {
+      overlapped |= ++_open > 1;
+      await Future<void>.delayed(answersAfter);
+      _open--;
+    }
+    if (down || eventIds.any(broken.contains)) {
+      throw Exception('statement timeout');
+    }
     final rows =
         serverFollowsLiveBoards && inPlay.isNotEmpty
             ? [...inPlay, ..._roundOf16Done]
             : _quarterfinal;
     return {
       for (final id in eventIds)
-        if (id == _eventId) id: rows,
+        if (id == _eventId || id.startsWith('event-')) id: rows,
     };
   }
 

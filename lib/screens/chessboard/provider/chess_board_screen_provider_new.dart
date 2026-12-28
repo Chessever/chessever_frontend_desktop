@@ -24,6 +24,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/utils/audio_player_service.dart';
+import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:chessever/utils/pgn_time_control.dart';
 import 'package:chessground/chessground.dart';
@@ -3874,10 +3875,7 @@ class ChessBoardScreenNotifierNew
     if (metadata['Event'] == null ||
         metadata['Event'] == '?' ||
         metadata['Event'] == 'Gamebase') {
-      final eventName =
-          (game.tourSlug != null && game.tourSlug!.isNotEmpty)
-              ? game.tourSlug!
-              : game.tourId;
+      final eventName = gameEventTitle(game) ?? game.tourId;
       if (eventName.isNotEmpty &&
           eventName != 'library' &&
           eventName != 'Gamebase') {
@@ -4738,7 +4736,7 @@ class ChessBoardScreenNotifierNew
     final whiteName = sanitize(game.whitePlayer.name);
     final blackName = sanitize(game.blackPlayer.name);
     final eventName = sanitize(game.roundSlug ?? game.roundId);
-    final siteName = sanitize(game.tourSlug ?? game.tourId);
+    final siteName = sanitize(gameEventTitle(game) ?? game.tourId);
 
     return '''
 [Event "$eventName"]

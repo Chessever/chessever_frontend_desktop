@@ -204,10 +204,12 @@ jobs:
         with:
           persist-credentials: false
           # Cone mode also includes root files (both Wrangler configs).
-          # Worker modules import web/home_seo.js. Compiled assets come from CI.
+          # Worker imports include web/home_seo.js and the opening routes.
+          # Compiled guides and app assets come from the build artifact.
           sparse-checkout: |
             scripts
             web_worker
+            openings/server
             assets/data
             web
 

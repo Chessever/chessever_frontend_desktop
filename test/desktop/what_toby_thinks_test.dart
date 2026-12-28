@@ -27,7 +27,7 @@ void main() {
     _targetNotifier.value = _target();
   });
 
-  test('resolveTobyTarget reads only a standard, settled, foreground '
+  test('resolveTobyTarget reads only a readable, settled, foreground '
       'position', () {
     TobyRequest request() => TobyRequest(moves: const ['e2e4']);
     TobyTarget resolve({
@@ -35,19 +35,24 @@ void main() {
       bool previewing = false,
       bool gameOver = false,
       String? variant,
+      bool castlingBlocks = false,
+      bool startIsKnown = true,
     }) => resolveTobyTarget(
       foreground: foreground,
       previewing: previewing,
       gameOver: gameOver,
       variant: variant,
       positionKey: 'fen',
-      request: request,
+      startIsKnown: startIsKnown,
+      request: () => castlingBlocks ? null : request(),
     );
 
     expect(resolve().request, isNotNull);
     expect(resolve().positionKey, 'fen');
     expect(resolve(variant: 'Standard').request, isNotNull);
-    expect(resolve(variant: 'Chess960').idle, TobyIdleReason.variant);
+    expect(resolve(variant: 'Chess960').request, isNotNull);
+    expect(resolve(startIsKnown: false).idle, TobyIdleReason.variant);
+    expect(resolve(castlingBlocks: true).idle, TobyIdleReason.castling);
     expect(resolve(variant: 'Atomic').idle, TobyIdleReason.variant);
     expect(resolve(previewing: true).idle, TobyIdleReason.preview);
     expect(resolve(gameOver: true).idle, TobyIdleReason.gameOver);

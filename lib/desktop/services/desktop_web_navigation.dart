@@ -67,7 +67,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/desktop_web_board_position.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
 import 'package:chessever/screens/board_editor/board_editor_state.dart';
 import 'package:chessever/desktop/panes/library_pane.dart';
 import 'package:chessever/desktop/services/desktop_deep_link_router.dart';
@@ -116,6 +115,20 @@ class DesktopAttachmentDelivery {
     });
     // One failed open must not strand the next valid attachment.
     _tail = next.catchError((Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<void> _files = Future.value();
+
+  /// Opens files from the system once the shell can show a message or ask
+  /// something, one delivery after the other: a second one used to cancel the
+  /// first. Apart from the links, which a long import must not hold up.
+  Future<void> deliverFiles(Future<void> Function() open) {
+    final next = _files.then((_) async {
+      await _ready.future;
+      await open();
+    });
+    _files = next.catchError((Object _, StackTrace _) {});
     return next;
   }
 }
@@ -685,8 +698,17 @@ Future<bool> _openWorkspaceLocation(
     );
     return true;
   }
+  // The opening pages' Play from here. A line that cannot be read still opens
+  // the Play page below.
+  if (path == '/play' &&
+      (current.queryParameters.containsKey('moves') ||
+          current.queryParameters.containsKey('fen')) &&
+      openDesktopExplorerLink(current, container)) {
+    return true;
+  }
   if (path == '/explorer' ||
       path == '/positions' ||
+      (path == '/analysis' && current.queryParameters['explorer'] == '1') ||
       segments.firstOrNull == 'openings') {
     return openDesktopExplorerLink(current, container);
   }
@@ -780,10 +802,6 @@ Future<bool> _openWorkspaceLocation(
       requestPosition(id);
     } else if (kind == TabKind.boardEditor && fen != null) {
       container.read(boardEditorProvider.notifier).loadFen(fen);
-    } else if (kind == TabKind.openingExplorer && fen != null) {
-      container
-          .read(openingExplorerSeedProvider.notifier)
-          .state = OpeningExplorerSeed(fen: fen, exactFenSearch: true);
     }
     if (kind == TabKind.smartGames) {
       final name = current.queryParameters['collection'];

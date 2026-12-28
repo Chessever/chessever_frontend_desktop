@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +24,12 @@ import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/broadcast_video_streams_provider.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever/screens/standings/player_standing_model.dart';
+import 'package:chessever/desktop/state/event_aside_state.dart';
 import 'package:chessever/desktop/panes/tournament_detail_pane.dart';
+import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/phone_standing_row.dart';
 import 'package:chessever/desktop/widgets/desktop_quick_list_toggles.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
@@ -2040,6 +2047,215 @@ void main() {
     (tester) => verifyEarlyBoards(tester, phone: false, enterGame: true),
   );
 
+  testWidgets('streams play only inside the preview and a whole row selects', (
+    tester,
+  ) async {
+    BroadcastVideoStream stream(String id, String country) =>
+        BroadcastVideoStream(
+          id: id,
+          label: id,
+          sourceId: id,
+          countryCode: country,
+          language: country == 'GB' ? 'en' : 'es',
+          provider: BroadcastVideoProvider.youtube,
+          url: 'https://example.com/$id',
+        );
+    final streams = [
+      stream('one', 'GB'),
+      stream('two', 'GB'),
+      stream('solo', 'ES'),
+    ];
+    final selected = <String>[];
+    final pins = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 180,
+              child: BroadcastVideoToolbar(
+                streams: streams,
+                selectedId: 'one',
+                visible: true,
+                pins: const [],
+                openMenusBelow: true,
+                onSelect: (s) => selected.add(s.id),
+                onToggle: () => fail('hover toggled the main player'),
+                onPin: pins.add,
+                previewBuilder:
+                    (stream, _) =>
+                        SizedBox.expand(key: ValueKey('playing-${stream.id}')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(760, 560));
+    addTearDown(mouse.removePointer);
+    Future<void> move(Offset point) async {
+      await mouse.moveTo(point);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    Finder keyed(String key) => find.byKey(ValueKey(key));
+    Future<void> preview(String id, Offset trigger) async {
+      await move(trigger);
+      expect(keyed('playing-$id'), findsNothing);
+      await move(tester.getCenter(keyed('preview-$id')));
+      expect(keyed('playing-$id'), findsOneWidget);
+      expect(selected, isEmpty);
+      await move(trigger);
+      expect(keyed('playing-$id'), findsNothing);
+    }
+
+    await preview('solo', tester.getCenter(keyed('solo')));
+    final group = toolbarBroadcastVideoGroups(
+      streams,
+      const [],
+      2,
+    ).firstWhere((g) => g.streams.length == 2);
+    final icon = keyed('desktop-broadcast-video-language-${group.key}');
+    await move(tester.getCenter(icon));
+    final blank =
+        tester.getRect(keyed('two')).centerRight - const Offset(65, 0);
+    await preview('two', blank);
+    await mouse.down(blank);
+    await tester.pump(const Duration(milliseconds: 30));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(selected, ['two']);
+    await move(tester.getCenter(icon));
+    await tester.tap(
+      find.descendant(
+        of: keyed('one'),
+        matching: find.byIcon(Icons.push_pin_outlined),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(pins, ['one']);
+    expect(selected, ['two']);
+    await move(const Offset(760, 560));
+  });
+
+  // Scrolling the games used to fold a playing stream away with the header.
+  testWidgets('a playing stream stays on screen while the games scroll', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final tail = CollapsingHeaderTailExtent();
+    final list = ScrollController();
+    addTearDown(list.dispose);
+    var players = 0;
+    Future<void> show({required bool playing}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CollapsingHeaderLayout.wrap(
+            header: CollapsibleHeader(
+              collapsed: const SizedBox(height: 60, child: Text('Bar')),
+              expanded: Column(
+                children: [
+                  const SizedBox(height: 200, child: Text('Header')),
+                  CollapsingHeaderTail(
+                    extent: tail,
+                    child: const SizedBox(height: 54, child: Text('Pickers')),
+                  ),
+                ],
+              ),
+              aside: CollapsingHeaderAside(
+                open: playing,
+                widthFor: (_) => 460,
+                tail: tail,
+                child: _Player(created: () => players++),
+              ),
+            ),
+            body: CustomScrollView(
+              controller: list,
+              slivers: [
+                const CollapsingHeaderSpacer(),
+                SliverList.builder(
+                  itemCount: 100,
+                  itemBuilder:
+                      (_, i) => SizedBox(height: 50, child: Text('Game $i')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final player = find.byType(_Player);
+    bool onScreen(Finder finder) =>
+        (Offset.zero & const Size(1400, 800)).contains(
+          tester.getRect(finder).topLeft,
+        ) &&
+        finder.hitTestable().evaluate().isNotEmpty;
+
+    await show(playing: false);
+    await show(playing: true);
+    await tester.pumpAndSettle();
+    expect(onScreen(find.text('Game 0')), isTrue);
+    // The header leaves with the games, not all at once.
+    final game = tester.getTopLeft(find.text('Game 0'));
+    list.jumpTo(40);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Game 0')).dy, game.dy - 40);
+    expect(onScreen(find.text('Pickers')), isTrue);
+    list.jumpTo(2000);
+    await tester.pumpAndSettle();
+    expect(onScreen(player), isTrue);
+    expect(onScreen(find.text('Bar')), isTrue);
+    expect(find.text('Pickers').hitTestable(), findsNothing);
+    // Closing the stream keeps the reader at the same game.
+    final reading = find.text('Game 40');
+    final at = tester.getTopLeft(reading);
+    await show(playing: false);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(reading), at);
+    await show(playing: true);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(reading), at);
+    // A player that is built again starts its stream over.
+    expect(players, 1);
+  });
+
+  test('a failed read keeps a table that was already there', () async {
+    final reads = StreamController<List<PlayerStandingModel>>();
+    addTearDown(reads.close);
+    final container = ProviderContainer(
+      overrides: [
+        knockoutTournamentStateProvider(
+          't',
+        ).overrideWith((ref) => const KnockoutTournamentState.empty()),
+        tournamentRosterStandingsProvider(
+          't',
+        ).overrideWith((ref) => reads.stream),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(container.listen(eventHasTableProvider('t'), (_, _) {}).close);
+    Future<bool?> after(void Function() read) async {
+      read();
+      await pumpEventQueue();
+      return container.read(eventHasTableProvider('t'));
+    }
+
+    expect(await after(() => reads.addError('cut off')), isFalse);
+    const row = PlayerStandingModel(
+      countryCode: 'NOR',
+      name: 'Carlsen, Magnus',
+      score: 1,
+      scoreChange: 0,
+      matchScore: '1/1',
+    );
+    expect(await after(() => reads.add(const [row])), isTrue);
+    expect(await after(() => reads.addError('cut off')), isTrue);
+  });
+
   test('only an event that began two UTC days ago is started by date', () {
     EventCardData card(String? start) => EventCardData.preview(
       slug: 'event',
@@ -2149,4 +2365,23 @@ class _RecordedEventBoards extends GamesLocalStorage {
     if (delay != null) await Future<void>.delayed(delay!);
     return boards.where((game) => game.tourId == tourId).toList();
   }
+}
+
+class _Player extends StatefulWidget {
+  const _Player({required this.created});
+  final VoidCallback created;
+
+  @override
+  State<_Player> createState() => _PlayerState();
+}
+
+class _PlayerState extends State<_Player> {
+  @override
+  void initState() {
+    super.initState();
+    widget.created();
+  }
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(color: Colors.black);
 }

@@ -13,7 +13,8 @@ async function catalog(env, kind, authorId, signal, offset = 0) {
   url.search = new URLSearchParams({ ...(authorId ? { authorId } : {}), offset: String(offset), limit: '40', offers: 'stripe' });
   const response = await fetch(url, {
     headers: { Accept: 'application/json', apikey: key, Authorization: 'Bearer ' + key },
-    redirect: 'error', signal,
+    // Workers refuse 'error'. A redirect is not ok below: no answer.
+    redirect: 'manual', signal,
   });
   if (!response.ok) {
     await response.body?.cancel();

@@ -11,6 +11,8 @@ const Map<String, TabKind> retiredTabKindReplacements = <String, TabKind>{
   // Desktop notification preferences were removed. Desktop has no push
   // channel, and the pane wrote the phone's shared push preference.
   'notificationSettings': TabKind.settings,
+  // The Explorer is a panel of the board now, not a screen of its own.
+  'openingExplorer': TabKind.board,
 };
 
 /// Outcome of resolving a persisted tab kind name.

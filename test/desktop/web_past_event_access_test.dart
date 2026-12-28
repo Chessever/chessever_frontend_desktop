@@ -1,3 +1,6 @@
+import 'package:chessever/desktop/services/billing/desktop_pricing.dart';
+import 'package:chessever/desktop/services/billing/desktop_pricing_provider.dart';
+import 'package:chessever/desktop/services/store_ratings.dart';
 import 'package:chessever/desktop/state/tab_stream_sound.dart'
     show DesktopTabScope;
 import 'package:chessever/desktop/setup/account_visitor_pages.dart'
@@ -266,6 +269,13 @@ void main() {
     _LinkedGames? games,
   }) => ProviderContainer(
     overrides: [
+      // The paywall asks for both over the network, and a test may end first.
+      storeRatingsProvider.overrideWith(
+        (_) async => (ios: null, android: null),
+      ),
+      desktopPricingProvider.overrideWith(
+        (_) async => DesktopPricing.resolveForCountry('US'),
+      ),
       if (games != null) gamebaseRepositoryProvider.overrideWithValue(games),
       desktopPastEventAccessEnabledProvider.overrideWithValue(enabled),
       desktopBoardMembershipRecheckEnabledProvider.overrideWithValue(enabled),
@@ -419,7 +429,8 @@ void main() {
     };
     await tester.pumpAndSettle();
     expect(find.text('Broadcast board'), findsNothing);
-    expect(find.text('Opening archived games is Premium'), findsOneWidget);
+    expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+    expect(find.text('See Premium'), findsOneWidget);
   });
 
   testWidgets('replacing an archived game ends its preview in the same tab', (
@@ -532,6 +543,115 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a game from the list of an opening page opens for members only',
+    (tester) async {
+      for (final member in [false, true]) {
+        final container = containerFor(
+          _Lookup(),
+          games: _LinkedGames(),
+          subscription: _Subscription(SubscriptionState(isSubscribed: member)),
+        );
+        addTearDown(container.dispose);
+        await openDesktopWebLocation(
+          Uri.parse(
+            'https://chessever.com/games/listed?src=gamebase&from=openings',
+          ),
+          container,
+          directEntry: true,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: ValueKey(member),
+            container: container,
+            child: MaterialApp(
+              home: DesktopBoardAccessGate(
+                tabId: container.read(desktopTabsProvider).activeId!,
+                child: const Text('Listed game'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byType(DesktopAccessLockedSurface),
+          member ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Listed game'),
+          member ? findsOneWidget : findsNothing,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.byType(DesktopPaywallView),
+          member ? findsNothing : findsOneWidget,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'the paywall of a listed game opens by itself once, over that game only',
+    (tester) async {
+      for (final leaves in [false, true]) {
+        final subscription = _Subscription(SubscriptionState(isLoading: true));
+        final container = containerFor(
+          _Lookup(),
+          games: _LinkedGames(),
+          subscription: subscription,
+        );
+        addTearDown(container.dispose);
+        await openDesktopWebLocation(
+          Uri.parse(
+            'https://chessever.com/games/listed?src=gamebase&from=openings',
+          ),
+          container,
+          directEntry: true,
+        );
+        final id = container.read(desktopTabsProvider).activeId!;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: ValueKey(leaves),
+            container: container,
+            child: MaterialApp(
+              home: DesktopBoardAccessGate(
+                tabId: id,
+                child: const Text('Listed game'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(DesktopPaywallView), findsNothing);
+
+        if (leaves) {
+          container.read(desktopTabsProvider.notifier)
+            ..showHome()
+            ..activate(id);
+        }
+        subscription.update(SubscriptionState());
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.byType(DesktopPaywallView),
+          leaves ? findsNothing : findsOneWidget,
+        );
+        if (leaves) continue;
+
+        Navigator.of(tester.element(find.byType(DesktopPaywallView))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        subscription.update(SubscriptionState(isLoading: true));
+        await tester.pump();
+        subscription.update(SubscriptionState());
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(DesktopPaywallView), findsNothing);
+        expect(find.byType(DesktopAccessLockedSurface), findsOneWidget);
+      }
+    },
+  );
 
   for (final settled in ['premium', 'free', 'error']) {
     test(
