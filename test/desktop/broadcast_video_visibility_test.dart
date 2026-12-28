@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chessever/desktop/state/broadcast_video_visibility_provider.dart';
+import 'package:chessever/desktop/state/event_aside_state.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,27 @@ void main() {
     },
   );
 
+  test(
+    'an event shows its stream and standings until each is closed',
+    () async {
+      final first = ProviderContainer();
+      final aside = eventAsideChoiceProvider;
+      expect(await first.read(aside.future), (video: true, standings: true));
+      await first.read(aside.notifier).choose(video: false);
+      expect(first.read(aside).requireValue, (video: false, standings: true));
+      first.dispose();
+
+      final next = ProviderContainer();
+      addTearDown(next.dispose);
+      // Closed before the stored choice was read: both count.
+      final closing = next.read(aside.notifier).choose(standings: false);
+      expect(next.read(aside).requireValue.standings, isFalse);
+      await closing;
+      await pumpEventQueue();
+      expect(next.read(aside).requireValue, (video: false, standings: false));
+    },
+  );
+
   test('rapid hide/show/hide persists the last explicit choice', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -54,5 +76,4 @@ void main() {
       isFalse,
     );
   });
-
 }
