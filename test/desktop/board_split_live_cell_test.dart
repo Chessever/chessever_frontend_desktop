@@ -366,7 +366,13 @@ void main() {
             var whole = 0;
             for (final board in tiles.boards) {
               expect(board.width, closeTo(tiles.boards.first.width, .01));
-              expect(board.width, greaterThan(199.9), reason: reason);
+              // Smaller than 200 only to keep all of them in sight.
+              final scrolls = tiles.cards.size != area;
+              expect(
+                board.width,
+                greaterThan(scrolls ? 199.9 : 159.9),
+                reason: reason,
+              );
               final seen = board
                   .shift(tiles.cards.topLeft)
                   .intersect(tiles.cards);

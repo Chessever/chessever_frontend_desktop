@@ -86,6 +86,10 @@ double multiBoardPaneWidth(
 /// No card gets narrower than this; the cards scroll instead.
 const double _minCard = 200;
 
+/// Unless the viewer made the stream larger: then they get smaller still, as
+/// long as that keeps all of them in sight.
+const double _minCardBeside = 160;
+
 /// Where the cards and the stream stand. [boards] lie in [cards], the part of
 /// the area that scrolls when they are taller than it.
 /// [video] is null as well when there is no room for a wanted stream.
@@ -238,7 +242,7 @@ SideBoardsTiles _boardsAround(Size size, int boards, Rect stream) {
           ? (from: 0.0, room: left)
           : (from: stream.right + _gap, room: right);
   final most = math.min(size.width, _cardWidth(size.height));
-  for (var width = most.floorToDouble(); width >= _minCard; width--) {
+  for (var width = most.floorToDouble(); width >= _minCardBeside; width--) {
     final card = desktopBoardCardHeight(width);
     int fits(double room) => ((room + _gap) / (width + _gap)).floor();
     final rows = <({bool beside, int fits})>[];
