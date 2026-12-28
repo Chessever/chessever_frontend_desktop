@@ -93,7 +93,7 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 // The shared database worker, which every start waits for. Its name must not
 // change (scripts/build_web.sh, 5b), so it is asked for once a day.
 const DATABASE_WORKER = '/sqflite_sw.js';
-const DATABASE_WORKER_CACHE = 'public, max-age=86400, stale-while-revalidate=2592000';
+const DATABASE_WORKER_CACHE = 'public, max-age=86400';
 
 export default {
   async fetch(request, env, ctx) {

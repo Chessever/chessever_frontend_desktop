@@ -163,7 +163,7 @@ test('the database worker is asked for once a day, its engine never again', asyn
     return new Response('<html>', { headers: { 'Content-Type': 'text/html' } });
   });
   const cache = async path => (await worker.fetch(request(path), files, ctx)).headers.get('Cache-Control');
-  assert.equal(await cache('/sqflite_sw.js'), 'public, max-age=86400, stale-while-revalidate=2592000');
+  assert.equal(await cache('/sqflite_sw.js'), 'public, max-age=86400');
   assert.match(await cache(engine), /max-age=31536000, immutable/);
   // An engine of another build is a 404 nobody stores: the app then opens the
   // same database on the main thread.

@@ -61,6 +61,16 @@ void main() {
     }
   });
 
+  test('the database worker runs an engine that web/sqlite keeps', () {
+    // At the next upgrade the old file stays there, and a browser that still
+    // has the old worker finds its engine (scripts/build_web.sh, 5b).
+    expect(
+      File('web/sqlite3.wasm').readAsBytesSync(),
+      File('web/sqlite/sqlite3-$version.wasm').readAsBytesSync(),
+      reason: 'copy web/sqlite/sqlite3-$version.wasm to web/sqlite3.wasm',
+    );
+  });
+
   test('the web shim loads the Wasm module of the locked sqlite3', () {
     final shim = File('lib/web/shims/local_sqlite_web.dart');
     expect(shim.existsSync(), isTrue);
