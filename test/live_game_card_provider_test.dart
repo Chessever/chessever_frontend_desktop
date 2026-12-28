@@ -508,6 +508,30 @@ void main() {
       });
     }
 
+    test('games that began at different moments are soon asked for together', () {
+      final games = [for (var i = 0; i < 25; i++) 'board-$i'];
+      onPage(games: games, started: false, (async, feed, shown, container) {
+        final catchUp = container.read(liveFeedCatchUpProvider);
+        final random = Random(5);
+        final moveAt = {for (final id in games) id: random.nextInt(60)};
+        for (var second = 0; second < 600; second++) {
+          for (final id in games) {
+            if (moveAt[id] != second) continue;
+            feed.play(id, seconds: 600, lost: true);
+            moveAt[id] = second + 5 + random.nextInt(50);
+            if (second % 5 == 0 || second < 70) catchUp.expectStart(id);
+          }
+          async.elapse(const Duration(seconds: 1));
+        }
+        debugPrint(
+          'after a start under a dead feed: ${feed.lightReads} light, '
+          '${feed.fullReads} full in 10 minutes',
+        );
+        // Each at its own moment, they asked 60 times.
+        expect(feed.lightReads, lessThanOrEqualTo(32));
+      });
+    });
+
     test('rows read again after a hidden tab count from their time stamp', () {
       onPage((async, feed, shown, container) {
         feed.play('game-0', seconds: 120);
