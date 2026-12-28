@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/web/web_analytics.dart';
@@ -3928,7 +3929,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
           onAcceptWithDetails:
               (details) => unawaited(moveItemBefore(details.data, item)),
           builder:
-              (context, candidates, _) => Draggable<String>(
+              (context, candidates, _) => EscapableDraggable<String>(
                 data: item.stableKey,
                 feedback: Icon(
                   Icons.push_pin_rounded,
@@ -5730,7 +5731,7 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                               duration: _kLibraryHoverColorDuration,
                               curve: _kLibraryHoverColorCurve,
                               opacity: hovered ? 1 : 0,
-                              child: Draggable<String>(
+                              child: EscapableDraggable<String>(
                                 data: widget.reorderKey!,
                                 feedback: Material(
                                   color: Colors.transparent,

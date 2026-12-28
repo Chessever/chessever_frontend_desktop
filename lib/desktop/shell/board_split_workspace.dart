@@ -14,6 +14,7 @@ import 'package:chessever/desktop/state/board_focus_mode.dart';
 import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -79,13 +80,14 @@ class BoardTabDragSource extends Draggable<BoardTabDragPayload> {
     GestureMultiDragStartCallback onStart,
   ) =>
       pullDownOnly
-            ? _DownwardDragGestureRecognizer(
-              debugOwner: this,
-              canStart: canStart,
-              pullDistance: pullDistance,
-            )
-            : DeliberateMultiDragGestureRecognizer(debugOwner: this)
-        ..onStart = onStart;
+          ? (_DownwardDragGestureRecognizer(
+            debugOwner: this,
+            canStart: canStart,
+            pullDistance: pullDistance,
+          )..onStart = escapable(onStart))
+          // The side boards' cards look after Escape themselves.
+          : (DeliberateMultiDragGestureRecognizer(debugOwner: this)
+            ..onStart = onStart);
 }
 
 class _DownwardDragGestureRecognizer extends MultiDragGestureRecognizer {
