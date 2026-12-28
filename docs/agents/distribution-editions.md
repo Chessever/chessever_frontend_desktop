@@ -1,8 +1,8 @@
 # Distribution editions
 
 All editions build from `main`: four website downloads (macOS Apple Silicon,
-macOS Intel, Windows, Linux), the Mac App Store edition, and the browser
-build at chessever.com.
+macOS Intel, Windows, Linux), the Mac App Store edition, the Microsoft Store
+edition (below), and the browser build at chessever.com.
 
 The two macOS editions share code but behave differently. Only
 `scripts/build_mac_app_store.sh` sets `MAC_APP_STORE=true` together with the
@@ -45,6 +45,35 @@ branch.
   screenshot captions (guideline 5.2.5). The listing name is "ChessEver".
 
 - `purchases_flutter` (RevenueCat) is for the store edition only; never initialize it in website or Windows builds.
+
+## Microsoft Store edition
+
+An MSIX package of the Windows app. Only `scripts/build_microsoft_store.ps1`,
+run by `microsoft-store.yml`, sets `MICROSOFT_STORE=true` and the native
+`CHESSEVER_MICROSOFT_STORE`; in Dart ask `isMicrosoftStore`
+(`lib/desktop/services/microsoft_store.dart`), after `kIsWeb`. It behaves like
+the website's Windows app except:
+
+- **Data:** its own executable (`ChessEverStore.exe`) and product name, so its
+  own data folders. Never give it the website edition's names: Windows lets a
+  packaged app write an existing file in the real AppData but redirects new
+  files, so SQLite's database and its `-wal` would end up in different places.
+  Data of an installed website edition therefore does not carry over.
+- **Updates:** the Store; no updater, no Updates card.
+- **Engines:** Stockfish, Leela and Maia start inside the read-only package.
+  Pins: `scripts/prepare_microsoft_store_engines.py`, the same as
+  `engine_catalog.dart`. Nothing executable is downloaded or written to disk.
+- **Links:** `chessever://` and `.pgn` come from `windows/msix/AppxManifest.xml.in`,
+  not the registry. Its hand-over port is 47685.
+- **Notifications** use the package's own id; a packaged app may use no other.
+- **Current folder** is a system folder, so give every plugin an absolute path.
+- **Hidden:** our installers, other stores (Store Policies 10.1.5) and the
+  camera. Capabilities are `internetClient` and `runFullTrust` only.
+- **Purchases:** the website checkout, allowed only while the Store lists the
+  app outside Games (10.8.1). An app can never change between Games and another
+  category after its first publication.
+
+The package version is `x.y.z.0`; the Store keeps the fourth number.
 
 ## Store releases
 

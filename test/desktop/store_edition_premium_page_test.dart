@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/panes/settings/settings_system_sections.dart'
+    show settingsShowsUpdates;
 import 'package:chessever/desktop/panes/settings_pane.dart';
 import 'package:chessever/desktop/services/desktop_attachment_location.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';

@@ -61,6 +61,7 @@ jobs:
         with:
           channel: main
           flutter-version: c9a30373097b0edcf38844db8e7fddd87534f46e
+          cache: true
 
       - name: Set up Python
         background: true

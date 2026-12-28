@@ -41,11 +41,42 @@ Save-Labels '2-pgn'
 Check 'a PGN opens in the running app' ([bool](Get-Labels | Where-Object { $_.Current.Name -match 'Morphy|store-check|Store check' }))
 Check 'it hands over to the open window' (@(Get-Process ChessEverStore).Count -eq $before)
 
-# A chessever:// link reaches the open window.
+# A chessever:// link reaches the open window. As Black the bot moves first.
 Start-Process 'chessever://play'
-Start-Sleep 6
+Start-Sleep 5
 Save-Picture '3-play'
 Save-Labels '3-play'
+[void](Press '^Black' 10)
+$started = Press 'Play now' 10
+$engine = Wait-Until { Get-Process stockfish, lc0 -ErrorAction SilentlyContinue | Select-Object -First 1 } 25
+Check 'Play starts an engine from the package' ($started -and $engine -and $engine.Path -like "$($installed.InstallLocation)*") "$(if ($engine) { $engine.Path })"
+Start-Sleep 9
+Save-Picture '3b-bot-moved'
+Save-Labels '3b-bot-moved'
+
+# Every engine of the package must answer with a move, not only start.
+$engineFolder = Join-Path $installed.InstallLocation 'data\flutter_assets\assets\engine\windows'
+foreach ($bot in @(
+        @{ Name = 'Stockfish'; Path = Join-Path $engineFolder 'stockfish.exe'; Go = 'go depth 12' }
+        @{ Name = 'Leela'; Path = Join-Path $installed.InstallLocation 'engines\leela\lc0.exe'; Go = 'go nodes 20' })) {
+    $start = [Diagnostics.ProcessStartInfo]::new($bot.Path)
+    $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+    $start.WorkingDirectory = Split-Path $bot.Path
+    if ($bot.Name -eq 'Leela') { $start.Arguments = "--weights=$(Join-Path (Split-Path $bot.Path) 'weights.pb.gz')" }
+    $process = [Diagnostics.Process]::Start($start)
+    foreach ($line in 'uci', 'isready', 'position startpos moves e2e4', $bot.Go) { $process.StandardInput.WriteLine($line) }
+    $process.StandardInput.Flush()
+    $answer = $null
+    $until = (Get-Date).AddSeconds(40)
+    while (-not $answer -and (Get-Date) -lt $until) {
+        $read = $process.StandardOutput.ReadLineAsync()
+        if (-not $read.Wait(40000) -or $null -eq $read.Result) { break }
+        if ($read.Result -match '^bestmove \S+') { $answer = $read.Result }
+    }
+    if (-not $process.HasExited) { $process.Kill() }
+    Check "$($bot.Name) answers with a move" ([bool]$answer) "$answer"
+}
+Check 'the Maia model is in the package' ((Get-Item (Join-Path $installed.InstallLocation 'engines\maia\maia3_simplified.onnx')).Length -eq 45683686)
 
 # Settings must not offer updates.
 Start-Process 'chessever://settings'
