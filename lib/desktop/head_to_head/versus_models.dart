@@ -216,18 +216,24 @@ class VersusScore {
   );
 
   /// Scores [games] for [pair]. A game counts when it is finished, was
-  /// played over the board (a forfeit or a result with no move does not,
-  /// [isUnplayedGame]), and has side A on one colour and side B on the
+  /// played over the board (including verified results without a broadcast),
+  /// and has side A on one colour and side B on the
   /// other. Games still in play, and boards where one side plays itself
   /// (two players of one federation), are listed but not scored.
-  static VersusScore of(VersusPair pair, Iterable<GamesTourModel> games) {
+  static VersusScore of(
+    VersusPair pair,
+    Iterable<GamesTourModel> games, {
+    Set<String> verifiedResultIds = const {},
+  }) {
     var total = const VersusTally();
     var white = const VersusTally();
     var black = const VersusTally();
     final pools = <String, VersusTally>{};
     final counted = <String>{};
     for (final game in games) {
-      if (!versusCountsGame(game)) continue;
+      if (!versusCountsGame(game, verifiedResultIds: verifiedResultIds)) {
+        continue;
+      }
       final bool aWhite;
       if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer)) {
         aWhite = true;
@@ -504,10 +510,13 @@ class VersusNarrowing {
   }
 }
 
-/// Whether a game goes into a Versus score: finished, with a move played,
-/// and not a forfeit.
-bool versusCountsGame(GamesTourModel game) {
-  if (!game.gameStatus.isFinished) return false;
+/// A board without moves needs an independently confirmed result to count.
+bool versusCountsGame(
+  GamesTourModel game, {
+  Set<String> verifiedResultIds = const {},
+}) {
+  if (!game.gameStatus.isFinished || game.isDoubleForfeit) return false;
+  if (!game.hasStarted && verifiedResultIds.contains(game.gameId)) return true;
   if (isUnplayedGame(game)) return false;
   return game.hasStarted || game.fen != null && !_isStartFen(game.fen!);
 }

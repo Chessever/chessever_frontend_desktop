@@ -5,6 +5,7 @@ import 'package:chessever/screens/standings/team_avg_elo.dart';
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever/services/official_round_results.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The standings' own estimate of a rating change, for a source that
@@ -241,6 +242,49 @@ void main() {
       expect(fresh.pgn, isNull);
       expect(isUnplayedGame(fresh), isTrue);
     });
+
+    test(
+      'verified pairing counts a result-only board after the PGN refresh',
+      () {
+        final game = forfeit.copyWith(
+          clearLastMove: true,
+          fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+        );
+        final fresh = gameWithUnplayedCheckRow(game, (
+          id: game.gameId,
+          status: '1-0',
+          fen: game.fen,
+          lastMove: null,
+          pgn: '[Termination "Unplayed"]\n\n1-0',
+        ));
+        int? estimate(bool nonPlayed) => standingsFallbackRatingDiff(
+          games: [(game: game, isWhite: true)],
+          playerFideId: _kuru,
+          rosterRating: 2523,
+          fideEloByFideId: _fide,
+          isUnplayed:
+              (row) =>
+                  tournamentGameRecord(
+                    row,
+                    fresh: fresh,
+                    official: OfficialRoundResult(
+                      tourId: game.tourId,
+                      roundId: game.roundId,
+                      roundName: 'Round 2',
+                      roundNumber: 2,
+                      playerName: game.whitePlayer.name,
+                      opponentName: game.blackPlayer.name,
+                      color: 'white',
+                      points: 1,
+                      nonPlayed: nonPlayed,
+                    ),
+                  ) ==
+                  TournamentGameRecord.unplayed,
+        );
+        expect(estimate(false), 5);
+        expect(estimate(true), isNull);
+      },
+    );
   });
 
   group('games on more than one list', () {

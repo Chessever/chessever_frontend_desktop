@@ -15,8 +15,10 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
+import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/services/official_round_results.dart';
 import 'package:chessever/utils/broadcast_custom_scoring.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -1024,9 +1026,29 @@ class PlayerTourScreenNotifier
         relatedTours.length == 1 &&
         (section != null || relatedTours.first.tour.usesExternalStandings);
 
+    // Reuse the card's verified pairings only for sections with result-only
+    // candidates. Keep the first standings render independent of this read.
+    final doubtfulTours = {
+      for (final game in scopedGames)
+        if (game.gameStatus.isFinished &&
+            !game.hasStarted &&
+            !game.isDoubleForfeit)
+          game.tourId,
+    };
+    final official = <OfficialRoundResults>[
+      for (final model in relatedTours)
+        if (doubtfulTours.contains(model.tour.id) &&
+            chessResultsEventKey(model.tour.info.standings) != null)
+          ...?ref.watch(
+            officialRoundResultsProvider(
+              model.tour.id,
+            ).select((data) => data.valueOrNull),
+          ),
+    ];
     final builtStandings = await _buildStandingsFromData(
       tournamentPlayers: allPlayers,
       gamesTourModels: scopedGames,
+      officialResults: official,
       useExternalOrder: useExternalOrder,
       singleTourScope: relatedTours.length == 1,
     );
@@ -1136,6 +1158,7 @@ class PlayerTourScreenNotifier
   Future<List<PlayerStandingModel>> _buildStandingsFromData({
     required List<TournamentPlayer> tournamentPlayers,
     required List<GamesTourModel> gamesTourModels,
+    required List<OfficialRoundResults> officialResults,
     required bool useExternalOrder,
     required bool singleTourScope,
   }) async {
@@ -1248,6 +1271,18 @@ class PlayerTourScreenNotifier
             ? await _fetchFideEloBatch(fideIds)
             : const <int, StandingsFideElo?>{};
     final freshUnplayedRows = await freshUnplayedRowsRead;
+    final byRound = {for (final round in officialResults) round.roundId: round};
+    final unplayed = <String, bool>{};
+    bool isUnplayed(GamesTourModel game) => unplayed.putIfAbsent(
+      game.gameId,
+      () =>
+          tournamentGameRecord(
+            game,
+            fresh: freshUnplayedRows[game.gameId],
+            official: officialPairingForGame(game, byRound),
+          ) ==
+          TournamentGameRecord.unplayed,
+    );
 
     // Enrich player data and compute match results
     final enrichedPlayers = <TournamentPlayer>[];
@@ -1350,11 +1385,7 @@ class PlayerTourScreenNotifier
                 playerFideId: updatedPlayer.fideId,
                 rosterRating: updatedPlayer.rating,
                 fideEloByFideId: fideEloByFideId,
-                isUnplayed:
-                    (game) => isUnplayedListGame(
-                      game,
-                      fresh: freshUnplayedRows[game.gameId],
-                    ),
+                isUnplayed: isUnplayed,
               ),
         ),
       );

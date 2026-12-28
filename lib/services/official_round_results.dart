@@ -241,12 +241,16 @@ bool officialResultMatchesPlayer(
   OfficialRoundResult result, {
   required String playerName,
   Object? playerFideId,
+  bool opponent = false,
 }) {
-  final left = _positiveFideId(result.playerFideId);
+  final left = _positiveFideId(
+    opponent ? result.opponentFideId : result.playerFideId,
+  );
   final right = _positiveFideId(playerFideId);
   if (left != null && right != null) return left == right;
   final key = _nameKey(playerName);
-  return key.isNotEmpty && key == _nameKey(result.playerName);
+  return key.isNotEmpty &&
+      key == _nameKey(opponent ? result.opponentName : result.playerName);
 }
 
 String? _positiveFideId(Object? value) {
@@ -332,6 +336,20 @@ String? chessResultsEventKey(Object? value) {
   ).firstMatch(uri.path)?.group(1);
 }
 
+// A roster can say "Perets, Dmytro" while the pairing says "Dmytro Perets".
+// Only allow exchanging two intact name parts with the same start number.
+// Some federations omit the comma, even for multi-word family names.
+bool _swappedNameParts(String roster, String pairing) {
+  final words = RegExp(r'[\p{L}\p{N}\p{M}]+', unicode: true);
+  List<String> parts(String name) =>
+      words.allMatches(name.toLowerCase()).map((m) => m[0]!).toList();
+  final a = parts(roster);
+  final b = parts(pairing);
+  if (a.length < 2 || a.length != b.length) return false;
+  // Every rotation is a split into two parts with their order reversed.
+  return ' ${[...a, ...a].join(' ')} '.contains(' ${b.join(' ')} ');
+}
+
 List<OfficialRoundResults> normalizeOfficialRoundResults(
   Object? rawTour,
   List<Object?> rawRoundRows,
@@ -345,21 +363,27 @@ List<OfficialRoundResults> normalizeOfficialRoundResults(
     final p = _record(value);
     final name = _nameKey(p?['name']);
     if (p == null || name.isEmpty) return null;
+    final number = num.tryParse('${p['no']}');
     final matches =
-        roster
-            .where(
-              (r) =>
-                  _nameKey(r['name']) == name &&
-                  (p['no'] == null ||
-                      r['startNumber'] == null ||
-                      (num.tryParse('${p['no']}') != null &&
-                          num.tryParse('${p['no']}') ==
-                              num.tryParse('${r['startNumber']}'))) &&
-                  (p['fideId'] == null ||
-                      r['fideId'] == null ||
-                      '${p['fideId']}' == '${r['fideId']}'),
-            )
-            .toList();
+        roster.where((r) {
+          final numbered = p['no'] != null && r['startNumber'] != null;
+          if (numbered &&
+              (number == null ||
+                  number != num.tryParse('${r['startNumber']}'))) {
+            return false;
+          }
+          if (p['fideId'] != null &&
+              r['fideId'] != null &&
+              '${p['fideId']}' != '${r['fideId']}') {
+            return false;
+          }
+          final rosterName = _text(r['name']);
+          return _nameKey(rosterName) == name ||
+              (numbered &&
+                  _positiveRank(number) != null &&
+                  rosterName != null &&
+                  _swappedNameParts(rosterName, p['name'] as String));
+        }).toList();
     return matches.length == 1 ? matches.single : null;
   }
 

@@ -46,6 +46,26 @@ Map<String, dynamic> roundFixture({String result = '1-0'}) => {
   },
 };
 void main() {
+  test('exchanging name parts needs a matching positive start number', () {
+    final tour = tourFixture();
+    (tour['players'] as List).first['name'] = 'Amit Doshi Moksh';
+    final round = roundFixture();
+    final pairing = (round['pairings']['pairings'] as List).single;
+    pairing['white'] = {'no': 1, 'name': 'Moksh Amit Doshi'};
+    final parsed = normalizeOfficialRoundResults(tour, [round]);
+    expect(parsed.single.results.first.playerFideId, '1001');
+    for (final bad in [
+      {'name': 'Moksh Amit Doshi'},
+      {'no': 2, 'name': 'Moksh Amit Doshi'},
+      {'no': 1, 'name': 'Moksh Amit Doshi', 'fideId': 9999},
+      {'no': 1, 'name': 'Amit Moksh Doshi'},
+      {'no': 1, 'name': 'Moksh Doshi'},
+    ]) {
+      pairing['white'] = bad;
+      expect(normalizeOfficialRoundResults(tour, [round]), isEmpty);
+    }
+  });
+
   test(
     'round boundaries and optional numeric identity metadata fail closed',
     () {

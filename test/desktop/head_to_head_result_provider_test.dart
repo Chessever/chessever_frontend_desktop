@@ -1,4 +1,7 @@
 // Ported from the phone's test/versus_result_provider_test.dart.
+import 'dart:convert';
+import 'package:chessever/repositories/official_round_results_repository.dart';
+import 'package:chessever/screens/tour_detail/official_round_results_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
@@ -9,6 +12,9 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 
 const _pair = VersusPair(
   VersusSide.player(fideId: 1503014, name: 'Carlsen, Magnus'),
@@ -31,8 +37,9 @@ Map<String, dynamic> _row(String id, int year, {bool draw = false}) => {
 };
 
 class _Broadcasts extends Fake implements GameRepository {
-  _Broadcasts(this.count);
+  _Broadcasts(this.count, {this.withoutMoves = false});
   final int? count;
+  final bool withoutMoves;
 
   @override
   Future<({List<Games> games, Map<String, String> lichessIds, int rawFetched})>
@@ -53,7 +60,7 @@ class _Broadcasts extends Fake implements GameRepository {
           tourId: 't',
           tourSlug: 'event',
           status: '1-0',
-          lastMove: 'e2e4',
+          lastMove: withoutMoves ? null : 'e2e4',
           players: [
             for (final side in [_pair.a, _pair.b])
               Player(
@@ -79,6 +86,7 @@ class _Broadcasts extends Fake implements GameRepository {
 Future<VersusResult> _match({
   required List<List<Map<String, dynamic>>>? archivePages,
   required int? broadcasts,
+  OfficialRoundResultsRepository? rounds,
 }) {
   final dio = Dio();
   dio.interceptors.add(
@@ -129,7 +137,11 @@ Future<VersusResult> _match({
       gamebaseRepositoryProvider.overrideWithValue(
         GamebaseRepository(dio, baseUrl: 'https://example.invalid'),
       ),
-      gameRepositoryProvider.overrideWithValue(_Broadcasts(broadcasts)),
+      gameRepositoryProvider.overrideWithValue(
+        _Broadcasts(broadcasts, withoutMoves: rounds != null),
+      ),
+      if (rounds != null)
+        officialRoundResultsRepositoryProvider.overrideWithValue(rounds),
     ],
   );
   addTearDown(container.dispose);
@@ -223,6 +235,80 @@ class _CountryArchive extends Fake implements GamebaseRepository {
 }
 
 void main() {
+  test(
+    'head-to-head counts a verified result without moves, even when filtered',
+    () async {
+      const url = 'https://chess-results.com/tnr123.aspx';
+      final players = [
+        for (final side in [_pair.a, _pair.b])
+          {'name': side.name, 'fideId': side.fideId},
+      ];
+      var result = '1 - 0';
+      final queries = <String?>[];
+      final client = SupabaseClient(
+        'https://synthetic.invalid',
+        'anon',
+        httpClient: MockClient((request) async {
+          queries.add(request.url.queryParameters['id']);
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'r',
+                'slug': 'round-1',
+                'tour_id': 't',
+                'tour': {
+                  'id': 't',
+                  'info': {'standings': url},
+                  'players': players,
+                },
+                'pairings': {
+                  'format': 'individual',
+                  'round_number': 1,
+                  'sourceUrl': url,
+                  'pairings': [
+                    {
+                      'white': players.first,
+                      'black': players.last,
+                      'result': result,
+                    },
+                  ],
+                },
+              },
+            ]),
+            200,
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      Future<VersusResult> read() => _match(
+        archivePages: [[]],
+        broadcasts: 1,
+        rounds: OfficialRoundResultsRepository(client),
+      );
+      final match = await read();
+      expect(match.score.total.aWins, 1);
+      expect(
+        match
+            .narrowed(
+              _pair,
+              VersusNarrowing(
+                filter: GameFilter(result: GameResultFilter.whiteWins),
+              ),
+            )
+            .score
+            .total
+            .aWins,
+        1,
+      );
+      result = '+ - -';
+      expect((await read()).score.total.games, 0);
+      result = '0 - 1';
+      expect((await read()).score.total.games, 0);
+      expect(queries, List.filled(3, 'in.("r")'));
+    },
+  );
+
   test(
     'country archives must advertise verified federation evidence',
     () async {

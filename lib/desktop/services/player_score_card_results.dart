@@ -38,11 +38,13 @@ class PlayerScoreCardResult {
   ///
   /// A row that cannot say (a list row with no PGN, [isUnplayedListGame]) is
   /// taken as played, as before: the card's own rows carry their PGN.
-  bool get nonPlayed {
-    if (official?.nonPlayed ?? false) return true;
+  bool get nonPlayed => record == TournamentGameRecord.unplayed;
+
+  TournamentGameRecord get record {
+    if (official?.nonPlayed ?? false) return TournamentGameRecord.unplayed;
     final current = game;
-    if (current == null) return false;
-    return isUnplayedListGame(current);
+    if (current == null) return TournamentGameRecord.resultOnly;
+    return tournamentGameRecord(current, official: official);
   }
 
   /// The FIDE list this row's game is rated on (`standard`, `rapid` or

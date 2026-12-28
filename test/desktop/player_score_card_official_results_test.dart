@@ -1,9 +1,132 @@
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/standings/utils/fide_rating_change.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever/desktop/services/player_score_card_results.dart';
 import 'package:chessever/services/official_round_results.dart';
 
 void main() {
+  group('Rilton Cup, round 1, board 44', () {
+    final game = _game('board44', 'round-1').copyWith(
+      whitePlayer: _player('Perets, Dmytro', 14174456, 2204),
+      blackPlayer: _player('Eilenberg, Jonas', 16204271, 2401),
+      gameStatus: GameStatus.blackWins,
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      pgn: '[Result "0-1"]\n[Termination "Unplayed"]\n\n0-1',
+    );
+
+    List<OfficialRoundResults> pairings(
+      String result,
+    ) => normalizeOfficialRoundResults(
+      {
+        'id': 'event',
+        'info': {'standings': 'https://chess-results.com/tnr1475608.aspx'},
+        'players': [
+          {'name': 'Perets, Dmytro', 'fideId': 14174456, 'startNumber': 135},
+          {'name': 'Eilenberg, Jonas', 'fideId': 16204271, 'startNumber': 44},
+        ],
+      },
+      [
+        {
+          'id': 'round-1',
+          'slug': 'round-1',
+          'tour_id': 'event',
+          'pairings': {
+            'sourceUrl': 'https://chess-results.com/tnr1475608.aspx',
+            'format': 'individual',
+            'round_number': 1,
+            'pairings': [
+              {
+                'white': {'no': 135, 'name': 'Dmytro Perets', 'rating': 2204},
+                'black': {'no': 44, 'name': 'Jonas Eilenberg', 'rating': 2401},
+                'result': result,
+              },
+            ],
+          },
+        },
+      ],
+    );
+
+    test('the one result counts for both players with no moves broadcast', () {
+      for (final white in [true, false]) {
+        final player = white ? game.whitePlayer : game.blackPlayer;
+        final rows = buildPlayerScoreCardResults(
+          games: [game],
+          playerName: player.name,
+          playerFideId: player.fideId,
+          officialResults: pairings('0 - 1'),
+        );
+        expect(rows.single.record, TournamentGameRecord.resultOnly);
+        expect(rows.single.points, white ? 0 : 1);
+        final metrics = calculateScorecardMetrics(
+          playerRating: player.rating.toDouble(),
+          kFactor: null,
+          games: scoreCardMetricGames(
+            rows,
+            pools: scoreCardRatingPools(rows),
+            playerRating: player.rating.toDouble(),
+            kFactorFor: (_, _) => white ? 20 : 10,
+          ),
+        );
+        expect(metrics.byPool['standard']!.games, 1);
+        expect(metrics.performanceRating, white ? 1601 : 3004);
+        expect(metrics.gameRatingChanges.single, white ? -5 : 2);
+        expect(metrics.ratingChange, white ? -5 : 2);
+      }
+    });
+
+    test('an official forfeit still scores without rating the game', () {
+      final row =
+          buildPlayerScoreCardResults(
+            games: [game],
+            playerName: game.blackPlayer.name,
+            officialResults: pairings('- - +'),
+          ).single;
+      expect(row.points, 1);
+      expect(row.metricGame.rated, isFalse);
+      expect(row.nonPlayed, isTrue);
+    });
+
+    test('a draw outside broadcast coverage counts for performance', () {
+      final row =
+          buildPlayerScoreCardResults(
+            games: [
+              game.copyWith(
+                gameStatus: GameStatus.draw,
+                pgn: '[Termination "Unplayed"]\n\n1/2-1/2',
+              ),
+            ],
+            playerName: game.whitePlayer.name,
+            officialResults: pairings('½ - ½'),
+          ).single;
+      expect(row.points, .5);
+      expect(row.metricGame.rated, isTrue);
+      expect(row.record, TournamentGameRecord.resultOnly);
+    });
+
+    test('conflicting or absent evidence cannot override a no-show', () {
+      final official = pairings('0-1').single.results.first;
+      for (final candidate in [
+        game.copyWith(blackPlayer: _player('Eilenberg, Jonas', 9999, 2401)),
+        game.copyWith(pgn: '[Termination "Walkover"]\n\n0-1'),
+        game.copyWith(pgn: '[Termination "Unplayed"]\n\n1. e4 0-1'),
+        game.copyWith(isDoubleForfeit: true),
+      ]) {
+        expect(
+          tournamentGameRecord(candidate, official: official),
+          TournamentGameRecord.unplayed,
+        );
+      }
+      expect(tournamentGameRecord(game), TournamentGameRecord.unplayed);
+      expect(
+        tournamentGameRecord(
+          game,
+          official: pairings('1-0').single.results.first,
+        ),
+        TournamentGameRecord.unplayed,
+      );
+    });
+  });
+
   test(
     'event scorecard includes an official outcome without inventing a game',
     () {
@@ -118,20 +241,20 @@ OfficialRoundResults _round({bool nonPlayed = false}) => OfficialRoundResults(
     ),
   ],
 );
+PlayerCard _player(String name, int fide, int rating) => PlayerCard(
+  name: name,
+  fideId: fide,
+  rating: rating,
+  countryCode: '',
+  federation: '',
+  title: '',
+  team: null,
+);
 GamesTourModel _game(String id, String round) {
-  PlayerCard player(String name, int fide) => PlayerCard(
-    name: name,
-    fideId: fide,
-    rating: 1800,
-    countryCode: '',
-    federation: '',
-    title: '',
-    team: null,
-  );
   return GamesTourModel(
     gameId: id,
-    whitePlayer: player('Player', 1),
-    blackPlayer: player('Opponent', 2),
+    whitePlayer: _player('Player', 1, 1800),
+    blackPlayer: _player('Opponent', 2, 1800),
     whiteTimeDisplay: '',
     blackTimeDisplay: '',
     whiteClockCentiseconds: 0,
