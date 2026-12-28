@@ -9061,7 +9061,7 @@ class _GamesTableHeader extends StatelessWidget {
         onAcceptWithDetails: (details) => reorder(details.data, column),
         builder: (context, candidateData, rejectedData) {
           final active = candidateData.isNotEmpty;
-          return LongPressDraggable<_GamesTableColumn>(
+          return EscapableLongPressDraggable<_GamesTableColumn>(
             data: column,
             delay: const Duration(milliseconds: 150),
             feedback: Material(
@@ -9419,7 +9419,7 @@ class _GamesTableRowState extends State<_GamesTableRow>
           onExit: (_) {
             if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
           },
-          child: LongPressDraggable<GameTabDragPayload>(
+          child: EscapableLongPressDraggable<GameTabDragPayload>(
             data: card,
             delay: const Duration(milliseconds: 220),
             hapticFeedbackOnStart: false,

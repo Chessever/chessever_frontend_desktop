@@ -11,6 +11,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever/desktop/widgets/consultation_pair_name.dart';
 import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
@@ -327,7 +328,7 @@ class DesktopGameCard extends ConsumerWidget {
     // so the strip's drop target reads as "this becomes a tab". Sized to
     // a comfortable cursor-anchor width, not the full card — dragging a
     // 700-px card around the screen feels heavy.
-    return LongPressDraggable<GameTabDragPayload>(
+    return EscapableLongPressDraggable<GameTabDragPayload>(
       data: payload,
       delay: const Duration(milliseconds: 220),
       hapticFeedbackOnStart: false,
