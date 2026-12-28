@@ -33,6 +33,17 @@ import {
 } from './ui.mjs';
 import { boardTools } from './tools.mjs';
 
+// Someone who studies Black's side turns the board once. It stays that way on the
+// next guide, until this browser tab is closed.
+function turned(state) {
+  try {
+    if (state === undefined) return sessionStorage.getItem('chess.openings.flip') === '1';
+    sessionStorage.setItem('chess.openings.flip', state ? '1' : '');
+  } catch {
+    /* Without storage every page starts with White at the bottom. */
+  }
+  return false;
+}
 const inks = { G: '#008365', R: '#de3546', B: '#1d5fca', Y: '#dc7e0b' };
 export class Board {
   constructor() {
@@ -74,6 +85,7 @@ export class Board {
       this.syncPly();
     }).observe(this.stage);
     dock();
+    this.setFlip(turned());
     document.fonts.ready.then(() => this.syncPly());
   }
   get fen() {
@@ -465,6 +477,7 @@ export class Board {
         break;
       case 'flip':
         this.setFlip(!this.flip);
+        turned(this.flip);
         break;
       case 'reset':
         this.reset();

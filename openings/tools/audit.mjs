@@ -38,6 +38,7 @@ import {
 import { analysisLine } from '../src/evaluation.mjs';
 import { asKey, parseMoves } from '../src/position-search.mjs';
 import { requestFor, normalize, FREE_PLIES } from '../server/gamebase.mjs';
+import { answer, starters, sideOf } from '../src/questions.mjs';
 import { openings, isBookPath } from '../server/worker.mjs';
 import { localAssets } from '../serve.mjs';
 
@@ -491,6 +492,31 @@ for (const [text, id] of Object.entries({
   assert.equal(found?.id, id, 'Search for ' + text);
 }
 assert.equal(correction(index, 'zzzzqqqq'), '');
+// Whole questions, and the first opening they lead to.
+for (const [text, id] of Object.entries({
+  'how to beat the london': 'london-system',
+  'how do i play the caro kann': 'caro-kann-defense',
+  'learn sicilan': 'sicilian-defense',
+  'best opening for beginners': 'italian-game',
+  'easy opening for white': 'italian-game',
+  'best opening for black': 'caro-kann-defense',
+  'best defense against 1.e4': 'caro-kann-defense',
+  'what to play against d4': 'queens-gambit-declined',
+  'solid openings for black': 'caro-kann-defense',
+  'caro kann traps': 'caro-kann-defense',
+  '4 move checkmate': 'trap:scholars-mate',
+}))
+  assert.equal(answer(catalog, index, text)?.list[0].id, id, 'Question ' + text);
+// Names stay names.
+for (const text of ['sicilian', 'fried liver', 'gambit', 'elephant trap', 'B90', 'quiet'])
+  assert.equal(answer(catalog, index, text), null, text + ' is no question');
+// A first opening is one that its own guide gives to beginners.
+for (const [id] of starters) {
+  const o = catalog.items.find((x) => x.id === id);
+  assert(o?.article && o.level === 0, id + ' is not for beginners');
+}
+assert.equal(sideOf(entries['kings-indian-defense']), 'black');
+assert.equal(sideOf(entries['italian-game']), 'white');
 // Every guide has a section on the openings page.
 const guideItems = catalog.items.filter((o) => o.article);
 assert.equal(openingGroups(guideItems).flatMap(([, all]) => all).length, guideItems.length);
@@ -697,6 +723,16 @@ const guideGames = {
 env.ASSETS = guideGames;
 const get = (path, method = 'GET', overrides = {}) =>
   openings(new Request(host + path, { method }), { ...env, ...overrides }, ctx);
+// Between two releases a page still gets a script that asks again, and styles.
+const late = await get('/opening-assets/book.0123456789ab.js');
+assert.equal(late.status, 200);
+assert.equal(late.headers.get('Cache-Control'), 'no-store');
+assert.match(await late.text(), /import\(at\.href\)/);
+const lateStyles = await get('/opening-assets/book.0123456789ab.css');
+assert.equal(lateStyles.status, 200);
+assert.equal(lateStyles.headers.get('Cache-Control'), 'no-store');
+assert.match(lateStyles.headers.get('Content-Type'), /text\/css/);
+assert.equal((await get('/opening-assets/other.js')).status, 404);
 const line = 'line=' + najdorf.u.replaceAll(' ', '.');
 const rows = await (await get('/openings/api/moves?' + line + '&minRating=2200')).json();
 assert.equal(rows.rows[0].s, 'Bg5');

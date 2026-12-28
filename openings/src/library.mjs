@@ -132,7 +132,7 @@ export const styles = ['Attacking', 'Solid', 'Positional', 'Gambit'];
 export function tags(o, a) {
   const style = [];
   if (
-    /tactic|attack|sharp|combina|aggress|danger|forc|trap|violent|explosive|wild|ambitious|active play|dynamic|romantic/i.test(
+    /tactic|(?<!counter)attack|sharp|combina|aggress|danger|forc|trap|violent|explosive|wild|ambitious|active play|dynamic|romantic/i.test(
       a.character,
     )
   )
@@ -384,7 +384,8 @@ export function findMatches(data, items, text, limit = 12) {
     if (item) result.push(codeResult(item, eco, match.line));
   }
   const candidates = [];
-  const q1 = joined(q);
+  const q1 = joined(q),
+    bare = words(core(q));
   for (const item of items) {
     const { o, all, names, own, cores, ownWords } = item;
     if (result.some((m) => m.id === o.id)) continue;
@@ -400,6 +401,9 @@ export function findMatches(data, items, text, limit = 12) {
     else if (q1.length > 3 && startsJoined(names, item.joined, q1)) score = 104;
     else if (keys.every((k) => ownWords.includes(' ' + k))) score = 101;
     else if (keys.every((k) => all.includes(' ' + k))) score = 88;
+    // "king pawn opening" is the King's Pawn Game.
+    else if (o.article && bare.length && bare.length < keys.length && bare.every((k) => ownWords.includes(' ' + k)))
+      score = 87;
     else if (q.length > 3 && keys.every((k) => all.includes(k))) score = 66;
     else if (/^[A-E]\d{1,2}$/.test(eco) && o.lines.some((l) => l.e?.startsWith(eco))) score = 66;
     if (score < 99 && named.length && within.length && named.every((k) => all.includes(' ' + k)))
@@ -447,6 +451,7 @@ export function findMatches(data, items, text, limit = 12) {
   return [...result, ...candidates.slice(0, limit - result.length).map((x) => x.o)];
 }
 export function resultType(o) {
+  if (o.kind) return o.kind;
   if (o.codeHit) return 'ECO';
   if (o.position) return 'Position';
   if (o.trap) return 'Trap';

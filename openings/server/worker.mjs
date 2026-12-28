@@ -7,6 +7,7 @@ const STATIC = '/opening-assets/';
 const INTERNAL = '/_book/';
 const allowedPath = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)*[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const code = /^[A-E]\d\d$/i;
+const BUNDLE = /^book\.[a-f0-9]{12}\.(js|css)$/;
 const redirect = (destination) =>
   new Response(null, { status: 308, headers: { Location: destination } });
 const unavailable = (status = 503, retry) =>
@@ -181,6 +182,46 @@ async function api(request, url, env, ctx) {
   }
 }
 
+// For a few seconds after a release one server has the new pages and the next one
+// still the old files, or the other way around. A page must not stay without its
+// buttons for that. The script it asked for is requested again until a server has
+// it, and after some tries the page is loaded once more. Its styles come from the
+// release that this server has.
+const again = `const at = new URL(import.meta.url);
+const n = Number(at.searchParams.get('again')) + 1;
+const key = 'chess.openings.reloaded';
+const reload = () => {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(key)) < 60000) return;
+    sessionStorage.setItem(key, Date.now());
+    location.reload();
+  } catch {}
+};
+setTimeout(() => {
+  at.searchParams.set('again', n);
+  if (n < 5) import(at.href).catch(reload);
+  else reload();
+}, 300 * n);
+`;
+async function betweenReleases(env, url, file, head) {
+  const headers = {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex',
+  };
+  if (file.endsWith('.js'))
+    return new Response(head ? null : again, {
+      headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' },
+    });
+  const home = await getAsset(env, url, INTERNAL + 'home.html');
+  const own = home.ok && (await home.text()).match(/opening-assets\/(book\.[a-f0-9]{12}\.css)/)?.[1];
+  const css = own && own !== file && (await getAsset(env, url, STATIC + own));
+  if (!css?.ok) return new Response(null, { status: 404, headers });
+  return new Response(head ? null : css.body, {
+    headers: { ...headers, 'Content-Type': 'text/css; charset=utf-8' },
+  });
+}
+
 export function isBookPath(path) {
   return AREA.test(path) || path.startsWith(STATIC) || path.startsWith(INTERNAL);
 }
@@ -198,11 +239,15 @@ export async function openings(request, env, ctx) {
     if (!/^[a-zA-Z0-9/_\-.]+$/.test(file) || file.includes('..') || file.includes('//'))
       return new Response(null, { status: 404 });
     const asset = await env.ASSETS.fetch(request);
+    if (asset.status === 404 && BUNDLE.test(file)) {
+      await asset.body?.cancel();
+      return betweenReleases(env, url, file, head);
+    }
     if (!asset.ok) return asset;
     const copy = new Response(asset.body, asset);
     copy.headers.set(
       'Cache-Control',
-      /^book\.[a-f0-9]{12}\.(js|css)$/.test(file)
+      BUNDLE.test(file)
         ? 'public, max-age=31536000, immutable'
         : 'public, max-age=300, must-revalidate',
     );
