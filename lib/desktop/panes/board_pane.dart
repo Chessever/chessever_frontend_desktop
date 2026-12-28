@@ -482,8 +482,14 @@ class LiveBoardSafetyPoller {
   >
   _entries = {};
   Timer? _timer;
-  bool _inFlight = false;
   bool _disposed = false;
+
+  /// The games being read, each with the read it waits for. Kept per game, so
+  /// a read that never answers (the computer slept, the network changed)
+  /// holds up nobody else.
+  final Map<String, Object> _reading = {};
+
+  static const Duration _readLimit = Duration(seconds: 10);
 
   VoidCallback register({
     required String gameId,
@@ -498,6 +504,9 @@ class LiveBoardSafetyPoller {
     );
     return () {
       _entries.remove(token);
+      if (!_entries.values.any((entry) => entry.gameId == gameId)) {
+        _reading.remove(gameId);
+      }
       if (_entries.isEmpty) {
         _timer?.cancel();
         _timer = null;
@@ -506,20 +515,25 @@ class LiveBoardSafetyPoller {
   }
 
   Future<void> _tick() async {
-    if (_disposed || _inFlight || _entries.isEmpty) return;
+    if (_disposed || _entries.isEmpty) return;
     final due = <Object, String>{};
     final gameIds = <String>{};
     for (final entry in _entries.entries) {
-      if (!entry.value.isDue()) continue;
+      if (_reading.containsKey(entry.value.gameId) || !entry.value.isDue()) {
+        continue;
+      }
       due[entry.key] = entry.value.gameId;
       gameIds.add(entry.value.gameId);
     }
     if (gameIds.isEmpty) return;
-    _inFlight = true;
+    final read = Object();
+    for (final id in gameIds) {
+      _reading[id] = read;
+    }
     try {
-      final updates = await _readRepository().fetchCurrentLiveGameUpdates(
-        gameIds.toList(growable: false),
-      );
+      final updates = await _readRepository()
+          .fetchCurrentLiveGameUpdates(gameIds.toList(growable: false))
+          .timeout(_readLimit);
       if (_disposed || updates.isEmpty) return;
       for (final entry in due.entries) {
         final registered = _entries[entry.key];
@@ -536,13 +550,14 @@ class LiveBoardSafetyPoller {
       // A transient safety read must not disturb the boards; the next tick
       // retries, and Realtime may recover first.
     } finally {
-      _inFlight = false;
+      _reading.removeWhere((_, waitsFor) => identical(waitsFor, read));
     }
   }
 
   void dispose() {
     _disposed = true;
     _entries.clear();
+    _reading.clear();
     _timer?.cancel();
     _timer = null;
   }
@@ -1465,12 +1480,16 @@ class _BoardPaneContent extends HookConsumerWidget {
     final isOnScreenSurface =
         isOnScreen && ref.watch(liveGameStreamingLifecycleProvider);
     final isForegroundSurface = isForegroundTab && isOnScreenSurface;
+    // Also while another tab is in front: the board keeps this layout behind
+    // it, or each look at another page would rebuild its panels twice.
     final sharesScreen =
         !compactWeb &&
-        isForegroundTab &&
+        activeTabId != null &&
+        (isForegroundTab || !waitsAsCard) &&
+        !ref.watch(boardFocusModeProvider) &&
         ref.watch(
-          visibleBoardSplitProvider.select(
-            (group) => group?.contains(activeTabId) ?? false,
+          boardSplitProvider.select(
+            (state) => state.groupOf(activeTabId) != null,
           ),
         );
     final analysisFolded =
@@ -5522,7 +5541,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void switchRightRailPage(int delta) {
-      final key = activeTabId ?? '__none__';
+      final key = rightRailPageKey(activeTabId, besideBoards: sharesScreen);
       final notifier = ref.read(rightRailActivePageProvider(key).notifier);
       final current = notifier.state.clamp(0, 2);
       notifier.state = (current + delta) % 3;
@@ -7293,7 +7312,9 @@ class _BoardPaneContent extends HookConsumerWidget {
         // Notation stays mounted under Explorer; keep the cursor highlight.
         showActiveHighlight: shouldShowNotationActiveHighlight(
           rightRailActivePage: ref.read(
-            rightRailActivePageProvider(activeTabId ?? '__none__'),
+            rightRailActivePageProvider(
+              rightRailPageKey(activeTabId, besideBoards: sharesScreen),
+            ),
           ),
         ),
         onJump: onJump,
@@ -7732,10 +7753,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       if (!sharesScreen) return null;
       final sources = ref.read(sideVideoSourceProvider.notifier);
       Future.microtask(() {
-        if (sources.mounted) sources.state = sideVideo;
+        if (!sources.mounted) return;
+        // Behind another tab only the board whose stream is there reports:
+        // that it left the screen. It must not displace another group's.
+        if (!isForegroundTab && sources.state?.tabId != activeTabId) return;
+        sources.state = sideVideo;
       });
       return null;
-    }, [sharesScreen, sideVideo]);
+    }, [sharesScreen, isForegroundTab, sideVideo]);
 
     final boardSplitIndex = showGameRail ? 1 : 0;
     // 13" MacBooks (1280–1366 logical) and other small laptops can't
@@ -8701,7 +8726,14 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     reportStateSink: notationReportState,
                                     reportDatabaseGameId:
                                         boardReportDatabaseGameId(boardArgs),
-                                    isForegroundTab: isForegroundSurface,
+                                    // A press on another tab may become a pull
+                                    // that brings this board straight back: a
+                                    // running report waits for its end.
+                                    isForegroundTab:
+                                        isForegroundSurface ||
+                                        (reportRunning.value &&
+                                            showsPanels &&
+                                            isOnScreenSurface),
                                     autoAnalysisAllowed:
                                         allowGameAnalysis &&
                                         isForegroundSurface,

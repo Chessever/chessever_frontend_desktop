@@ -97,7 +97,8 @@ LiveGameUpdate _liveUpdate() => LiveGameUpdate(
 class _BatchPollRepository extends GameStreamRepository {
   _BatchPollRepository({required this.onBatch});
 
-  final Map<String, LiveGameUpdate> Function(List<String> ids) onBatch;
+  final FutureOr<Map<String, LiveGameUpdate>> Function(List<String> ids)
+  onBatch;
 
   @override
   Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
@@ -368,6 +369,59 @@ void main() {
       batches.clear();
       async.elapse(const Duration(seconds: 15));
       expect(batches, isEmpty);
+      poller.dispose();
+    });
+  });
+
+  // One app-wide read used to hold up every live board until a restart.
+  test('a read that never answers holds up no other board', () {
+    fakeAsync((async) {
+      final batches = <List<String>>[];
+      final never = Completer<Map<String, LiveGameUpdate>>();
+      final poller = LiveBoardSafetyPoller(
+        () => _BatchPollRepository(
+          onBatch: (ids) {
+            batches.add(ids);
+            return ids.contains('g1') && batches.length == 1
+                ? never.future
+                : const {};
+          },
+        ),
+      );
+      VoidCallback board(String id) =>
+          poller.register(gameId: id, isDue: () => true, onUpdate: (_) {});
+
+      final removeG1 = board('g1');
+      async.elapse(const Duration(seconds: 5));
+      removeG1();
+      board('g2');
+      async.elapse(const Duration(seconds: 5));
+      expect(batches.last, ['g2']);
+
+      // Opened again, the stalled game does not wait for its old read either.
+      board('g1');
+      async.elapse(const Duration(seconds: 5));
+      expect(batches.last, unorderedEquals(['g1', 'g2']));
+      poller.dispose();
+    });
+  });
+
+  test('a stalled read is given up after ten seconds', () {
+    fakeAsync((async) {
+      var reads = 0;
+      final poller = LiveBoardSafetyPoller(
+        () => _BatchPollRepository(
+          onBatch: (_) {
+            reads++;
+            return Completer<Map<String, LiveGameUpdate>>().future;
+          },
+        ),
+      )..register(gameId: 'g1', isDue: () => true, onUpdate: (_) {});
+
+      async.elapse(const Duration(seconds: 14));
+      expect(reads, 1);
+      async.elapse(const Duration(seconds: 6));
+      expect(reads, 2);
       poller.dispose();
     });
   });

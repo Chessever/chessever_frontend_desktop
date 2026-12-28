@@ -86,6 +86,7 @@ const double _minCard = 200;
 
 /// Where the cards and the stream stand. [boards] lie in [cards], the part of
 /// the area that scrolls when they are taller than it.
+/// [video] is null as well when there is no room for a wanted stream.
 typedef SideBoardsTiles = ({List<Rect> boards, Rect cards, Rect? video});
 
 /// Places [boards] cards, and the stream after them, in [size]: every number
@@ -208,6 +209,13 @@ SideBoardsTiles _scrollingSideBoards(Size size, int boards, {Size? video}) {
       stream = _videoWidth(size.width, wanted, video);
     }
   }
+  if (video != null && stream <= 0) {
+    return _streamBesideSideBoards(size, boards, video) ??
+        _scrollingSideBoards(
+          Size(size.width, math.max(0, size.height - _noRoomLine - _gap)),
+          boards,
+        );
+  }
   final cards = Rect.fromLTWH(
     0,
     0,
@@ -228,6 +236,40 @@ SideBoardsTiles _scrollingSideBoards(Size size, int boards, {Size? video}) {
             ? null
             : Offset(left, cards.bottom + _gap) &
                 Size(stream, _videoHeight(stream, video!)),
+  );
+}
+
+/// The line that takes the stream's place where there is no room for it.
+const double _noRoomLine = 40;
+
+/// On a low window the stream stands in a column of its own beside the cards,
+/// which scroll. Null when the window is too small for that as well.
+SideBoardsTiles? _streamBesideSideBoards(Size size, int boards, Size video) {
+  final room = size.width - video.width - _gap;
+  if (room < _minCard) return null;
+  final columns = math.max(
+    1,
+    math.min(boards, ((room + _gap) / (_minCard + _gap)).floor()),
+  );
+  final width = math.min(
+    (room - (columns - 1) * _gap) / columns,
+    math.max(_minCard, _cardWidth(size.height)),
+  );
+  final gridWidth = columns * width + (columns - 1) * _gap;
+  final stream = _videoWidth(size.width - gridWidth - _gap, size.height, video);
+  if (stream <= 0) return null;
+  final left = (size.width - gridWidth - _gap - stream) / 2;
+  final places = _grid(
+    Offset.zero,
+    columns,
+    Size(width, desktopBoardCardHeight(width)),
+  );
+  return (
+    boards: [for (var index = 0; index < boards; index++) places(index)],
+    cards: Rect.fromLTWH(left, 0, gridWidth, size.height),
+    video:
+        Offset(left + gridWidth + _gap, 0) &
+        Size(stream, _videoHeight(stream, video)),
   );
 }
 
@@ -300,6 +342,14 @@ class SideBoards extends ConsumerWidget {
                             offstage: tiles.video == null,
                             child: video(tiles.video?.height),
                           ),
+                        ),
+                      if (shown != null && tiles.video == null)
+                        const Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: _noRoomLine,
+                          child: _NoRoomForStream(),
                         ),
                     ],
                   );
@@ -489,6 +539,26 @@ class _SideVideoScopeState extends ConsumerState<_SideVideoScope> {
       shown ? _least : null,
     );
   }
+}
+
+class _NoRoomForStream extends StatelessWidget {
+  const _NoRoomForStream();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    alignment: Alignment.center,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    decoration: BoxDecoration(
+      color: context.chessColors.panel,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      'The stream needs more room than this window has.',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: context.chessColors.secondary, fontSize: 13),
+    ),
+  );
 }
 
 /// The place the dragged game will take, in the size of its card.

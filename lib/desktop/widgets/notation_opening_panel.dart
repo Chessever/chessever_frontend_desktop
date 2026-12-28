@@ -55,6 +55,18 @@ final rightRailActivePageProvider = StateProvider.family<int, String>(
   (ref, _) => 0,
 );
 
+/// Where [rightRailActivePageProvider] keeps a tab's page. While boards share
+/// the screen the tab uses a second place, so its own page is never touched
+/// and is simply there again afterwards.
+String rightRailPageKey(String? tabId, {bool besideBoards = false}) =>
+    '${tabId ?? '__none__'}${besideBoards ? '#boards' : ''}';
+
+/// Whether each of those places has the Explorer open, and the choice made
+/// there while boards share the screen. Read as the panel builds, so nothing
+/// rebuilds for it.
+final _explorerPlacesProvider =
+    Provider<Map<String, ({bool built, bool? chosen})>>((ref) => {});
+
 /// Whether a wide Board opens with the Explorer when the reader has never
 /// shown or hidden it. A signed-out visitor of the browser app starts on the
 /// notation instead (Trello #1537): the Explorer is one click (or `O`) away,
@@ -437,7 +449,12 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   double? _preReportEngineSize;
 
   late int _page = _readStoredPage();
-  bool _buildExplorerPage = false;
+
+  late final _places = ref.read(_explorerPlacesProvider);
+
+  bool get _buildExplorerPage => _places[_storeKey]?.built ?? false;
+  set _buildExplorerPage(bool built) =>
+      _places[_storeKey] = (built: built, chosen: _explorerHere);
 
   /// The Explorer as last built in front; null while it is closed or dropped.
   bool _explorerShown = false;
@@ -478,7 +495,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
 
   int _pageRestoreToken = 0;
 
-  String get _storeKey => widget.tabId ?? '__none__';
+  String get _storeKey =>
+      rightRailPageKey(widget.tabId, besideBoards: !widget.keepsExplorerChoice);
 
   int _readStoredPage() {
     final raw = ref.read(rightRailActivePageProvider(_storeKey));
@@ -493,10 +511,8 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
   @override
   void initState() {
     super.initState();
+    if (widget.keepsExplorerChoice) _buildExplorerPage = false;
     _rememberBuiltPage(_page);
-    if (!widget.keepsExplorerChoice) {
-      _explorerBefore = (page: _page, built: _buildExplorerPage);
-    }
     _syncEngineRailAfterLayout();
     _phoneExplorerRequests = widget.explorerLink?.requests ?? 0;
     widget.explorerLink?.addListener(_onPhoneExplorerRequest);
@@ -735,19 +751,11 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     // tab (or 0 if it hasn't been visited before). Without this the panel
     // would carry over `_page` from the previously-shown board tab.
     if (oldWidget.keepsExplorerChoice != widget.keepsExplorerChoice) {
-      if (!widget.keepsExplorerChoice) {
-        _explorerBefore = (page: _page, built: _buildExplorerPage);
-      } else {
-        _explorerHere = null;
-      }
-      if (_explorerBefore case final before? when widget.keepsExplorerChoice) {
-        _explorerBefore = null;
-        _buildExplorerPage = before.built;
-        _setCurrentPage(before.page);
-        _writeStoredPage(before.page);
-      }
-    }
-    if (oldWidget.tabId != widget.tabId) {
+      // Boards came to share the screen, or no longer do: on to the page kept
+      // for that. Nothing is written on the way.
+      _cancelPageRestoreLock();
+      _setCurrentPage(_readStoredPage());
+    } else if (oldWidget.tabId != widget.tabId) {
       if (widget.explorerOpenByDefault || oldWidget.explorerOpenByDefault) {
         _buildExplorerPage = false;
       }
@@ -888,10 +896,9 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
           ? null
           : (stored.chosen ?? widget.explorerDefaultVisible));
 
-  /// The choice made while [NotationOpeningPanel.keepsExplorerChoice] is off,
-  /// and the panel as it was before.
-  bool? _explorerHere;
-  ({int page, bool built})? _explorerBefore;
+  /// The choice made while [NotationOpeningPanel.keepsExplorerChoice] is off.
+  bool? get _explorerHere =>
+      widget.keepsExplorerChoice ? null : _places[_storeKey]?.chosen;
 
   bool _isExplorerVisible(bool? preferred) =>
       widget.showExplorer &&
@@ -907,7 +914,10 @@ class _NotationOpeningPanelState extends ConsumerState<NotationOpeningPanel> {
     if (!widget.showExplorer) return;
     final explorerVisible = _explorerVisibleNow;
     if (!widget.keepsExplorerChoice) {
-      _explorerHere = !explorerVisible;
+      _places[_storeKey] = (
+        built: _buildExplorerPage,
+        chosen: !explorerVisible,
+      );
     } else if (widget.explorerOpenByDefault) {
       ref
           .read(_boardExplorerVisibilityProvider.notifier)

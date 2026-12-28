@@ -179,7 +179,7 @@ class DesktopWorkspacePage {
 
 /// One persistent slot per page. Only the active one paints; the other boards
 /// on its screen stay mounted, keep their game state and follow their game.
-class DesktopWorkspaceSlots extends StatelessWidget {
+class DesktopWorkspaceSlots extends ConsumerStatefulWidget {
   const DesktopWorkspaceSlots({
     super.key,
     required this.pages,
@@ -194,81 +194,93 @@ class DesktopWorkspaceSlots extends StatelessWidget {
   final BoardSplitLayout? split;
 
   @override
-  Widget build(BuildContext context) => Consumer(
-    builder: (context, ref, _) {
-      final group = split;
-      final active =
-          activeIndex < 0 || activeIndex >= pages.length
-              ? null
-              : pages[activeIndex].tabId;
-      final drop = ref.watch(
-        boardDropPreviewProvider.select(
-          (drop) => drop?.targetTabId == active ? drop : null,
-        ),
-      );
-      // A press on another tab shows that tab at once, and a pull brings
-      // these boards straight back. They wait out of sight meanwhile, or the
-      // stream beside them would start over.
-      final held =
-          group == null && drop == null
-              ? ref.watch(boardPressHeldTabProvider)
-              : null;
-      final waiting =
-          held == null
-              ? null
-              : ref.watch(
-                boardSplitProvider.select((state) => state.groupOf(held)),
-              );
-      final beside = group != null || drop != null || waiting != null;
-      final railOpen = ref.watch(multiBoardRailOpenProvider);
-      final toolsOpen = ref.watch(multiBoardToolsOpenProvider);
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final size = constraints.biggest;
-          final pane =
-              beside
-                  ? multiBoardPaneWidth(
-                    size,
-                    hasRail: true,
-                    railOpen: railOpen,
-                    // Without a group there is no such panel yet.
-                    toolsOpen: toolsOpen && (group ?? waiting) != null,
-                  )
-                  : size.width;
-          return Stack(
-            children: [
-              for (var index = 0; index < pages.length; index++)
-                Positioned(
-                  key: ValueKey<String>(
-                    'workspace-slot-${pages[index].slotId}',
-                  ),
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width:
-                      group != null && index == activeIndex ? pane : size.width,
-                  child: _slot(pages[index], visible: index == activeIndex),
-                ),
-              // The first board on its way in covers the part of the screen
-              // the boards will stand in; nothing moves until it is dropped.
-              if (beside)
-                Positioned(
-                  key: const ValueKey<String>('workspace-side-boards'),
-                  left: pane,
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Offstage(
-                    offstage: waiting != null,
+  ConsumerState<DesktopWorkspaceSlots> createState() =>
+      _DesktopWorkspaceSlotsState();
+}
+
+class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
+  /// The group whose boards were beside the active one last.
+  String? _lastGroupId;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = widget.pages;
+    final activeIndex = widget.activeIndex;
+    final group = widget.split;
+    final active =
+        activeIndex < 0 || activeIndex >= pages.length
+            ? null
+            : pages[activeIndex].tabId;
+    final drop = ref.watch(
+      boardDropPreviewProvider.select(
+        (drop) => drop?.targetTabId == active ? drop : null,
+      ),
+    );
+    if (group != null) _lastGroupId = group.id;
+    // Behind another tab these boards wait out of sight, or the stream
+    // beside them would start over: a press on a tab may become a pull that
+    // brings them straight back, and a look at another page is often short.
+    // A stream left for longer stops by itself.
+    final last = ref.watch(
+      boardSplitProvider.select(
+        (state) =>
+            state.groups.where((one) => one.id == _lastGroupId).firstOrNull,
+      ),
+    );
+    final waiting =
+        group != null || drop != null || (last?.contains(active ?? '') ?? true)
+            ? null
+            : last;
+    final beside = group != null || drop != null || waiting != null;
+    final railOpen = ref.watch(multiBoardRailOpenProvider);
+    final toolsOpen = ref.watch(multiBoardToolsOpenProvider);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final pane =
+            beside
+                ? multiBoardPaneWidth(
+                  size,
+                  hasRail: true,
+                  railOpen: railOpen,
+                  // Without a group there is no such panel yet.
+                  toolsOpen: toolsOpen && (group ?? waiting) != null,
+                )
+                : size.width;
+        return Stack(
+          children: [
+            for (var index = 0; index < pages.length; index++)
+              Positioned(
+                key: ValueKey<String>('workspace-slot-${pages[index].slotId}'),
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width:
+                    group != null && index == activeIndex ? pane : size.width,
+                child: _slot(pages[index], visible: index == activeIndex),
+              ),
+            // The first board on its way in covers the part of the screen
+            // the boards will stand in; nothing moves until it is dropped.
+            if (beside)
+              Positioned(
+                key: const ValueKey<String>('workspace-side-boards'),
+                left: pane,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                child: Offstage(
+                  offstage: waiting != null,
+                  child: TickerMode(
+                    enabled: waiting == null,
                     child: SideBoards(group: group ?? waiting, drop: drop),
                   ),
                 ),
-            ],
-          );
-        },
-      );
-    },
-  );
+              ),
+          ],
+        );
+      },
+    );
+  }
 
   Widget _slot(DesktopWorkspacePage page, {required bool visible}) =>
       TickerMode(

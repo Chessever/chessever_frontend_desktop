@@ -30,3 +30,8 @@ class BroadcastVideoFrameCover extends InheritedWidget {
   bool updateShouldNotify(BroadcastVideoFrameCover oldWidget) =>
       covered != oldWidget.covered;
 }
+
+/// How many context menus are open. One may lie over a player anywhere on the
+/// page, and in the browser the player would take its clicks, so every player
+/// lets them through meanwhile.
+final ValueNotifier<int> openMenusOverVideo = ValueNotifier<int>(0);

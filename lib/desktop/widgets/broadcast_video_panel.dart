@@ -259,7 +259,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// rule as [_toolbarMenuOpen]: the frame must let those pointers through.
   bool _coveredByOverlay = false;
 
-  bool get _frameInteractive => !_toolbarMenuOpen && !_coveredByOverlay;
+  bool get _frameInteractive =>
+      !_toolbarMenuOpen && !_coveredByOverlay && openMenusOverVideo.value == 0;
+
+  void _onMenusOverVideo() => setBrowserBroadcastVideoFrameInteractive(
+    _controller,
+    interactive: _frameInteractive,
+  );
 
   /// The embed document failed to arrive or did not carry a player (site
   /// unreachable, route missing): show a fallback for the broken frame.
@@ -456,6 +462,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         this,
         sound == null ? null : (sound: sound, toggle: _toggleSound),
       );
+    });
+  }
+
+  /// One player beside several boards passes from tab to tab: the speaker
+  /// goes along to the tab it now belongs to.
+  void _moveSoundFrom(String tabId) {
+    final tabs = _tabSound;
+    scheduleMicrotask(() {
+      tabs.report(tabId, this, null);
+      final now = _tabId;
+      final sound = _sound;
+      if (!mounted || now == null || sound == null) return;
+      tabs.report(now, this, (sound: sound, toggle: _toggleSound));
     });
   }
 
@@ -659,9 +678,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final leftTab = _tabId;
     _tabId = DesktopTabScope.maybeOf(context);
     _streamsLeft = ref.read(streamsLeftProvider);
     _tabSound = ref.read(tabStreamSoundProvider.notifier);
+    if (leftTab != null && leftTab != _tabId) _moveSoundFrom(leftTab);
     // The overview starts with the stream closed, except on the way back to
     // one that was open.
     if (widget.eventOverview &&
@@ -682,6 +703,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void initState() {
     super.initState();
+    openMenusOverVideo.addListener(_onMenusOverVideo);
     if (hostIsWindows) {
       // WebView2 blocks autoplay with sound by default. The web embeds start
       // muted=false with autoplay on; request the same policy so the desktop
@@ -1174,6 +1196,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void dispose() {
     // A page of the same tab took its place, or the tab closed.
     if (widget.active) _rememberLeft();
+    openMenusOverVideo.removeListener(_onMenusOverVideo);
     _continueTimer?.cancel();
     _retryTimer?.cancel();
     _stopTimer?.cancel();
