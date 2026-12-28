@@ -1232,7 +1232,9 @@ class GamebaseRepository {
         isOnline: isOnline,
       );
 
-      if (!prewarmGames) body['prewarmGames'] = false;
+      // Deep in a game the next moves' game lists cost the server too much to
+      // prepare ahead.
+      if (!prewarmGames || moves.length > 20) body['prewarmGames'] = false;
 
       if (kDebugMode) {
         debugPrint('[GamebaseRepository] getMoveAggregates:');
