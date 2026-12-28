@@ -204,7 +204,9 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
       // Games that have not begun are no reason to ask, but the first move can
       // be lost like any other.
       for (final MapEntry(key: id, value: game) in shown) {
-        if (game.waitsForStart(now)) due[id] = game.row;
+        if (game.waitsForStart(now) || game.isDueSoon(now, silent: silent)) {
+          due[id] = game.row;
+        }
       }
     }
     return due;
@@ -361,6 +363,11 @@ class _Watched {
     }
     return silent && !now.isBefore(_nextLook);
   }
+
+  /// Taken along with a read that happens anyway, so that games do not each
+  /// ask at their own moment.
+  bool isDueSoon(DateTime now, {required bool silent}) =>
+      !_finished && isDue(now.add(const Duration(seconds: 15)), silent: silent);
 
   bool waitsForStart(DateTime now) =>
       !_finished && row.lastMoveTime == null && !now.isBefore(_nextLook);
