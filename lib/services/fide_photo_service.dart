@@ -45,6 +45,24 @@ class FidePhotoService {
     return status == _PhotoValidity.valid ? url : null;
   }
 
+  /// Where the photo of [fideId] lies when there is one: the address the
+  /// photo service would answer with, without asking it. Loading it fails for
+  /// a player whose photo was never stored.
+  static String storedPhotoUrl(
+    String fideId, {
+    String Function(String path)? publicUrl,
+  }) {
+    final path = 'fide/$fideId.jpg';
+    final url =
+        publicUrl != null
+            ? publicUrl(path)
+            : Supabase.instance.client.storage
+                .from('player-photos')
+                .getPublicUrl(path);
+    return '${url.replaceFirst('/object/public/', '/render/image/public/')}'
+        '?width=300&height=300&resize=cover&quality=80';
+  }
+
   /// How long to wait before retrying after a transient failure.
   static const Duration _transientRetryBackoff = Duration(minutes: 2);
 
