@@ -58,6 +58,44 @@ class WatchGame {
 
   WatchSide opponentOf(WatchSide side) =>
       identical(side, white) ? black : white;
+
+  WatchGame _asPlayed() => WatchGame(
+    id: id,
+    roundId: roundId,
+    roundStart: roundStart,
+    white: white,
+    black: black,
+    whitePoints: whitePoints,
+    lastMoveAt: lastMoveAt,
+  );
+}
+
+/// [games] with the results of games whose moves this page has not read.
+///
+/// While a round is played the page reads its results again, not its moves. A
+/// game loaded as a pairing therefore ends without a move, like a forfeit. It
+/// was played when it is one of [waited], the games seen here before their
+/// result, or when the page has no move of the whole round: then it read the
+/// round before the start. Among games with moves it is a forfeit.
+List<WatchGame> withResultsBeforeMoves(
+  List<WatchGame> games, {
+  required Set<String> waited,
+  required DateTime now,
+}) {
+  final readWithMoves = {
+    for (final game in games)
+      if (game.played) game.roundId,
+  };
+  return [
+    for (final game in games)
+      if (!game.played &&
+          game.whitePoints != null &&
+          !(game.roundStart?.isAfter(now) ?? false) &&
+          (waited.contains(game.id) || !readWithMoves.contains(game.roundId)))
+        game._asPlayed()
+      else
+        game,
+  ];
 }
 
 /// What a reader brings to the filters.
@@ -168,7 +206,9 @@ Map<int, int> unbeatenPlayers(
 ) {
   if (shields.isEmpty) return const {};
   final sinceLoss = <int, int>{};
-  for (final round in _roundsInOrder(games)) {
+  // A round without a start time has no place in the order.
+  final placed = games.where((game) => game.roundStart != null);
+  for (final round in _roundsInOrder(placed)) {
     for (final game in round) {
       if (!game.played) continue;
       for (final side in [game.white, game.black]) {

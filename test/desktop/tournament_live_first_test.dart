@@ -8,6 +8,8 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_event_feed.dart';
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
+import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -348,6 +350,68 @@ void main() {
       expect(tracker.timeTrouble(start), ['thinking', 'other side', 'calm']);
     });
 
+    test('a page opened before the round sees its results', () {
+      Player player(int id, int rating) => Player(
+        fed: 'NOR',
+        name: 'P$id',
+        title: '',
+        fideId: id,
+        rating: rating,
+        clock: 0,
+        team: '',
+      );
+      // As the rows stand in the page: a result without its moves.
+      Games row(String id, int player1, String status, {String? move}) => Games(
+        id: id,
+        roundId: 'r1',
+        roundSlug: 'round-1',
+        tourId: 't',
+        tourSlug: 't',
+        status: status,
+        players: [player(player1, 2700), player(player1 + 100, 2400)],
+        fen: '8/8/8/8/8/8/8/8 w - - 0 40',
+        lastMove: move,
+        lastClockWhite: 5,
+        lastClockBlack: 5,
+        roundStartsAt: start,
+      );
+      var now = start.subtract(const Duration(minutes: 5));
+      WhatToWatchNotifier page() {
+        final notifier = WhatToWatchNotifier(now: () => now)
+          ..setShields(const {1: 17, 2: 17});
+        addTearDown(notifier.dispose);
+        return notifier;
+      }
+
+      final open = page()..setGames([row('a', 1, '*'), row('b', 2, '*')]);
+      expect(open.state.unbeaten, {1: 17, 2: 17});
+      // Before the start a result is not from a game.
+      final early = page()..setGames([row('a', 1, '0-1'), row('b', 2, '*')]);
+      expect(early.state.unbeaten, {1: 17, 2: 17});
+
+      now = start.add(const Duration(minutes: 40));
+      open.setGames([row('a', 1, '0-1'), row('b', 2, '*')]);
+      expect(open.state.unbeaten, {2: 17});
+      expect(open.state.gamesOf(WatchFilter.upsets), {'a'});
+      // The list outlives the filters, when somebody goes to Standings and back.
+      final back = page()..setGames([row('a', 1, '0-1'), row('b', 2, '*')]);
+      expect(back.state.unbeaten, {2: 17});
+      // Loaded during the round, a result without a move is a forfeit.
+      final late =
+          page()
+            ..setGames([row('a', 1, '0-1'), row('b', 2, '*', move: 'e2e4')]);
+      expect(late.state.unbeaten, {1: 17, 2: 17});
+      expect(late.state.gamesOf(WatchFilter.upsets), isEmpty);
+      // Unless this page saw the game before it began.
+      final slow =
+          page()
+            ..setGames([row('a', 1, '*'), row('b', 2, '*', move: 'e2e4')])
+            ..setGames([row('a', 1, '0-1'), row('b', 2, '*', move: 'e2e4')]);
+      expect(slow.state.unbeaten, {2: 17});
+      // Its clocks are from the time it was loaded, so nobody is named.
+      expect(late.state.gamesOf(WatchFilter.timeTrouble), isEmpty);
+    });
+
     group('from the games of the event', () {
       WatchSide player(int id, int rating, {String fed = 'NOR'}) =>
           WatchSide(name: 'P$id', fideId: id, rating: rating, federation: fed);
@@ -419,6 +483,17 @@ void main() {
         final lost = matches(event(rounds: 3, lost: 3));
         expect(lost[WatchFilter.upsets], {'r1', 'r2'});
         expect(lost[WatchFilter.unbeaten], isEmpty);
+        // One round without a start time does not hide the loss.
+        const early = WatchGame(
+          id: 'early',
+          roundId: 'no-start',
+          white: WatchSide(name: 'A'),
+          black: WatchSide(name: 'B'),
+        );
+        expect(
+          matches([early, ...event(rounds: 3, lost: 3)])[WatchFilter.unbeaten],
+          isEmpty,
+        );
       });
     });
   });

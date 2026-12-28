@@ -13,6 +13,11 @@ enum WatchFilter {
   /// Says something about a running board only, so it ends with the round.
   /// The others stay: a finished upset is still an upset.
   bool get liveOnly => this == timeTrouble;
+
+  /// Not offered for now: only the boards on screen have running clocks. The
+  /// others keep those of the time the page was loaded, so the filter named
+  /// boards that were fine and missed those in trouble.
+  bool get isOffered => this != timeTrouble;
 }
 
 /// What [filter] means, in the words shown to the reader.
