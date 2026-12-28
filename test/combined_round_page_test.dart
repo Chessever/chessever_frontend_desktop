@@ -146,6 +146,33 @@ void main() {
     expect(request.url.queryParameters['round_id'], 'in.("r1","r3")');
     expect(request.url.queryParameters['select'], isNot(contains('players')));
   });
+  test('counting an event does not read its games', () async {
+    // One row of many: the server answers 206, not 200.
+    server =
+        (r) => http.Response(
+          '',
+          206,
+          request: r,
+          headers: {'content-range': '0-0/1022'},
+        );
+    addTearDown(() => server = null);
+    final repo = GameRepository();
+    final counts = {
+      'event': await repo.countGamesByTourId('t'),
+      'rounds': await repo.countEventRailGamesByRoundIds(['r1', 'r2']),
+    };
+    expect(counts, {'event': 1022, 'rounds': 1022});
+    expect(request.method, 'HEAD');
+    expect(request.url.queryParameters['limit'], '1');
+    server =
+        (r) => http.Response(
+          '',
+          200,
+          request: r,
+          headers: {'content-range': '*/0'},
+        );
+    expect(await repo.countGamesByTourId('t'), 0);
+  });
   test('invalid bounds fail before a request', () async {
     final repo = GameRepository();
     for (final bounds in [(-1, 16), (0, 0), (0, 1001)]) {
