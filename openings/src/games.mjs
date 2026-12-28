@@ -210,7 +210,7 @@ export class GameView {
         this.bar() +
         empty(
           'This game could not be opened.',
-          `<a class="text-link" target="_blank" rel="noopener" href="${h(site(id))}">Open it on ChessEver ${icon('arrow-up-right', 15)}</a>`,
+          `<a class="text-link" target="_blank" rel="noopener" href="${h(site(id))}">Open it on the analysis board ${icon('arrow-up-right', 15)}</a>`,
           'swords',
         );
       return;
@@ -232,7 +232,7 @@ export class GameView {
     const back = this.study.split ? shortTitle(page.title) : 'All games';
     return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} ${h(back)}</button>${
       id
-        ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}">Open on ChessEver ${icon('arrow-up-right', 14)}</a>`
+        ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>`
         : ''
     }</div>`;
   }
@@ -261,10 +261,10 @@ export class GameView {
       note(i + 2);
     }
     const facts = [g.event, g.round ? 'Round ' + g.round : '', dayOf(g.date)].filter(Boolean);
-    this.view.innerHTML = `<div class="note-now" hidden></div>${this.bar(g.id)}
+    this.view.innerHTML = `<div class="note-now" hidden></div><header class="game-top">${this.bar(g.id)}
       <h3 class="sr-only" tabindex="-1">${h(g.w.name)} against ${h(g.b.name)}</h3>
       <div class="game-line open">${players(person(g.w), person(g.b), results[g.result])}</div>
-      <p class="game-facts">${facts.map((f) => `<span>${h(f)}</span>`).join(' ')}</p>
+      <p class="game-facts">${facts.map((f) => `<span>${h(f)}</span>`).join(' ')}</p></header>
       ${notes ? credit(notes.from) : ''}
       <div class="move-table" role="group" aria-label="Moves of the game">
         <div class="mt-row mt-head"><i>#</i><span><i class="side white"></i>White</span><span><i class="side black"></i>Black</span></div>

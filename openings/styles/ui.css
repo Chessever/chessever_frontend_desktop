@@ -139,7 +139,17 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
   .game-open .moves-shell { display: none; }
 }
 .game-bar { display: flex; justify-content: space-between; align-items: center; min-height: 32px; margin-bottom: 4px; }
-.game-facts { color: var(--muted); font-size: 13px; line-height: 1.45; margin: 0 0 12px; padding-bottom: 12px; }
+.game-facts { color: var(--muted); font-size: 13px; line-height: 1.45; margin: 0; padding-bottom: 12px; }
+/* Who plays and the way back stay in view while the moves go by. */
+.game-top { position: sticky; top: calc(var(--nav) + var(--tabs, 0px)); z-index: 2; background: var(--surface); margin: 0 -20px 6px; padding: 10px 20px 0; }
+@media (min-width: 861px) and (max-width: 1179px) {
+  .game-top { --tabs: 45px; }
+}
+@media (max-width: 860px) {
+  /* The board keeps the players in view here. */
+  .game-top { display: contents; }
+  .game-top .game-bar { position: sticky; top: calc(var(--dock, 0px) + 44px); z-index: 3; background: var(--bg); min-height: 38px; }
+}
 .game-facts span:not(:last-child)::after { content: "·"; margin: 0 2px 0 5px; }
 .game-facts span { display: inline-block; }
 .move-table { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 14px; }
@@ -482,7 +492,7 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 /* With three panes a game shows its moves where the guide was, as in
    ChessEver's game view. The list stays beside it. */
 .three-panes.game-open :is(.intro, .sticky-study, .study > .panels, .study > .site-footer) { display: none; }
-.three-panes.game-open .study { grid-row: 1 / span 2; padding-top: 10px; }
+.three-panes.game-open .study { grid-row: 1 / span 2; padding-top: 0; }
 .study > #game-view { padding-bottom: 20px; }
 @media (min-width: 861px) and (max-width: 1179px) {
   .workspace { --controls: 296px; }

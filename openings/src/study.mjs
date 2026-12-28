@@ -23,7 +23,14 @@ const headerHeight = () =>
     : mast && getComputedStyle(mast).position === 'sticky'
       ? mast.offsetHeight
       : 0;
-const obstruction = () => headerHeight() + (tabs?.offsetHeight || 0);
+// What stays above the text: the tabs, and in a game its players or, on a
+// phone, the way back.
+const pinned = () => {
+  const bar = $('.game-top .game-bar');
+  const game = bar?.offsetParent ? bar.parentElement.offsetHeight || bar.offsetHeight : 0;
+  return (tabs?.offsetHeight || 0) + game;
+};
+const obstruction = () => headerHeight() + pinned();
 export function reveal(element, force = false) {
   if (!element) return;
   if (pane?.contains(element)) {
