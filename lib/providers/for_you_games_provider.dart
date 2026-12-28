@@ -35,6 +35,7 @@ import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 const int kGamesPerEvent = 4;
 const int kDesktopForYouGamesPerEvent = 12;
@@ -49,10 +50,22 @@ const Duration _kForYouStaleThreshold = Duration(minutes: 5);
 /// [ForYouNotifier.checkLiveBoards].
 const Duration kForYouTopGamesGap = Duration(minutes: 2);
 
-/// The most events one question for boards covers. The database stops a
-/// visitor's question after 3 s. In a busy World Rapid round it stopped two of
-/// three questions for 30 events and more, and next to none of the small ones.
+/// The most events one question for boards covers without a session. The
+/// database stops such a question after 3 s: in a busy World Rapid round two of
+/// three for 30 events and more, and next to none of the small ones. With a
+/// session it has 8 s, and one question is less work than its parts.
 const int kForYouTopGamesPart = 12;
+
+/// Whether there is a session at the moment of asking.
+final forYouHasSessionProvider = Provider<bool Function()>(
+  (ref) => () {
+    try {
+      return Supabase.instance.client.auth.currentSession != null;
+    } catch (_) {
+      return false;
+    }
+  },
+);
 
 /// The most events one background re-read of the list covers. Rows loaded
 /// beyond it stay as they are.
@@ -1089,7 +1102,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }
   }
 
-  /// [models] in parts of [kForYouTopGamesPart], the upper rows first.
+  /// What to ask for [models]: all at once with a session, else in parts of
+  /// [kForYouTopGamesPart], the upper rows first.
   List<List<GroupEventCardModel>> _topGameParts(
     List<GroupEventCardModel> models,
   ) {
@@ -1097,7 +1111,12 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       for (final model in models)
         if (model.id.isNotEmpty) model.id: model,
     };
-    return byId.values.slices(kForYouTopGamesPart).toList(growable: false);
+    if (byId.isEmpty) return const [];
+    final part =
+        ref.read(forYouHasSessionProvider)()
+            ? byId.length
+            : kForYouTopGamesPart;
+    return byId.values.slices(part).toList(growable: false);
   }
 
   /// One question for the boards of a part, after all questions before it.

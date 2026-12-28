@@ -314,8 +314,10 @@ void _refreshRuleTests() {
           _Boards()
             ..answersAfter = const Duration(seconds: 1)
             ..broken = {ids[15]};
+      var session = false;
       final container = ProviderContainer(
         overrides: [
+          forYouHasSessionProvider.overrideWithValue(() => session),
           groupBroadcastRepositoryProvider.overrideWithValue(
             _Feed()..newEvents = ids,
           ),
@@ -329,6 +331,7 @@ void _refreshRuleTests() {
         ],
       );
       container.listen(forYouEventsProvider, (_, _) {});
+      final notifier = container.read(forYouEventsProvider.notifier);
       bool? filled(int i) =>
           container.read(forYouTopGamesSnapshotCacheProvider)[ids[i]]?.hasGames;
 
@@ -357,6 +360,12 @@ void _refreshRuleTests() {
       games.asked.clear();
       async.elapse(const Duration(minutes: 10));
       expect(games.asked, isEmpty);
+
+      // Signed in there is time enough for one question.
+      session = true;
+      notifier.refresh();
+      async.elapse(const Duration(seconds: 2));
+      expect(games.asked.map((part) => part.length), [30]);
       container.dispose();
     });
   });
