@@ -146,25 +146,6 @@
   font-size: 13px;
   color: var(--muted);
 }
-.facts {
-  display: grid;
-  gap: 9px;
-  padding: 18px 0;
-  border-bottom: var(--border);
-}
-.facts > div {
-  display: grid;
-  grid-template-columns: 96px 1fr;
-  font-size: 14.5px;
-  gap: 8px;
-}
-.facts dt {
-  font-weight: 500;
-  color: var(--muted);
-}
-.facts dd {
-  color: var(--text);
-}
 .scoreline {
   display: flex;
   gap: 1px;
@@ -387,10 +368,6 @@ details[open] > summary .icon {
   }
   .chapter p {
     font-size: 14.5px;
-  }
-  .facts > div {
-    grid-template-columns: 72px 1fr;
-    font-size: 13.5px;
   }
   .scoreline {
     font-size: 14px;

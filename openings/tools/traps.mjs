@@ -5,7 +5,11 @@ import { Line } from '../src/chess.mjs';
 import { Chess } from 'chess.js';
 import { positionKey, lastName } from '../src/format.mjs';
 
-function compile([id, name, win, san, safe, hook, before, after, end, why]) {
+// Black's moves start with three dots, as in the guides. The single character
+// for them lets a line end between the dots and the move.
+const dots = (text) => text.replace(/\u2026(?=[a-hKQRBNO])/g, '...');
+function compile([id, name, win, san, safe, ...texts]) {
+  const [hook, before, after, end, why] = texts.map((t) => t && dots(t));
   const game = new Chess();
   let slip = -1;
   for (const [i, move] of san.split(' ').entries()) {

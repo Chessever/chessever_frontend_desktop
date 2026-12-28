@@ -18,6 +18,7 @@ import { shell, stage, crumbs, breadSchema, footer } from './shell.mjs';
 import { videoPanel, videoBar } from './videos.mjs';
 import {
   annotated,
+  suits,
   scoreline,
   guideContent,
   linePanel,
@@ -175,10 +176,11 @@ export function study(book, opts, params = {}) {
         <h1 class="${heading.length > 30 ? 'long' : ''}">${contextTitle && !named ? `<span class="sr-only">${h(contextTitle)}: </span>` : ''}${h(heading)}${named ? `<span class="sr-only">: ${h(shortTitle(title))}</span>` : ''}</h1>
         ${badge ? `<span class="code" title="ECO ${h(badge)}">${h(badge)}</span>` : ''}
       </div>
+      ${article && !isRef ? suits(article) : ''}
       <p class="intro-deck">${sub}</p>
     </div>
     <div class="study">
-      <div class="sticky-study">${tabBar}</div>
+      <div class="sticky-study">${tabBar}<div class="own-moves" id="own-moves" hidden></div></div>
       <div class="panels">${tabs
         .filter((t) => !beside.includes(t))
         .map(section)
