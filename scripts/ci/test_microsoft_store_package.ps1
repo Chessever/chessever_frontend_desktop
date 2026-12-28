@@ -29,6 +29,8 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds = 30) {
     return $null
 }
 
+# PowerShell 7 reaches the package commands only through Windows PowerShell.
+Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System; using System.Runtime.InteropServices;

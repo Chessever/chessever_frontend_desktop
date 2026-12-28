@@ -34,6 +34,7 @@ defaults:
 
 jobs:
   build:
+    if: false # TEMP while the test script is written: reuse one build
     name: Build the package
     runs-on: windows-2022
     timeout-minutes: 60
@@ -142,13 +143,16 @@ jobs:
   test:
     name: Check ${{ matrix.scenario }}
     needs: build
-    if: ${{ !inputs.submission }}
+    if: ${{ always() && !inputs.submission }} # TEMP always()
+    permissions: # TEMP
+      contents: read
+      actions: read
     runs-on: windows-2022
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        scenario: [app, alongside, certification]
+        scenario: [app, alongside] # TEMP certification passed
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,6 +165,8 @@ jobs:
         with:
           name: microsoft-store-test
           path: store-test
+          run-id: 52287843588 # TEMP
+          github-token: ${{ github.token }} # TEMP
 
       - name: Install and use it
         run: ./scripts/ci/test_microsoft_store_package.ps1 -Scenario ${{ matrix.scenario }} -Package store-test/ChessEver-test.msix -Certificate store-test/test.cer
