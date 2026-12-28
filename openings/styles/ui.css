@@ -319,7 +319,9 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 .classification { background: none; padding: 0; font-size: 12.5px; }
 .status-main, .status-mainline { color: var(--muted); }
 .status-sharp { color: var(--white-plan); }
-.chapter-footer { margin-top: 7px; flex-wrap: wrap; gap: 4px 16px; }
+.chapter-footer { margin-top: 7px; flex-wrap: wrap; gap: 4px 13px; }
+.chapter-footer .more-link { margin-left: 0; }
+.chapter-footer .text-link { gap: 5px; }
 .task-board { display: block; width: 76px; aspect-ratio: 1; }
 .task-board .mini-board { width: 100%; }
 .chapter.traps, .traps .chapter { padding: 0 0 4px; }

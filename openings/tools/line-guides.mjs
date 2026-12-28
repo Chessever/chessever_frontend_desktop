@@ -15,13 +15,24 @@ const names = (text) =>
       .filter((w) => w.length > 2 && !/^(variation|defense|gambit|attack|system|line|main|with|the|game|opening)$/.test(w)),
   );
 // Lines that only pass through another opening on their way.
-const elsewhere = new Set(['philidor-defense Endgame line']);
+const elsewhere = new Set([
+  'philidor-defense Endgame line',
+  'nimzo-larsen-attack/classical-variation 2...Nf6',
+]);
+// Lines that stop just before the guide of the same name begins.
+const before = {
+  'queens-pawn-game Colle System': 'colle-system',
+  'ruy-lopez/closed Zaitsev Variation': 'ruy-lopez/closed/zaitsev-system',
+  'scotch-game/schmidt-variation Scotch Four Knights': 'four-knights-game/scotch-variation',
+};
 export function lineGuides(data) {
   const at = new Map();
   for (const e of Object.values(data.entries))
     if (e.article) for (const l of e.lines) at.set(l.k, (at.get(l.k) || new Set()).add(e.id));
   return (entry, line) => {
     if (elsewhere.has(entry.id + ' ' + line.label)) return null;
+    const next = before[entry.id + ' ' + line.label];
+    if (next) return data.entries[next];
     const own = new Set(entry.lines.map((l) => l.k));
     const above = new Set();
     for (let id = entry.id; id; id = data.entries[id]?.parent) above.add(id);
@@ -50,6 +61,12 @@ export function lineGuides(data) {
       const title = names(data.entries[id].title.split(': ').at(-1));
       return label.size && title.size && Array.from(title).every((w) => label.has(w));
     });
-    return data.entries[named.at(-1) || found.at(-1)] || null;
+    // "Sämisch Variation" is the Sämisch guide, not one of the lines inside it.
+    const last = (id) => Array.from(names(data.entries[id].title.split(': ').at(-1)));
+    const top = named.filter(
+      (id) =>
+        !named.some((x) => id.startsWith(x + '/') && last(id).every((w) => last(x).includes(w))),
+    );
+    return data.entries[top.at(-1) || found.at(-1)] || null;
   };
 }

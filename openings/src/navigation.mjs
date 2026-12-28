@@ -430,7 +430,7 @@ export function library() {
     videos: params.get('videos') === '1',
   };
   const grid = $('#cards');
-  let limit = Math.max(24, Math.min(412, Number(history.state?.limit) || 24));
+  let limit = Math.max(24, Math.min(495, Number(history.state?.limit) || 24));
   function sync() {
     const url = new URL(location.href);
     for (const [k, v] of Object.entries({
