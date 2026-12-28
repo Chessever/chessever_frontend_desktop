@@ -445,18 +445,9 @@ void main() {
       expect(fromEndgame.moves, ['a1a5']);
     });
 
-    test('nothing is asked about an unknown start or a broken line', () {
-      expect(
-        tobyReadableLine(startFen: null, moves: const [], startIsKnown: false),
-        isNull,
-      );
-      expect(
-        line(
-          'rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w KQkq - 0 1',
-          'e2e5',
-        ),
-        isNull,
-      );
+    test('nothing is asked about a broken line', () {
+      const start = 'rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w KQkq - 0 1';
+      expect(line(start, 'e2e5'), isNull);
     });
   });
 

@@ -6676,6 +6676,9 @@ class _BoardPaneContent extends HookConsumerWidget {
             view.position.fen != position.fen || view.evalTarget.isThreatProbe,
         gameOver: position.isGameOver,
         variant: tobyHeaders['Variant'],
+        startIsKnown:
+            !tobyIsFreestyle(tobyHeaders['Variant']) ||
+            (tobyHeaders['FEN'] ?? '').trim().isNotEmpty,
         positionKey: position.fen,
         // Raw game facts: Gamebase derives the ratings, cadence and rating
         // pool.
@@ -6683,9 +6686,6 @@ class _BoardPaneContent extends HookConsumerWidget {
           final line = tobyReadableLine(
             startFen: chessGame.value.startingFen,
             moves: lineUcis,
-            startIsKnown:
-                !tobyIsFreestyle(tobyHeaders['Variant']) ||
-                (tobyHeaders['FEN'] ?? '').trim().isNotEmpty,
           );
           if (line == null) return null;
           return TobyRequest(

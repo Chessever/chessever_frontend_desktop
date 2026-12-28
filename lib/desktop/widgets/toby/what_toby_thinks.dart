@@ -308,6 +308,10 @@ class TobyTarget {
 /// Decides what the view of one board reads. [request] is only built when
 /// nothing else speaks against reading, and is null while castling keeps
 /// Toby out of a freestyle game ([tobyReadableLine]).
+///
+/// [startIsKnown] is false for a freestyle game whose PGN names no start
+/// position: the standard start it falls back to is not the one played, so
+/// Toby never joins.
 TobyTarget resolveTobyTarget({
   required bool foreground,
   required bool previewing,
@@ -315,8 +319,9 @@ TobyTarget resolveTobyTarget({
   required String? variant,
   required String positionKey,
   required TobyRequest? Function() request,
+  bool startIsKnown = true,
 }) {
-  if (!tobyReadsVariant(variant)) {
+  if (!tobyReadsVariant(variant) || !startIsKnown) {
     return const TobyTarget.idle(TobyIdleReason.variant);
   }
   if (!foreground) return const TobyTarget.idle(TobyIdleReason.background);

@@ -115,15 +115,10 @@ bool tobyCastlingIsStandard(Position position) {
 /// no answer. That FEN says "no castling", so its reading never shares a
 /// cache entry with a position that differs in castling. A line that starts
 /// readable, as every standard game does, is returned as it came.
-///
-/// [startIsKnown] is false for a freestyle game whose PGN names no start
-/// position: the standard start it falls back to is not the one played.
 ({String? startFen, List<String> moves})? tobyReadableLine({
   required String? startFen,
   required List<String> moves,
-  bool startIsKnown = true,
 }) {
-  if (!startIsKnown) return null;
   if (startFen == null || startFen == kInitialFEN) {
     return (startFen: startFen, moves: moves);
   }

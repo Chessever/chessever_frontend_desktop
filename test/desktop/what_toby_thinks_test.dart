@@ -36,12 +36,14 @@ void main() {
       bool gameOver = false,
       String? variant,
       bool castlingBlocks = false,
+      bool startIsKnown = true,
     }) => resolveTobyTarget(
       foreground: foreground,
       previewing: previewing,
       gameOver: gameOver,
       variant: variant,
       positionKey: 'fen',
+      startIsKnown: startIsKnown,
       request: () => castlingBlocks ? null : request(),
     );
 
@@ -49,6 +51,7 @@ void main() {
     expect(resolve().positionKey, 'fen');
     expect(resolve(variant: 'Standard').request, isNotNull);
     expect(resolve(variant: 'Chess960').request, isNotNull);
+    expect(resolve(startIsKnown: false).idle, TobyIdleReason.variant);
     expect(resolve(castlingBlocks: true).idle, TobyIdleReason.castling);
     expect(resolve(variant: 'Atomic').idle, TobyIdleReason.variant);
     expect(resolve(previewing: true).idle, TobyIdleReason.preview);
