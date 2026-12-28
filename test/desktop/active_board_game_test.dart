@@ -364,6 +364,13 @@ void main() {
       expect(ref.read(desktopTabsProvider).active?.kind, TabKind.playerProfile);
       expect({first, second, profile}, hasLength(3));
       expect(open('rapid'), first);
+      // A shared link without any game rows reopens the standings card.
+      final linked = openPlayerScoreCardFromContainer(
+        ProviderScope.containerOf(ref.context, listen: false),
+        player,
+        tourId: 'blitz',
+      );
+      expect(linked, second);
       final cards = ref.read(playerScoreCardContextByTabIdProvider);
       expect(cards[first]?.tourId, 'rapid');
       expect(cards[second]?.tourId, 'blitz');
