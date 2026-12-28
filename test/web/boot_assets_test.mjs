@@ -174,3 +174,13 @@ test('the database worker is asked for once a day, its engine never again', asyn
   const page = env(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }));
   assert.equal((await worker.fetch(request('/sqflite_sw.js'), page, ctx)).headers.get('Cache-Control'), null);
 });
+
+test('both web workers run for the database worker script', () => {
+  for (const config of ['wrangler.web.jsonc', 'wrangler.web.uat.jsonc']) {
+    const text = readFileSync(fileURLToPath(new URL('../../' + config, import.meta.url)), 'utf8');
+    const json = text.replace(/^\s*\/\/.*$/gm, '');
+    const parsed = JSON.parse(json);
+    assert.ok(parsed.assets.run_worker_first.includes('/sqflite_sw.js'),
+      config + ' must run the Worker for /sqflite_sw.js');
+  }
+});
