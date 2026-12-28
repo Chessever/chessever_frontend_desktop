@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chessever/desktop/services/engine/stockfish_facade.dart';
 import 'package:chessever/desktop/services/engine/uci_engine.dart';
 
 void main() {
@@ -35,6 +36,103 @@ void main() {
     expect(events.indexOf('exit'), lessThan(events.indexOf('stderr-cancel')));
     await outputClosed.future;
     expect(UciEngine.liveEngineCountForTesting, 0);
+  });
+
+  group('the network a Mac package brings along', () {
+    const asks = 'option name EvalFile type string default nn-1a2b.nnue';
+    const path = '/Apps/Chess Ever/nn-1a2b.nnue';
+    tearDown(() => UciEngine.networkFile = bundledStockfishNetwork);
+
+    test('is named to an engine before it gets ready', () async {
+      for (final found in [path, null]) {
+        UciEngine.networkFile = (name) => name == 'nn-1a2b.nnue' ? found : null;
+        final process = _FakeProcess(events: [], exitOnQuit: true);
+        final engine = UciEngine.fromProcessForTesting(process);
+        final ready = engine.initialize();
+        process.say(asks);
+        process.say('uciok');
+        await pumpEventQueue();
+        expect(process.commands, [
+          'uci',
+          if (found != null) 'setoption name EvalFile value $path',
+          'setoption name MultiPV value 3',
+          'isready',
+        ]);
+        process.say('readyok');
+        expect(await ready, isTrue);
+        await engine.dispose();
+      }
+    });
+
+    test('is named to the engine behind the board too', () async {
+      UciEngine.networkFile = (_) => path;
+      final process = _FakeProcess(events: [], exitOnQuit: true);
+      final open = Stockfish.openEngine;
+      Stockfish.openEngine =
+          () async => UciEngine.fromProcessForTesting(process);
+      addTearDown(() => Stockfish.openEngine = open);
+      final board = Stockfish();
+      addTearDown(board.dispose);
+      await pumpEventQueue();
+      process.say(asks);
+      process.say('uciok');
+      await pumpEventQueue();
+      expect(process.commands, contains('setoption name EvalFile value $path'));
+      expect(process.commands.last, 'isready');
+      process.say('readyok');
+      await pumpEventQueue();
+      expect(board.state.value, StockfishState.ready);
+    });
+
+    test('is found in the website package and in the store edition', () async {
+      for (final folder in [
+        'Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine/macos',
+        'Resources/Engines',
+      ]) {
+        final app = await Directory.systemTemp.createTemp('network');
+        addTearDown(() => app.delete(recursive: true));
+        String? find() =>
+            bundledStockfishNetwork('nn-1a2b.nnue', appContents: app.path);
+        expect(find(), isNull);
+        final file = File('${app.path}/$folder/nn-1a2b.nnue');
+        await file.create(recursive: true);
+        expect(find(), file.path);
+      }
+    });
+
+    test('is reachable from a folder the engine could not name', () async {
+      final temp = await Directory.systemTemp.createTemp('network');
+      addTearDown(() => temp.delete(recursive: true));
+      const name = 'nn-0000test.nnue';
+      final file = File('${temp.path}/Chess  Ever/Resources/Engines/$name');
+      await file.create(recursive: true);
+      await file.writeAsString('net');
+      for (var start = 0; start < 2; start++) {
+        final path =
+            bundledStockfishNetwork(
+              name,
+              appContents: '${temp.path}/Chess  Ever',
+            )!;
+        addTearDown(() {
+          final link = Link(path);
+          if (link.existsSync()) link.deleteSync();
+        });
+        expect(path, isNot(contains('  ')));
+        expect(await File(path).readAsString(), 'net');
+      }
+    });
+  });
+
+  test('an engine that quits at once keeps nobody waiting', () async {
+    final process = _FakeProcess(events: [], exitOnQuit: true);
+    final engine = UciEngine.fromProcessForTesting(process);
+    final ready = engine.initialize();
+    process.completeExit(1);
+    expect(
+      await ready.timeout(const Duration(seconds: 1), onTimeout: () => true),
+      isFalse,
+    );
+    await engine.dispose();
   });
 
   test('dispose force kills after the graceful exit timeout', () async {
@@ -265,6 +363,8 @@ class _FakeProcess implements Process {
   late final StreamController<List<int>> _stdout;
   late final StreamController<List<int>> _stderr;
   int killCount = 0;
+
+  void say(String line) => _stdout.add(utf8.encode('$line\n'));
 
   void completeExit(int code) {
     if (_exit.isCompleted) return;

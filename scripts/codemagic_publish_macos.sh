@@ -401,8 +401,16 @@ else
   # slice reads the network from the arm64 slice of the same file.
   echo "$STOCKFISH_INFO" | grep -q 'arm64' ||
     die "Stockfish for $UPDATE_PLATFORM must be the universal build (x86_64 reads its network from the arm64 slice)"
+  # Signing moves that slice, so the read fails in the shipped app: the network
+  # goes along as its own file (scripts/fetch_stockfish.sh wrote it).
+  STOCKFISH_NETWORK="$(ls "$REPO_ROOT"/assets/engine/macos/nn-*.nnue 2>/dev/null)" ||
+    die "missing the Stockfish network for $UPDATE_PLATFORM"
+  [ -f "$STOCKFISH_NETWORK" ] || die "expected exactly one Stockfish network, got: $STOCKFISH_NETWORK"
+  cp "$STOCKFISH_NETWORK" "$ENGINE_ASSETS/macos/"
+  STOCKFISH_NETWORK="$ENGINE_ASSETS/macos/$(basename "$STOCKFISH_NETWORK")"
 fi
 sign_one "$STOCKFISH"
+"$REPO_ROOT/scripts/check_mac_stockfish.sh" "$STOCKFISH" "$EXPECTED_STOCKFISH_ARCH" "${STOCKFISH_NETWORK:-}"
 if [ -d "$APP/Contents/Frameworks" ]; then
   find "$APP/Contents/Frameworks" -type d -name "*.framework" -prune -print |
     sort |

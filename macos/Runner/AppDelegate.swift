@@ -20,9 +20,12 @@ class AppDelegate: FlutterAppDelegate {
     return true
   }
 
-  override func application(_ sender: NSApplication, openFiles filenames: [String]) {
-    DesktopFileOpenBridge.shared.openFiles(filenames)
-    sender.reply(toOpenOrPrint: .success)
+  // FlutterAppDelegate has this method, so macOS never calls `openFiles`.
+  override func application(_ application: NSApplication, open urls: [URL]) {
+    let files = urls.filter(\.isFileURL)
+    DesktopFileOpenBridge.shared.openFiles(files.map(\.path))
+    let links = urls.filter { !$0.isFileURL }
+    if !links.isEmpty { super.application(application, open: links) }
   }
 
   @objc private func checkForUpdates(_ sender: Any?) {

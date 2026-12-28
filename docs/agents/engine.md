@@ -13,8 +13,9 @@ is mobile-only.
 - Stockfish 19+ ships one universal macOS binary. `scripts/fetch_stockfish.sh`
   thins it to arm64 for the Apple Silicon package only. The Intel package and
   the Mac App Store helper need the whole universal file, because the x86_64
-  slice reads its NNUE network from the arm64 slice and exits at startup when
-  thinned.
+  slice reads its NNUE network from the arm64 slice and crashes when thinned.
+  Signing moves that slice, so both also ship the network as `nn-<sha>.nnue`.
+  A start check does not notice a missing network, only a search does.
 - The app copies the bundled engine to
   `Application Support/engine/stockfish-<version>`. Bump
   `kBundledStockfishVersion` with every engine update, or existing installs
