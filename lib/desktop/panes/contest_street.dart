@@ -43,6 +43,7 @@ class ContestStreet extends StatelessWidget {
     required this.outside,
     required this.fireworks,
     required this.words,
+    this.ground,
   });
 
   final double width;
@@ -55,6 +56,9 @@ class ContestStreet extends StatelessWidget {
   /// The headline and the link, above the roofs.
   final Widget words;
 
+  /// What the snow ends on. The page's own background when null.
+  final Color? ground;
+
   /// Under this the words stack above the street and the houses close up.
   static const wideFrom = 880.0;
 
@@ -66,7 +70,7 @@ class ContestStreet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    final page = context.chessColors.background;
+    final page = this.ground ?? context.chessColors.background;
     final wide = width >= wideFrom;
     double snap(double value) => (value * ratio).round() / ratio;
     final pixels =

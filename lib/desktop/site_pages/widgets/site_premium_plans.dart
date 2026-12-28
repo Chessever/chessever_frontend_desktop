@@ -397,11 +397,12 @@ class _PlansState extends ConsumerState<_WebsitePremiumPlans> {
           final signedIn = await showVisitorGateSheet(
             context,
             VisitorGateAction.upgrade,
-            title: 'Sign in for ${_plan.title} Premium',
-            message:
-                _plan.period.recurring
-                    ? 'You’ll review your first payment and renewal before\u00a0confirming.'
-                    : 'Pay once for lifetime access. No recurring charges.',
+            bullets: [
+              ...VisitorGateAction.upgrade.bullets,
+              _plan.period.recurring
+                  ? 'Cancel anytime'
+                  : 'You pay once, and nothing renews',
+            ],
           );
           if (!signedIn || !_stillHere() || _returnToGameIfMember()) return;
           setState(() => _signingIn = false);

@@ -1,4 +1,5 @@
 import 'package:chessever/desktop/auth/desktop_guest_upgrade_dialog.dart';
+import 'package:chessever/desktop/auth/visitor_gate.dart';
 import 'package:chessever/desktop/rankings/rankings_reader.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
@@ -8,6 +9,8 @@ import 'package:chessever/desktop/widgets/desktop_rankings_button.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart'
+    show paywallPlayer;
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -209,6 +212,9 @@ class PlayerLinksButton extends StatelessWidget {
         surface: 'player_links',
         title: title,
         message: _message,
+        about: VisitorGateAbout(
+          player: paywallPlayer(name: name, fideId: fideId),
+        ),
       );
     }
 

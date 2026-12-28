@@ -183,12 +183,8 @@ class ContestView extends HookConsumerWidget {
   static const _quiet = Color(0xFFB9C6CF);
   static const _lamp = Color(0xFFFFD9A0);
 
-  void _signIn(BuildContext context) => showVisitorGateSheet(
-    context,
-    VisitorGateAction.openProfile,
-    title: 'Get your invite link',
-    message: 'Sign in to get your link and your place on the leaderboard.',
-  );
+  void _signIn(BuildContext context) =>
+      showVisitorGateSheet(context, VisitorGateAction.inviteContest);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

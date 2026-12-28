@@ -6,6 +6,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/visitor_gate.dart';
+import 'package:chessever/desktop/auth/visitor_gate_card.dart';
 import 'package:chessever/desktop/auth/web_visitor.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/desktop_nav_icons.dart';
@@ -22,6 +23,7 @@ import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog.dart';
+import 'package:chessever/desktop/widgets/desktop_modal.dart';
 import 'package:chessever/desktop/widgets/desktop_toolbar_pill_button.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_apple_button.dart';
 import 'package:chessever/desktop/widgets/sign_in_with_google_button.dart';
@@ -149,9 +151,9 @@ Future<bool> ensureDesktopPermanentAccountForPurchase(
 
 /// Replaces account-only pane content until the browser has signed in.
 ///
-/// A visitor sees a feature preview instead of a bare wall: the feature's
-/// icon, what it is for, three things a free account gets them, the sign-in
-/// buttons and links to public pages, so the pane is never a dead end. The
+/// A visitor sees the visitor sheet's card instead of a bare wall: what the
+/// page holds, three things a free account gives, the sign-in buttons and
+/// links to public pages, so the pane is never a dead end. The
 /// content mounts in place once the visitor signs in.
 ///
 /// [gate] picks the catalog copy. Older callers pass only [action] (the
@@ -225,27 +227,36 @@ class _WebAccountSignInPaneState extends ConsumerState<WebAccountSignInPane> {
                   ),
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 520),
+                      constraints: const BoxConstraints(
+                        maxWidth: VisitorGateCard.maxWidth,
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           DecoratedBox(
+                            position: DecorationPosition.foreground,
                             decoration: BoxDecoration(
-                              color: context.chessColors.panel,
                               border: Border.all(
-                                color: context.chessColors.divider,
+                                color: visitorSheetEdge(context),
                               ),
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(24),
                             ),
-                            child: _GuestAccountBody(
-                              surface: gate.surface,
-                              title: gate.title,
-                              message: gate.value,
-                              gate: gate,
-                              large: true,
-                              actionLine:
-                                  action != null ? 'Sign in to $action' : null,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(24),
+                              child: ColoredBox(
+                                color: visitorSheetColor(context),
+                                child: _GuestAccountBody(
+                                  surface: gate.surface,
+                                  title: gate.title,
+                                  message: '',
+                                  gate: gate,
+                                  actionLine:
+                                      action != null
+                                          ? 'Sign in to $action'
+                                          : null,
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 20),
@@ -322,7 +333,8 @@ class _GuestAccountBody extends ConsumerStatefulWidget {
     this.dismissLabel,
     this.offerUnsavedExport = false,
     this.gate,
-    this.large = false,
+    this.about,
+    this.bullets,
     this.actionLine,
   });
 
@@ -333,14 +345,15 @@ class _GuestAccountBody extends ConsumerStatefulWidget {
   final bool offerUnsavedExport;
   final ValueChanged<bool>? onDone;
 
-  /// A visitor gate: the catalog icon, bullets and trust line around the
-  /// buttons. Null keeps the native guest prompt's plain layout.
+  /// A visitor gate, drawn as its [VisitorGateCard]. Null keeps the native
+  /// guest prompt's plain layout.
   final VisitorGateAction? gate;
+  final VisitorGateAbout? about;
 
-  /// The full-pane preview's larger icon and title.
-  final bool large;
+  /// In the place of the gate's own.
+  final List<String>? bullets;
 
-  /// A short line naming the action, above the sign-in buttons.
+  /// A short line naming the action, above the bullets.
   final String? actionLine;
 
   @override
@@ -437,190 +450,6 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
     (_, true) => 'Finish signing in with Apple.',
   };
 
-  /// The free-account benefits and footer always go together. A visitor
-  /// signing in to buy Premium sees only the plan details and controls.
-  Widget _buildGate(BuildContext context, VisitorGateAction gate, bool busy) {
-    final large = widget.large;
-    final showFreeAccountInfo = gate.bullets.isNotEmpty;
-    final iconSize = large ? 72.0 : 56.0;
-    return Padding(
-      padding:
-          large
-              ? const EdgeInsets.fromLTRB(24, 28, 24, 22)
-              : const EdgeInsets.fromLTRB(22, 24, 22, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              key: const ValueKey('visitor-gate-icon'),
-              width: iconSize,
-              height: iconSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: context.chessColors.accent.withValues(alpha: 0.12),
-                border: Border.all(
-                  color: context.chessColors.accent.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Icon(
-                gate.icon,
-                size: iconSize * 0.46,
-                color: context.chessColors.accent,
-              ),
-            ),
-          ),
-          SizedBox(height: large ? 18 : 14),
-          Semantics(
-            header: true,
-            child: Text(
-              widget.title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: context.chessColors.foreground,
-                fontSize: large ? 24 : 19,
-                fontWeight: FontWeight.w700,
-                height: 1.25,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            widget.message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: context.chessColors.secondary,
-              fontSize: 14,
-              height: 1.45,
-            ),
-          ),
-          if (showFreeAccountInfo) ...[
-            const SizedBox(height: 18),
-            DecoratedBox(
-              key: const ValueKey('visitor-free-account-benefits'),
-              decoration: BoxDecoration(
-                color: context.chessColors.hover.withValues(alpha: 0.55),
-                border: Border.all(color: context.chessColors.divider),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'A free account gets you',
-                      style: TextStyle(
-                        color: context.chessColors.hint,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    for (final bullet in gate.bullets) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.only(top: 1),
-                            child: Icon(
-                              Icons.check_rounded,
-                              size: 16,
-                              color: context.chessColors.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              bullet,
-                              style: TextStyle(
-                                color: context.chessColors.foreground,
-                                fontSize: 13,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          if (widget.actionLine != null) ...[
-            Text(
-              widget.actionLine!,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: context.chessColors.secondary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          SignInWithGoogleButton(
-            height: 44,
-            onPressed:
-                busy
-                    ? null
-                    : () => unawaited(_signIn(DesktopAccountProvider.google)),
-          ),
-          const SizedBox(height: 8),
-          SignInWithAppleButton(
-            // Never smaller than the Google button above it (Apple HIG).
-            height: 44,
-            onPressed:
-                busy
-                    ? null
-                    : () => unawaited(_signIn(DesktopAccountProvider.apple)),
-          ),
-          if (busy) ...[
-            const SizedBox(height: 12),
-            Text(
-              _busyMessage(),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: context.chessColors.secondary,
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.chessColors.error, fontSize: 12),
-            ),
-          ],
-          if (widget.dismissLabel != null) ...[
-            const SizedBox(height: 8),
-            DesktopDialogButton(
-              label: widget.dismissLabel!,
-              tone: DesktopDialogButtonTone.ghost,
-              fillWidth: true,
-              // Dismissing mid sign-in matches Esc and the barrier.
-              onPress: () => _complete(false),
-            ),
-          ],
-          if (showFreeAccountInfo) ...[
-            const SizedBox(height: 10),
-            Text(
-              kVisitorGateTrustLine,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.chessColors.hint, fontSize: 11.5),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (widget.onDone != null) {
@@ -640,7 +469,19 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
     final unsaved = _unsavedBoards();
     final exportedPath = _exportedPath;
     final gate = widget.gate;
-    if (gate != null) return _buildGate(context, gate, busy);
+    if (gate != null) {
+      return VisitorGateCard(
+        action: gate,
+        about: widget.about,
+        heading: widget.actionLine,
+        bullets: widget.bullets,
+        busy: busy,
+        waiting: _busyMessage(),
+        problem: _error,
+        onSignIn: (provider) => unawaited(_signIn(provider)),
+        onDismiss: widget.dismissLabel == null ? null : () => _complete(false),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
@@ -756,15 +597,16 @@ class _GuestAccountBodyState extends ConsumerState<_GuestAccountBody> {
 /// `showAuthUpgradeSheet` helper. Returns `true` when the window acts for a
 /// permanent account afterwards, including when it already did.
 ///
-/// In the browser (and whenever [gate] is given) this is the visitor sheet,
-/// with [title] and [message] over the catalog copy of [gate], else of the
-/// catalog entry for [surface]. The native guest prompt keeps its look.
+/// In the browser (and whenever [gate] is given) this is the visitor sheet of
+/// [gate], else of the catalog entry for [surface]. The native guest prompt
+/// keeps its look, with [title] and [message].
 Future<bool> showDesktopAccountSignIn(
   BuildContext context, {
   required String surface,
   required String title,
   required String message,
   VisitorGateAction? gate,
+  VisitorGateAbout? about,
 }) async {
   if (desktopCurrentUserIsPermanent()) return true;
   if (gate != null || kIsWeb) {
@@ -773,8 +615,7 @@ Future<bool> showDesktopAccountSignIn(
       gate ??
           VisitorGateAction.fromSurface(surface) ??
           VisitorGateAction.generic,
-      title: title,
-      message: message,
+      about: about,
       surface: surface,
     );
   }
@@ -805,96 +646,106 @@ Future<bool> showDesktopAccountSignIn(
 Future<bool> showVisitorGateSheet(
   BuildContext context,
   VisitorGateAction action, {
-  String? title,
-  String? message,
+  VisitorGateAbout? about,
+  List<String>? bullets,
   String? surface,
 }) async {
   if (desktopCurrentUserIsPermanent()) return true;
   WebEvent.visitorGateView.track(action.placement);
-  final heading = title ?? action.title;
-  Widget body(BuildContext routeContext) => _GuestAccountBody(
-    surface: surface ?? action.surface,
-    title: heading,
-    message: message ?? action.value,
-    gate: action,
-    dismissLabel: 'Not now',
-    onDone: (signedIn) => Navigator.of(routeContext).pop(signedIn),
-  );
-
-  final bool? signedIn;
-  if (isCompactWebViewport(MediaQuery.sizeOf(context))) {
-    signedIn = await showDesktopBottomSheet<bool>(
-      context: context,
-      useRootNavigator: true,
-      mainAxisMaxRatio: 0.92,
-      barrierLabel: heading,
-      builder:
-          (sheetContext) => FTheme(
-            data: sheetContext.chessColors.forui,
-            child: _VisitorGateSheetFrame(child: body(sheetContext)),
+  final (first, second) = action.headlineFor(about);
+  final signedIn = await showVisitorSheet<bool>(
+    context,
+    label: '$first $second',
+    builder:
+        (routeContext) => DesktopScrollHost(
+          child: SingleChildScrollView(
+            child: _GuestAccountBody(
+              surface: surface ?? action.surface,
+              title: action.title,
+              message: '',
+              gate: action,
+              about: about,
+              bullets: bullets,
+              dismissLabel: 'Not now',
+              onDone: (signedIn) => Navigator.of(routeContext).pop(signedIn),
+            ),
           ),
-    );
-  } else {
-    signedIn = await _showGuestAccountDialog<bool>(
-      context,
-      maxWidth: 460,
-      semanticsLabel: heading,
-      builder: body,
-    );
-  }
+        ),
+  );
   final ok = signedIn == true && desktopCurrentUserIsPermanent();
   if (!ok) WebEvent.visitorGateDismiss.track(action.placement);
   return ok;
 }
 
-/// The phone bottom sheet's surface: rounded top, a grab handle, safe-area
-/// padding at the bottom and a scrolling body on short screens.
-class _VisitorGateSheetFrame extends StatelessWidget {
-  const _VisitorGateSheetFrame({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      scopesRoute: true,
-      namesRoute: true,
-      explicitChildNodes: true,
-      child: DecoratedBox(
-        key: const ValueKey('visitor-gate-sheet'),
-        decoration: BoxDecoration(
-          color: context.chessColors.panel,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          border: Border(top: BorderSide(color: context.chessColors.divider)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: DesktopScrollHost(
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 8),
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: context.chessColors.secondary.withValues(
-                          alpha: 0.4,
-                        ),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  child,
-                ],
-              ),
+/// The frame of the visitor's sheets: a bottom sheet at phone width, a
+/// centered dialog otherwise. [builder] scrolls by itself.
+Future<T?> showVisitorSheet<T>(
+  BuildContext context, {
+  required String label,
+  required WidgetBuilder builder,
+}) {
+  if (isCompactWebViewport(MediaQuery.sizeOf(context))) {
+    return showDesktopBottomSheet<T>(
+      context: context,
+      useRootNavigator: true,
+      mainAxisMaxRatio: 0.94,
+      barrierLabel: label,
+      builder:
+          (sheetContext) => FTheme(
+            data: sheetContext.chessColors.forui,
+            child: _VisitorSheetFrame(
+              label: label,
+              child: builder(sheetContext),
+            ),
+          ),
+    );
+  }
+  return showDesktopModal<T>(
+    context,
+    maxWidth: VisitorGateCard.maxWidth,
+    maxHeight: visitorDialogMaxHeight(context),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(24),
+      side: BorderSide(color: visitorSheetEdge(context)),
+    ),
+    builder:
+        (dialogContext) => Semantics(
+          scopesRoute: true,
+          namesRoute: true,
+          explicitChildNodes: true,
+          label: label,
+          child: FTheme(
+            data: dialogContext.chessColors.forui,
+            child: ColoredBox(
+              color: visitorSheetColor(dialogContext),
+              child: Builder(builder: builder),
             ),
           ),
         ),
+  );
+}
+
+/// The phone bottom sheet's surface: rounded top and safe-area padding at the
+/// bottom.
+class _VisitorSheetFrame extends StatelessWidget {
+  const _VisitorSheetFrame({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    scopesRoute: true,
+    namesRoute: true,
+    explicitChildNodes: true,
+    label: label,
+    child: ClipRRect(
+      key: const ValueKey('visitor-gate-sheet'),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      child: ColoredBox(
+        color: visitorSheetColor(context),
+        child: SafeArea(top: false, child: child),
       ),
-    );
-  }
+    ),
+  );
 }

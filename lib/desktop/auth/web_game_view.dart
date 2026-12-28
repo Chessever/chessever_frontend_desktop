@@ -131,14 +131,14 @@ class WatchMoreGamesWall extends StatelessWidget {
   const WatchMoreGamesWall({super.key});
 
   static const String message =
-      "You've watched plenty as a guest. A free account unlocks unlimited "
-      'live and finished games, with engine analysis on every board.';
+      'You have seen plenty as a guest. A free account keeps every live event '
+      'open, with the engine on every board.';
 
   @override
   Widget build(BuildContext context) {
     const gate = VisitorGateAction.watchMoreGames;
     return DesktopFriendlyState(
-      icon: gate.icon,
+      icon: DesktopNavIcons.board,
       title: gate.title,
       message: message,
       primaryAction: DesktopFriendlyAction(
