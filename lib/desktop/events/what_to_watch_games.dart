@@ -52,13 +52,14 @@ class WatchGame {
   final DateTime? lastMoveAt;
 
   /// This game once it is over, for a list read while it was being played.
-  WatchGame endedWith(double whitePoints) => WatchGame(
+  WatchGame endedWith(double whitePoints, {bool played = true}) => WatchGame(
     id: id,
     roundId: roundId,
     roundStart: roundStart,
     white: white,
     black: black,
     whitePoints: whitePoints,
+    played: played,
     lastMoveAt: lastMoveAt,
   );
 

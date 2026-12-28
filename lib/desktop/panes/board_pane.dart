@@ -1192,8 +1192,8 @@ class _BoardPaneSplitView extends StatelessWidget {
   final String? gameId;
 
   /// Non-null while other boards share the screen: the board keeps only its
-  /// lines under it, and its two panels open on demand.
-  final ({bool railOpen, bool toolsOpen, VoidCallback onOpenRail})? shared;
+  /// lines under it, and its games list opens on demand.
+  final ({bool railOpen, VoidCallback onOpenRail})? shared;
 
   /// Told after each layout whether the panes are stacked.
   final _StackedFlag? stackedFlag;
@@ -1261,9 +1261,9 @@ class _BoardPaneSplitView extends StatelessWidget {
               icon: Icons.view_list_rounded,
               onExpand: shared.onOpenRail,
             ),
-          // Folded, both panels live on out of sight: the list carries the
-          // board on to the next round and game, the analysis panel runs the
-          // Game Report and Toby's arrows.
+          // Out of sight both panels live on: the list carries the board on to
+          // the next round and game, the analysis panel runs the Game Report
+          // and Toby's arrows. The analysis never shows beside other boards.
           if (games != null)
             _FoldedPanel(
               key: const ValueKey('shared-games'),
@@ -1277,8 +1277,8 @@ class _BoardPaneSplitView extends StatelessWidget {
           if (tools != null)
             _FoldedPanel(
               key: const ValueKey('shared-analysis'),
-              open: shared.toolsOpen,
-              width: multiBoardToolsWidth,
+              open: false,
+              width: 348,
               child: tools.child,
             ),
         ],
@@ -1493,18 +1493,25 @@ class _BoardPaneContent extends HookConsumerWidget {
         activeTabId != null &&
         (isForegroundTab || !waitsAsCard) &&
         !ref.watch(boardFocusModeProvider) &&
+        !ref.watch(
+          boardOnItsOwnProvider.select((tabId) => tabId == activeTabId),
+        ) &&
         ref.watch(
           boardSplitProvider.select(
             (state) => state.groupOf(activeTabId) != null,
           ),
         );
-    final analysisFolded =
-        sharesScreen && !ref.watch(multiBoardToolsOpenProvider);
+    // One of several boards, filling the screen for now.
+    final onItsOwn =
+        activeTabId != null &&
+        ref.watch(
+          boardOnItsOwnProvider.select((tabId) => tabId == activeTabId),
+        );
 
-    /// Opens the full analysis if it is folded, for a key that acts inside it.
-    bool unfoldAnalysis() {
-      if (!analysisFolded) return false;
-      ref.read(multiBoardToolsOpenProvider.notifier).state = true;
+    /// Shows this board on its own, for what needs its full analysis.
+    bool openOnItsOwn() {
+      if (!sharesScreen) return false;
+      ref.read(boardOnItsOwnProvider.notifier).state = activeTabId;
       return true;
     }
 
@@ -4225,7 +4232,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       // beside other boards has none.
       final isInlineNotation =
           notationLayoutController.value == NotationLayoutMode.inline &&
-          !analysisFolded;
+          !sharesScreen;
       final target =
           isInlineNotation
               ? notationVerticalPointer(
@@ -5558,7 +5565,7 @@ class _BoardPaneContent extends HookConsumerWidget {
     }
 
     void switchRightRailPage(int delta) {
-      final key = rightRailPageKey(activeTabId, besideBoards: sharesScreen);
+      final key = activeTabId ?? '__none__';
       final notifier = ref.read(rightRailActivePageProvider(key).notifier);
       final current = notifier.state.clamp(0, 2);
       notifier.state = (current + delta) % 3;
@@ -6860,7 +6867,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           unawaited(resetEditsAction());
           return true;
         case BoardActionKey.showEventInfo:
-          if (unfoldAnalysis()) {
+          if (openOnItsOwn()) {
             // Its button has to be on screen first.
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (context.mounted) requestEventInfo();
@@ -6873,7 +6880,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           unawaited(toggleEngineAction());
           return true;
         case BoardActionKey.openExplorer:
-          unfoldAnalysis();
+          openOnItsOwn();
           explorerLink.toggle();
           return true;
         case BoardActionKey.openPositionSetup:
@@ -6904,7 +6911,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           deleteActiveVariationAction();
           return true;
         case BoardActionKey.switchNotationView:
-          if (unfoldAnalysis()) return true;
+          if (openOnItsOwn()) return true;
           final nextInline =
               notationLayoutController.value != NotationLayoutMode.inline;
           unawaited(
@@ -6917,11 +6924,11 @@ class _BoardPaneContent extends HookConsumerWidget {
           toggleRawPgnMode(ref);
           return true;
         case BoardActionKey.rightRailPreviousTab:
-          if (unfoldAnalysis()) return true;
+          if (openOnItsOwn()) return true;
           switchRightRailPage(-1);
           return true;
         case BoardActionKey.rightRailNextTab:
-          if (unfoldAnalysis()) return true;
+          if (openOnItsOwn()) return true;
           switchRightRailPage(1);
           return true;
         case BoardActionKey.rightRailPreviousTable:
@@ -7020,6 +7027,10 @@ class _BoardPaneContent extends HookConsumerWidget {
           }
           if (boardFocusMode) {
             ref.read(boardFocusModeProvider.notifier).state = false;
+            return true;
+          }
+          if (onItsOwn) {
+            ref.read(boardOnItsOwnProvider.notifier).state = null;
             return true;
           }
           // In a browser Esc means "dismiss", and closing the tab on it is
@@ -7338,9 +7349,7 @@ class _BoardPaneContent extends HookConsumerWidget {
         // Notation stays mounted under Explorer; keep the cursor highlight.
         showActiveHighlight: shouldShowNotationActiveHighlight(
           rightRailActivePage: ref.read(
-            rightRailActivePageProvider(
-              rightRailPageKey(activeTabId, besideBoards: sharesScreen),
-            ),
+            rightRailActivePageProvider(activeTabId ?? '__none__'),
           ),
         ),
         onJump: onJump,
@@ -7621,6 +7630,11 @@ class _BoardPaneContent extends HookConsumerWidget {
         canCopyOrSavePgn: chessGame.value.mainline.isNotEmpty && allowGameCopy,
         canSaveGameToLibrary:
             chessGame.value.mainline.isNotEmpty && allowGameSave,
+        onOpenOnItsOwn: sharesScreen ? openOnItsOwn : null,
+        onBackToBoards:
+            onItsOwn
+                ? () => ref.read(boardOnItsOwnProvider.notifier).state = null
+                : null,
         boardFocusMode: boardFocusMode,
         showBoardFocusAction: !pictureInPictureMode && !compactWeb,
         onPlayFromHere:
@@ -7845,7 +7859,7 @@ class _BoardPaneContent extends HookConsumerWidget {
       ),
     );
     Widget keepWhileFolded(Widget panel) {
-      if (!analysisFolded || tobyArrows) {
+      if (!sharesScreen || tobyArrows) {
         foldedAnalysis.value = null;
         return panel;
       }
@@ -8093,7 +8107,6 @@ class _BoardPaneContent extends HookConsumerWidget {
                 sharesScreen
                     ? (
                       railOpen: ref.watch(multiBoardRailOpenProvider),
-                      toolsOpen: !analysisFolded,
                       onOpenRail:
                           () =>
                               ref
@@ -8361,9 +8374,13 @@ class _BoardPaneContent extends HookConsumerWidget {
                                       onFlip:
                                           () => flipped.value = !flipped.value,
                                       hasUnseenLiveMove: hasUnseenMoves.value,
-                                      more: _BoardMoreActionsButton(
-                                        onPressed: openBoardContextMenu,
-                                      ),
+                                      onPlayPause: toggleAutoReplayAction,
+                                      isPlaying: autoReplay.value,
+                                      more:
+                                          (width) => _BoardMoreActionsButton(
+                                            onPressed: openBoardContextMenu,
+                                            largeWidth: width,
+                                          ),
                                     ),
                               ),
                               ChessconnectSlot(owner: chessconnectOwner),
@@ -8505,8 +8522,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                   phoneLayout: phoneLayout,
                                   explorerLink: explorerLink,
                                   // Folded, the Explorer asks nothing.
-                                  inFront: isForegroundTab && !analysisFolded,
-                                  keepsExplorerChoice: !sharesScreen,
+                                  inFront: isForegroundTab && !sharesScreen,
                                   explorerOpenByDefault:
                                       boardExplorerScope == null &&
                                       !boardFocusMode &&
@@ -8667,7 +8683,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     // Folded, the line under the board has the
                                     // engine to itself.
                                     fen:
-                                        analysisFolded
+                                        sharesScreen
                                             ? ''
                                             : activeEvalTarget.fen,
                                     sideToMove:
@@ -8779,15 +8795,13 @@ class _BoardPaneContent extends HookConsumerWidget {
                                     showSettings: !phoneLayout,
                                     phoneLayout: phoneLayout,
                                     toby:
-                                        showToby && !analysisFolded
-                                            ? toby
-                                            : null,
+                                        showToby && !sharesScreen ? toby : null,
                                     tobyHeaderLabel: TobyHeaderLabel(
                                       target: tobyTarget,
                                       controller: tobyPanel,
                                     ),
                                     tobyArrowsOnly:
-                                        (!showToby || analysisFolded) &&
+                                        (!showToby || sharesScreen) &&
                                                 tobyReadsVariant(
                                                   pgnHeaders.value['Variant'],
                                                 )
@@ -13254,9 +13268,12 @@ class _BoardEvalBarSurface extends ConsumerWidget {
 }
 
 class _BoardMoreActionsButton extends StatefulWidget {
-  const _BoardMoreActionsButton({required this.onPressed});
+  const _BoardMoreActionsButton({required this.onPressed, this.largeWidth});
 
   final ValueChanged<Offset> onPressed;
+
+  /// Set for the large button of a toolbar row.
+  final double? largeWidth;
 
   @override
   State<_BoardMoreActionsButton> createState() =>
@@ -13277,6 +13294,18 @@ class _BoardMoreActionsButtonState extends State<_BoardMoreActionsButton> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.largeWidth case final width?) {
+      return KeyedSubtree(
+        key: _anchorKey,
+        child: BoardToolbarButton(
+          key: const ValueKey<String>('desktop-board-more-actions'),
+          icon: Icons.more_vert_rounded,
+          tooltip: 'More board actions',
+          onTap: _openMenu,
+          width: width,
+        ),
+      );
+    }
     return SizedBox.square(
       key: _anchorKey,
       dimension: 28,

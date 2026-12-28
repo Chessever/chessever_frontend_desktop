@@ -7,11 +7,13 @@ import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/group_event/providers/live_event_feed.dart';
 import 'package:chessever/desktop/events/event_player_marks.dart';
+import 'package:chessever/desktop/events/watched_games.dart';
 import 'package:chessever/desktop/events/what_to_watch.dart';
 import 'package:chessever/desktop/events/what_to_watch_games.dart';
 import 'package:chessever/desktop/events/what_to_watch_provider.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -497,6 +499,87 @@ void main() {
           matches([early, ...event(rounds: 3, lost: 3)])[WatchFilter.unbeaten],
           isEmpty,
         );
+      });
+
+      test('a list of several events follows their results', () async {
+        final now = DateTime.now().toUtc();
+        WatchGame game(String event, int round, int player, double? points) =>
+            WatchGame(
+              id: '$event$round',
+              roundId: '$event-round$round',
+              roundStart: now.subtract(Duration(hours: 6 - round)),
+              white: WatchSide(name: 'P$player', fideId: player, rating: 2300),
+              black: WatchSide(
+                name: 'O$round',
+                fideId: player * 100 + round,
+                rating: 2500,
+              ),
+              whitePoints: points,
+            );
+        final reads = <String>[];
+        // Player 1 plays the fifth round of a rapid event after four wins,
+        // player 2 the second of a classical one.
+        final notifier = WatchedGamesNotifier(
+          readEvents: (ids) async {
+            reads.addAll(ids);
+            return {
+              'a': [
+                for (var round = 1; round <= 5; round++)
+                  game('a', round, 1, round == 5 ? null : 1),
+              ],
+              'b': [game('b', 1, 2, 0.5), game('b', 2, 2, null)],
+            };
+          },
+          readRounds: (rounds) async {
+            expect(rounds, {'a-round5', 'b-round2'});
+            return {'b2': (status: '0-1', played: true)};
+          },
+          readShields:
+              (pool, players) async =>
+                  pool == 'standard' ? const {2: 14} : const {},
+        );
+        addTearDown(notifier.dispose);
+        GamesTourModel listed(String event, int round, int player) =>
+            GamesTourModel.fromGame(
+              Games(
+                id: '$event$round',
+                roundId: '$event-round$round',
+                roundSlug: 'round-$round',
+                tourId: event,
+                tourSlug: event,
+                players: [
+                  for (final id in [player, player * 100 + round])
+                    Player(
+                      name: 'P$id',
+                      title: '',
+                      rating: 2300,
+                      fideId: id,
+                      fed: 'USA',
+                      clock: 0,
+                      team: '',
+                    ),
+                ],
+                status: '*',
+                lastMove: 'e2e4',
+                roundStartsAt: now.subtract(Duration(hours: 6 - round)),
+                fideTimeControl: event == 'a' ? 'rapid' : 'standard',
+              ),
+            );
+
+        notifier.setGames([listed('a', 5, 1), listed('b', 2, 2)]);
+        await pumpEventQueue();
+        expect(reads, ['a', 'b']);
+        expect(notifier.state.events['a']!.onFire['a5'], contains('fide:1'));
+        expect(notifier.state.events['b']!.unbeaten, {2: 14});
+        expect(
+          notifier.state.watch.gamesOf(WatchFilter.unbeaten),
+          contains('b2'),
+        );
+
+        await notifier.readResults();
+        expect(notifier.state.events['b']!.unbeaten, isEmpty);
+        expect(notifier.state.watch.gamesOf(WatchFilter.unbeaten), isEmpty);
+        expect(notifier.state.events['a']!.onFire['a5'], contains('fide:1'));
       });
 
       test('an open game wears the marks of its card, read once', () async {

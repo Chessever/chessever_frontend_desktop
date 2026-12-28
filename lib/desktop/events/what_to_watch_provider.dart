@@ -12,7 +12,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:collection/collection.dart'
-    show DeepCollectionEquality, IterableExtension, ListExtensions;
+    show DeepCollectionEquality, IterableExtension;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -44,31 +44,39 @@ final unbeatenShieldsProvider = FutureProvider.autoDispose
         for (final id in key.players.split(','))
           if (int.tryParse(id) case final id?) id,
       ];
-      try {
-        return {
-          // The ids go into the address, so not all of a big open at once.
-          for (final some in ids.slices(200))
-            for (final row in await Supabase.instance.client
-                .from('player_unbeaten_shield')
-                .select('fide_id,games')
-                .eq('time_class', key.pool)
-                .inFilter('fide_id', some)
-                .timeout(const Duration(seconds: 10)))
-              if ((row['fide_id'], row['games']) case (
-                final num id,
-                final num games,
-              ))
-                id.toInt(): games.toInt(),
-        };
-      } catch (error) {
-        // One filter fewer; the rest do not need it.
-        debugPrint('What to watch: shields not read: $error');
-        return const {};
-      }
+      return readUnbeatenShields(key.pool, ids);
     });
 
+/// As [unbeatenShieldsProvider], once.
+Future<Map<int, int>> readUnbeatenShields(
+  String pool,
+  Iterable<int> fideIds,
+) async {
+  try {
+    return {
+      // The ids go into the address, so not all of a big open at once.
+      for (final some in fideIds.slices(200))
+        for (final row in await Supabase.instance.client
+            .from('player_unbeaten_shield')
+            .select('fide_id,games')
+            .eq('time_class', pool)
+            .inFilter('fide_id', some)
+            .timeout(const Duration(seconds: 10)))
+          if ((row['fide_id'], row['games']) case (
+            final num id,
+            final num games,
+          ))
+            id.toInt(): games.toInt(),
+    };
+  } catch (error) {
+    // One filter fewer; the rest do not need it.
+    debugPrint('What to watch: shields not read: $error');
+    return const {};
+  }
+}
+
 /// The reader's own side of the filters: who they follow, and their country.
-final _watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
+final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
   final favorites = ref.watch(favoritePlayersProviderNew).valueOrNull;
   return WatchReader(
     favorites: {
@@ -94,7 +102,8 @@ class WhatToWatchState {
   });
 
   /// `standard`, `rapid` or `blitz`: the event's time control.
-  final String pool;
+  /// Null for a list with games of several events.
+  final String? pool;
   final WatchFilter? selected;
 
   /// Game ids of every filter, across the event's rounds.
@@ -162,7 +171,7 @@ final whatToWatchProvider = StateNotifierProvider.autoDispose
 
       ref
         ..listen(
-          _watchReaderProvider,
+          watchReaderProvider,
           (_, reader) => notifier.setReader(reader),
           fireImmediately: true,
         )
@@ -260,7 +269,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     _publish();
   }
 
-  bool get isCurrent => _isCurrent(_games, _now());
+  bool get isCurrent => isCurrentEvent(_games, _now());
 
   void _publish() {
     if (!mounted) return;
@@ -304,7 +313,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
 }
 
 /// Whether the event is on, or ended within the last days.
-bool _isCurrent(List<WatchGame> games, DateTime now) {
+bool isCurrentEvent(List<WatchGame> games, DateTime now) {
   final latest = games
       .map((game) => game.roundStart)
       .nonNulls
@@ -351,7 +360,7 @@ final openGameFormsProvider = FutureProvider.autoDispose
           if (side.fideId > 0) side.fideId,
       ]..sort();
       final shields =
-          players.isEmpty || !_isCurrent(games, DateTime.now())
+          players.isEmpty || !isCurrentEvent(games, DateTime.now())
               ? const <int, int>{}
               : await ref.watch(
                 unbeatenShieldsProvider((
@@ -430,7 +439,6 @@ WatchBoard? watchBoardOf(Games game) {
 
 /// [game] as the filters about players and results read it, or null without
 /// two players.
-@visibleForTesting
 WatchGame? watchGameOf(Games game) {
   final players = game.players;
   if (players == null || players.length < 2) return null;
@@ -446,13 +454,16 @@ WatchGame? watchGameOf(Games game) {
     roundStart: game.roundStartsAt,
     white: side(players[0]),
     black: side(players[1]),
-    whitePoints: switch (GameStatus.fromString(game.status)) {
-      GameStatus.whiteWins => 1,
-      GameStatus.blackWins => 0,
-      GameStatus.draw => 0.5,
-      _ => null,
-    },
+    whitePoints: whitePointsOf(GameStatus.fromString(game.status)),
     played: (game.lastMove?.trim() ?? '').isNotEmpty,
     lastMoveAt: game.lastMoveTime,
   );
 }
+
+/// White's points, or null while the game is not over.
+double? whitePointsOf(GameStatus status) => switch (status) {
+  GameStatus.whiteWins => 1,
+  GameStatus.blackWins => 0,
+  GameStatus.draw => 0.5,
+  _ => null,
+};

@@ -12,6 +12,7 @@ import { appRatings } from './app_ratings.js';
 import { BR_PREFIX, brotliVariant, isBootAsset } from './boot_assets.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
+import { shapBotLimit } from './shapbot_limit.js';
 import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
 import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
@@ -118,6 +119,10 @@ function eventsUnavailable() {
 const APEX_REDIRECTS = new Map([['/use-cases', '/use-cases/game-analysis']]);
 
 async function serveApex(request, url, env, ctx) {
+  // Before anything that asks a backend.
+  const limited = await shapBotLimit(request, url, env);
+  if (limited) return limited;
+
   const alias = publicRedirect(request, url, { apex: true });
   if (alias) return alias;
 
