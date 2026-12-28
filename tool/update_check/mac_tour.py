@@ -29,7 +29,9 @@ def drag_and_escape(fx, fy, tx, ty):
     for i in range(1, 16): post(Q.kCGEventLeftMouseDragged, i / 20)
     time.sleep(.6); shot('dragging')
     for down in (True, False): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateKeyboardEvent(None, 53, down)); time.sleep(.05)
-    time.sleep(1); shot('escape-while-dragging'); post(Q.kCGEventLeftMouseUp, .75); time.sleep(2); shot('let-go')
+    time.sleep(1); shot('escape-while-dragging'); say('Escape while dragging leaves the tab open', not on_home()); post(Q.kCGEventLeftMouseUp, .75); time.sleep(2); shot('let-go'); say('nothing opened or closed after letting go', not on_home())
+    for down in (True, False): Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateKeyboardEvent(None, 53, down)); time.sleep(.05)
+    time.sleep(2); shot('next-escape'); say('the next Escape closes the tab', on_home())
 def opened(name):
     """The app remembers each opened file in its own database."""
     d = pathlib.Path.home() / 'Library/Application Support/com.chessever.desktop'
