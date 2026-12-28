@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/widgets/player_about_layout.dart';
 import 'package:chessever/desktop/widgets/player_profile_editorial_views.dart'
     show BiographySources, PeakRankingsLink, chessTitleName;
@@ -25,14 +26,18 @@ class MemorialPlayerAboutView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final overview = ref.watch(memorialPlayerOverviewProvider(sourceIdentity));
-    final analytics = ref.watch(
-      twicPlayerStatsProvider(
-        TwicPlayerStatsRequest(
-          playerKey: playerKey,
-          scope: TwicStatsScope.allGames,
-        ),
-      ),
-    );
+    // A phone shows the life story alone, so it does not ask for results.
+    final analytics =
+        isCompactWebLayout(context)
+            ? const AsyncValue<PlayerAnalytics?>.data(null)
+            : ref.watch(
+              twicPlayerStatsProvider(
+                TwicPlayerStatsRequest(
+                  playerKey: playerKey,
+                  scope: TwicStatsScope.allGames,
+                ),
+              ),
+            );
     return overview.when(
       data:
           (data) =>
