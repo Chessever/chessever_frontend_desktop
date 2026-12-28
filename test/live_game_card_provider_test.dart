@@ -152,7 +152,7 @@ LiveGamesBatchKey _batchKey([List<String> gameIds = const ['game-1']]) {
 
 /// Twenty running games, a server that moves on, and a feed that may not say.
 class _LossyFeed extends GameStreamRepository {
-  final controller = StreamController<Map<String, LiveGameUpdate>>();
+  final controller = StreamController<Map<String, LiveGameUpdate>>.broadcast();
   final server = <String, LiveGameUpdate>{};
   final _sent = <String, LiveGameUpdate>{};
   int lightReads = 0;
@@ -462,6 +462,74 @@ void main() {
         final reads = feed.lightReads;
         async.elapse(const Duration(hours: 4));
         expect(feed.lightReads, reads);
+      });
+    });
+
+    for (final count in const [25, 100]) {
+      test('a round of $count games starts under a dead feed: the event list '
+          'tells, and no board stays behind', () {
+        final games = [for (var i = 0; i < count; i++) 'board-$i'];
+        onPage(games: games, started: false, (async, feed, shown, container) {
+          final catchUp = container.read(liveFeedCatchUpProvider);
+          final random = Random(3);
+          final startsAt = {for (final id in games) id: random.nextInt(60)};
+          final late = <int>[];
+          for (var second = 0; second < 180; second++) {
+            for (final id in games) {
+              if (startsAt[id] == second) feed.play(id, lost: true);
+            }
+            // The list reads the round in play every 5 s, as it always did.
+            if (second % 5 == 4) {
+              for (final id in games) {
+                if (feed.server[id]!.lastMoveTime != null) {
+                  catchUp.expectStart(id);
+                }
+              }
+            }
+            async.elapse(const Duration(seconds: 1));
+            for (final id in games) {
+              if (startsAt[id] == null || shown(id).lastMoveTime == null) {
+                continue;
+              }
+              late.add(second + 1 - startsAt.remove(id)!);
+            }
+          }
+          expect(late, hasLength(count));
+          late.sort();
+          debugPrint(
+            'start under a dead feed, $count games: median '
+            '${late[count ~/ 2]} s, worst ${late.last} s, '
+            '${feed.lightReads} light, ${feed.fullReads} full in 3 minutes',
+          );
+          expect(late.last, lessThanOrEqualTo(30));
+          // One each ten seconds at most, however many boards.
+          expect(feed.lightReads, lessThanOrEqualTo(18));
+        });
+      });
+    }
+
+    test('rows read again after a hidden tab count from their time stamp', () {
+      onPage((async, feed, shown, container) {
+        feed.play('game-0', seconds: 120);
+        final row = feed.server['game-0']!;
+        final app = container.read(liveGameStreamingLifecycleProvider.notifier);
+        app.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        async.elapse(const Duration(seconds: 1));
+        feed.play('game-0', seconds: 100, lost: true);
+        async.elapse(const Duration(seconds: 59));
+        app.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        // The read answers with the row of a minute ago, and the feed loses
+        // the move after it.
+        feed.deliver('game-0', feed.server['game-0']!);
+        feed.play('game-0', seconds: 90, lost: true);
+        expect(row, isNot(feed.server['game-0']));
+        var seconds = 0;
+        while (shown('game-0') != feed.server['game-0'] && seconds < 300) {
+          feed.play(ids[1 + seconds++ % 19]);
+          async.elapse(const Duration(seconds: 1));
+        }
+        // Forty seconds were left, not a hundred.
+        expect(seconds, lessThan(80));
       });
     });
 
