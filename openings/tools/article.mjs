@@ -8,6 +8,7 @@ import {
   initial,
   guidePath,
   shortTitle,
+  headline,
   positionTitle,
   refPath,
   moveText,
@@ -73,11 +74,16 @@ export function study(book, opts, params = {}) {
   const title = actual ? positionTitle(actual, line) : 'Opening explorer';
   const parent = actual?.parent ? book.entries[actual.parent] : null;
   const contextTitle = actual?.title.includes(': ') ? actual.title.split(': ')[0] : '';
-  const heading = shortTitle(title);
+  // "Two Knights Defense: 4.d3" is a line of the Two Knights and keeps its
+  // moves as the heading. The name is above it.
+  let above = parent;
+  while (above && !above.title.replace(/ \([^)]*\)/g, '').split(': ').includes(contextTitle)) above = book.entries[above.parent];
+  const heading = above ? shortTitle(title) : headline(title);
+  const named = heading === contextTitle;
   const path = [{ name: 'Openings', url: '/openings' }];
   if (parent) {
-    let anchor = shortTitle(parent.title);
-    if (contextTitle && !title.toLowerCase().startsWith(anchor.toLowerCase()))
+    let anchor = headline(parent.title);
+    if (contextTitle && !named && !title.toLowerCase().startsWith(anchor.toLowerCase()))
       anchor = contextTitle;
     path.push({ name: anchor, url: refPath(parent) });
   }
@@ -166,7 +172,7 @@ export function study(book, opts, params = {}) {
         </div>
       </div>
       <div class="intro-heading">
-        <h1 class="${heading.length > 30 ? 'long' : ''}">${contextTitle ? `<span class="sr-only">${h(contextTitle)}: </span>` : ''}${h(heading)}</h1>
+        <h1 class="${heading.length > 30 ? 'long' : ''}">${contextTitle && !named ? `<span class="sr-only">${h(contextTitle)}: </span>` : ''}${h(heading)}${named ? `<span class="sr-only">: ${h(shortTitle(title))}</span>` : ''}</h1>
         ${badge ? `<span class="code" title="ECO ${h(badge)}">${h(badge)}</span>` : ''}
       </div>
       <p class="intro-deck">${sub}</p>
