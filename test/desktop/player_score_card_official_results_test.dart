@@ -74,6 +74,25 @@ void main() {
       }
     });
 
+    test('removing the relay row preserves the result and performance', () {
+      final row =
+          buildPlayerScoreCardResults(
+            games: const [],
+            playerName: game.whitePlayer.name,
+            playerFideId: game.whitePlayer.fideId,
+            officialResults: pairings('0 - 1'),
+          ).single;
+      expect(row.game, isNull);
+      expect(row.record, TournamentGameRecord.resultOnly);
+      final metrics = calculateScorecardMetrics(
+        playerRating: 2204,
+        kFactor: 20,
+        games: [row.metricGame],
+      );
+      expect(metrics.performanceRating, 1601);
+      expect(metrics.ratingChange, -5);
+    });
+
     test('an official forfeit still scores without rating the game', () {
       final row =
           buildPlayerScoreCardResults(
