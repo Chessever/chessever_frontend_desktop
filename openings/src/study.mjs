@@ -1,4 +1,14 @@
-import { icon, escape as h, words, refPath, positionKey, fileMode, splitTitle } from './format.mjs';
+import {
+  icon,
+  escape as h,
+  words,
+  refPath,
+  guidePath,
+  positionKey,
+  fileMode,
+  splitTitle,
+  lastName,
+} from './format.mjs';
 import { refreshSaved } from './navigation.mjs';
 import { $$, $, on, page, catalog, hash, toast, modal, close } from './ui.mjs';
 import { Explorer } from './explorer.mjs';
@@ -6,7 +16,7 @@ import { GameView, played } from './games.mjs';
 import { TrapView } from './traps.mjs';
 import { Reading } from './reading.mjs';
 import { lineBoards } from './line-boards.mjs';
-import { Line } from './chess.mjs';
+import { Line, knownPosition } from './chess.mjs';
 
 // Wide screens show three panes, like a game on chessever.com: moves and
 // games on the left, the board, and the guide on the right. Narrower screens
@@ -212,7 +222,7 @@ export class Study {
     if ((aside ? this.side : this.tab) !== name) {
       this.board.stop();
       if (this.tab === 'guide') {
-        this.reading?.release(true);
+        this.reading?.release(!this.board.mine);
       }
     }
     if (aside) this.side = name;
@@ -261,7 +271,7 @@ export class Study {
     } else if (type === 'game' && token) {
       await this.games.route(token);
     } else if (type === 'games' && token && token.length < 3200) {
-      this.board.load(token === 'start' ? '' : token.split('.'));
+      this.board.load(token === 'start' ? '' : token.split('.'), Infinity, '', true);
     } else if (type === 'ref' && token) {
       try {
         const item =
@@ -281,8 +291,8 @@ export class Study {
       }
     } else if (type === 'line' && token && token.length < 3200) {
       this.board.stage.classList.remove('compact');
-      this.board.load(token.split('.'));
-    } else if (type === 'start') this.board.load('');
+      this.board.load(token.split('.'), Infinity, '', true);
+    } else if (type === 'start') this.board.load('', 0, '', true);
     else if (section) this.openSection(section);
     if (['explorer', 'guide', 'lines', 'traps', 'games', 'videos'].includes(type)) {
       requestAnimationFrame(() => {
@@ -358,10 +368,50 @@ export class Study {
       session.replaceChildren();
     }
   }
+  // The guide of the opening that the moves on the board reached, when it is
+  // another one than this page.
+  reachedGuide() {
+    const { line } = this.board;
+    for (let ply = line.ply; ply > 0; ply--) {
+      const hit = knownPosition(this.book, line.states[ply], line.moves.slice(0, ply).join(' '));
+      if (!hit) continue;
+      const { item } = hit;
+      const guide = this.book.byId.get(item.article ? item.id : item.covered || item.guide);
+      return guide?.article && guide.id !== page.id ? guide : null;
+    }
+    return null;
+  }
+  // A bar under the tabs while someone's own moves are on the board: they stay
+  // there while the guide scrolls, and this is the way back.
+  paintMine() {
+    const box = $('#own-moves');
+    const mine = !!this.board.mine && !this.games.origin && !this.traps.active;
+    if (mine && !this.book)
+      catalog()
+        .then((book) => {
+          this.book = book;
+          this.paintMine();
+        })
+        .catch(() => {});
+    const guide = mine && this.book && this.reachedGuide();
+    box.hidden = !mine || (!guide && !page.id);
+    if (box.hidden) {
+      box.replaceChildren();
+      return;
+    }
+    box.innerHTML =
+      (guide
+        ? `<a class="primary" href="${guidePath(guide.id)}">${icon('book-open', 16)}Open the <span>${h(lastName(guide.title).replace(/ Variation$/, ''))}</span> guide</a>`
+        : '<span>Your moves stay on the board</span>') +
+      (page.id
+        ? `<button type="button" class="link-button" data-action="reset">${icon('rotate-ccw', 15)}Reset board</button>`
+        : '');
+  }
   bind() {
     const board = this.board;
     board.watch(() => {
       this.sync();
+      this.paintMine();
       // Reading moves the board too. Only a move someone made is a link.
       if (this.reading?.busy) return;
       if (
@@ -396,7 +446,7 @@ export class Study {
       const u = await played(words(page.main[link.dataset.lineGames].u).slice(0, 20).join(' '));
       this.explorer.showKind('all');
       this.select('games');
-      board.load(u);
+      board.load(u, Infinity, '', true);
       this.showTop(true, 'games');
     });
     on('[data-jump]', (link, e) => {

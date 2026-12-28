@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -151,11 +152,13 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
   LiveGamesBatchKey
 >((ref, key) {
   final repository = ref.read(gameStreamRepositoryProvider);
+  final catchUp = ref.read(liveFeedCatchUpProvider).open;
   final roundId = key.roundId?.trim();
   if (roundId != null && roundId.isNotEmpty) {
     return _lifecycleRetainedArrivalStream(
       ref: ref,
       initialValue: const <String, LiveGameUpdate>{},
+      openCatchUp: catchUp,
       createSource:
           () => repository.subscribeToLiveGameUpdatesForRound(roundId),
     );
@@ -165,12 +168,14 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
     return _lifecycleRetainedArrivalStream(
       ref: ref,
       initialValue: const <String, LiveGameUpdate>{},
+      openCatchUp: catchUp,
       createSource: () => repository.subscribeToLiveGameUpdatesForTour(tourId),
     );
   }
   return _lifecycleRetainedArrivalStream(
     ref: ref,
     initialValue: const <String, LiveGameUpdate>{},
+    openCatchUp: catchUp,
     createSource: () => repository.subscribeToLiveGameUpdatesBatch(key.gameIds),
   );
 });
@@ -181,6 +186,9 @@ final gameUpdatesBatchStreamProvider = AutoDisposeStreamProvider.family<
 >((ref, key) {
   final controller = StreamController<Map<String, LiveGameUpdate>>();
   ref.onDispose(controller.close);
+  for (final gameId in key.gameIds) {
+    ref.watch(liveGameOnScreenProvider(gameId));
+  }
   ref.listen<AsyncValue<LiveStreamArrival<Map<String, LiveGameUpdate>>>>(
     gameUpdatesBatchArrivalStreamProvider(key),
     (_, next) => next.when(
@@ -197,6 +205,7 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
   required Ref ref,
   required T initialValue,
   required Stream<T> Function() createSource,
+  LiveFeedListener<T> Function(void Function(T) repair)? openCatchUp,
 }) {
   final controller = StreamController<LiveStreamArrival<T>>();
   StreamSubscription<T>? remoteSubscription;
@@ -216,6 +225,19 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
   // Longer than a Realtime join's own 10 s timeout, so a join that never
   // answers does not count as a working connection.
   const stableConnectionWindow = Duration(seconds: 30);
+
+  final catchUp = openCatchUp?.call((rows) {
+    if (disposed || !lifecycleActive) return;
+    controller.add(
+      LiveStreamArrival<T>(
+        value: rows,
+        sessionEpoch: sessionEpoch,
+        sequence: 0,
+        isFallback: false,
+      ),
+    );
+  });
+  catchUp?.active = lifecycleActive;
 
   late void Function(int epoch) startRemoteSynchronously;
 
@@ -265,6 +287,7 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
     final generation = ++sourceGeneration;
     final currentSessionEpoch = ++sessionEpoch;
     final startedAt = DateTime.now();
+    catchUp?.active = true;
     var sequence = 0;
     try {
       final subscription = createSource().listen(
@@ -275,7 +298,7 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
               generation == sourceGeneration) {
             controller.add(
               LiveStreamArrival<T>(
-                value: value,
+                value: catchUp?.heard(value) ?? value,
                 sessionEpoch: currentSessionEpoch,
                 sequence: ++sequence,
                 isFallback: false,
@@ -331,6 +354,7 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
 
   Future<void> setLifecycleActive(bool active) async {
     lifecycleActive = active;
+    catchUp?.active = active;
     final epoch = ++activityEpoch;
     reconnectTimer?.cancel();
     reconnectTimer = null;
@@ -361,6 +385,7 @@ Stream<LiveStreamArrival<T>> _lifecycleRetainedArrivalStream<T>({
   ref.onDispose(() {
     disposed = true;
     lifecycleActive = false;
+    catchUp?.close();
     activityEpoch++;
     sourceGeneration++;
     reconnectTimer?.cancel();

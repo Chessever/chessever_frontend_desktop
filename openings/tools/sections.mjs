@@ -26,7 +26,10 @@ export function annotated(parts, scene) {
       return `<button type="button" class="inline-move ${p.sq ? 'inline-square ' + side : side}" ${attr}>${h(p.t)}</button>`;
     })
     .join('')
-    .replace(/(<button type="button" class="inline-move[^>]*>[^<]*<\/button>)([.,;:!?)]+)/g, '<span class="unbroken">$1$2</span>');
+    .replace(
+      /(\(?)(<button type="button" class="inline-move[^>]*>[^<]*<\/button>)([.,;:!?)]*)/g,
+      (all, open, _, close) => (open || close ? `<span class="unbroken">${all}</span>` : all),
+    );
 }
 export function scoreline(line, base = '') {
   const path = words(line.u),
@@ -118,15 +121,12 @@ export function guideContent(article, entry, data, context) {
     .filter(Boolean);
   return `<div class="guide-reading">
     ${context ? `<div class="context-head"><span>Opening guide</span><h2><a href="${refPath(entry)}">${h(entry.title)}</a></h2></div>` : ''}
-    <p class="summary-repeat ${context ? 'always' : ''}">${annotated(article.summary)}</p>
+    <div class="summary-repeat ${context ? 'always' : ''}">${suits(article)}<p>${annotated(article.summary)}</p></div>
     ${sections}
     ${history ? `<section class="prose" data-section id="history"><h2>History</h2>${history}</section>` : ''}
     ${people ? `<section class="prose" data-section id="players"><h2>Notable players</h2><ul class="players">${people}</ul></section>` : ''}
     ${questions ? `<section class="prose faq" data-section id="questions"><h2>Common questions</h2>${questions}</section>` : ''}
-    <section class="prose" data-section id="details"><h2>Details</h2><dl class="facts">
-      <div><dt>ECO</dt><dd>${h(entry.eco)}</dd></div><div><dt>Level</dt><dd>${h(article.level)}</dd></div><div><dt>Style</dt><dd>${h(article.character)}</dd></div>
-      ${article.alternative_names.length ? `<div><dt>Also called</dt><dd>${h(article.alternative_names.join(', '))}</dd></div>` : ''}
-    </dl></section>
+    ${article.alternative_names.length ? `<section class="prose" data-section id="also-called"><h2>Also called</h2><p>${h(article.alternative_names.join(', '))}</p></section>` : ''}
     ${relatives.length ? `<section class="prose" data-section id="related"><h2>Related openings</h2>${entriesList(relatives)}</section>` : ''}
     <details class="references" id="sources">
       <summary>Sources${sources.size ? ` <span>${sources.size}</span>` : ''}${icon('chevron-down', 14)}</summary>
@@ -136,6 +136,10 @@ export function guideContent(article, entry, data, context) {
     </details>
   </div>`;
 }
+
+// Who the opening is for and how it plays, right under its name.
+export const suits = (article) =>
+  `<p class="suits"><span><i>Level</i> ${h(article.level)}</span><span><i>Style</i> ${h(article.character)}</span></p>`;
 
 let guides;
 export function linePanel(article, entry, linked, data, route) {
@@ -221,7 +225,7 @@ export function gamePanel(models) {
       <div id="all-games" ${models ? 'hidden' : ''}>
         <div class="games-tools">
           <label class="control sort-menu"><span id="game-sort-name">Top games</span>${icon('chevron-down', 14)}
-          <select id="game-sort" aria-label="Game order"><option value="top">Top games</option><option value="date">Latest</option></select></label>
+          <select id="game-sort" aria-label="Game order"><option value="top">Top games</option><option value="date">Latest, all players</option></select></label>
           <button class="control filter" data-filters>${icon('sliders-horizontal', 15)} Filters</button></div>
         <div id="db-games"></div>
       </div>

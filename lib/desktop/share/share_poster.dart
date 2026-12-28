@@ -6,7 +6,6 @@ import 'package:chessever/utils/country_utils.dart';
 import 'package:chessever/desktop/share/share_card_palette.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
-import 'package:country_flags/country_flags.dart' show FlagCode;
 import 'package:flutter/material.dart';
 
 /// The width every share poster is drawn at. [SharePoster] scales the result
@@ -257,9 +256,8 @@ String shareSurname(String name) {
 bool sharePosterHasFlag(String federation) {
   final code = federation.trim().toUpperCase();
   if (code.isEmpty || code == '?') return false;
+  if (CountryUtils.isWithoutCountry(code)) return true;
   if (const {
-    'FID',
-    'FIDE',
     'ENG',
     'SCO',
     'WLS',
@@ -274,7 +272,7 @@ bool sharePosterHasFlag(String federation) {
     3 => CountryUtils.toIso2Code(code),
     _ => CountryUtils.countryNameToIso2(federation.trim()),
   };
-  return iso2.length == 2 && FlagCode.fromCountryCode(iso2) != null;
+  return iso2.length == 2 && RasterCountryFlag.exists(iso2);
 }
 
 /// One line set as large as the poster allows, up to [size]; below [minSize]
@@ -397,7 +395,7 @@ class SharePosterPortrait extends StatelessWidget {
   Widget _bigFlag(double width, double height) {
     final code = federation.trim().toUpperCase();
     final iso2 = code.length == 2 ? code : CountryUtils.toIso2Code(code);
-    if (iso2.length == 2 && FlagCode.fromCountryCode(iso2) != null) {
+    if (iso2.length == 2 && RasterCountryFlag.exists(iso2)) {
       return RasterCountryFlag(iso2, width: width, height: height);
     }
     return FederationFlag(federation: federation, width: width, height: height);

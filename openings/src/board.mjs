@@ -93,7 +93,9 @@ export class Board {
     if (location.hash.startsWith('#line=') || location.hash === '#start') hash('');
     this.load(this.seed);
   }
-  load(moves, ply = Infinity, marks = '') {
+  // `mine` marks moves someone played or asked for. They stay on the board until
+  // it is reset. See Study.paintMine.
+  load(moves, ply = Infinity, marks = '', mine = false) {
     this.stop();
     try {
       this.line.load(moves, ply);
@@ -101,6 +103,7 @@ export class Board {
       toast('That move order couldn’t be played.');
       return false;
     }
+    this.mine = mine;
     this.changed(marks);
     return true;
   }
@@ -125,6 +128,7 @@ export class Board {
       this.note('That move isn’t legal here');
       return;
     }
+    this.mine = true;
     this.changed();
   }
   changed(marks = '') {

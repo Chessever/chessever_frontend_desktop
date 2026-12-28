@@ -27,7 +27,7 @@ import {
   relativeTime,
 } from './ui.mjs';
 import { knownPosition, nextPositions } from './chess.mjs';
-import { gameTable, ghostRows, locked } from './game-list.mjs';
+import { gameTable, ghostRows, waiting, locked } from './game-list.mjs';
 import { listGames, modelsFor, modelRow } from './games.mjs';
 
 const speeds = { CLASSICAL: 'Classical', RAPID: 'Rapid', BLITZ: 'Blitz' };
@@ -117,7 +117,7 @@ function positionName(board, book) {
   $('#here').innerHTML =
     (code ? `<span class="code">${h(code)}</span>` : '') +
     (title && !ref && item.id !== page.id
-      ? `<a href="${refPath(item)}">${text}${icon('arrow-up-right', 14)}</a>`
+      ? `<a href="${refPath(item)}" title="Open this guide">${text}${icon('arrow-up-right', 14)}</a>`
       : text);
 }
 
@@ -156,6 +156,7 @@ export class Explorer {
   cancel() {
     clearTimeout(this.timer);
     clearTimeout(this.slowQuery);
+    clearTimeout(this.slowGames);
     this.request?.abort();
     this.retryMoves = null;
   }
@@ -179,6 +180,8 @@ export class Explorer {
     this.paintKind();
     if (this.list === 'model') {
       this.paintModels(seq);
+      // The list behind "All games" can take a while, so it starts now.
+      this.timer = setTimeout(() => this.warm(), 600);
       return;
     }
     const deep = words(seq).length > free;
@@ -192,7 +195,7 @@ export class Explorer {
     const list = JSON.stringify([seq, this.gameSort, this.offset, this.filters]);
     if (this.listed === list) return;
     this.listed = '';
-    this.full.innerHTML = '<div class="loading" role="status">Looking up this position…</div>';
+    this.looking(seq);
     this.wait(() =>
       this.showGames(this.full, seq, { sort: this.gameSort, offset: this.offset }, signal).then(
         (ok) => {
@@ -200,6 +203,30 @@ export class Explorer {
         },
       ),
     );
+  }
+  // Rows in the shape of games while the database looks, and how much it looks
+  // through. A position nobody asked about today can take it several seconds.
+  looking(seq) {
+    const n = this.known(seq);
+    this.full.innerHTML = `<p class="looking" role="status">${n ? `Looking through ${fmtInt(n)} games…` : 'Looking up this position…'}</p>${waiting(5)}`;
+    this.slowGames = setTimeout(() => {
+      const text = $('.looking', this.full);
+      if (text) text.textContent = 'Still looking. The first time can take up to 15 seconds.';
+    }, 5000);
+  }
+  // Asks for the first page of all games before someone opens it.
+  warm() {
+    const seq = this.seen ?? this.board.u;
+    if (fileMode || this.list !== 'model' || this.board.playing || words(seq).length > free) return;
+    const key = JSON.stringify([seq, this.gameSort, this.filters]);
+    if (this.early?.key === key) return;
+    this.early?.stop.abort();
+    const stop = new AbortController();
+    const data = this.games(seq, this.gameSort, 0, stop.signal);
+    data.catch(() => {
+      if (this.early?.key === key) this.early = null;
+    });
+    this.early = { key, data, stop };
   }
   // Stepping through a line should not ask about every position on the way.
   wait(ask) {
@@ -218,7 +245,8 @@ export class Explorer {
   preview(seq, signal) {
     const box = $('#recent');
     const models = modelsFor(seq);
-    $('h2', box).textContent = models.length ? 'Model games' : 'Top games';
+    const title = $('h2', box);
+    title.textContent = models.length ? 'Model games' : this.known(seq) >= common ? 'Recent games' : 'Top games';
     const link = $('[data-all-games]', box);
     link.dataset.kind = models.length ? 'model' : 'all';
     link.textContent = models.length > 4 ? 'All ' + models.length : 'View all';
@@ -231,11 +259,13 @@ export class Explorer {
       this.recent.innerHTML = ghostRows('games', 3);
       return;
     }
-    this.recent.innerHTML = '';
+    this.recent.innerHTML = waiting(3);
     this.wait(() =>
       this.showGames(this.recent, seq, { sort: 'top', offset: 0, few: true }, signal).then(
-        (ok) => {
-          if (ok) box.hidden = !this.recent.querySelector('.game-line');
+        (data) => {
+          if (!data) return;
+          title.textContent = data.recent ? 'Recent games' : 'Top games';
+          box.hidden = !this.recent.querySelector('.game-line');
         },
       ),
     );
@@ -277,10 +307,15 @@ export class Explorer {
     if (!rare.has(list)) {
       const recent = params.yearFrom || (await this.size(seq, signal)) >= common;
       const top = await ask(recent ? 'recent' : 'top');
-      if (offset || top.games.length >= 10) return top;
+      if (offset || top.games.length >= 10) return { ...top, recent: !!recent };
       rare.add(list);
     }
     return ask(this.narrowed ? 'date' : 'avgElo');
+  }
+  // The number of games from a position as far as this page knows it.
+  known(seq) {
+    const rows = replies.get(seq) || (seq === page.line.u && page.snapshot?.rows) || [];
+    return rows.reduce((n, r) => n + r.n, 0);
   }
   // The number of games from a position, without filters.
   async size(seq, signal) {
@@ -290,11 +325,13 @@ export class Explorer {
   }
   async showGames(box, seq, { sort, offset, few }, signal) {
     try {
-      const data = await this.games(seq, sort, offset, signal);
+      const early = !few && !offset && this.early?.key === JSON.stringify([seq, sort, this.filters]);
+      const data = await (early ? this.early.data : this.games(seq, sort, offset, signal));
       if (signal.aborted) return false;
       box.innerHTML = gameTable(data, !few, offset, this.narrowed);
+      if (!few && sort === 'top') this.nameSort(data.recent);
       this.onList?.();
-      return true;
+      return data;
     } catch {
       if (signal.aborted) return false;
       box.innerHTML = empty(
@@ -304,6 +341,12 @@ export class Explorer {
       );
       return false;
     }
+  }
+  // In the most common positions "Top games" are the newest ones.
+  nameSort(recent) {
+    const option = $('#game-sort option[value="top"]');
+    option.textContent = recent ? `Recent, ${this.filters.minRating || 2500}+` : 'Top games';
+    if (this.gameSort === 'top') $('#game-sort-name').textContent = option.textContent;
   }
   // ---------- Moves
   moves(seq, signal) {
@@ -479,6 +522,8 @@ export class Explorer {
       this.showKind(b.dataset.games);
       this.refresh(true);
     });
+    for (const type of ['pointerover', 'pointerdown', 'focusin'])
+      on('[data-games="all"]', () => this.warm(), type);
     on('#all-moves', () => {
       this.expanded = !this.expanded;
       this.paintTable();

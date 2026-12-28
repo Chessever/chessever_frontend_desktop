@@ -265,7 +265,7 @@ export function engine(board) {
   on('[data-pv]', (b) => {
     if (!b.dataset.moves) return;
     const start = board.line.ply;
-    board.load(board.line.prefix.concat(b.dataset.moves.split(' ')), start + 1);
+    board.load(board.line.prefix.concat(b.dataset.moves.split(' ')), start + 1, '', true);
   });
   on('[data-pv]', (b) => board.preview(b.dataset.moves?.slice(0, 4)), 'pointerover');
   on('[data-pv]', (b) => board.preview(b.dataset.moves?.slice(0, 4)), 'focusin');

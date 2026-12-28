@@ -113,6 +113,10 @@ A move gets ChessEver's own symbol (blunder, mistake, inaccuracy, great, top mov
 
 `data/ideas.json` maps guide IDs to highlights and short explanations. Use a square for a circle or two squares for an arrow. The build validates each position, and the geometry of the arrows.
 
+`data/popularity.json` orders the search and the sections of "All openings": twice the logarithm of the number of games that reached a named opening in the public game collections used for the guides. Nothing on the pages shows it. A name without a value counts as rare.
+
+Moves someone plays stay on the board (`board.mine`): the guide does not take the board back while it scrolls until it is reset. `Study.paintMine` shows the way back under the tabs.
+
 The board color a reader picks is set on the page (`src/theme.mjs`), so every small board follows it.
 
 ### Attaching videos
