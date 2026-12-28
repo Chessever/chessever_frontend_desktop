@@ -93,16 +93,20 @@ class EngineDepthTrackerNotifier
 
   void clear(EngineComponent component, {String? reason}) {
     if (!state.containsKey(component)) return;
-    final label = _componentLabel(component);
-    final ctx = (reason == null || reason.isEmpty) ? '' : ' ($reason)';
-    debugPrint('🧠 DepthTracker: cleared $label$ctx');
+    if (kDebugMode) {
+      final label = _componentLabel(component);
+      final ctx = (reason == null || reason.isEmpty) ? '' : ' ($reason)';
+      debugPrint('🧠 DepthTracker: cleared $label$ctx');
+    }
     state = Map.from(state)..remove(component);
   }
 
   void clearAll({String? reason}) {
     if (state.isEmpty) return;
-    final ctx = (reason == null || reason.isEmpty) ? '' : ' ($reason)';
-    debugPrint('🧠 DepthTracker: cleared all$ctx');
+    if (kDebugMode) {
+      final ctx = (reason == null || reason.isEmpty) ? '' : ' ($reason)';
+      debugPrint('🧠 DepthTracker: cleared all$ctx');
+    }
     state = const {};
   }
 }

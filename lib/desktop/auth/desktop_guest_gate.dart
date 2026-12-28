@@ -286,7 +286,12 @@ class _DesktopGuestGateListenerState
     if (next.isPermanent) {
       // Also handle the already-restored account after a browser OAuth
       // redirect, when there need not be another account-change event.
-      unawaited(_finishGuestSession(next));
+      unawaited(
+        _finishGuestSession(
+          next,
+          guestUserId: previous?.isGuest == true ? previous!.userId : null,
+        ),
+      );
       return;
     }
     if (previous?.userId != next.userId ||
@@ -296,7 +301,10 @@ class _DesktopGuestGateListenerState
     }
   }
 
-  Future<void> _finishGuestSession(DesktopAccountIdentity account) async {
+  Future<void> _finishGuestSession(
+    DesktopAccountIdentity account, {
+    String? guestUserId,
+  }) async {
     try {
       await ref.read(guestSessionProvider.future);
       if (!mounted || ref.read(desktopAccountIdentityProvider) != account) {
@@ -304,7 +312,7 @@ class _DesktopGuestGateListenerState
       }
       await ref.read(guestSessionProvider.notifier).clearGuestSession();
       if (mounted && ref.read(desktopAccountIdentityProvider) == account) {
-        await retryPendingDesktopGuestMerge(ref);
+        await retryPendingDesktopGuestMerge(ref, guestUserId: guestUserId);
       }
     } catch (e) {
       if (kDebugMode) debugPrint('[GuestSession] Account cleanup failed: $e');

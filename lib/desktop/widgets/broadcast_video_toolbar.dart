@@ -9,6 +9,8 @@ import 'package:chessever/desktop/services/broadcast_video_streams.dart';
 import 'package:chessever/desktop/state/local_game_videos.dart'
     show isLocalGameVideoId;
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
+import 'package:chessever/desktop/widgets/desktop_header_icon_button.dart';
+import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/pressable_scale.dart';
 import 'package:chessever/theme/app_theme.dart';
@@ -255,7 +257,11 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
   Widget _overflowControls(double maxScroll) => ListenableBuilder(
     listenable: _languageScroll,
     builder: (context, _) {
-      final pixels = _languageScroll.hasClients ? _languageScroll.offset : 0.0;
+      // While the row swaps to its version with arrows, the old and the new
+      // list are both attached for a moment.
+      final position = _languageScroll.positions.lastOrNull;
+      final pixels =
+          position != null && position.hasPixels ? position.pixels : 0.0;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -436,6 +442,146 @@ class _BroadcastVideoToolbarState extends State<BroadcastVideoToolbar> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The stream's source on one line. A press lists the event's other sources.
+class BroadcastVideoSourceBar extends StatelessWidget {
+  const BroadcastVideoSourceBar({
+    super.key,
+    required this.streams,
+    required this.selectedId,
+    required this.onSelect,
+    required this.onClose,
+    required this.onMenuVisibilityChanged,
+  });
+
+  final List<BroadcastVideoStream> streams;
+  final String selectedId;
+  final ValueChanged<BroadcastVideoStream> onSelect;
+  final VoidCallback onClose;
+  final ValueChanged<bool> onMenuVisibilityChanged;
+
+  Future<void> _choose(
+    BuildContext context,
+    List<BroadcastToolbarVideoGroup> groups,
+    BroadcastToolbarVideoGroup? current,
+  ) async {
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    onMenuVisibilityChanged(true);
+    try {
+      final picked = await showDesktopContextMenu<BroadcastVideoStream>(
+        context: context,
+        position: box.localToGlobal(Offset(0, box.size.height + 2)),
+        entries: [
+          // Every channel of the language that plays, then one line for each
+          // other language.
+          for (final stream in current?.streams ?? const [])
+            DesktopContextMenuItem(
+              value: stream,
+              icon:
+                  stream.id == selectedId
+                      ? Icons.check_rounded
+                      : Icons.play_arrow_rounded,
+              label: broadcastToolbarStreamName(stream),
+            ),
+          if (current != null && groups.length > 1)
+            const DesktopContextMenuDivider(),
+          for (final group in groups)
+            if (group.key != current?.key)
+              DesktopContextMenuItem(
+                value: group.streams.first,
+                icon: Icons.language_rounded,
+                label: group.label,
+              ),
+        ],
+      );
+      if (picked != null && picked.id != selectedId) onSelect(picked);
+    } finally {
+      onMenuVisibilityChanged(false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    final groups = toolbarBroadcastVideoGroups(
+      streams,
+      const <String>[],
+      // No room for single streams: one group for each language.
+      0,
+      selectedId: selectedId,
+    );
+    final current =
+        groups
+            .where((group) => group.streams.any((s) => s.id == selectedId))
+            .firstOrNull;
+    final stream =
+        current?.streams.where((s) => s.id == selectedId).firstOrNull;
+    return SizedBox(
+      height: 36,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Builder(
+                  builder:
+                      (context) => DesktopTappable(
+                        semanticsLabel: 'Choose the stream',
+                        hoverColor: colors.hover,
+                        borderRadius: BorderRadius.circular(6),
+                        onPress:
+                            () => unawaited(_choose(context, groups, current)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 8,
+                            children: [
+                              if (current != null) _StreamMark(group: current),
+                              Flexible(
+                                child: Text(
+                                  stream == null
+                                      ? 'Stream'
+                                      : broadcastToolbarStreamName(stream),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.foreground,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 18,
+                                color: colors.secondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                ),
+              ),
+            ),
+            DesktopHeaderIconButton(
+              icon: Icons.close_rounded,
+              message: 'Close video',
+              unboxed: true,
+              onPress: onClose,
+            ),
+          ],
         ),
       ),
     );

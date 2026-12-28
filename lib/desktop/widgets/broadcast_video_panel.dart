@@ -102,6 +102,7 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.surfaceSelected = true,
     this.onClose,
     this.onAvailabilityChanged,
+    this.onLeastSize,
     this.onAddVideo,
     this.analysisLookup,
     this.collectionVideo,
@@ -109,6 +110,7 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.localVideoPgn,
     this.localVideosSendForReview = false,
     this.toolbarLeadingInset,
+    this.compactToolbar = false,
     this.toolbarHost,
     this.onPlayerShown,
     this.opensItself = false,
@@ -117,6 +119,10 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
     this.onOpenChosen,
     this.watch,
   });
+
+  /// One line over the player: the source, which opens the list of the
+  /// others, and the button that closes the player.
+  final bool compactToolbar;
 
   /// Non-null stands the stream list at the end of its line, past this much
   /// room, for a page whose own tabs share the line.
@@ -205,6 +211,10 @@ class BroadcastVideoPanel extends ConsumerStatefulWidget {
   final VoidCallback? onClose;
   final ValueChanged<bool>? onAvailabilityChanged;
 
+  /// Told the smallest player the selected stream's provider allows, also
+  /// while [surfaceSelected] is off, so its owner can make room first.
+  final ValueChanged<Size>? onLeastSize;
+
   /// Round of the game on the board, when known. The API resolves stream
   /// inheritance round → tour → group, so the panel asks for the narrowest
   /// scope it has.
@@ -266,7 +276,13 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   /// rule as [_toolbarMenuOpen]: the frame must let those pointers through.
   bool _coveredByOverlay = false;
 
-  bool get _frameInteractive => !_toolbarMenuOpen && !_coveredByOverlay;
+  bool get _frameInteractive =>
+      !_toolbarMenuOpen && !_coveredByOverlay && openMenusOverVideo.value == 0;
+
+  void _onMenusOverVideo() => setBrowserBroadcastVideoFrameInteractive(
+    _controller,
+    interactive: _frameInteractive,
+  );
 
   /// The embed document failed to arrive or did not carry a player (site
   /// unreachable, route missing): show a fallback for the broken frame.
@@ -463,6 +479,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         this,
         sound == null ? null : (sound: sound, toggle: _toggleSound),
       );
+    });
+  }
+
+  /// One player beside several boards passes from tab to tab: the speaker
+  /// goes along to the tab it now belongs to.
+  void _moveSoundFrom(String tabId) {
+    final tabs = _tabSound;
+    scheduleMicrotask(() {
+      tabs.report(tabId, this, null);
+      final now = _tabId;
+      final sound = _sound;
+      if (!mounted || now == null || sound == null) return;
+      tabs.report(now, this, (sound: sound, toggle: _toggleSound));
     });
   }
 
@@ -666,9 +695,11 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final leftTab = _tabId;
     _tabId = DesktopTabScope.maybeOf(context);
     _streamsLeft = ref.read(streamsLeftProvider);
     _tabSound = ref.read(tabStreamSoundProvider.notifier);
+    if (leftTab != null && leftTab != _tabId) _moveSoundFrom(leftTab);
     // The overview starts with the stream closed, except on the way back to
     // one that was open.
     if (widget.eventOverview &&
@@ -689,6 +720,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   @override
   void initState() {
     super.initState();
+    openMenusOverVideo.addListener(_onMenusOverVideo);
     if (hostIsWindows) {
       // WebView2 blocks autoplay with sound by default. The web embeds start
       // muted=false with autoplay on; request the same policy so the desktop
@@ -1181,6 +1213,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
   void dispose() {
     // A page of the same tab took its place, or the tab closed.
     if (widget.active) _rememberLeft();
+    openMenusOverVideo.removeListener(_onMenusOverVideo);
     widget.toolbarHost?._release(_shownToolbar);
     _continueTimer?.cancel();
     _retryTimer?.cancel();
@@ -1555,13 +1588,6 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         (!streamsState.isLoading && !analyses.isLoading)) {
       _reportAvailability(streams.isNotEmpty);
     }
-    if (!widget.surfaceSelected) {
-      _retryTimer?.cancel();
-      _retryTimer = null;
-      _cancelStopGrace();
-      _scheduleStopPlayback();
-      return const SizedBox.shrink();
-    }
     final showEmptyAddToolbar =
         widget.onAddVideo != null &&
         widget.watch == null &&
@@ -1595,6 +1621,14 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   languageState.isLoading ? null : languageState.valueOrNull,
               countryCode: preferences.countryCode,
             );
+    if (selected != null) _reportLeastSize(selected.provider);
+    if (!widget.surfaceSelected) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _cancelStopGrace();
+      _scheduleStopPlayback();
+      return const SizedBox.shrink();
+    }
     final visibility =
         widget.eventOverview
             ? AsyncData(_overviewVideoVisible)
@@ -1759,6 +1793,19 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
     );
   }
 
+  Size? _reportedLeastSize;
+
+  void _reportLeastSize(BroadcastVideoProvider provider) {
+    final least = Size(provider.minWidth, provider.minHeight);
+    if (widget.onLeastSize == null || _reportedLeastSize == least) return;
+    _reportedLeastSize = least;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _reportedLeastSize == least) {
+        widget.onLeastSize?.call(least);
+      }
+    });
+  }
+
   void _reportAvailability(bool available) {
     if (widget.onAvailabilityChanged == null ||
         _reportedAvailability == available) {
@@ -1782,6 +1829,15 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             .watch(broadcastVideoPinsProvider(widget.tournamentStorageId))
             .valueOrNull ??
         const <String>[];
+    if (widget.compactToolbar) {
+      return BroadcastVideoSourceBar(
+        streams: streams,
+        selectedId: selected?.id ?? '',
+        onSelect: _selectStream,
+        onClose: widget.onClose ?? _toggleVisible,
+        onMenuVisibilityChanged: _onToolbarMenuVisibilityChanged,
+      );
+    }
     Widget build(double? leadingInset) => BroadcastVideoToolbar(
       streams: streams,
       selectedId: selected?.id ?? '',
@@ -1835,7 +1891,9 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
       decoration: BoxDecoration(
         // In a page's own header the player ends where the header does.
         border:
-            widget.toolbarLeadingInset == null && widget.toolbarHost == null
+            widget.toolbarLeadingInset == null &&
+                    widget.toolbarHost == null &&
+                    !widget.compactToolbar
                 ? Border(bottom: BorderSide(color: context.chessColors.divider))
                 : null,
       ),

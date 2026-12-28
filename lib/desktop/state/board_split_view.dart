@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Size, Widget;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
@@ -9,7 +11,8 @@ import 'package:chessever/desktop/auth/desktop_access_policy.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
-/// A Round Wall keeps one full Board pane and up to nine watched positions.
+/// One active board with its moves and engine, and up to nine others shown
+/// beside it as game cards.
 @immutable
 class BoardSplitLayout {
   BoardSplitLayout({
@@ -157,7 +160,7 @@ class BoardSplitNotifier extends StateNotifier<BoardSplitState> {
   BoardSplitLayout layoutFor(String tabId) =>
       state.groupOf(tabId) ?? BoardSplitLayout.single(tabId);
 
-  /// Adds a board to the wall without changing the board in focus.
+  /// Shows a board beside the active one, which stays active.
   bool watch({required String targetTabId, required String incomingTabId}) {
     final target = layoutFor(targetTabId);
     if (target.contains(incomingTabId) || !target.hasRoom || !_canSplit()) {
@@ -197,6 +200,18 @@ class BoardSplitNotifier extends StateNotifier<BoardSplitState> {
       groups: [
         for (final g in state.groups)
           if (g.id != group.id) g else if (rest != null) rest,
+      ],
+    );
+  }
+
+  /// Gives every board on [tabId]'s screen its own tab again.
+  void separate(String tabId) {
+    final group = state.groupOf(tabId);
+    if (group == null) return;
+    state = BoardSplitState(
+      groups: [
+        for (final g in state.groups)
+          if (g.id != group.id) g,
       ],
     );
   }
@@ -336,7 +351,7 @@ final visibleBoardSplitProvider = Provider<BoardSplitLayout?>((ref) {
 /// Whether [tabId] is on screen: the active tab, or a cell of the visible
 /// split group even while another cell holds keyboard focus.
 ///
-/// Live moves, clocks and rail rows follow this, because a visible board
+/// Live moves and clocks follow this, because a visible board
 /// that froze would be lying. Keyboard focus, shortcuts, sounds, the engine
 /// (there is one Stockfish process) and the stream player stay with the
 /// active tab alone.
@@ -357,6 +372,72 @@ final boardTabOnScreenProvider = Provider.family<bool, String>((ref, tabId) {
           ?.contains(tabId) ??
       false;
 });
+
+/// What letting go of the game being dragged would do, shown on the board
+/// [targetTabId] where the card will stand. [lit] once the pointer is where
+/// a drop is taken.
+typedef BoardDropPreview = ({String targetTabId, String label, bool lit});
+
+final boardDropPreviewProvider = StateProvider<BoardDropPreview?>(
+  (ref) => null,
+);
+
+/// The left panel (games and standings) while boards share the screen: closed
+/// until the reader opens it, then as they left it, on every board. A board
+/// on its own keeps its own panel.
+final multiBoardRailOpenProvider = StateProvider<bool>((ref) => false);
+
+/// The full analysis panel while boards share the screen.
+final multiBoardToolsOpenProvider = StateProvider<bool>((ref) => false);
+
+/// The active board's event stream, played beside the boards. [config] holds
+/// what [build] reads, so a new source is published only when it changed.
+class SideVideoSource {
+  const SideVideoSource({
+    required this.tabId,
+    required this.scopeKey,
+    required this.storageId,
+    required this.config,
+    required this.build,
+  });
+
+  final String tabId;
+  final String scopeKey;
+  final String storageId;
+  final Object config;
+  final Widget Function({
+    required double? maxPlayerHeight,
+    required bool shown,
+    required VoidCallback onClose,
+    required ValueChanged<bool> onAvailable,
+    required ValueChanged<Size> onLeastSize,
+  })
+  build;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SideVideoSource &&
+      other.tabId == tabId &&
+      other.config == config;
+
+  @override
+  int get hashCode => Object.hash(tabId, config);
+}
+
+final sideVideoSourceProvider = StateProvider<SideVideoSource?>((ref) => null);
+
+/// Shows the stream again after the reader closed it; null when there is
+/// nothing to bring back.
+final sideVideoShowProvider = StateProvider<VoidCallback?>((ref) => null);
+
+/// Whether [tabId] shows its whole page: the active tab, or the one a press
+/// on another tab is holding on screen. A board beside the active one is on
+/// screen too ([boardTabOnScreenProvider]), but only as a card.
+final boardTabShowsPanelsProvider = Provider.family<bool, String>(
+  (ref, tabId) =>
+      ref.watch(desktopTabsProvider.select((s) => s.activeId == tabId)) ||
+      ref.watch(boardPressHeldTabProvider.select((held) => held == tabId)),
+);
 
 /// The Board tab that was on screen when a press on another tab began, set
 /// for the length of that press by the tab strip. See

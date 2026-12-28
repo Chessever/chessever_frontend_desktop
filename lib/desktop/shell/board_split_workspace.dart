@@ -1,47 +1,36 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:chessground/chessground.dart' as cg;
-import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderMetaData;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/auth/desktop_access_admission.dart';
 import 'package:chessever/desktop/auth/desktop_access_policy.dart';
-import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_focus_mode.dart';
+import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
-import 'package:chessever/desktop/state/board_tab_fen.dart';
-import 'package:chessever/desktop/state/consultation_pairs_provider.dart';
-import 'package:chessever/utils/consultation_pairs.dart';
-import 'package:chessever/providers/board_settings_provider_new.dart';
-import 'package:chessever/utils/pgn_clock_utils.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
-import 'package:chessever/desktop/widgets/board_unsaved_analysis_dialog.dart';
-import 'package:chessever/desktop/widgets/cursor_mode.dart';
-import 'package:chessever/desktop/widgets/desktop_compact_player_identity.dart';
-import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
-import 'package:chessever/desktop/widgets/desktop_tooltip.dart';
 import 'package:chessever/desktop/widgets/game_drag_source.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
-import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
-/// A Board tab pulled from the tab strip or a watched board returned to it.
+/// A Board tab pulled from the tab strip, or a card beside the active board
+/// on its way back there.
 @immutable
 class BoardTabDragPayload {
   const BoardTabDragPayload({
     required this.tabId,
     required this.label,
-    this.fromWall = false,
+    this.fromSide = false,
   });
 
   final String tabId;
   final String label;
-  final bool fromWall;
+  final bool fromSide;
 }
 
 /// Drags an open Board tab by [child]. A drag starts only on deliberate
@@ -188,69 +177,133 @@ class DesktopWorkspacePage {
   final bool lazy;
 }
 
-/// One persistent slot per Board pane. Only the main pane paints; the other
-/// Board panes in the group keep their game state and publish watch positions.
-class DesktopWorkspaceSlots extends StatelessWidget {
+/// One persistent slot per page. Only the active one paints; the other boards
+/// on its screen stay mounted, keep their game state and follow their game.
+class DesktopWorkspaceSlots extends ConsumerStatefulWidget {
   const DesktopWorkspaceSlots({
     super.key,
     required this.pages,
     required this.activeIndex,
     this.split,
-    this.onActivateCell,
   });
 
   final List<DesktopWorkspacePage> pages;
   final int activeIndex;
+
+  /// The boards that share the active board's screen.
   final BoardSplitLayout? split;
-  final ValueChanged<String>? onActivateCell;
+
+  @override
+  ConsumerState<DesktopWorkspaceSlots> createState() =>
+      _DesktopWorkspaceSlotsState();
+}
+
+class _DesktopWorkspaceSlotsState extends ConsumerState<DesktopWorkspaceSlots> {
+  /// The group whose boards were beside the active one last.
+  String? _lastGroupId;
 
   @override
   Widget build(BuildContext context) {
-    final group = split;
-    return CustomMultiChildLayout(
-      delegate: _WorkspaceSlotsDelegate(
-        slotIds: [for (final page in pages) page.slotId],
-        activeIndex: activeIndex,
-        hasWall: group != null,
+    final pages = widget.pages;
+    final activeIndex = widget.activeIndex;
+    final group = widget.split;
+    final active =
+        activeIndex < 0 || activeIndex >= pages.length
+            ? null
+            : pages[activeIndex].tabId;
+    final drop = ref.watch(
+      boardDropPreviewProvider.select(
+        (drop) => drop?.targetTabId == active ? drop : null,
       ),
-      children: [
-        for (var index = 0; index < pages.length; index++)
-          _slot(pages[index], visible: index == activeIndex),
-        if (group != null)
-          LayoutId(
-            key: const ValueKey<String>('workspace-slot-round-wall'),
-            id: _wallSlot,
-            child: _RoundWall(group: group, onPromote: onActivateCell),
-          ),
-      ],
+    );
+    if (group != null) _lastGroupId = group.id;
+    // Behind another tab these boards wait out of sight, or the stream
+    // beside them would start over: a press on a tab may become a pull that
+    // brings them straight back, and a look at another page is often short.
+    // A stream left for longer stops by itself.
+    final last = ref.watch(
+      boardSplitProvider.select(
+        (state) =>
+            state.groups.where((one) => one.id == _lastGroupId).firstOrNull,
+      ),
+    );
+    final waiting =
+        group != null || drop != null || (last?.contains(active ?? '') ?? true)
+            ? null
+            : last;
+    final beside = group != null || drop != null || waiting != null;
+    final railOpen = ref.watch(multiBoardRailOpenProvider);
+    final toolsOpen = ref.watch(multiBoardToolsOpenProvider);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final pane =
+            beside
+                ? multiBoardPaneWidth(
+                  size,
+                  hasRail: true,
+                  railOpen: railOpen,
+                  // Without a group there is no such panel yet.
+                  toolsOpen: toolsOpen && (group ?? waiting) != null,
+                )
+                : size.width;
+        return Stack(
+          children: [
+            for (var index = 0; index < pages.length; index++)
+              Positioned(
+                key: ValueKey<String>('workspace-slot-${pages[index].slotId}'),
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width:
+                    group != null && index == activeIndex ? pane : size.width,
+                child: _slot(pages[index], visible: index == activeIndex),
+              ),
+            // The first board on its way in covers the part of the screen
+            // the boards will stand in; nothing moves until it is dropped.
+            if (beside)
+              Positioned(
+                key: const ValueKey<String>('workspace-side-boards'),
+                left: pane,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                child: Offstage(
+                  offstage: waiting != null,
+                  child: TickerMode(
+                    enabled: waiting == null,
+                    child: SideBoards(group: group ?? waiting, drop: drop),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _slot(DesktopWorkspacePage page, {required bool visible}) => LayoutId(
-    key: ValueKey<String>('workspace-slot-${page.slotId}'),
-    id: page.slotId,
-    child: TickerMode(
-      enabled: visible,
-      child: Offstage(
-        offstage: !visible,
-        child: FreezeLayoutWhenHidden(
-          frozen: !visible,
-          child: FreezeMediaQueryWhenHidden(
+  Widget _slot(DesktopWorkspacePage page, {required bool visible}) =>
+      TickerMode(
+        enabled: visible,
+        child: Offstage(
+          offstage: !visible,
+          child: FreezeLayoutWhenHidden(
             frozen: !visible,
-            child: ExcludeFocus(
-              excluding: !visible,
-              child: RepaintBoundary(
-                child:
-                    page.lazy
-                        ? _BuiltOnceShown(visible: visible, child: page.child)
-                        : page.child,
+            child: FreezeMediaQueryWhenHidden(
+              frozen: !visible,
+              child: ExcludeFocus(
+                excluding: !visible,
+                child: RepaintBoundary(
+                  child:
+                      page.lazy
+                          ? _BuiltOnceShown(visible: visible, child: page.child)
+                          : page.child,
+                ),
               ),
             ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 /// Builds [child] the first time [visible] is true and keeps it from then on.
@@ -278,477 +331,24 @@ class _BuiltOnceShownState extends State<_BuiltOnceShown> {
       _shown ? widget.child : const SizedBox.shrink();
 }
 
-const _wallSlot = 'round-wall';
-const _wallGap = 10.0;
-
-Rect _wallRect(Size size) {
-  final width = math.min(
-    size.width * .46,
-    math.max(size.width * .30, size.height - 204),
-  );
-  return Rect.fromLTWH(size.width - width, 0, width, size.height);
-}
-
-class _WorkspaceSlotsDelegate extends MultiChildLayoutDelegate {
-  _WorkspaceSlotsDelegate({
-    required this.slotIds,
-    required this.activeIndex,
-    required this.hasWall,
-  });
-
-  final List<String> slotIds;
-  final int activeIndex;
-  final bool hasWall;
-
-  @override
-  void performLayout(Size size) {
-    final wall = hasWall ? _wallRect(size) : null;
-    final main = Size(
-      wall == null ? size.width : math.max(0, wall.left - _wallGap),
-      size.height,
-    );
-    for (var index = 0; index < slotIds.length; index++) {
-      final id = slotIds[index];
-      layoutChild(id, BoxConstraints.tight(index == activeIndex ? main : size));
-      positionChild(id, Offset.zero);
-    }
-    if (wall != null) {
-      layoutChild(_wallSlot, BoxConstraints.tight(wall.size));
-      positionChild(_wallSlot, wall.topLeft);
-    }
-  }
-
-  @override
-  bool shouldRelayout(_WorkspaceSlotsDelegate oldDelegate) =>
-      activeIndex != oldDelegate.activeIndex ||
-      hasWall != oldDelegate.hasWall ||
-      !listEquals(slotIds, oldDelegate.slotIds);
-}
-
-class _RoundWall extends StatelessWidget {
-  const _RoundWall({required this.group, required this.onPromote});
-
-  final BoardSplitLayout group;
-  final ValueChanged<String>? onPromote;
-
-  @override
-  Widget build(BuildContext context) {
-    final watched = group.watchedTabIds.toList(growable: false);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(0, 8, 10, 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: context.chessColors.panel,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Round Wall',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.chessColors.foreground,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${watched.length}',
-                  style: TextStyle(
-                    color: context.chessColors.secondary,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = 8.0;
-                const chrome = 47.0;
-                final width = constraints.maxWidth;
-                final columns = width >= 316 ? 3 : (width >= 204 ? 2 : 1);
-                final gapWidth = (columns - 1) * gap;
-                final tile = math.min(
-                  (width - gapWidth) / columns,
-                  math.max(
-                    90.0,
-                    (constraints.maxHeight - 2 * gap) / 3 - chrome,
-                  ),
-                );
-                final inset = math.max(
-                  0.0,
-                  (width - gapWidth - columns * tile) / 2,
-                );
-                return DesktopScrollHost(
-                  child: GridView.builder(
-                    key: PageStorageKey<String>(group.id),
-                    padding: EdgeInsets.symmetric(horizontal: inset),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisExtent: tile + chrome,
-                      mainAxisSpacing: gap,
-                      crossAxisSpacing: gap,
-                    ),
-                    itemCount: watched.length,
-                    itemBuilder: (context, index) {
-                      final id = watched[index];
-                      return _WatchedBoard(
-                        key: ValueKey(id),
-                        tabId: id,
-                        size: tile,
-                        onPromote:
-                            onPromote == null ? null : () => onPromote!(id),
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WatchedBoard extends ConsumerStatefulWidget {
-  const _WatchedBoard({
-    super.key,
-    required this.tabId,
-    required this.size,
-    required this.onPromote,
-  });
-
-  final String tabId;
-  final double size;
-  final VoidCallback? onPromote;
-
-  @override
-  ConsumerState<_WatchedBoard> createState() => _WatchedBoardState();
-}
-
-class _WatchedBoardState extends ConsumerState<_WatchedBoard> {
-  bool _closing = false;
-
-  Future<void> _close() async {
-    if (_closing) return;
-    final id = widget.tabId;
-    if (boardTabHasUnsavedAnalysis(tabId: id, read: ref.read)) {
-      _closing = true;
-      final confirmed = await confirmDiscardBoardAnalysis(
-        context,
-      ).whenComplete(() => _closing = false);
-      if (!mounted || !confirmed) return;
-    }
-    ref.read(desktopTabsProvider.notifier).close(id);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final id = widget.tabId;
-    final title = ref.watch(
-      desktopTabsProvider.select(
-        (state) =>
-            state.tabs.where((tab) => tab.id == id).firstOrNull?.title ??
-            'Board',
-      ),
-    );
-    final args = ref.watch(
-      boardTabGameArgsByTabIdProvider.select((byTab) => byTab[id]),
-    );
-    final fen = ref.watch(boardTabFenProvider.select((byTab) => byTab[id]));
-    final preview = ref.watch(
-      boardTabWatchPreviewProvider.select((byTab) => byTab[id]),
-    );
-    // A side that is a consultation pair names its members: full labels in
-    // the spoken label, short ones in the pairing line. A board outside a
-    // ChessEver broadcast reads nothing.
-    final pairsTourId = consultationPairsTourIdFor(args?.sourceGame);
-    final pairs =
-        pairsTourId == null
-            ? ConsultationPairs.none
-            : watchConsultationPairs(ref, pairsTourId);
-    final whitePair = pairs.lookup(args?.whiteName);
-    final blackPair = pairs.lookup(args?.blackName);
-    final label =
-        args != null && args.whiteName.isNotEmpty && args.blackName.isNotEmpty
-            ? '${whitePair?.fullLabel ?? args.whiteName} vs ${blackPair?.fullLabel ?? args.blackName}'
-            : title;
-    final pairing =
-        args != null && args.whiteName.isNotEmpty && args.blackName.isNotEmpty
-            ? '${whitePair?.shortLabel ?? desktopCompactPlayerNameParts(args.whiteName).lastName} – ${blackPair?.shortLabel ?? desktopCompactPlayerNameParts(args.blackName).lastName}'
-            : title;
-    final drag = BoardTabDragPayload(tabId: id, label: label, fromWall: true);
-    final clocks = [
-      for (final clock in [preview?.whiteClock, preview?.blackClock])
-        if (clock != null && clock.isNotEmpty) formatPgnClockForDisplay(clock),
-    ];
-    final result = switch (preview?.result) {
-      '1/2-1/2' => '½–½',
-      '1-0' => '1–0',
-      '0-1' => '0–1',
-      _ => '',
-    };
-    final settings = ref.watch(boardSettingsProviderNew).valueOrNull;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.chessColors.hover,
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 25,
-            child: BoardTabDragSource(
-              payload: drag,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 5, right: 2),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        clocks.isEmpty || widget.size < 118
-                            ? ''
-                            : clocks.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: context.chessColors.secondary,
-                        ),
-                      ),
-                    ),
-                    _HeaderIconButton(
-                      tooltip: 'Move to its own tab',
-                      icon: Icons.open_in_full_rounded,
-                      onPress:
-                          () =>
-                              ref.read(boardSplitProvider.notifier).remove(id),
-                    ),
-                    _HeaderIconButton(
-                      tooltip: 'Close board',
-                      icon: Icons.close_rounded,
-                      onPress: () => unawaited(_close()),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          BoardTabDragSource(
-            payload: drag,
-            child: _PromoteWatchedBoard(
-              label: 'Make $label the main board',
-              onPromote: widget.onPromote,
-              child: cg.StaticChessboard(
-                size: widget.size,
-                fen:
-                    (fen?.isNotEmpty ?? false)
-                        ? fen!
-                        : args?.fenSeed ?? Chess.initial.fen,
-                orientation:
-                    (preview?.flipped ?? args?.initialBoardFlipped ?? false)
-                        ? Side.black
-                        : Side.white,
-                lastMove: preview?.lastMove,
-                settings: cg.StaticChessboardSettings.fromBoardSettings(
-                  cg.ChessboardSettings(
-                    enableCoordinates: false,
-                    colorScheme:
-                        settings?.colorScheme ?? cg.ChessboardColorScheme.blue,
-                    pieceAssets:
-                        settings?.pieceAssets ?? cg.PieceSet.cburnettAssets,
-                    animationDuration: Duration.zero,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 22,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      pairing,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: context.chessColors.secondary,
-                      ),
-                    ),
-                  ),
-                  if (result.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Text(
-                        result,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: context.chessColors.secondary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PromoteWatchedBoard extends StatelessWidget {
-  const _PromoteWatchedBoard({
-    required this.label,
-    required this.onPromote,
-    required this.child,
-  });
-
-  final String label;
-  final VoidCallback? onPromote;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final promote = onPromote;
-    return DesktopTooltip(
-      message: label,
-      child: FocusableActionDetector(
-        enabled: promote != null,
-        mouseCursor: SystemMouseCursors.click,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              promote?.call();
-              return null;
-            },
-          ),
-        },
-        child: Semantics(
-          button: true,
-          label: label,
-          child: GestureDetector(onTap: promote, child: child),
-        ),
-      ),
-    );
-  }
-}
-
-class _HeaderIconButton extends StatefulWidget {
-  const _HeaderIconButton({
-    required this.tooltip,
-    required this.icon,
-    required this.onPress,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onPress;
-
-  @override
-  State<_HeaderIconButton> createState() => _HeaderIconButtonState();
-}
-
-class _HeaderIconButtonState extends State<_HeaderIconButton> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final lit = _hovered || _focused;
-    return DesktopTooltip(
-      message: widget.tooltip,
-      child: ClickCursor(
-        // Reachable with Tab and pressed with Enter or Space, like the rest
-        // of the shell's buttons.
-        child: FocusableActionDetector(
-          onShowHoverHighlight: (value) => setState(() => _hovered = value),
-          onShowFocusHighlight: (value) => setState(() => _focused = value),
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onPress();
-                return null;
-              },
-            ),
-          },
-          child: Semantics(
-            button: true,
-            label: widget.tooltip,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onPress,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                curve: Curves.easeOutCubic,
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color:
-                      lit
-                          ? context.chessColors.foreground.withValues(
-                            alpha: 0.08,
-                          )
-                          : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color:
-                        _focused
-                            ? context.chessColors.foreground.withValues(
-                              alpha: 0.32,
-                            )
-                            : Colors.transparent,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  widget.icon,
-                  size: 15,
-                  color:
-                      lit
-                          ? context.chessColors.foreground
-                          : context.chessColors.secondary,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// What a drop over the workspace would do, shown before the user lets go.
 @immutable
 class _DropPlan {
   const _DropPlan({
     required this.targetTabId,
-    required this.rect,
     required this.label,
     required this.layoutKey,
     required this.groupId,
+    this.lit = false,
     this.busy = false,
   });
 
   final String targetTabId;
-  final Rect rect;
   final String label;
+
+  /// Whether letting go here is taken. The place for the card shows from the
+  /// start of the drag, so the reader sees where to go.
+  final bool lit;
 
   /// The visible layout this plan was made against (see `_layoutKey`).
   final String layoutKey;
@@ -765,7 +365,6 @@ class _DropPlan {
 
   _DropPlan asBusy() => _DropPlan(
     targetTabId: targetTabId,
-    rect: rect,
     label: 'Opening\u2026',
     layoutKey: layoutKey,
     groupId: groupId,
@@ -776,17 +375,18 @@ class _DropPlan {
   bool operator ==(Object other) =>
       other is _DropPlan &&
       other.targetTabId == targetTabId &&
-      other.rect == rect &&
+      other.lit == lit &&
       other.label == label &&
       other.layoutKey == layoutKey &&
       other.busy == busy;
 
   @override
-  int get hashCode => Object.hash(targetTabId, rect, label, layoutKey, busy);
+  int get hashCode => Object.hash(targetTabId, lit, label, layoutKey, busy);
 }
 
-/// Accepts game rows and Board tabs dropped on the Board workspace and
-/// adds the game to the Round Wall. A preview shows the watched area.
+/// Accepts game rows and Board tabs dropped on the Board workspace and shows
+/// them beside the active board. The card's place opens as soon as the drag
+/// starts (see [boardDropPreviewProvider]).
 ///
 /// Inactive unless a Board tab is the active tab (and focus mode is off).
 class BoardSplitDropLayer extends ConsumerStatefulWidget {
@@ -833,7 +433,7 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
 
   bool _accepts(Object? data) =>
       data is GameTabDragPayload ||
-      (data is BoardTabDragPayload && !data.fromWall);
+      (data is BoardTabDragPayload && !data.fromSide);
 
   /// Which boards are shown where, and which one is focused.
   static String _layoutKey(String activeId, BoardSplitLayout layout) =>
@@ -867,8 +467,8 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
         if (data != null && pointer != null) {
           _hover(data, pointer);
         } else {
-          // Redraw the "Opening…" marker against the boards now shown.
-          setState(() {});
+          // Check the "Opening…" marker against the boards now shown.
+          _publish();
         }
       });
     }
@@ -887,32 +487,64 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
     final activeId = _activeBoardTabId;
     final box = context.findRenderObject();
     if (activeId == null || box is! RenderBox || !box.hasSize) return null;
-    final size = box.size;
-    final local = box.globalToLocal(globalPointer);
     final layout =
         ref.read(visibleBoardSplitProvider) ??
         BoardSplitLayout.single(activeId);
-    if (!layout.hasRoom) return null;
+    _DropPlan plan(String label, {bool lit = false}) => _DropPlan(
+      targetTabId: activeId,
+      label: label,
+      lit: lit,
+      layoutKey: _layoutKey(activeId, layout),
+      groupId: layout.id,
+    );
     if (data is BoardTabDragPayload && layout.contains(data.tabId)) return null;
+    if (!layout.hasRoom) return plan('Ten boards is the most');
     if (data is GameTabDragPayload) {
       final args = ref.read(boardTabGameArgsByTabIdProvider);
       final duplicate = layout.tabIds.any((id) {
         final game = args[id];
         return game?.gameId == data.id || game?.gameListSelectedId == data.id;
       });
-      // A row released in its source rail is not intended for the wall.
-      if (duplicate || local.dx < math.min(230, size.width * .23)) return null;
+      if (duplicate) return plan('Already on this screen');
     }
     final premium =
         ref.read(boardSplitAccessProvider).outcome ==
         DesktopAccess.premiumRequired;
-    return _DropPlan(
-      targetTabId: activeId,
-      rect: _wallRect(size).deflate(8),
-      label: premium ? 'Add to Round Wall · Premium' : 'Add to Round Wall',
-      layoutKey: _layoutKey(activeId, layout),
-      groupId: layout.id,
+    return plan(
+      premium
+          ? 'Drop here to add this board · Premium'
+          : 'Drop here to add this board',
+      // A game let go over the list it came from was not meant to be added.
+      lit: !_overGamesRail(globalPointer),
     );
+  }
+
+  bool _overGamesRail(Offset globalPointer) {
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hit,
+      globalPointer,
+      View.of(context).viewId,
+    );
+    return hit.path.any((entry) {
+      final target = entry.target;
+      return target is RenderMetaData && target.metaData == boardGamesRailArea;
+    });
+  }
+
+  /// Shows [plan], or the board that is still opening, on the active board.
+  void _publish() {
+    final plan = _plan ?? _visiblePending;
+    ref.read(boardDropPreviewProvider.notifier).state =
+        plan == null
+            ? null
+            : (targetTabId: plan.targetTabId, label: plan.label, lit: plan.lit);
+  }
+
+  void _setPlan(_DropPlan? plan) {
+    if (plan == _plan) return;
+    _plan = plan;
+    _publish();
   }
 
   void _hover(Object? data, Offset globalPointer) {
@@ -924,14 +556,14 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
     // honour.
     var plan = _armed ? _planFor(data, globalPointer) : null;
     if (plan != null && _pendingPlan != null) plan = plan.asBusy();
-    if (plan != _plan) setState(() => _plan = plan);
+    _setPlan(plan);
   }
 
   void _endHover() {
     _hoverData = null;
     _hoverPointer = null;
     _resetTracking();
-    if (_plan != null) setState(() => _plan = null);
+    _setPlan(null);
   }
 
   void _drop(Object? data) {
@@ -947,7 +579,10 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
       if (data is BoardTabDragPayload) tabs.pick(data.tabId);
       return;
     }
-    if (shown == null || shown.busy || shown.layoutKey != _currentLayoutKey) {
+    if (shown == null ||
+        !shown.lit ||
+        shown.busy ||
+        shown.layoutKey != _currentLayoutKey) {
       return;
     }
     if (data is BoardTabDragPayload) {
@@ -1008,10 +643,12 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
     if (!mounted) return;
     final tabs = ref.read(desktopTabsProvider.notifier);
     final token = ++_pendingToken;
-    setState(() => _pendingPlan = plan);
+    _pendingPlan = plan.asBusy();
+    _publish();
     void settle() {
       if (mounted && token == _pendingToken && _pendingPlan != null) {
-        setState(() => _pendingPlan = null);
+        _pendingPlan = null;
+        _publish();
       }
     }
 
@@ -1116,121 +753,12 @@ class _BoardSplitDropLayerState extends ConsumerState<BoardSplitDropLayer> {
       },
       onLeave: (_) => _endHover(),
       onAcceptWithDetails: (details) => _drop(details.data),
-      builder: (context, candidates, rejected) {
-        final pending = _visiblePending;
-        final plan = _plan ?? pending;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            IgnorePointer(
-              child: _DropPreview(
-                plan: plan,
-                opening:
-                    (_plan?.busy ?? false) ||
-                    (_plan == null && pending != null),
-              ),
-            ),
-          ],
-        );
-      },
+      builder: (context, candidates, rejected) => widget.child,
     );
   }
 }
 
-/// The Round Wall landing area appears in place during a drag.
-class _DropPreview extends StatefulWidget {
-  const _DropPreview({required this.plan, required this.opening});
-
-  final _DropPlan? plan;
-  final bool opening;
-
-  @override
-  State<_DropPreview> createState() => _DropPreviewState();
-}
-
-class _DropPreviewState extends State<_DropPreview> {
-  _DropPlan? _shown;
-  bool _glide = false;
-
-  @override
-  void didUpdateWidget(covariant _DropPreview oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Glide only from one zone to the next; a fresh preview snaps in.
-    _glide = oldWidget.plan != null && widget.plan != null;
-    if (widget.plan != null) _shown = widget.plan;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _shown = widget.plan;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final shown = _shown;
-    final visible = widget.plan != null;
-    if (shown == null) return const SizedBox.shrink();
-    final rect = shown.rect.deflate(6);
-    final label = widget.opening ? 'Opening…' : shown.label;
-    return Stack(
-      children: [
-        AnimatedPositioned(
-          duration: _glide ? const Duration(milliseconds: 160) : Duration.zero,
-          curve: Curves.easeOutCubic,
-          left: rect.left,
-          top: rect.top,
-          width: rect.width < 0 ? 0 : rect.width,
-          height: rect.height < 0 ? 0 : rect.height,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
-            opacity: visible ? 1 : 0,
-            onEnd: () {
-              // Faded out: drop it from the tree until the next drag.
-              if (mounted && widget.plan == null && _shown != null) {
-                setState(() => _shown = null);
-              }
-            },
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: context.chessColors.panel.withValues(alpha: 0.62),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: context.chessColors.foreground.withValues(alpha: 0.26),
-                ),
-              ),
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 120),
-                    child: Text(
-                      label,
-                      key: ValueKey<String>(label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: context.chessColors.foreground,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Rebuilds the slots when a game joins the wall or takes the main position.
+/// Rebuilds the slots when a board joins the screen or becomes the active one.
 class BoardSplitWorkspaceHost extends ConsumerWidget {
   const BoardSplitWorkspaceHost({super.key, required this.builder});
 

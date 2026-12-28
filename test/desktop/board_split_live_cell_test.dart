@@ -5,14 +5,19 @@ import 'package:chessever/desktop/auth/desktop_access_providers.dart';
 import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
+import 'package:chessever/desktop/state/board_tab_fen.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/tournament_games_view.dart'
+    show liveGameMenuOffersSave;
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -24,6 +29,7 @@ import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.d
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,9 +196,14 @@ void main() {
 
   // A split cell that is on screen but not focused must keep its live game
   // moving; a background tab must not spend reads on a board nobody sees.
-  Future<_PollRepository> pumpLiveCell(
+  Future<
+    ({_PollRepository repository, ProviderContainer container, String tabId})
+  >
+  pumpLiveCell(
     WidgetTester tester, {
     required bool inSplit,
+    bool main = false,
+    bool offstage = false,
     Stream<LiveStreamArrival<LiveGameUpdate?>> arrivals = const Stream.empty(),
   }) async {
     SharedPreferences.setMockInitialValues({});
@@ -248,7 +259,13 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    if (inSplit) {
+    if (main) {
+      tabs.activate(live);
+      container.read(boardAnalysisPreferencesProvider.notifier).setPaused(true);
+      container
+          .read(boardSplitProvider.notifier)
+          .watch(targetTabId: live, incomingTabId: focused);
+    } else if (inSplit) {
       container
           .read(boardSplitProvider.notifier)
           .watch(targetTabId: focused, incomingTabId: live);
@@ -258,19 +275,25 @@ void main() {
     }
     expect(
       container.read(desktopTabsProvider).activeId,
-      inSplit ? focused : live,
+      inSplit && !main ? focused : live,
     );
 
+    Widget pane = BoardPane(tabId: live);
+    if (offstage) {
+      pane = TickerMode(enabled: false, child: Offstage(child: pane));
+    }
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(home: Scaffold(body: BoardPane(tabId: live))),
+        child: MaterialApp(home: Scaffold(body: pane)),
       ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No move played yet.'), findsOneWidget);
-    return repository;
+    if (!main && !offstage) {
+      expect(find.text('No move played yet.'), findsOneWidget);
+    }
+    return (repository: repository, container: container, tabId: live);
   }
 
   Future<void> closeBoard(WidgetTester tester) async {
@@ -283,15 +306,95 @@ void main() {
   testWidgets('an unfocused split cell keeps its live game moving', (
     tester,
   ) async {
-    final repository = await pumpLiveCell(tester, inSplit: true);
+    final pumped = await pumpLiveCell(tester, inSplit: true);
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(repository.reads, greaterThan(0));
+    expect(pumped.repository.reads, greaterThan(0));
     expect(find.text('No move played yet.'), findsNothing);
     expect(find.text('02:56'), findsWidgets);
     await closeBoard(tester);
   });
+
+  // The card knows only the plain game, not the analysis on its board.
+  test('a card beside the active board does not offer Save', () {
+    final game = _preStartGame().copyWith(
+      pgn: _livePgn,
+      gameStatus: GameStatus.draw,
+    );
+    expect(liveGameMenuOffersSave(game, besideActiveBoard: false), isTrue);
+    expect(liveGameMenuOffersSave(game, besideActiveBoard: true), isFalse);
+  });
+
+  // Folded, the list still carries the board on to the next round and game.
+  testWidgets('the main board keeps its folded games list alive', (
+    tester,
+  ) async {
+    await pumpLiveCell(tester, inSplit: true, main: true);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(BoardPane)),
+    );
+    final list = find.byType(EventGamesTable, skipOffstage: false);
+    final search = find.descendant(
+      of: list,
+      matching: find.byType(EditableText),
+    );
+    expect(find.byType(EventGamesTable), findsNothing);
+    expect(list, findsOneWidget);
+
+    final open = container.read(multiBoardRailOpenProvider.notifier);
+    open.state = true;
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(search, 'Niemann');
+    await tester.pump(const Duration(seconds: 1));
+    for (final state in [false, true]) {
+      open.state = state;
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Niemann'), findsWidgets);
+    await closeBoard(tester);
+  });
+
+  // An error here stops the rest of the screen from closing, and the live
+  // boards on it keep their connection.
+  testWidgets('the area for the other boards closes without an error', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: SideBoards(
+            group: null,
+            drop: (targetTabId: 'a', label: 'Drop here', lit: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'an offstage watched split board skips its chrome while publishing live updates',
+    (tester) async {
+      final pumped = await pumpLiveCell(tester, inSplit: true, offstage: true);
+      expect(find.byType(DesktopChessBoard, skipOffstage: false), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(pumped.repository.reads, greaterThan(0));
+      final expectedFen = ChessGame.fromPgn('', _livePgn).mainline.last.fen;
+      expect(
+        pumped.container.read(boardTabFenProvider)[pumped.tabId],
+        expectedFen,
+      );
+      expect(
+        pumped.container.read(baseGameProvider('live-seed'))?.fen,
+        _liveFen,
+      );
+      await closeBoard(tester);
+    },
+  );
 
   testWidgets('live sound follows the displayed position once per frame', (
     tester,

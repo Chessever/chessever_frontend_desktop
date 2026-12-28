@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:chessever/desktop/services/auth/desktop_auth_browser.dart';
 import 'package:chessever/desktop/services/auth/desktop_auth_service.dart';
 import 'package:chessever/desktop/services/auth/desktop_guest_account_merger.dart';
 import 'package:chessever/desktop/services/desktop_supabase_init.dart';
@@ -22,6 +23,8 @@ final desktopGuestAccountMergerProvider = Provider<DesktopGuestAccountMerger>(
         kIsWeb
             ? AppDatabaseGuestMergePendingStore()
             : FileGuestMergePendingStore(),
+    isSignedIn:
+        (userId) => Supabase.instance.client.auth.currentUser?.id == userId,
   ),
 );
 
@@ -68,31 +71,41 @@ Future<bool> signInDesktopPermanentAccount(
   required String surface,
 }) async {
   final wasGuest = desktopCurrentUserIsGuest();
+  final guestUserId =
+      wasGuest ? Supabase.instance.client.auth.currentUser?.id : null;
   final merger = ref.read(desktopGuestAccountMergerProvider);
   // Read before the browser round trip: the widget that started sign-in can
   // be closed meanwhile, and its ref cannot be used after that.
   final guestSession =
       wasGuest ? ref.read(guestSessionProvider.notifier) : null;
-  if (wasGuest) {
-    final guestUserId = Supabase.instance.client.auth.currentUser?.id;
-    if (guestUserId != null) {
-      try {
-        await merger.captureGuest(guestUserId);
-      } catch (e) {
-        throw DesktopGuestDataCaptureException(e);
-      }
+  if (guestUserId != null) {
+    try {
+      await merger.captureGuest(guestUserId, leavesPage: kIsWeb);
+    } catch (e) {
+      throw DesktopGuestDataCaptureException(e);
     }
   }
-  final session = switch (provider) {
-    DesktopAccountProvider.google =>
-      await DesktopAuthService.instance.signInWithGoogle(),
-    DesktopAccountProvider.apple =>
-      await DesktopAuthService.instance.signInWithApple(),
-  };
+  final Session? session;
+  try {
+    session = switch (provider) {
+      DesktopAccountProvider.google =>
+        await DesktopAuthService.instance.signInWithGoogle(),
+      DesktopAccountProvider.apple =>
+        await DesktopAuthService.instance.signInWithApple(),
+    };
+  } on DesktopSignInCancelled {
+    if (guestUserId != null) await merger.signInCancelled(guestUserId);
+    rethrow;
+  }
   final user = session?.user ?? Supabase.instance.client.auth.currentUser;
   if (user == null || user.isAnonymous == true) return false;
 
-  await _replayPendingGuestMerge(merger, user, surface: surface);
+  await _replayPendingGuestMerge(
+    merger,
+    user,
+    surface: surface,
+    guestUserId: guestUserId,
+  );
   await guestSession?.clearGuestSession();
   AnalyticsService.instance.trackEventDetached(
     'Guest Upgrade Completed',
@@ -107,7 +120,11 @@ Future<bool> signInDesktopPermanentAccount(
 
 /// Retries a guest merge left pending by an earlier failed attempt. Safe to
 /// call on every permanent sign-in: with nothing pending it does nothing.
-Future<void> retryPendingDesktopGuestMerge(WidgetRef ref) async {
+/// [guestUserId] is the guest this window acted for until now, if any.
+Future<void> retryPendingDesktopGuestMerge(
+  WidgetRef ref, {
+  String? guestUserId,
+}) async {
   if (!DesktopSupabaseInit.isInitialized) return;
   final user = Supabase.instance.client.auth.currentUser;
   if (user == null || user.isAnonymous == true) return;
@@ -115,6 +132,7 @@ Future<void> retryPendingDesktopGuestMerge(WidgetRef ref) async {
     ref.read(desktopGuestAccountMergerProvider),
     user,
     surface: 'retry',
+    guestUserId: guestUserId,
   );
 }
 
@@ -122,13 +140,11 @@ Future<void> _replayPendingGuestMerge(
   DesktopGuestAccountMerger merger,
   User user, {
   required String surface,
+  String? guestUserId,
 }) async {
   final outcome = await merger.replayPending(
     targetUserId: user.id,
-    targetIsExistingAccount: isLikelyExistingDesktopAccount(
-      createdAt: user.createdAt,
-      now: DateTime.now(),
-    ),
+    signedInFromGuestId: guestUserId,
   );
   if (outcome.status == GuestMergeStatus.nothingPending) return;
   if (outcome.error != null) {

@@ -10,7 +10,7 @@ import 'package:chessever/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-final gamesLocalStorage = AutoDisposeProvider<GamesLocalStorage>((ref) {
+final gamesLocalStorage = Provider<GamesLocalStorage>((ref) {
   return GamesLocalStorage(ref);
 });
 

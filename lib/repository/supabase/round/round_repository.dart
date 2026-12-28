@@ -6,7 +6,7 @@ import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-final roundRepositoryProvider = AutoDisposeProvider<RoundRepository>((ref) {
+final roundRepositoryProvider = Provider<RoundRepository>((ref) {
   return RoundRepository();
 });
 
