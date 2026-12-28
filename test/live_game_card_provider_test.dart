@@ -160,30 +160,53 @@ class _LossyFeed extends GameStreamRepository {
   int fullReads = 0;
   int fullRows = 0;
   int _moves = 0;
+  final askedAt = <DateTime>[];
+  bool down = false;
+  Duration answersAfter = Duration.zero;
+
+  /// How far the reader's own clock is ahead of the server's.
+  Duration clockAhead = Duration.zero;
 
   /// The server takes a move, or a result with [status]; [lost] keeps it from
   /// the feed.
+  /// With [noMove] only the result changes, as when somebody resigns.
   void play(
     String id, {
+    bool noMove = false,
     bool lost = false,
     String status = '*',
     num seconds = 900,
     String? lastMove,
+    bool started = true,
   }) {
+    if (noMove) {
+      server[id] = LiveGameUpdate.fromLegacyMap(id, {
+        ...server[id]!.toLegacyMap(),
+        'status': status,
+      }, isFullRow: true);
+      if (!lost) deliver(id, server[id]!);
+      return;
+    }
     _moves++;
     server[id] = LiveGameUpdate.fromRow({
       'id': id,
       'pgn': null,
       'fen': '8/8/8/8/8/8/8/8 ${_moves.isEven ? 'w' : 'b'} - - 0 $_moves',
-      'last_move': lastMove ?? 'move $_moves',
-      'last_move_time': clock.now().toUtc().toIso8601String(),
+      'last_move': started ? lastMove ?? 'move $_moves' : null,
+      'last_move_time':
+          started
+              ? clock.now().subtract(clockAhead).toUtc().toIso8601String()
+              : null,
       'last_clock_white': seconds,
       'last_clock_black': seconds,
       'status': status,
       'players': null,
     });
-    if (lost) return;
-    _sent[id] = server[id]!;
+    if (!lost) deliver(id, server[id]!);
+  }
+
+  void deliver(String id, LiveGameUpdate row) {
+    _sent[id] = row;
     controller.add(Map.of(_sent));
   }
 
@@ -198,6 +221,8 @@ class _LossyFeed extends GameStreamRepository {
   ) async {
     lightReads++;
     asked.addAll(gameIds);
+    askedAt.add(clock.now());
+    if (down) throw Exception('statement timeout');
     return {
       for (final id in gameIds)
         id: LiveGameState(
@@ -214,7 +239,9 @@ class _LossyFeed extends GameStreamRepository {
   ) async {
     fullReads++;
     fullRows += gameIds.length;
-    return {for (final id in gameIds) id: server[id]!};
+    final rows = {for (final id in gameIds) id: server[id]!};
+    await Future<void>.delayed(answersAfter);
+    return rows;
   }
 }
 
@@ -222,7 +249,7 @@ void main() {
   group('a feed that loses changes', () {
     final ids = [for (var i = 0; i < 20; i++) 'game-$i'];
 
-    /// Runs [body] with [ids] on screen and their first rows delivered.
+    /// Runs [body] with [games] on screen and their first rows delivered.
     void onPage(
       void Function(
         FakeAsync async,
@@ -232,25 +259,32 @@ void main() {
       )
       body, {
       Iterable<String>? visible,
+      List<String>? games,
+      bool started = true,
+      int seed = 1,
+      Duration clockAhead = Duration.zero,
     }) => fakeAsync((async) {
-      final feed = _LossyFeed();
+      final all = games ?? ids;
+      final feed = _LossyFeed()..clockAhead = clockAhead;
       final container = ProviderContainer(
         overrides: [
           gameStreamRepositoryProvider.overrideWithValue(feed),
           liveFeedCatchUpProvider.overrideWith((ref) {
-            final catchUp = LiveFeedCatchUp(() => feed, random: Random(1));
+            final catchUp = LiveFeedCatchUp(() => feed, random: Random(seed));
             ref.onDispose(catchUp.dispose);
             return catchUp;
           }),
         ],
       );
-      final key = LiveGamesBatchKey(scopeId: 'page', gameIds: ids);
+      final key = LiveGamesBatchKey(scopeId: 'page', gameIds: all);
       final live = gameUpdatesBatchArrivalStreamProvider(key);
       container.listen(live, (_, _) {});
-      for (final id in visible ?? ids) {
+      for (final id in visible ?? all) {
         container.listen(liveGameOnScreenProvider(id), (_, _) {});
       }
-      ids.forEach(feed.play);
+      for (final id in all) {
+        feed.play(id, started: started);
+      }
       async.elapse(const Duration(milliseconds: 100));
       body(
         async,
@@ -277,7 +311,7 @@ void main() {
         for (var second = 0; second < 600; second += 3) {
           feed.play(ids[second ~/ 3 % 20], lost: true);
           async.elapse(const Duration(seconds: 3));
-          // A move is never more than three quarters of a minute late.
+          // The first look comes after 25 to 50 s, then every 25 to 35 s.
           final behind = [
             for (final id in ids)
               if (shown(id) != feed.server[id])
@@ -285,7 +319,7 @@ void main() {
                   DateTime.parse(feed.server[id]!.lastMoveTime!),
                 ),
           ];
-          expect(behind.where((age) => age.inSeconds > 45), isEmpty);
+          expect(behind.where((age) => age.inSeconds > 60), isEmpty);
         }
         debugPrint(
           'silent feed, moves: ${feed.lightReads} light, '
@@ -314,7 +348,7 @@ void main() {
         feed.play('game-0', seconds: 30);
         async.elapse(const Duration(seconds: 5));
         feed.play('game-0', seconds: 24, lost: true);
-        for (var second = 0; second < 40; second++) {
+        for (var second = 0; second < 50; second++) {
           // The other games go on, so the feed is not silent.
           feed.play(ids[1 + second % 19]);
           async.elapse(const Duration(seconds: 1));
@@ -330,10 +364,10 @@ void main() {
 
     test('a result that comes without the last move gets it', () {
       onPage((async, feed, shown, _) {
-        feed.play('game-0', status: '1-0', lastMove: 'old move');
+        feed.play('game-0', status: '1-0', noMove: true);
         async.elapse(const Duration(seconds: 1));
         feed.play('game-0', status: '1-0', lastMove: 'mate', lost: true);
-        for (var second = 0; second < 30; second++) {
+        for (var second = 0; second < 40; second++) {
           feed.play(ids[1 + second % 19]);
           async.elapse(const Duration(seconds: 1));
         }
@@ -347,10 +381,178 @@ void main() {
       });
     });
 
+    for (final count in const [20, 100]) {
+      test('costs next to nothing in a 3+2 round of $count games', () {
+        final games = [for (var i = 0; i < count; i++) 'blitz-$i'];
+        onPage(games: games, (async, feed, shown, _) {
+          var withoutMove = 0;
+          final random = Random(7);
+          final left = {
+            for (final id in games) id: [180.0, 180.0],
+          };
+          final moveAt = {for (final id in games) id: random.nextDouble() * 9};
+          final thought = {...moveAt};
+          final side = {for (final id in games) id: 0};
+          for (var now = 0.0; now < 720; now += .5) {
+            for (final id in left.keys.toList()) {
+              if (now < moveAt[id]!) continue;
+              final who = side[id]!, clocks = left[id]!;
+              clocks[who] = max(.6, clocks[who] - thought[id]! + 2);
+              final over = now > 300 && random.nextDouble() < .01;
+              side[id] = 1 - who;
+              // About half of the games end without a last move.
+              final resigned = over && random.nextBool();
+              if (resigned) withoutMove++;
+              feed.play(
+                id,
+                noMove: resigned,
+                status: over ? '1-0' : '*',
+                seconds: clocks[1 - who].floor(),
+              );
+              if (over) {
+                left.remove(id);
+                continue;
+              }
+              // Down to the last second, as in a time scramble.
+              final has = clocks[1 - who];
+              thought[id] =
+                  has > 40
+                      ? 1 + random.nextDouble() * 8
+                      : .5 + random.nextDouble() * min(has - .4, 6);
+              moveAt[id] = now + thought[id]!;
+            }
+            async.elapse(const Duration(milliseconds: 500));
+          }
+          debugPrint(
+            '3+2, $count games, ${count - left.length} over, $withoutMove '
+            'without a last move: '
+            '${feed.lightReads} light, ${feed.fullReads} full in 12 minutes',
+          );
+          // One look each whether a last move is missing.
+          expect(feed.lightReads, lessThanOrEqualTo(withoutMove));
+          expect(feed.fullReads, 0);
+        });
+      });
+    }
+
+    test('a wrong clock on the computer costs nothing', () {
+      for (final ahead in const [-200, 200, 1000]) {
+        onPage(clockAhead: Duration(seconds: ahead), (async, feed, shown, _) {
+          for (var second = 0; second < 600; second += 3) {
+            feed.play(ids[second ~/ 3 % 20], seconds: 180);
+            async.elapse(const Duration(seconds: 3));
+          }
+          expect(feed.lightReads, 0, reason: '$ahead s');
+        });
+      }
+    });
+
+    test('pairings alone and forgotten games cost nothing, but a lost first '
+        'move comes with the others', () {
+      onPage(started: false, (async, feed, shown, _) {
+        async.elapse(const Duration(hours: 1));
+        expect(feed.lightReads, 0);
+        feed.play('game-0');
+        feed.play('game-1', lost: true);
+        async.elapse(const Duration(minutes: 1));
+        expect(shown('game-1'), feed.server['game-1']);
+      });
+      onPage((async, feed, shown, _) {
+        async.elapse(const Duration(hours: 4));
+        final reads = feed.lightReads;
+        async.elapse(const Duration(hours: 4));
+        expect(feed.lightReads, reads);
+      });
+    });
+
+    test('a corrected result that only the list knows is fetched', () {
+      onPage((async, feed, shown, container) {
+        feed.play('game-0', status: '1-0');
+        async.elapse(const Duration(seconds: 30));
+        feed.play('game-0', status: '1/2-1/2', noMove: true, lost: true);
+        for (var second = 0; second < 60; second++) {
+          feed.play(ids[1 + second % 19]);
+          container.read(liveFeedCatchUpProvider).expectResult('game-0');
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(shown('game-0').status, '1/2-1/2');
+      });
+    });
+
+    test('a move that comes during the read wins, a late old one loses', () {
+      onPage((async, feed, shown, _) {
+        feed.answersAfter = const Duration(seconds: 3);
+        feed.play('game-0', lost: true);
+        final old = feed.server['game-0']!;
+        while (feed.fullReads == 0) {
+          async.elapse(const Duration(milliseconds: 500));
+        }
+        feed.play('game-0');
+        final newer = feed.server['game-0'];
+        async.elapse(const Duration(seconds: 5));
+        expect(shown('game-0'), newer);
+
+        // Lost, fetched, and then the feed delivers what came before it.
+        async.elapse(const Duration(seconds: 1));
+        feed.play('game-0', lost: true);
+        final before = feed.server['game-0']!;
+        async.elapse(const Duration(seconds: 1));
+        feed.play('game-0', lost: true);
+        async.elapse(const Duration(minutes: 1));
+        expect(shown('game-0'), feed.server['game-0']);
+        feed
+          ..deliver('game-0', old)
+          ..deliver('game-0', before);
+        async.elapse(const Duration(milliseconds: 10));
+        expect(shown('game-0'), feed.server['game-0']);
+      });
+    });
+
+    test('reads keep ten seconds apart, and an outage makes them rarer', () {
+      onPage((async, feed, shown, _) {
+        // Every clock runs out at another moment.
+        for (var i = 0; i < 20; i++) {
+          feed.play(ids[i], seconds: 1 + 2 * i, lost: false);
+        }
+        async.elapse(const Duration(minutes: 1));
+        for (var i = 1; i < feed.askedAt.length; i++) {
+          expect(
+            feed.askedAt[i].difference(feed.askedAt[i - 1]).inSeconds,
+            greaterThanOrEqualTo(10),
+          );
+        }
+        expect(feed.lightReads, greaterThan(2));
+      });
+      onPage((async, feed, shown, _) {
+        feed.down = true;
+        for (var second = 0; second < 600; second += 3) {
+          feed.play(ids[second ~/ 3 % 20], lost: true);
+          async.elapse(const Duration(seconds: 3));
+        }
+        expect(feed.lightReads, inInclusiveRange(5, 8));
+      });
+    });
+
+    test('many readers do not ask in the same moment', () {
+      final first = <int>{};
+      for (var seed = 0; seed < 40; seed++) {
+        onPage(seed: seed, (async, feed, shown, _) {
+          final cut = clock.now();
+          while (feed.askedAt.isEmpty) {
+            feed.play('game-0', lost: true);
+            async.elapse(const Duration(seconds: 1));
+          }
+          first.add(feed.askedAt.first.difference(cut).inSeconds);
+        });
+      }
+      expect(first.reduce(min), greaterThanOrEqualTo(24));
+      expect(first.reduce(max) - first.reduce(min), greaterThan(15));
+    });
+
     test('a result only the list knows is fetched, off screen nothing', () {
       onPage((async, feed, shown, container) {
         feed.play('game-0', status: '1/2-1/2', lost: true);
-        feed.play('game-9', seconds: 5);
+        feed.play('game-9', seconds: 1);
         container.read(liveFeedCatchUpProvider).expectResult('game-0');
         for (var second = 0; second < 20; second++) {
           feed.play('game-1');

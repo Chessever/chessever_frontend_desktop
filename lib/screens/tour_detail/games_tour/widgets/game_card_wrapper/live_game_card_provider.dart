@@ -1199,10 +1199,11 @@ void _ensureBaseGame(WidgetRef ref, GamesTourModel game) {
         allowEqualFreshnessUpdate: false,
       ) ||
       _isSupersededByStepBack(ref, game)) {
-    // The list brings a result with an older position than the live one, so
-    // the row is refused. The live row can bring both.
-    if (current?.gameStatus == GameStatus.ongoing &&
-        game.gameStatus.isFinished) {
+    // The list knows another result, but its row is refused: the position is
+    // older, or only the result differs. The live row can bring both.
+    if (game.gameStatus.isFinished &&
+        current != null &&
+        current.gameStatus != game.gameStatus) {
       ref.read(liveFeedCatchUpProvider).expectResult(game.gameId);
     }
     return;

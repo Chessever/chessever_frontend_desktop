@@ -11,23 +11,31 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 ///
 /// Under load the feed drops changes for minutes and says nothing. A card then
 /// counts the old player's clock down to zero, and a lost last move or result
-/// never comes. So a running game is looked at when its clock has run out
-/// without a result, or when its channel has been silent for a while. All
-/// games due at that moment share one light read; only those that changed are
-/// read in full, and that row goes into the same stream as a live move. While
-/// nothing changes the pause doubles, so a long think costs next to nothing.
+/// never comes. So a running game is looked at a little after its clock has
+/// run out without a result, or when its channel has been silent for a while.
+/// All games due at that moment share one light read; only those that changed
+/// are read in full, and that row goes into the same stream as a live move.
+/// While nothing changes the pause doubles, so a long think costs next to
+/// nothing.
 class LiveFeedCatchUp {
   LiveFeedCatchUp(this._repository, {Random? random})
     : _spread = (random ?? Random()).nextDouble();
 
   final GameStreamRepository Function() _repository;
 
-  /// Keeps hundreds of readers from asking in the same second.
+  /// From 0 to 1. Hundreds of readers watch the same games: each waits up to
+  /// twice the time given here, so they do not ask in the same second.
   final double _spread;
+
+  Duration _spreadOut(Duration time) => time * (1 + _spread);
 
   static const Duration silentAfter = Duration(seconds: 25);
   static const Duration longestPause = Duration(seconds: 100);
   static const Duration afterResult = Duration(seconds: 15);
+  static const Duration afterZero = Duration(seconds: 10);
+
+  /// A game without a move for so long is not being played any more.
+  static const Duration givenUpAfter = Duration(hours: 3);
   static const Duration tick = Duration(seconds: 5);
   static const Duration _readLimit = Duration(seconds: 10);
 
@@ -65,7 +73,7 @@ class LiveFeedCatchUp {
     };
   }
 
-  /// Another source knows a result the feed has not brought.
+  /// Another source knows another result than the feed has brought.
   void expectResult(String gameId) {
     for (final channel in _channels) {
       channel._games[gameId]?.expectResult();
@@ -79,7 +87,7 @@ class LiveFeedCatchUp {
     if (asked != null && now.difference(asked).abs() < _shortestGap) return;
     final due = <LiveFeedChannel, Map<String, LiveGameUpdate>>{};
     for (final channel in _channels) {
-      final games = channel._due(now, _onScreen, _spread);
+      final games = channel._due(now, _onScreen);
       if (games.isNotEmpty) due[channel] = games;
     }
     if (due.isEmpty) return;
@@ -159,26 +167,33 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
     final shown = <String, LiveGameUpdate>{};
     _games.removeWhere((id, _) => !rows.containsKey(id));
     for (final MapEntry(key: id, value: row) in rows.entries) {
-      final game = _games.putIfAbsent(id, () => _Watched(row))..hear(row);
+      final game = _games.putIfAbsent(id, () => _Watched(row, _owner))
+        ..hear(row);
       shown[id] = game.row;
     }
     return shown;
   }
 
-  Map<String, LiveGameUpdate> _due(
-    DateTime now,
-    Map<String, int> onScreen,
-    double spread,
-  ) {
+  Map<String, LiveGameUpdate> _due(DateTime now, Map<String, int> onScreen) {
     if (!_active) return const {};
     final silent =
         now.difference(_heardAt) >=
-        LiveFeedCatchUp.silentAfter * (1 + spread / 4);
-    return {
-      for (final MapEntry(key: id, value: game) in _games.entries)
-        if (onScreen.containsKey(id) && game.isDue(now, silent: silent))
-          id: game.row,
+        _owner._spreadOut(LiveFeedCatchUp.silentAfter);
+    final shown = _games.entries.where(
+      (game) => onScreen.containsKey(game.key),
+    );
+    final due = {
+      for (final MapEntry(key: id, value: game) in shown)
+        if (game.isDue(now, silent: silent)) id: game.row,
     };
+    if (silent && due.isNotEmpty) {
+      // Games that have not begun are no reason to ask, but the first move can
+      // be lost like any other.
+      for (final MapEntry(key: id, value: game) in shown) {
+        if (game.waitsForStart(now)) due[id] = game.row;
+      }
+    }
+    return due;
   }
 
   void _answer(
@@ -214,10 +229,14 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
 }
 
 class _Watched {
-  _Watched(this.row)
+  _Watched(this.row, this._owner)
     : fromFeed = row,
       _nextLook = clock.now(),
-      _nextClockLook = clock.now();
+      _nextClockLook = clock.now() {
+    _startClock(DateTime.tryParse(row.lastMoveTime ?? ''));
+  }
+
+  final LiveFeedCatchUp _owner;
 
   /// What is shown, and what the feed itself brought last.
   LiveGameUpdate row;
@@ -228,6 +247,9 @@ class _Watched {
   bool _checkResult = false;
   bool _expected = false;
 
+  /// When the running clock reaches zero; null when that says nothing.
+  DateTime? _zeroAt;
+
   bool get _finished => GameStatus.fromString(row.status).isFinished;
 
   void hear(LiveGameUpdate next) {
@@ -236,7 +258,11 @@ class _Watched {
     fromFeed = next;
     // Old moves the feed delivers late, after a read has overtaken them.
     if (overtaken && _isOlder(next, row)) return;
-    _take(next, clock.now(), clock.now());
+    final now = clock.now();
+    _take(next, now, now);
+    // The move was made just now. Its time stamp is the server's, and the
+    // reader's own clock can be minutes off.
+    _startClock(now);
   }
 
   void repair(LiveGameUpdate next) {
@@ -246,18 +272,38 @@ class _Watched {
       now.add(LiveFeedCatchUp.silentAfter),
       now.add(LiveFeedCatchUp._shortestGap),
     );
+    _startClock(DateTime.tryParse(next.lastMoveTime ?? ''));
   }
 
   void _take(LiveGameUpdate next, DateTime look, DateTime clockLook) {
     final wasFinished = _finished;
+    final moved =
+        next.lastMove != row.lastMove || next.lastMoveTime != row.lastMoveTime;
     row = next;
     _pause = LiveFeedCatchUp.silentAfter;
     _nextLook = look;
     _nextClockLook = clockLook;
     _expected = false;
-    // A result often arrives before the last move, or without it.
-    _checkResult = _finished && !wasFinished;
-    if (_checkResult) _nextLook = clock.now().add(LiveFeedCatchUp.afterResult);
+    // A result can arrive before the last move, or without it. One that brings
+    // a move is complete.
+    _checkResult = _finished && !wasFinished && !moved;
+    if (_checkResult) {
+      _nextLook = clock.now().add(
+        _owner._spreadOut(LiveFeedCatchUp.afterResult),
+      );
+    }
+  }
+
+  /// A clock that is out already when its row comes says nothing about a lost
+  /// move.
+  void _startClock(DateTime? movedAt) {
+    final side = row.fen?.split(' ').elementAtOrNull(1);
+    final left = side == 'b' ? row.lastClockBlack : row.lastClockWhite;
+    final zeroAt =
+        movedAt == null || side == null || left == null
+            ? null
+            : movedAt.add(Duration(seconds: left.ceil()));
+    _zeroAt = zeroAt != null && zeroAt.isAfter(clock.now()) ? zeroAt : null;
   }
 
   void nothingNew({required bool sureOfFeed}) {
@@ -272,23 +318,32 @@ class _Watched {
             : longer;
   }
 
-  void expectResult() => _expected = !_finished;
+  void expectResult() => _expected = true;
 
   bool isDue(DateTime now, {required bool silent}) {
-    if (_finished) return _checkResult && !now.isBefore(_nextLook);
-    if (_clockRanOut(now) && !now.isBefore(_nextClockLook)) return true;
-    return (silent || _expected) && !now.isBefore(_nextLook);
+    if (_finished) {
+      return (_checkResult || _expected) && !now.isBefore(_nextLook);
+    }
+    if (_expected && !now.isBefore(_nextLook)) return true;
+    if (!_isPlayed(now)) return false;
+    final zeroAt = _zeroAt;
+    if (zeroAt != null &&
+        !now.isBefore(
+          zeroAt.add(_owner._spreadOut(LiveFeedCatchUp.afterZero)),
+        ) &&
+        !now.isBefore(_nextClockLook)) {
+      return true;
+    }
+    return silent && !now.isBefore(_nextLook);
   }
 
-  /// The same sum as the clock on the card.
-  bool _clockRanOut(DateTime now) {
+  bool waitsForStart(DateTime now) =>
+      !_finished && row.lastMoveTime == null && !now.isBefore(_nextLook);
+
+  bool _isPlayed(DateTime now) {
     final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
-    final side = row.fen?.split(' ').elementAtOrNull(1);
-    final left = side == 'b' ? row.lastClockBlack : row.lastClockWhite;
-    if (movedAt == null || side == null || left == null || left <= 0) {
-      return false;
-    }
-    return now.difference(movedAt).inSeconds >= left;
+    return movedAt != null &&
+        now.difference(movedAt).abs() < LiveFeedCatchUp.givenUpAfter;
   }
 
   static bool _isOlder(LiveGameUpdate a, LiveGameUpdate b) {
