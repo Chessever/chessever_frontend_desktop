@@ -6679,24 +6679,33 @@ class _BoardPaneContent extends HookConsumerWidget {
         positionKey: position.fen,
         // Raw game facts: Gamebase derives the ratings, cadence and rating
         // pool.
-        request:
-            () => TobyRequest(
-              startFen: chessGame.value.startingFen,
-              moves: lineUcis,
-              whiteRating: _tobyRating(
-                sourceGame?.whitePlayer.rating,
-                tobyHeaders['WhiteElo'],
-              ),
-              blackRating: _tobyRating(
-                sourceGame?.blackPlayer.rating,
-                tobyHeaders['BlackElo'],
-              ),
-              timeControl: tobyHeaders['TimeControl'],
-              category: sourceGame?.timeControl,
-              site: tobyHeaders['Site'],
-              event: tobyHeaders['Event'],
-              clocks: clocksAtPosition(),
+        request: () {
+          final line = tobyReadableLine(
+            startFen: chessGame.value.startingFen,
+            moves: lineUcis,
+            startIsKnown:
+                !tobyIsFreestyle(tobyHeaders['Variant']) ||
+                (tobyHeaders['FEN'] ?? '').trim().isNotEmpty,
+          );
+          if (line == null) return null;
+          return TobyRequest(
+            startFen: line.startFen,
+            moves: line.moves,
+            whiteRating: _tobyRating(
+              sourceGame?.whitePlayer.rating,
+              tobyHeaders['WhiteElo'],
             ),
+            blackRating: _tobyRating(
+              sourceGame?.blackPlayer.rating,
+              tobyHeaders['BlackElo'],
+            ),
+            timeControl: tobyHeaders['TimeControl'],
+            category: sourceGame?.timeControl,
+            site: tobyHeaders['Site'],
+            event: tobyHeaders['Event'],
+            clocks: clocksAtPosition(),
+          );
+        },
       );
     }
 
