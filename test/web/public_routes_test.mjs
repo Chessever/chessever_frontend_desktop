@@ -905,7 +905,7 @@ function openingReads({ limiter = async () => ({ success: true }) } = {}) {
     BOOK_CACHE: { store: new Map(), match(key) { return this.store.get(key.url)?.clone(); }, async put(key, value) { this.store.set(key.url, value); } },
     OPENINGS_FILTER_LIMITER: { limit: limiter },
     BOOK_FETCH: (url, options) => new Promise((resolve, reject) => upstream.push({ url, headers: options.headers, body: JSON.parse(options.body), reject,
-      answer: status => resolve(status ? new Response(null, { status }) : Response.json({ data: url.includes('aggregates') ? { moves: [] } : [] })) })),
+      answer: status => resolve(status ? new Response(null, { status, headers: { 'Retry-After': '30' } }) : Response.json({ data: url.includes('aggregates') ? { moves: [] } : [] })) })),
   };
   const ask = (query, ip = '1', kind = 'moves') => openings(new Request('https://chessever.com/openings/api/' + kind + '?' + query, { headers: { 'CF-Connecting-IP': ip } }),
     env, { waitUntil: job => { job.catch(() => {}); } });
@@ -976,12 +976,35 @@ test('a filtered opening read keeps its place until Gamebase has answered', asyn
   asked[2].reject(Object.assign(Error(), { code: 500 }));
   await assert.rejects(next);
   // A failed question is not asked again for a minute, others are.
+  time += 59000;
   await assert.rejects(ask('a'), { code: 500 });
-  const other = [ask('d'), ask('e')];
+  assert.equal(asked.length, 3);
+  // Gamebase has given up a count itself and says when to come back.
+  const busy = [ask('d'), ask('e')];
   await settled();
-  assert.equal(asked.length, 5);
-  asked.slice(3).forEach(({ resolve }) => resolve(1));
+  asked.slice(3).forEach(({ reject }) => reject(Object.assign(Error(), { code: 503, retry: '30' })));
+  for (const answer of busy) await assert.rejects(answer, { code: 503 });
+  const other = [ask('f'), ask('g')];
+  await settled();
+  asked.slice(5).forEach(({ resolve }) => resolve(1));
   assert.deepEqual(await Promise.all(other), [1, 1]);
+  time += 29000;
+  await assert.rejects(ask('d'), { code: 503 });
+  time += 1000;
+  const again = ask('d');
+  await settled();
+  asked[7].resolve(2);
+  assert.equal(await again, 2);
+});
+
+test('a count that Gamebase gave up says when to ask again', async () => {
+  const { upstream, ask } = openingReads();
+  const asked = ask('line=h2h3&yearFrom=2020');
+  await settled();
+  upstream[0].answer(503);
+  const response = await asked;
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('Retry-After'), '30');
 });
 
 test('a broken filter limit closes only the filtered opening reads', async () => {

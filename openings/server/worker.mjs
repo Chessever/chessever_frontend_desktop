@@ -174,7 +174,7 @@ async function api(request, url, env, ctx) {
     );
   } catch (error) {
     if (error.code === 429) return unavailable(429, error.retry || '60');
-    return unavailable();
+    return unavailable(503, error.code === 503 && error.retry);
   }
 }
 

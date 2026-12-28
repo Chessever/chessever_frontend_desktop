@@ -15,9 +15,9 @@ const REMEMBERED = 60000;
 export const isFiltered = (params) => params.has('yearFrom') || params.has('minRating');
 
 const refused = (retry) => Object.assign(Error('Too many filtered reads'), { code: 429, retry });
-// Whether Gamebase itself has answered, so that nothing is running there. A
-// timeout has a code of its own, below 100, and a gateway answers for itself.
-const isAnswered = (error) => error?.code >= 400 && error.code <= 500;
+// Whether Gamebase itself has answered, so that nothing is running there: not
+// after a timeout (its code is below 100), nor when a gateway between us gave up.
+const isAnswered = (error) => error?.code >= 400 && error.code <= 503 && error.code !== 502;
 
 function within(answer, ms, lost) {
   let timer;
@@ -49,7 +49,8 @@ export function createGuard(now = Date.now) {
       },
       (error) => {
         if (!filtered || isAnswered(error)) end();
-        failed.set(key, { error, until: now() + REMEMBERED });
+        const wait = Math.min(REMEMBERED, error?.retry * 1000 || REMEMBERED);
+        failed.set(key, { error, until: now() + wait });
         throw error;
       },
     );
