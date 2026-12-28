@@ -10,9 +10,11 @@ import 'package:chessever/desktop/panes/contest_street.dart';
 import 'package:chessever/desktop/panes/friend_rewards.dart' show contestPrizes;
 import 'package:chessever/desktop/site_pages/widgets/gift_scene.dart';
 import 'package:chessever/desktop/state/event_artwork_provider.dart';
+import 'package:chessever/desktop/widgets/live_indicator.dart';
 import 'package:chessever/desktop/widgets/paywall/paywall_scene.dart';
 import 'package:chessever/desktop/widgets/paywall/premium_showcase.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/widgets/federation_flag.dart';
 
 const _card = Color(0xFF0C0C0E);
@@ -50,7 +52,13 @@ class VisitorGatePicture extends StatelessWidget {
               child: Padding(
                 // Room for the round mark at a card's corner.
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                child: _picture(),
+                // The scene is dark in both themes.
+                child: Theme(
+                  data: Theme.of(
+                    context,
+                  ).copyWith(extensions: const [ChessColors.dark]),
+                  child: _picture(),
+                ),
               ),
             ),
           ),
@@ -93,11 +101,7 @@ class VisitorGatePicture extends StatelessWidget {
       ),
     },
     VisitorPicture.creator => _Beside(
-      _Tile(
-        mark: Icons.favorite_rounded,
-        name: about?.name ?? 'Your creators',
-        live: true,
-      ),
+      _Tile(mark: Icons.favorite_rounded, name: about?.name ?? 'Your creators'),
     ),
     VisitorPicture.video => const _Beside(_Tile(name: 'Your analysis')),
     VisitorPicture.filters => const SizedBox(
@@ -306,22 +310,19 @@ class _EventCard extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: _text.copyWith(fontSize: 16.5),
                   ),
-                  Text.rich(
-                    TextSpan(
-                      text: event.dates,
-                      children: [
-                        if (live)
-                          TextSpan(
-                            text: '${event.dates.isEmpty ? '' : '  '}● Live',
-                            style: const TextStyle(color: Color(0xFF4FD1F5)),
-                          ),
-                      ],
-                    ),
-                    style: TextStyle(
-                      color: PremiumTone.scene.quiet,
-                      fontSize: 13.5,
-                      height: 1.3,
-                    ),
+                  Row(
+                    spacing: 9,
+                    children: [
+                      Text(
+                        event.dates,
+                        style: TextStyle(
+                          color: PremiumTone.scene.quiet,
+                          fontSize: 13.5,
+                          height: 1.3,
+                        ),
+                      ),
+                      if (live) const LiveIndicator.label(fontSize: 13.5),
+                    ],
                   ),
                 ],
               ),
@@ -419,11 +420,10 @@ class _Beside extends StatelessWidget {
 
 /// A video as it stands beside a board.
 class _Tile extends StatelessWidget {
-  const _Tile({required this.name, this.mark, this.live = false});
+  const _Tile({required this.name, this.mark});
 
   final String name;
   final IconData? mark;
-  final bool live;
 
   @override
   Widget build(BuildContext context) => PaywallCard(
@@ -459,28 +459,6 @@ class _Tile extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (live)
-                  Positioned(
-                    left: 9,
-                    top: 9,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE5372C),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'LIVE',
-                        style: _text.copyWith(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
