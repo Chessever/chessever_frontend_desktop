@@ -11,7 +11,7 @@
     "not_found_handling": "none",
     "run_worker_first": true
   },
-  "vars": { "WEB_APEX_CUTOVER": "1" },
+  "vars": { "WEB_APEX_CUTOVER": "1", "OPENINGS_ENABLED": "1" },
   "durable_objects": {
     "bindings": [{ "name": "RANKINGS_MATCHES", "class_name": "RankingsMatch" }]
   },
@@ -19,6 +19,7 @@
   "services": [{ "binding": "RANKINGS_SITE", "service": "chessever-web" }],
   "routes": [{ "pattern": "chessever.com/*", "zone_name": "chessever.com" }],
   "ratelimits": [
+    {"name": "OPENINGS_LIMITER", "namespace_id": "1364546365", "simple": {"limit": 120, "period": 60}},
     {"name": "MATCH_LIMITER", "namespace_id": "1364546364", "simple": {"limit": 120, "period": 60}},
     {"name": "SIGNIN_PREVIEW_RATE_LIMIT", "namespace_id": "1364546360", "simple": {"limit": 30, "period": 60}},
     {"name": "RANKING_SEARCH_LIMITER", "namespace_id": "1364546362", "simple": {"limit": 60, "period": 60}}

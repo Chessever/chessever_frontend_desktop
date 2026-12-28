@@ -23,6 +23,12 @@ void main() {
       expect(restored.retired, isTrue);
     });
 
+    test('redirects the retired Explorer tab to a board', () {
+      final restored = restoreTabKindByName('openingExplorer');
+      expect(restored.kind, TabKind.board);
+      expect(restored.retired, isTrue);
+    });
+
     test('unknown or missing names fall back without throwing', () {
       expect(restoreTabKindByName('noSuchKind').kind, TabKind.board);
       expect(restoreTabKindByName(null).kind, TabKind.board);

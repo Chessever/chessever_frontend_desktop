@@ -1,0 +1,23 @@
+{
+  "name": "chessever-openings",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "portable": "node tools/build.mjs --portable",
+    "study": "node tools/export.mjs",
+    "start": "node serve.mjs",
+    "test": "npm run build && npm run audit:pages",
+    "audit:pages": "node tools/audit.mjs"
+  },
+  "devDependencies": {
+    "chess.js": "1.4.0",
+    "esbuild": "0.28.2",
+    "lucide-static": "1.96.0",
+    "parse5": "8.0.0"
+  }
+}

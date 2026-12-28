@@ -33,6 +33,15 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - **Switch it off** without a build, on the website and in installed desktop apps, within about a minute: `printf off | npx wrangler@4 secret put EVENTS_GLOBE -c wrangler.web.apex.jsonc`. The Worker then says `"globe": false` in the Events list the apps read anyway, and the button goes. Back on: `npx wrangler@4 secret delete EVENTS_GLOBE -c wrangler.web.apex.jsonc`.
 - Places come from the events' free text by rules that prefer no place to a wrong one. Only towns become dots: an event whose town nobody names, such as a league played all over a country, stands under "Without a city" in the legend. A new text is matched in the reader's browser; a wrong one is corrected in `events-globe/known.json`.
 
+## The opening pages
+
+`/openings` and everything under it are documents of their own, not Flutter: `openings/` holds the source and its README, `openings/tools/release.mjs` builds them at the end of `scripts/build_web.sh`, and `openings/server/worker.mjs` answers for them in the apex Worker. `OPENINGS_ENABLED` in `wrangler.web.apex.jsonc` decides whether a build carries them.
+
+- **Switch them off** without a build, live within about a minute: `printf off | npx wrangler@4 secret put OPENINGS -c wrangler.web.apex.jsonc`. Back on: `npx wrangler@4 secret delete OPENINGS -c wrangler.web.apex.jsonc`.
+- `/opening` forwards to `/openings`, and so does the bare `/explorer`: the standalone Explorer screen is gone. The Explorer is a panel of the board.
+- A game's ECO code and opening name link to `/openings/<ECO>?moves=<uci.uci...>` (`lib/desktop/services/opening_page_link.dart`). The Worker sends the reader to the last named opening the game reached. The store edition shows them as plain text, since it opens no website page.
+- `web_worker/discovery.js` lists the guides in the sitemap instead of the 500 plain ECO addresses.
+
 ## Shader preparation
 
 The renderer stops for 50-120 ms the first time it meets a new kind of drawing, while the browser compiles a shader. Browsers keep compiled shaders until they update. So on the first visit per browser version, `web/shader-prep/worker.js` compiles the known ones (`web/shader-prep/list.json`) in a worker of its own while the app downloads. It draws nothing, and any failure leaves the site as it was without it. `chessever-shader-prep` in `web/index.html` decides who gets it: Chromium on an Apple silicon Mac with 8 cores and 8 GB, no Save-Data. Phones, Windows, Linux and Intel Macs are left out until someone measures there (the shaders differ per platform). Numbers: `docs/perf/web-engine-2026-12-22.md`.

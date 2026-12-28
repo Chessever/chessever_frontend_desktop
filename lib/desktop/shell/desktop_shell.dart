@@ -41,7 +41,6 @@ import 'package:chessever/desktop/auth/web_visitor.dart';
 
 import 'package:chessever/desktop/services/billing/store_collection_purchase.dart';
 import 'package:chessever/desktop/services/desktop_global_search_intent.dart';
-import 'package:chessever/desktop/auth/desktop_explorer_access.dart';
 import 'package:chessever/desktop/shell/browser_safe_shortcuts.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -62,7 +61,6 @@ import 'package:chessever/desktop/site_pages/site_page_view.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/panes/desktop_whats_new_home_pane.dart';
 
-import 'package:chessever/desktop/panes/opening_explorer_pane.dart';
 import 'package:chessever/desktop/panes/countrymen_pane.dart';
 import 'package:chessever/desktop/panes/favorites_pane.dart';
 import 'package:chessever/desktop/setup/account_visitor_pages.dart';
@@ -1750,25 +1748,6 @@ Widget resolveDesktopTabContent(
       return const SettingsPane();
     case TabKind.howToUse:
       return const TournamentsPane(tabId: desktopHomeTabId);
-    case TabKind.openingExplorer:
-      // Desktop-native master/detail layout — board on the left,
-      // move-stats table in the middle, persistent filter panel on the
-      // right. Replaces embedding the mobile screen (which spawned
-      // bottom sheets for filters / sort / position-games).
-      return ProviderScope(
-        key: ValueKey('opening-explorer-scope-${tab.id}'),
-        overrides: [
-          gamebaseExplorerProvider.overrideWith(
-            (ref) => GamebaseExplorerNotifier(
-              ref,
-              accessCheck:
-                  (state, advance) =>
-                      desktopExplorerFetchAllowed(ref.read, state, advance),
-            ),
-          ),
-        ],
-        child: OpeningExplorerPane(tabId: tab.id),
-      );
     case TabKind.boardEditor:
       return const BoardEditorPane();
     case TabKind.watch:

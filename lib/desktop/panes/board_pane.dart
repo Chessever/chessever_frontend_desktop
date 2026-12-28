@@ -64,6 +64,8 @@ import 'package:chessever/desktop/services/board_pgn_clipboard.dart';
 import 'package:chessever/desktop/services/board_pgn_paste.dart';
 import 'package:chessever/desktop/services/board_pgn_insertion.dart';
 import 'package:chessever/desktop/services/board_opening_metadata.dart';
+import 'package:chessever/desktop/services/opening_page_link.dart';
+import 'package:chessever/desktop/services/position_board.dart';
 import 'package:chessever/desktop/services/board_tab_pgn_resolver.dart';
 import 'package:chessever/desktop/services/board_unsaved_analysis_guard.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
@@ -113,7 +115,6 @@ import 'package:chessever/desktop/state/cloud_library_refresh.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 
 import 'package:chessever/desktop/state/local_chess_library.dart';
-import 'package:chessever/desktop/state/opening_explorer_seed.dart';
 import 'package:chessever/desktop/state/pgn_intake.dart';
 import 'package:chessever/desktop/state/raw_pgn_mode_sync.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
@@ -1746,9 +1747,10 @@ class _BoardPaneContent extends HookConsumerWidget {
     // pane's split view is rebuilt on entering or leaving a split. A rail
     // that is collapsed or dropped (stacked) is unmounted, as it always was.
     final gamesRailKey = useMemoized(GlobalKey.new, const []);
-    // The phone layout's Explorer button and the notation panel's Explorer.
-    final phoneExplorer = useMemoized(PhoneExplorerLink.new, const []);
-    useEffect(() => phoneExplorer.dispose, [phoneExplorer]);
+    // The notation panel's Explorer, for the Explorer key and the phone
+    // layout's button.
+    final explorerLink = useMemoized(BoardExplorerLink.new, const []);
+    useEffect(() => explorerLink.dispose, [explorerLink]);
     final gamesRail = useMemoized(
       () => KeyedSubtree(
         key: gamesRailKey,
@@ -5324,36 +5326,6 @@ class _BoardPaneContent extends HookConsumerWidget {
       focusNode.requestFocus();
     }
 
-    void openExplorerTab({bool toggle = false}) {
-      final tabsState = ref.read(desktopTabsProvider);
-      final activeTab = tabsState.active;
-      if (toggle &&
-          activeTab?.kind == TabKind.openingExplorer &&
-          activeTab != null) {
-        ref.read(desktopTabsProvider.notifier).close(activeTab.id);
-        focusNode.requestFocus();
-        return;
-      }
-
-      final exactFenSearch =
-          _fenPositionKey(chessGame.value.startingFen) !=
-          _fenPositionKey(Chess.initial.fen);
-      ref
-          .read(openingExplorerSeedProvider.notifier)
-          .state = OpeningExplorerSeed(
-        fen: position.fen,
-        moves: exactFenSearch ? const <String>[] : lineUcis,
-        exactFenSearch: exactFenSearch,
-      );
-      ref
-          .read(desktopTabsProvider.notifier)
-          .open(
-            TabKind.openingExplorer,
-            title: _explorerTabTitle(chessGame.value),
-            reuseExisting: false,
-          );
-    }
-
     void switchRightRailPage(int delta) {
       final key = activeTabId ?? '__none__';
       final notifier = ref.read(rightRailActivePageProvider(key).notifier);
@@ -6654,7 +6626,7 @@ class _BoardPaneContent extends HookConsumerWidget {
           unawaited(toggleEngineAction());
           return true;
         case BoardActionKey.openExplorer:
-          openExplorerTab(toggle: true);
+          explorerLink.toggle();
           return true;
         case BoardActionKey.openPositionSetup:
           unawaited(openPositionSetup());
@@ -7062,6 +7034,12 @@ class _BoardPaneContent extends HookConsumerWidget {
             .where((s) => s.isNotEmpty && s != '?' && s != '-')
             .firstOrNull;
 
+    final openingPage = openingPageUri(chessGame.value);
+    final openOpening =
+        openingPage == null
+            ? null
+            : () => unawaited(openOpeningPage(openingPage));
+
     NotationLadderView buildNotationLadder({
       required ScrollController scrollController,
       required ChessMovePointer activePointer,
@@ -7097,6 +7075,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             ),
           _ => null,
         },
+        onOpenOpening: openOpening,
         onSwitchLayout:
             () => invokeBoardAction(BoardActionKey.switchNotationView),
         phoneLayout: compactWeb && !pictureInPictureMode,
@@ -7216,6 +7195,25 @@ class _BoardPaneContent extends HookConsumerWidget {
         ),
       );
     }
+
+    final playRequest = ref.watch(playFromHereRequestProvider);
+    final playRequested =
+        isForegroundTab &&
+        playRequest != null &&
+        playRequest.tabId == activeTabId &&
+        _fenPositionKey(playRequest.fen) == _fenPositionKey(position.fen);
+    useEffect(() {
+      if (!playRequested) return null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ref.read(playFromHereRequestProvider) != playRequest) {
+          return;
+        }
+        ref.read(playFromHereRequestProvider.notifier).state = null;
+        openPlayFromHereDialog();
+      });
+      return null;
+    }, [playRequested]);
 
     // Broadcasts resolve from an event; author analyses can belong to any game.
     // Private study games (collections, Prep, Library, local files) never hit
@@ -7407,6 +7405,7 @@ class _BoardPaneContent extends HookConsumerWidget {
             : _rightRailBoardActions(
               headers: pgnHeaders.value,
               eventInfoTrigger: eventInfoTrigger.value,
+              onOpenOpening: openOpening,
               onSaveGame: () => unawaited(saveGameToLibraryAction()),
               canSaveGame: chessGame.value.mainline.isNotEmpty && allowGameSave,
               saveShortcutLabel:
@@ -7633,6 +7632,7 @@ class _BoardPaneContent extends HookConsumerWidget {
               eventInfo: EventInfoPopover(
                 headers: pgnHeaders.value,
                 openTrigger: eventInfoTrigger.value,
+                onOpenOpening: openOpening,
               ),
               canGoBack: canBack,
               canGoForward: canForward,
@@ -7649,7 +7649,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                     ),
                   ),
               onToggleEngine: () => unawaited(toggleEngineAction()),
-              explorer: phoneExplorer,
+              explorer: explorerLink,
               onAddVideo: attachVideoAction,
               onPreviousGame:
                   showGameRail ? () => navigateGameManually(-1) : null,
@@ -8094,8 +8094,7 @@ class _BoardPaneContent extends HookConsumerWidget {
                               return NotationOpeningPanel(
                                 tabId: activeTabId,
                                 phoneLayout: phoneLayout,
-                                phoneExplorer:
-                                    phoneLayout ? phoneExplorer : null,
+                                explorerLink: explorerLink,
                                 inFront: isForegroundTab,
                                 explorerOpenByDefault:
                                     boardExplorerScope == null &&
@@ -8856,17 +8855,6 @@ String _libraryGameTitle(ChessGame game) {
     return event.isEmpty || event == '?' ? 'Saved analysis' : event;
   }
   return '${white.isEmpty ? 'White' : white} vs ${black.isEmpty ? 'Black' : black}';
-}
-
-String _explorerTabTitle(ChessGame game) {
-  final white = (game.metadata['White']?.toString().trim() ?? '');
-  final black = (game.metadata['Black']?.toString().trim() ?? '');
-  if (white.isNotEmpty || black.isNotEmpty) {
-    return '${white.isEmpty ? 'White' : white} Explorer';
-  }
-  final event = (game.metadata['Event']?.toString().trim() ?? '');
-  if (event.isNotEmpty && event != '?') return '$event Explorer';
-  return 'Board Explorer';
 }
 
 Map<String, String> _headersFromBoardArgs(BoardTabGameArgs args) {
@@ -11203,6 +11191,7 @@ List<Widget> boardGameToolbarActionsForTesting({
 }) => _rightRailBoardActions(
   headers: const {'Event': 'Toolbar verification'},
   eventInfoTrigger: 0,
+  onOpenOpening: null,
   onPlayFromHere: onPlayFromHere,
   onSaveGame: onSaveGame,
   canSaveGame: canSaveGame,
@@ -11213,6 +11202,7 @@ List<Widget> boardGameToolbarActionsForTesting({
 List<Widget> _rightRailBoardActions({
   required Map<String, String> headers,
   required int eventInfoTrigger,
+  required VoidCallback? onOpenOpening,
   required VoidCallback? onPlayFromHere,
   required VoidCallback onSaveGame,
   required bool canSaveGame,
@@ -11247,7 +11237,11 @@ List<Widget> _rightRailBoardActions({
   SizedBox.square(
     key: const ValueKey('board-event-info'),
     dimension: 40,
-    child: EventInfoPopover(headers: headers, openTrigger: eventInfoTrigger),
+    child: EventInfoPopover(
+      headers: headers,
+      openTrigger: eventInfoTrigger,
+      onOpenOpening: onOpenOpening,
+    ),
   ),
 ];
 

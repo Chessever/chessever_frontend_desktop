@@ -18,6 +18,12 @@ The same link must mean the same thing in the phone app (`chessever-frontend/lib
 - Collection games have no public address (collections CONTRACT §8).
 - Opening: `src=gamebase` tries Gamebase first, a plain id tries the games table first, and a UUID miss in one falls back to the other; an access refusal is final. The web address drops `src=gamebase` for boards opened outside the Gamebase gate on purpose, and that fallback is what reopens it.
 
+## Opening and position links
+
+- `/explorer`, `/positions?fen=`, `/openings/<ECO>` and the older `/analysis?explorer=1` open a new board on that position with its Explorer panel showing (`openPositionBoard`), also in the apps. `moves` holds SAN or UCI moves.
+- `/play?moves=` or `?fen=` opens a board on that position with its Play from here dialog. The opening pages use it. Starting the game is checked like any other (`admitDesktopPlay`).
+- On chessever.com the Worker answers `/openings...` and the bare `/explorer` with the opening pages before the app starts (`docs/agents/web.md`). Any other `/openings/...` address belongs to the website.
+
 ## Browser addresses
 
 - Every address `desktopWebLocationProvider` emits must reopen to the same surface.
