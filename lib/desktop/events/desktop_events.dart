@@ -1203,7 +1203,7 @@ Future<EventDetails> _openingGamesDetails(
               ? ref.read(liveTourIdProvider).valueOrNull
               : null) ??
           ref.read(knownLiveTourIdsProvider),
-      picked: ref.read(sectionPicksProvider).among(ids),
+      pick: ref.read(sectionPicksProvider).among(ids),
     );
     if (selected != null && selected.id != data.tour) {
       final updated = await ref.read(desktopEventsReaderProvider).details((
