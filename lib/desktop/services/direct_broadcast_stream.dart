@@ -620,7 +620,9 @@ class DirectBroadcastStreamHub {
     Random? random,
     this.maxOpenStreams = 3,
     this.defaultSilenceTimeout = const Duration(seconds: 45),
-    this.viewportDebounce = const Duration(milliseconds: 200),
+    this.viewportDebounce = const Duration(seconds: 1),
+    this.initialViewportDebounce = const Duration(milliseconds: 200),
+    this.initialViewportWindow = const Duration(seconds: 2),
     this.uncoveredRetryBase = const Duration(seconds: 6),
     this.uncoveredRetryMax = const Duration(seconds: 30),
     this.maxUncoveredRetries = 4,
@@ -638,6 +640,8 @@ class DirectBroadcastStreamHub {
   final int maxOpenStreams;
   final Duration defaultSilenceTimeout;
   final Duration viewportDebounce;
+  final Duration initialViewportDebounce;
+  final Duration initialViewportWindow;
   final Duration uncoveredRetryBase;
   final Duration uncoveredRetryMax;
   final int maxUncoveredRetries;
@@ -722,6 +726,7 @@ class DirectBroadcastStreamHub {
     session.listeners.add(listener);
     session.activitySeq = ++_activitySeq;
     _ensureEligibilityAndReconcile(session);
+    session.syncViewport();
     return DirectRoundSubscription._(this, session, listener);
   }
 
@@ -875,6 +880,8 @@ class _RoundSession {
   bool _awaitingPostReconnectSnapshot = true;
   String? _streamId;
   String? _activeViewportBoards;
+  String? _inFlightViewportBoards;
+  bool _hasSentViewportPost = false;
   DateTime? _connectedAt;
   int _connectionGen = 0;
   int _reconnectAttempt = 0;
@@ -963,14 +970,33 @@ class _RoundSession {
   void _postViewportNow(int gen, String boards) {
     final streamId = _streamId;
     if (!active || disposed || !_hasHello || streamId == null) return;
+    final pruneCoverage = listeners.every((l) => l.gameIds.isNotEmpty);
+    final requestedGameIds = Set<String>.of(_requestedGameIds);
+    _hasSentViewportPost = true;
+    _inFlightViewportBoards = boards;
     final uri = Uri.parse('${hub.baseUrl}/api/stream/viewport');
     unawaited(
       hub.transport
           .postViewport(uri, streamId: streamId, boards: boards)
+          .catchError((_) => false)
           .then((ok) {
             if (!active || disposed || gen != _connectionGen) return;
+            if (_inFlightViewportBoards == boards) {
+              _inFlightViewportBoards = null;
+            }
             if (ok) {
               _activeViewportBoards = boards;
+              if (pruneCoverage && requestedGameIds.isNotEmpty) {
+                _coveredGameIds.retainAll(requestedGameIds);
+                _lastCoveredGameIds.retainAll(requestedGameIds);
+              }
+              final latest = encodeDirectBoardRanges(_mergedBoardNrs);
+              if (latest != null &&
+                  latest != _activeViewportBoards &&
+                  _viewportTimer == null &&
+                  _inFlightViewportBoards == null) {
+                syncViewport();
+              }
             } else {
               _closeConnection(clearCoverage: true);
               _open();
@@ -996,18 +1022,36 @@ class _RoundSession {
       _closeConnection(clearCoverage: true);
       return;
     }
-    if (encoded == _activeViewportBoards) return;
+    if ((encoded == _activeViewportBoards && _inFlightViewportBoards == null) ||
+        (_inFlightViewportBoards != null &&
+            encoded == _inFlightViewportBoards)) {
+      _viewportTimer?.cancel();
+      _viewportTimer = null;
+      return;
+    }
     if (_connection == null && !_connecting) {
       if (_reconnectTimer == null) _open();
       return;
     }
     if (!_hasHello || _streamId == null) return;
+    final useInitialDebounce =
+        !_hasSentViewportPost &&
+        _connectedAt != null &&
+        clock.now().difference(_connectedAt!) <= hub.initialViewportWindow;
+    final delay =
+        useInitialDebounce
+            ? hub.initialViewportDebounce
+            : hub.viewportDebounce;
     _viewportTimer?.cancel();
-    _viewportTimer = Timer(hub.viewportDebounce, () {
+    _viewportTimer = Timer(delay, () {
       _viewportTimer = null;
       if (!active || disposed || !_hasHello || _streamId == null) return;
       final latestBoards = encodeDirectBoardRanges(_mergedBoardNrs);
-      if (latestBoards == null || latestBoards == _activeViewportBoards) return;
+      if (latestBoards == null ||
+          latestBoards == _activeViewportBoards ||
+          latestBoards == _inFlightViewportBoards) {
+        return;
+      }
       _postViewportNow(_connectionGen, latestBoards);
     });
   }
@@ -1151,7 +1195,9 @@ class _RoundSession {
         _armSilenceTimer(gen, timeout);
         // Fault E: send boards added while the line was opening immediately.
         final wished = encodeDirectBoardRanges(_mergedBoardNrs);
-        if (wished != null && wished != _activeViewportBoards) {
+        if (wished != null &&
+            wished != _activeViewportBoards &&
+            wished != _inFlightViewportBoards) {
           _postViewportNow(gen, wished);
         }
         // Point 4 + Point 9: only arm the snapshot grace timer on the first
@@ -1392,6 +1438,7 @@ class _RoundSession {
     _hasHello = false;
     _connectedAt = null;
     _streamId = null;
+    _inFlightViewportBoards = null;
     _silenceTimer?.cancel();
     _silenceTimer = null;
     _viewportTimer?.cancel();

@@ -111,9 +111,12 @@ class DirectStreamGameState {
 /// Pure stream-vs-stream reducer.
 ///
 /// Between stream messages ONLY `(epoch, version)` decide ordering, never `ply`
-/// or `lastMoveTime`. This handles takebacks with `mt: null` (Fault B),
-/// continuations after a takeback (Fault C), mistaken terminal results cleared
-/// by `'*'` at a higher `v` (Fault D), and late results with `mt: null`.
+/// or `lastMoveTime`. In the same epoch, `version >= current.version` is
+/// accepted in arrival order (after a viewport change, newly added boards
+/// arrive as a `d` frame with unchanged `v`), while `version < current.version`
+/// is rejected. This handles takebacks with `mt: null` (Fault B), continuations
+/// after a takeback (Fault C), mistaken terminal results cleared by `'*'` at a
+/// higher `v` (Fault D), and late results with `mt: null`.
 ({DirectStreamGameState state, bool accepted, bool isCorrection})
 acceptDirectStreamMessage({
   required DirectStreamGameState? current,
@@ -142,11 +145,9 @@ acceptDirectStreamMessage({
     );
   }
 
-  // Same epoch: only version (`v`) decides.
+  // Same epoch: accept v >= current.version in arrival order (viewport adds
+  // arrive as `d` frames with unchanged `v`).
   if (incoming.version < current.version) {
-    return (state: current, accepted: false, isCorrection: false);
-  }
-  if (incoming.version == current.version && !isSnapshot) {
     return (state: current, accepted: false, isCorrection: false);
   }
   if (!isSnapshot &&

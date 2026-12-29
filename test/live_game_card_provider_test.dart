@@ -3242,6 +3242,119 @@ void main() {
       expect(finished.gameStatus, GameStatus.whiteWins);
       expect(finished.pgn, '1. e4 e5 *');
     });
+
+    test('H: debounces scroll viewport POSTs, opens first set quickly, prunes coverage, and accepts equal-v deltas', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+          random: Random(0),
+        );
+        addTearDown(hub.dispose);
+
+        final received = <LiveGameUpdate>[];
+        final sub = hub.subscribeRound(
+          roundId: 'r-scroll',
+          boardNrs: {1},
+          gameIds: {'g1'},
+          onDelta: received.add,
+        );
+        addTearDown(sub.cancel);
+        async.flushMicrotasks();
+
+        final conn = transport.connections.single;
+        conn.emitHello(roundId: 'r-scroll', epoch: 1, version: 10);
+        conn.emitSnapshot(
+          version: 10,
+          boards: [
+            {'id': 'g1', 'n': 1, 'ply': 2, 'fen': fenAfterE4E5, 'lm': 'e7e5'},
+          ],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isTrue);
+
+        // 1. Initial page open: first viewport change within 2 s posts at 200 ms.
+        async.elapse(const Duration(milliseconds: 100));
+        sub.updateViewport({1, 2}, {'g1', 'g2'});
+        async.elapse(const Duration(milliseconds: 150));
+        expect(transport.postedViewports, isEmpty);
+        async.elapse(const Duration(milliseconds: 60));
+        expect(transport.postedViewports, ['1-2']);
+        conn.emitDelta(
+          version: 10,
+          boards: [
+            {'id': 'g2', 'n': 2, 'ply': 2, 'fen': fenAfterE4E5, 'lm': 'e7e5'},
+          ],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g2'), isTrue);
+
+        // 2. Rapid scrolling: 15 viewport changes spaced 450 ms apart (~6.75 s)
+        // send 0 POSTs during scroll, then exactly 1 POST 1 s after the last.
+        transport.postedViewports.clear();
+        for (var i = 1; i <= 15; i++) {
+          final start = i + 2;
+          sub.updateViewport(
+            {start, start + 1},
+            {'g$start', 'g${start + 1}'},
+          );
+          async.elapse(const Duration(milliseconds: 450));
+          expect(
+            transport.postedViewports,
+            isEmpty,
+            reason: 'scroll step $i must remain debounced',
+          );
+          expect(hub.isGameStreamAlive('g$start'), isFalse);
+        }
+        async.elapse(const Duration(milliseconds: 500));
+        expect(transport.postedViewports, isEmpty);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(transport.postedViewports, ['17-18']);
+
+        // 3. Prunes scrolled-out boards and accepts equal-v `d` frames.
+        expect(hub.isGameStreamAlive('g1'), isFalse);
+        expect(hub.isGameStreamAlive('g2'), isFalse);
+        conn.emitDelta(
+          version: 10,
+          boards: [
+            {'id': 'g17', 'n': 17, 'ply': 3, 'fen': fenAfterNf3, 'lm': 'g1f3'},
+          ],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g17'), isTrue);
+        expect(received.last.gameId, 'g17');
+        expect(received.last.directPly, 3);
+
+        // Scrolling back to g1 with unchanged v=10 re-covers g1.
+        transport.postedViewports.clear();
+        sub.updateViewport({1, 17}, {'g1', 'g17'});
+        async.elapse(const Duration(milliseconds: 1000));
+        expect(transport.postedViewports, ['1,17']);
+        conn.emitDelta(
+          version: 10,
+          boards: [
+            {'id': 'g1', 'n': 1, 'ply': 2, 'fen': fenAfterE4E5, 'lm': 'e7e5'},
+          ],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isTrue);
+
+        // 4. Adding a second listener on the open session triggers debounced POST.
+        transport.postedViewports.clear();
+        final sub2 = hub.subscribeRound(
+          roundId: 'r-scroll',
+          boardNrs: {20},
+          gameIds: {'g20'},
+          onDelta: (_) {},
+        );
+        addTearDown(sub2.cancel);
+        async.elapse(const Duration(milliseconds: 900));
+        expect(transport.postedViewports, isEmpty);
+        async.elapse(const Duration(milliseconds: 150));
+        expect(transport.postedViewports, ['1,17,20']);
+      });
+    });
   });
 
   group('direct broadcast reconciler table', () {
@@ -3963,6 +4076,42 @@ void main() {
         expectedFen: f2,
         expectedMoveTime: tMove,
       ),
+      (
+        name:
+            'same epoch, equal v, d frame after viewport change accepted in order',
+        current: stream(epoch: 1, v: 10, ply: 2, fen: f2, lastMoveTime: tMove),
+        incoming: stream(
+          epoch: 1,
+          v: 10,
+          ply: 3,
+          fen: f3Nf3,
+          lastMoveTime: tMove,
+        ),
+        isSnapshot: false,
+        awaitingSnapshot: false,
+        corrected: false,
+        accepted: true,
+        expectedCorrection: false,
+        expectedPly: 3,
+        expectedStatus: '*',
+        expectedFen: f3Nf3,
+        expectedMoveTime: tMove,
+      ),
+      (
+        name:
+            'same epoch, equal v, d frame re-covering unchanged board accepted',
+        current: stream(epoch: 1, v: 10, ply: 2, fen: f2, lastMoveTime: tMove),
+        incoming: stream(epoch: 1, v: 10, ply: 2, fen: f2, lastMoveTime: tMove),
+        isSnapshot: false,
+        awaitingSnapshot: false,
+        corrected: false,
+        accepted: true,
+        expectedCorrection: false,
+        expectedPly: 2,
+        expectedStatus: '*',
+        expectedFen: f2,
+        expectedMoveTime: tMove,
+      ),
     ];
 
     for (final c in reducerCases) {
@@ -3984,8 +4133,8 @@ void main() {
     }
   });
 
-  // Verbatim acceptance tests from c0767dfa (branch t3/direct-stream-acceptance-tests, b21b36b0).
-  group('direct broadcast acceptance tests (b21b36b0)', () {
+  // Verbatim acceptance tests from c0767dfa (branch t3/direct-stream-acceptance-tests, 9ac64400).
+  group('direct broadcast acceptance tests (9ac64400)', () {
     const f38 = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
     const f3 = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
     const f3b =
@@ -4197,7 +4346,7 @@ void main() {
         hub.dispose();
       });
     });
-    test('F: after a short break a board without a new move is covered again', () {
+    test('F: after a short break a board without a new move is covered at once', () {
       fakeAsync((async) {
         final t = _AcceptanceTransport();
         final hub = DirectBroadcastStreamHub(
@@ -4221,12 +4370,17 @@ void main() {
         t.last.add(
           '{"t":"hello","round":"r","v":6,"resumed":true,"streamId":"y","epoch":1}',
         );
-        t.last.add('{"t":"d","v":6,"b":[{"id":"g1","n":1,"ply":3}]}');
-        async.elapse(const Duration(seconds: 40));
+        // The real server, 2026-12-29: a resume brings a snapshot of only the
+        // boards that changed meanwhile.
+        t.last.add('{"t":"snapshot","v":6,"b":[{"id":"g1","n":1,"ply":3}]}');
+        final lines = t.asked.length;
+        async.elapse(const Duration(seconds: 1));
         expect(
           (hub.isGameStreamAlive('g1'), hub.isGameStreamAlive('g2')),
           (true, true),
         );
+        async.elapse(const Duration(seconds: 20));
+        expect(t.asked.length, lines, reason: 'no second full connection');
         hub.dispose();
       });
     });
@@ -4364,6 +4518,7 @@ class _CountingBatchGameStreamRepository extends GameStreamRepository {
 class _FakeDirectTransport implements DirectBroadcastTransport {
   final List<Uri> openedUris = [];
   final List<_FakeDirectConnection> connections = [];
+  final List<String?> postedViewports = [];
   Future<DirectBroadcastStreamConnection> Function(Uri uri)? onOpen;
 
   _FakeDirectConnection addConnection() {
@@ -4389,7 +4544,10 @@ class _FakeDirectTransport implements DirectBroadcastTransport {
     required String streamId,
     required String? boards,
     Duration timeout = const Duration(seconds: 5),
-  }) async => true;
+  }) async {
+    postedViewports.add(boards);
+    return true;
+  }
 }
 
 class _FakeDirectConnection implements DirectBroadcastStreamConnection {
