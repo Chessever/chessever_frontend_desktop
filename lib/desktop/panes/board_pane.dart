@@ -219,6 +219,12 @@ import 'package:chessever/screens/standings/score_card_screen.dart'
         scoreCardPlayerProfileDataSourceProvider;
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever/services/live_stream/live_board_follower.dart';
+import 'package:chessever/services/live_stream/live_board_reducer.dart'
+    show LiveBoardSource;
+import 'package:chessever/services/live_stream/live_ws_client.dart'
+    show isLiveRoundId;
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
     show selectedBroadcastModelProvider;
@@ -2419,11 +2425,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       final session = ref.read(boardPaneSessionByTabIdProvider)[activeTabId];
       if (session == null) {
         lastAppliedPgn.value = null;
+        lastBroadcastPgn.value = null;
         lastAppliedGameId.value = null;
         lastAppliedInitialFenKey.value = null;
         return null;
       }
       lastAppliedPgn.value = session.lastAppliedPgn;
+      // Together with the game: a live report can come before the microtask.
+      lastBroadcastPgn.value = session.lastBroadcastPgn;
       lastAppliedGameId.value = session.lastAppliedGameId;
       lastAppliedInitialFenKey.value = session.lastAppliedInitialFenKey;
       Future.microtask(() {
@@ -2438,7 +2447,6 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasUnseenMoves.value = session.hasUnseenMoves;
         undoStack.value = List<BoardUndoSnapshot>.of(session.undoStack);
         lastSavedAnalysisPgn.value = session.lastSavedAnalysisPgn;
-        lastBroadcastPgn.value = session.lastBroadcastPgn;
         savedSourceSeedPgn.value = session.savedSourceSeedPgn;
         hasCommittedSave.value = session.hasCommittedSave;
         cutBroadcastGameId.value = session.cutBroadcastGameId;
@@ -3614,6 +3622,11 @@ class _BoardPaneContent extends HookConsumerWidget {
       return ref.read(tournamentGamesProvider)?.activeGameId == gameId;
     }
 
+    // The current build's handler, for what outlives a build.
+    final livePollHandler = useRef<
+      void Function(String, LiveGameUpdate, {required String origin})?
+    >(null);
+
     void confirmRejectedLiveRegression(
       String gameId,
       LiveGameUpdate rejectedUpdate,
@@ -3688,15 +3701,11 @@ class _BoardPaneContent extends HookConsumerWidget {
                 if (!context.mounted || !focusedGameIsStillActive(gameId)) {
                   return;
                 }
-                if (syncLiveGameRowWithDesktopSurfaces(gameId, retry)) {
-                  applySyncedLiveRow(
-                    gameId,
-                    retry,
-                    origin: 'reconfirmed-live:$gameId',
-                  );
-                } else {
-                  confirmRejectedLiveRegression(gameId, retry);
-                }
+                livePollHandler.value?.call(
+                  gameId,
+                  retry,
+                  origin: 'reconfirmed-live:$gameId',
+                );
               });
             }
           }
@@ -3715,27 +3724,81 @@ class _BoardPaneContent extends HookConsumerWidget {
     // keeps working; the board then sits on its pre-start seed forever with
     // "No move played yet." This handler is refreshed every build below so the
     // timer always calls the current arbitration/apply path.
-    final livePollHandler = useRef<
-      void Function(String, LiveGameUpdate, {required String origin})?
-    >(null);
     final lastLiveUpdateAt = useRef<DateTime?>(null);
     final lastHandled = useRef<LiveGameUpdate?>(null);
+    final liveFollower = useRef<LiveBoardFollower?>(null);
+    final followedRowHandler =
+        useRef<void Function(String, LiveGameUpdate, bool)?>(null);
+    final followedView = useRef<LiveBoardView? Function(String)?>(null);
 
-    void handleLiveUpdate(
+    void putLiveRow(
       String gameId,
       LiveGameUpdate update, {
       required String origin,
+      bool confirmed = false,
     }) {
       lastLiveUpdateAt.value = clock.now();
       lastHandled.value = update;
-      if (!syncLiveGameRowWithDesktopSurfaces(gameId, update)) {
+      if (!syncLiveGameRowWithDesktopSurfaces(
+        gameId,
+        update,
+        serverConfirmedRegression: confirmed,
+      )) {
         confirmRejectedLiveRegression(gameId, update);
         return;
       }
       applySyncedLiveRow(gameId, update, origin: origin);
     }
 
+    // Rows of the database and of Realtime trail the stream, so the follower
+    // judges them first.
+    void handleLiveUpdate(
+      String gameId,
+      LiveGameUpdate update, {
+      required String origin,
+    }) {
+      void put() => putLiveRow(gameId, update, origin: origin);
+      final follower = liveFollower.value;
+      if (follower == null || follower.gameId != gameId) return put();
+      follower.takeRow(
+        update,
+        origin.startsWith('safety-poll:')
+            ? LiveBoardSource.db
+            : LiveBoardSource.realtime,
+        passed: put,
+      );
+    }
+
     livePollHandler.value = handleLiveUpdate;
+    followedRowHandler.value =
+        (gameId, update, confirmed) => putLiveRow(
+          gameId,
+          update,
+          origin: 'followed:$gameId',
+          confirmed: confirmed,
+        );
+    followedView.value = (gameId) {
+      if (!context.mounted ||
+          !focusedGameIsStillActive(gameId) ||
+          lastAppliedGameId.value != gameId) {
+        return null;
+      }
+      final game = ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
+      final at = pointer.value;
+      return (
+        // A board cut loose from the broadcast leaves the shared row to it.
+        pgn:
+            (hasBroadcastCut(gameId)
+                    ? game?.pgn
+                    : lastBroadcastPgn.value ?? lastAppliedPgn.value)
+                ?.trim() ??
+            '',
+        game: game,
+        hasUserVariation:
+            at.length > 1 ||
+            (at.isNotEmpty && at.first != chessGame.value.mainline.length - 1),
+      );
+    };
 
     // Subscribe to live updates for the currently active tournament
     // game. When the user taps a card, `activeGameId` is set; open a
@@ -3799,7 +3862,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       // autoDispose family vanish mid-read would incorrectly drop a legitimate
       // correction. A listener retains it without rebuilding the Board on
       // high-frequency clock changes.
-      ref.listen<GamesTourModel?>(baseGameProvider(activeGameId), (_, __) {});
+      ref.listen<GamesTourModel?>(
+        baseGameProvider(activeGameId),
+        (_, __) => liveFollower.value?.checkEnd(),
+      );
       ref.listen<AsyncValue<LiveStreamArrival<LiveGameUpdate?>>>(
         liveGameUpdateArrivalStreamProvider(activeGameId),
         (previous, next) {
@@ -3844,6 +3910,52 @@ class _BoardPaneContent extends HookConsumerWidget {
         });
       }
     }
+
+    // The live stream and /api/live-round, from the same shared rows as the
+    // cards and the rail: a next move goes on at once, a gap reads the exact
+    // notation (LiveBoardFollower). Every board on screen has its own, also
+    // one that stands beside the active board as a card.
+    final followedRoundId = boardArgs?.sourceGame?.roundId.trim() ?? '';
+    useEffect(() {
+      if (!shouldRunLiveBoardSafetyPoll(
+        isForegroundTab: isOnScreenSurface,
+        gameId: activeGameId,
+        args: boardArgs,
+      )) {
+        return null;
+      }
+      final gameId = activeGameId!;
+      final game = ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
+      final roundId =
+          followedRoundId.isEmpty ? game?.roundId ?? '' : followedRoundId;
+      if (!isLiveRoundId(roundId) || (game?.gameStatus.isFinished ?? false)) {
+        return null;
+      }
+      final rows = ref.read(liveRoundRowsProvider);
+      final exact = ref.read(liveExactRowsProvider);
+      VoidCallback? stop;
+      late final LiveBoardFollower follower;
+      void end() {
+        stop?.call();
+        stop = null;
+        follower.dispose();
+        if (identical(liveFollower.value, follower)) liveFollower.value = null;
+      }
+
+      follower = LiveBoardFollower(
+        gameId: gameId,
+        onEnd: end,
+        view: () => followedView.value?.call(gameId),
+        apply:
+            (row, {confirmed = false}) =>
+                followedRowHandler.value?.call(gameId, row, confirmed),
+        readExact: exact.read,
+        isStreamed: () => rows.isStreamed(roundId, gameId),
+      );
+      liveFollower.value = follower;
+      stop = rows.follow(roundId, gameId, follower.take);
+      return end;
+    }, [activeGameId, followedRoundId, isOnScreenSurface, activeTabId]);
 
     // REST safety net for the focused broadcast game. Realtime is the primary
     // per-move path, but when its channel is paused or silently dead the Board

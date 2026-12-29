@@ -1337,7 +1337,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
               ? 0
               : orderedGames.indexWhere((game) => game.id == activeId);
       final game = orderedGames[index < 0 ? 0 : index];
-      final openGame = _eventSummaryWithCurrentLiveUpdate(
+      final openGame = _eventSummaryToOpen(
         ref,
         game,
         liveBatchKeyByGameId[game.id],
@@ -2092,13 +2092,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
     final focusId = focusedGameId?.trim() ?? '';
     final row = eventGames.where((game) => game.id == focusId).firstOrNull;
     final current =
-        row == null
-            ? null
-            : _eventSummaryWithCurrentLiveUpdate(
-              ref,
-              row,
-              _railLatestLiveBatchKeys[row.id],
-            );
+        row == null ? null : _eventSummaryWithCurrentLiveUpdate(ref, row);
     final source =
         activeArgs?.gameId == focusId ? activeArgs?.sourceGame : null;
     final rowMove = current?.lastMoveTime;
@@ -2177,7 +2171,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           context: context,
           container: ProviderScope.containerOf(context, listen: false),
           kind: _GameListKind.event,
-          game: _eventSummaryWithCurrentLiveUpdate(
+          game: _eventSummaryToOpen(
             ref,
             target,
             _railLatestLiveBatchKeys[target.id],
@@ -2228,11 +2222,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
             for (var index = 0; index < group.games.length; index++)
               () {
                 final raw = group.games[index];
-                final current = _eventSummaryWithCurrentLiveUpdate(
-                  ref,
-                  raw,
-                  _railLatestLiveBatchKeys[raw.id],
-                );
+                final current = _eventSummaryWithCurrentLiveUpdate(ref, raw);
                 final effectiveStatus =
                     current.id == focusId &&
                             activeSourceStatus != null &&
@@ -2298,7 +2288,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
           context: context,
           container: ProviderScope.containerOf(context, listen: false),
           kind: _GameListKind.event,
-          game: _eventSummaryWithCurrentLiveUpdate(
+          game: _eventSummaryToOpen(
             ref,
             target,
             _railLatestLiveBatchKeys[target.id],
@@ -3984,7 +3974,7 @@ class _EventGamesTableState extends ConsumerState<EventGamesTable>
                               listen: false,
                             ),
                             kind: _railLatestKind,
-                            game: _eventSummaryWithCurrentLiveUpdate(
+                            game: _eventSummaryToOpen(
                               ref,
                               game,
                               _railLatestLiveBatchKeys[game.id],
@@ -6680,7 +6670,24 @@ List<_EventRoundGroup> _buildDateGroups(List<TournamentGameSummary> games) {
   ];
 }
 
+/// The game as its row shows it by now: position, clocks and result.
+///
+/// Not for opening a board, which needs notation and position of one moment:
+/// see [_eventSummaryToOpen].
 TournamentGameSummary _eventSummaryWithCurrentLiveUpdate(
+  WidgetRef ref,
+  TournamentGameSummary game,
+) {
+  return _eventSummaryWithRoundRow(
+    ref,
+    game,
+    ref.read(baseGameProvider(game.id)),
+  );
+}
+
+/// The game with the latest notation the app holds. The round's rows have no
+/// moves; the opened board catches up with them by itself.
+TournamentGameSummary _eventSummaryToOpen(
   WidgetRef ref,
   TournamentGameSummary game,
   LiveGamesBatchKey? batchKey,
@@ -6694,12 +6701,29 @@ TournamentGameSummary _eventSummaryWithCurrentLiveUpdate(
   );
 }
 
+/// Lays the round's last row over [live], or over the catalog row, without
+/// asking for a newer one and without touching the shared base game.
+TournamentGameSummary _eventSummaryWithRoundRow(
+  WidgetRef ref,
+  TournamentGameSummary game,
+  GamesTourModel? live,
+) {
+  final base = live ?? gamesTourModelFromTournamentSummary(game);
+  final shown = withLiveRoundRow(ref, base, batchKey: null);
+  if (live == null && identical(shown, base)) return game;
+  return tournamentSummaryWithArbitratedLiveGame(
+    structuralSummary: game,
+    liveGame: shown,
+  );
+}
+
 TournamentGameSummary _watchArbitratedEventSummary(
   WidgetRef ref,
   TournamentGameSummary game,
   LiveGamesBatchKey? batchKey,
 ) {
-  if (batchKey == null) return game;
+  // A row that does not watch still has what the round brought last.
+  if (batchKey == null) return _eventSummaryWithCurrentLiveUpdate(ref, game);
   final live = watchLiveGamePosition(
     ref,
     gamesTourModelFromTournamentSummary(game),

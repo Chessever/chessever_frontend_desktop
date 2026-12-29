@@ -2055,7 +2055,9 @@ void main() {
     test('a move taken back stays back when the feed brings it later', () {
       fakeAsync((async) {
         var table = row(5);
-        final rows = LiveRoundRows((_) async => {'g': table});
+        final rows = LiveRoundRows(
+          (_) async => (at: clock.now(), rows: {'g': table}),
+        );
         LiveRoundRow? held;
         rows.watch('r', 'g', (row) => held = row);
         async.elapse(const Duration(seconds: 1));
@@ -2084,8 +2086,9 @@ void main() {
         };
         final rows = LiveRoundRows((_) async {
           asked++;
-          return table;
-        });
+          final rows = table;
+          return rows == null ? null : (at: clock.now(), rows: rows);
+        }, random: Random(1));
         final stops = [
           for (var i = 0; i < 20; i++) rows.watch('r', 'g$i', (_) {}),
         ];
@@ -2125,7 +2128,7 @@ void main() {
         var table = const LiveGameUpdate(gameId: 'g', status: '*');
         final rows = LiveRoundRows((_) async {
           asked++;
-          return {'g': table};
+          return (at: clock.now(), rows: {'g': table});
         });
         LiveRoundRow? held;
         rows.watch('r', 'g', (row) => held = row);
@@ -2142,7 +2145,9 @@ void main() {
       tester,
     ) async {
       var table = row(4);
-      final rows = LiveRoundRows((_) async => {'g': table});
+      final rows = LiveRoundRows(
+        (_) async => (at: clock.now(), rows: {'g': table}),
+      );
       var listFinished = false;
       late StateSetter rebuild;
       late GamesTourModel shown;

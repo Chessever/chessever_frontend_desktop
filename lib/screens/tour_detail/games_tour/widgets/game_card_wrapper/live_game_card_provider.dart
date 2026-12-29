@@ -12,6 +12,10 @@ import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:chessever/services/live_stream/live_board_reducer.dart'
+    show isSameLivePosition;
+import 'package:chessever/services/live_stream/live_ws_client.dart'
+    show isLiveRoundId;
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -1070,6 +1074,7 @@ GamesTourModel withLiveRoundRow(
 }) {
   if (!_canRepresentLiveGame(live) || live.roundId.isEmpty) return live;
   final asks =
+      isLiveRoundId(live.roundId) &&
       (active ?? streamEnabled) &&
       (streamEnabled || !live.gameStatus.isFinished) &&
       (batchKey?.contains(live.gameId) ?? false) &&
@@ -1098,8 +1103,7 @@ GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
   final shownPly = _knownPly(live) ?? 0;
   final ply = plyFromFen(fen) ?? 0;
   final samePosition =
-      isValidGameFen(shownFen) &&
-      _fenPositionKey(shownFen!) == _fenPositionKey(fen!);
+      isValidGameFen(shownFen) && isSameLivePosition(shownFen, fen);
 
   final withdrawn =
       isValidGameFen(shownFen) &&
@@ -1113,7 +1117,8 @@ GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
     if (ply == shownPly &&
         movedAt != null &&
         shownAt != null &&
-        movedAt.isBefore(shownAt)) {
+        // The stream counts milliseconds, the table microseconds.
+        movedAt.millisecondsSinceEpoch < shownAt.millisecondsSinceEpoch) {
       return live;
     }
     if (samePosition && live.gameStatus.isFinished && !status.isFinished) {
