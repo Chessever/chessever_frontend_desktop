@@ -28,13 +28,6 @@
   "key": "macos-x64"
  },
  {
-  "name": "Mac Intel package macos-26",
-  "os": "macos-26",
-  "old": "Chessever-intel.dmg",
-  "art": "macos-x64-dmg",
-  "key": "macos-x64"
- },
- {
   "name": "Mac Silicon package",
   "os": "macos-15",
   "old": "Chessever.dmg",
