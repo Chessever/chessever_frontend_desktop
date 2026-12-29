@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/desktop/services/desktop_web_link_launcher.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/web/web_analytics.dart';
@@ -1925,6 +1926,7 @@ class _EventPage extends HookConsumerWidget {
             selection: normalized.combined ? combinedOption : tour,
             onChange: (id) {
               final combined = id == combinedOption;
+              if (!combined) ref.read(sectionPicksProvider).save(id);
               navigate((
                 slug: card.slug,
                 section: section,

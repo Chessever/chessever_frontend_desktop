@@ -7,17 +7,18 @@ import 'package:share_plus/share_plus.dart';
 import 'package:chessever/utils/event_title.dart';
 import 'package:chessever/web/web_analytics.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
+import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/widgets/board_share_dialog.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/library/models/saved_analysis.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
-import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 
 final _uuidPattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -231,19 +232,20 @@ Future<String?> resolveDesktopEventShareUrl({
 }) async {
   if (event.eventSource == EventSource.communityEvent) return null;
 
-  ({String id, String slug})? tour;
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  OpenableSection? tour;
   try {
-    tour = await ref
-        .read(groupBroadcastRepositoryProvider)
-        .getPrimaryTourSlugAndId(event.id)
-        .timeout(const Duration(seconds: 3));
+    tour = await sectionForLink(
+      container,
+      event,
+    ).timeout(const Duration(seconds: 3));
   } catch (_) {
     tour = null;
   }
 
   if (tour != null) {
     try {
-      final canonical = await ref
+      final canonical = await container
           .read(desktopEventsReaderProvider)
           .resolveBroadcast(tour.slug, tour.id)
           .timeout(const Duration(seconds: 3));
@@ -278,10 +280,7 @@ Future<void> shareDesktopEvent({
     return;
   }
   final result = await SharePlus.instance.share(
-    ShareParams(
-      text: url,
-      sharePositionOrigin: _shareOrigin(context),
-    ),
+    ShareParams(text: url, sharePositionOrigin: _shareOrigin(context)),
   );
   if (result.status == ShareResultStatus.success) {
     WebEvent.shareComplete.track(WebPlacement.event);
@@ -306,10 +305,7 @@ Future<void> shareDesktopCollection(BuildContext context, String slug) async {
     return;
   }
   final result = await SharePlus.instance.share(
-    ShareParams(
-      text: url,
-      sharePositionOrigin: _shareOrigin(context),
-    ),
+    ShareParams(text: url, sharePositionOrigin: _shareOrigin(context)),
   );
   if (result.status == ShareResultStatus.success) {
     WebEvent.shareComplete.track(WebPlacement.collection);
