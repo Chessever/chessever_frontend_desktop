@@ -166,7 +166,7 @@ class LiveRoundRows {
         round
           ..answeredAt = clock.now()
           ..take(rows);
-        wait = _pauseAfter(round);
+        wait = _pauseAfter(round, rows.values);
       }
     } catch (_) {
       final longer = pause * (1 << min(++round.failures, 4));
@@ -183,10 +183,12 @@ class LiveRoundRows {
     }
   }
 
-  Duration? _pauseAfter(_Round round) {
+  /// Looks at the whole answer: games that are only paired have no position
+  /// yet, so [_Round.rows] leaves them out.
+  Duration? _pauseAfter(_Round round, Iterable<LiveGameUpdate> answer) {
     final now = clock.now();
     var waiting = false, open = false;
-    for (final LiveRoundRow(:row) in round.rows.values) {
+    for (final row in answer) {
       if (GameStatus.fromString(row.status).isFinished) continue;
       open = true;
       final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');

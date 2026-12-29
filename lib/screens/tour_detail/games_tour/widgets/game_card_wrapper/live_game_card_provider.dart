@@ -1055,22 +1055,31 @@ Object? liveGameCardContentKey(GamesTourModel? g) {
 ///
 /// For display only. What opens a board stays [live]: this has no moves for
 /// the new position.
+///
+/// [active] while the card's pane is on screen. A card whose game the event
+/// list calls finished no longer streams ([streamEnabled]), but [live] can
+/// still be a minute behind then, so it goes on until it has the end as well.
+/// A card that does not ask keeps the last row there is and never falls back
+/// to the older position.
 GamesTourModel withLiveRoundRow(
   WidgetRef ref,
   GamesTourModel live, {
   required LiveGamesBatchKey? batchKey,
   bool streamEnabled = true,
+  bool? active,
 }) {
-  if (!streamEnabled ||
-      !_canRepresentLiveGame(live) ||
-      live.roundId.isEmpty ||
-      !(batchKey?.contains(live.gameId) ?? false) ||
-      !ref.watch(shouldStreamProvider)) {
-    return live;
-  }
-  final row = ref.watch(
-    liveRoundRowProvider((roundId: live.roundId, gameId: live.gameId)),
-  );
+  if (!_canRepresentLiveGame(live) || live.roundId.isEmpty) return live;
+  final asks =
+      (active ?? streamEnabled) &&
+      (streamEnabled || !live.gameStatus.isFinished) &&
+      (batchKey?.contains(live.gameId) ?? false) &&
+      ref.watch(shouldStreamProvider);
+  final row =
+      asks
+          ? ref.watch(
+            liveRoundRowProvider((roundId: live.roundId, gameId: live.gameId)),
+          )
+          : ref.read(liveRoundRowsProvider).rowOf(live.roundId, live.gameId);
   return row == null ? live : mergeLiveRoundRow(live, row);
 }
 
