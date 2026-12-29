@@ -2142,6 +2142,133 @@ void main() {
         isFalse,
       );
     });
+
+    test('direct append keeps reader on own moves after canonical tip', () {
+      // Canonical tip is ply 2 (1. e4 e5). Reader has two own moves (2. Bc4 Nc6)
+      // on the mainline and stands on their second move (pointer [3] = Nc6).
+      final withOwnMoves = ChessGame.fromPgn(
+        'game-1',
+        '[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 *',
+      );
+      final deltaNf3 = const LiveGameUpdate(
+        gameId: 'game-1',
+        fen: _afterNf3,
+        lastMove: 'g1f3',
+        status: '*',
+        isDirectStream: true,
+        directPly: 3,
+      );
+      final onSecondOwn = tryAppendDirectMoveToBroadcastGame(
+        currentGame: withOwnMoves,
+        currentCanonicalPly: 2,
+        currentPointer: const <int>[3],
+        delta: deltaNf3,
+      );
+      expect(onSecondOwn, isNotNull);
+      expect(onSecondOwn!.game.mainline.map((m) => m.san), ['e4', 'e5', 'Nf3']);
+      expect(
+        onSecondOwn.game.mainline[1].variations!.single.map((m) => m.san),
+        ['Bc4', 'Nc6'],
+      );
+      expect(onSecondOwn.pointer, [1, 0, 1]);
+      expect(onSecondOwn.landedOnTip, isFalse);
+      final expectedSecondFen =
+          ChessGame.fromPgn(
+            'game-1',
+            '[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 *',
+          ).mainline.last.fen;
+      expect(
+        boardPlyReplayForTesting(onSecondOwn.game, onSecondOwn.pointer).last.$1,
+        expectedSecondFen,
+      );
+
+      // Standing on own first move [2] (Bc4) remaps to [1, 0, 0], not [2] (Nf3).
+      final onFirstOwn = tryAppendDirectMoveToBroadcastGame(
+        currentGame: withOwnMoves,
+        currentCanonicalPly: 2,
+        currentPointer: const <int>[2],
+        delta: deltaNf3,
+      );
+      expect(onFirstOwn, isNotNull);
+      expect(onFirstOwn!.pointer, [1, 0, 0]);
+      expect(onFirstOwn.landedOnTip, isFalse);
+
+      // Live variation path (allowMainlineExtension: false): reader on [1, 0, 1].
+      final withVariation = ChessGame.fromPgn(
+        'game-1',
+        '[Result "*"]\n\n1. e4 e5 (2. Bc4 Nc6) *',
+      );
+      final diffLive = tryAppendDirectMoveToBroadcastGame(
+        currentGame: withVariation,
+        currentCanonicalPly: 2,
+        currentPointer: const <int>[1, 0, 1],
+        delta: deltaNf3,
+      );
+      expect(diffLive, isNotNull);
+      expect(diffLive!.pointer, [1, 0, 1]);
+      expect(diffLive.landedOnTip, isFalse);
+
+      final bc4Fen =
+          ChessGame.fromPgn(
+            'game-1',
+            '[Result "*"]\n\n1. e4 e5 2. Bc4 *',
+          ).mainline.last.fen;
+      final matchLive = tryAppendDirectMoveToBroadcastGame(
+        currentGame: withVariation,
+        currentCanonicalPly: 2,
+        currentPointer: const <int>[1, 0, 1],
+        delta: LiveGameUpdate(
+          gameId: 'game-1',
+          fen: bc4Fen,
+          lastMove: 'f1c4',
+          status: '*',
+          isDirectStream: true,
+          directPly: 3,
+        ),
+      );
+      expect(matchLive, isNotNull);
+      expect(matchLive!.game.mainline.map((m) => m.san), [
+        'e4',
+        'e5',
+        'Bc4',
+        'Nc6',
+      ]);
+      expect(matchLive.game.mainline[1].variations, isNull);
+      expect(matchLive.pointer, [3]);
+      expect(matchLive.landedOnTip, isFalse);
+
+      // Ply 0 with two own moves [e4, e5] at [1] when live 1. d4 arrives.
+      final ply0Own = ChessGame.fromPgn(
+        'game-1',
+        '[Result "*"]\n\n1. e4 e5 *',
+      );
+      final d4Fen =
+          ChessGame.fromPgn(
+            'game-1',
+            '[Result "*"]\n\n1. d4 *',
+          ).mainline.last.fen;
+      final ply0Appended = tryAppendDirectMoveToBroadcastGame(
+        currentGame: ply0Own,
+        currentCanonicalPly: 0,
+        currentPointer: const <int>[1],
+        delta: LiveGameUpdate(
+          gameId: 'game-1',
+          fen: d4Fen,
+          lastMove: 'd2d4',
+          status: '*',
+          isDirectStream: true,
+          directPly: 1,
+        ),
+      );
+      expect(ply0Appended, isNotNull);
+      expect(ply0Appended!.game.mainline.map((m) => m.san), ['d4']);
+      expect(
+        ply0Appended.game.mainline.first.variations!.single.map((m) => m.san),
+        ['e4', 'e5'],
+      );
+      expect(ply0Appended.pointer, [0, 0, 1]);
+      expect(ply0Appended.landedOnTip, isFalse);
+    });
   });
 }
 

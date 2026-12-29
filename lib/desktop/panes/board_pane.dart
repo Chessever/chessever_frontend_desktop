@@ -854,6 +854,11 @@ tryAppendDirectMoveToBroadcastGame({
             : formatClockDisplayFromSeconds(clockSeconds.round()),
   );
 
+  final oldPointerPath = _pathFromPointer(currentGame, currentPointer);
+  final oldPointerUciPath = <String>[
+    for (final move in oldPointerPath) move.uci,
+  ];
+
   final updatedMainline = List<ChessMove>.of(canonicalPrefix);
   if (currentGame.mainline.length > currentCanonicalPly) {
     final localSuffix = currentGame.mainline.sublist(currentCanonicalPly);
@@ -877,6 +882,42 @@ tryAppendDirectMoveToBroadcastGame({
         overrideVariations: true,
       );
       updatedMainline.add(nextMove);
+    } else {
+      updatedMainline.add(
+        nextMove.copyWith(
+          variations: <ChessLine>[localSuffix],
+          overrideVariations: true,
+        ),
+      );
+    }
+  } else if (currentCanonicalPly > 0) {
+    final anchorIndex = currentCanonicalPly - 1;
+    final anchor = updatedMainline[anchorIndex];
+    final variations = anchor.variations;
+    final matchIndex =
+        variations == null
+            ? -1
+            : variations.indexWhere(
+              (line) => line.isNotEmpty && line.first.uci == extraMove.uci,
+            );
+    if (matchIndex >= 0) {
+      final matched = variations![matchIndex];
+      final remaining = <ChessLine>[
+        for (var i = 0; i < variations.length; i++)
+          if (i != matchIndex) variations[i],
+      ];
+      updatedMainline[anchorIndex] = anchor.copyWith(
+        variations: remaining.isEmpty ? null : remaining,
+        overrideVariations: true,
+      );
+      final first = matched.first;
+      updatedMainline.add(
+        first.copyWith(
+          clockTime: nextMove.clockTime ?? first.clockTime,
+          san: nextMove.san,
+        ),
+      );
+      updatedMainline.addAll(matched.sublist(1));
     } else {
       updatedMainline.add(nextMove);
     }
@@ -938,14 +979,13 @@ tryAppendDirectMoveToBroadcastGame({
   } else if (wasAtMainlineTip) {
     newPointer = <int>[currentCanonicalPly];
   } else {
-    newPointer =
-        _isPointerValid(updatedGame, currentPointer)
-            ? currentPointer
-            : <int>[currentCanonicalPly];
+    newPointer = _pointerForLongestSurvivingUciPrefix(
+      updatedGame,
+      oldPointerUciPath,
+    );
   }
   final landedOnTip =
-      newPointer.length == 1 &&
-      newPointer.first == updatedGame.mainline.length - 1;
+      newPointer.length == 1 && newPointer.first == currentCanonicalPly;
   return (
     game: updatedGame,
     pointer: newPointer,
