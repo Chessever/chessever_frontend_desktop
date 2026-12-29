@@ -13,7 +13,7 @@ import { BR_PREFIX, brotliVariant, isBootAsset } from './boot_assets.js';
 import { handleSignInPreview } from './signin_preview.js';
 import { legacyEventsRedirect } from './legacy_events_redirect.js';
 import { shapBotLimit } from './shapbot_limit.js';
-import { isApexAppPage, isCrawlerRequest, isDocumentRequest, publicRedirect, requiresWebsite } from './public_routes.js';
+import { isApexAppPage, isCrawlerRequest, isDocumentRequest, isStaticFilePath, publicRedirect, requiresWebsite } from './public_routes.js';
 import { escape } from './app_shell.js';
 import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
@@ -189,12 +189,18 @@ async function serveApex(request, url, env, ctx) {
       console.error('event api read failed', path, error?.message ?? error);
       return eventsUnavailable();
     }
-    // Off switch for the globe on the Events page (docs/agents/web.md): said in
-    // the list the apps read anyway, so nobody pays a request for it.
+    // Off switches read by the apps without a build (docs/agents/web.md).
     let body = upstream.body;
-    if (env.EVENTS_GLOBE === 'off' && path === '/api/events/directory' && upstream.ok) {
-      const text = await upstream.text();
-      body = text.startsWith('{"') ? '{"globe":false,' + text.slice(1) : text;
+    if (path === '/api/events/directory' && upstream.ok) {
+      const overrides = [];
+      if (env.EVENTS_GLOBE === 'off') overrides.push('"globe":false');
+      if (env.DIRECT_STREAM === 'off') overrides.push('"directStream":false');
+      if (overrides.length) {
+        const text = await upstream.text();
+        body = text.startsWith('{"')
+          ? `{${overrides.join(',')},${text.slice(1)}`
+          : text;
+      }
     }
     const response = new Response(body, upstream);
     if (body !== upstream.body) response.headers.delete('Content-Length');
@@ -592,6 +598,16 @@ function missingBuildAsset() {
   });
 }
 
+const DIRECT_STREAM_META = '<meta name="chessever-direct-stream" content="off">';
+
+function injectDirectStreamMeta(html, env) {
+  if (env.DIRECT_STREAM !== 'off') return html;
+  if (html.includes('name="chessever-direct-stream"')) return html;
+  return html.includes('</head>')
+    ? html.replace('</head>', () => `  ${DIRECT_STREAM_META}\n</head>`)
+    : html;
+}
+
 async function serveAsset(request, env, documentPath) {
   const path = new URL(request.url).pathname;
   if (path.startsWith(BR_PREFIX)) return missingBuildAsset();
@@ -600,16 +616,32 @@ async function serveAsset(request, env, documentPath) {
   if (path === '/shader-prep/list.json' && env.SHADER_PREP === 'off') {
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   }
+  const directOff = env.DIRECT_STREAM === 'off' && isDocumentRequest(request) && !isStaticFilePath(path);
+  let assetRequest = request;
+  if (directOff && (request.headers.has('If-None-Match') || request.headers.has('If-Modified-Since'))) {
+    const headers = new Headers(request.headers);
+    headers.delete('If-None-Match');
+    headers.delete('If-Modified-Since');
+    assetRequest = new Request(request, { headers });
+  }
   const boot = isBootAsset(path);
-  const variant = boot && await brotliVariant(request, env.ASSETS);
-  const asset = variant || await env.ASSETS.fetch(request);
+  const variant = boot && await brotliVariant(assetRequest, env.ASSETS);
+  const asset = variant || await env.ASSETS.fetch(assetRequest);
   const build = BUILD_PATH.test(path);
   if (build && (asset.status === 404 || asset.headers.get('Content-Type')?.startsWith('text/html'))) {
     await asset.body?.cancel();
     return missingBuildAsset();
   }
   // Keep encodeBody: 'manual' on the already compressed stream.
-  const response = variant || new Response(asset.body, asset);
+  let response = variant || new Response(asset.body, asset);
+  if (directOff && asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')) {
+    const html = injectDirectStreamMeta(await asset.text(), env);
+    response = new Response(html, response);
+    response.headers.set('Cache-Control', 'private, no-cache');
+    for (const header of ['ETag', 'Last-Modified', 'Content-Length', 'Content-Encoding']) {
+      response.headers.delete(header);
+    }
+  }
   for (const [name, value] of Object.entries(ASSET_HEADERS)) {
     response.headers.set(name, value);
   }

@@ -43,27 +43,48 @@ async function load(env, ctx) {
   for (let i = 0; i < ids.length; i += 80) {
     const batch = ids.slice(i, i + 80).join(',');
     tours.push(...await rows(env, 'tours', {
-      select: 'id,group_broadcast_id,games!games_tour_id_fkey(id,board_nr,player_white,player_black,round_id,last_move_time,fen,last_clock_white,last_clock_black)',
+      select: 'id,group_broadcast_id,group_broadcasts(broadcast_writer),games!games_tour_id_fkey(id,board_nr,player_white,player_black,round_id,last_move_time,fen,last_clock_white,last_clock_black)',
       or: '(group_broadcast_id.in.(' + batch + '),id.in.(' + batch + '))',
       is_mirror: 'eq.false', 'games.status': 'eq.*', 'games.last_move_time': 'gte.' + cutoff,
       'games.last_move': 'not.is.null', 'games.fen': 'not.is.null',
       'games.order': 'board_nr.asc.nullslast,id.asc',
     }));
   }
+  const tourWriter = t => {
+    const gb = t.group_broadcasts;
+    return Array.isArray(gb)
+      ? gb[0]?.broadcast_writer ?? null
+      : gb?.broadcast_writer ?? null;
+  };
   for (const card of cards) {
     // A hub can carry multiple sections. Follow the latest round of each,
     // keeping board order stable even as moves arrive on adjacent boards.
-    const games = tours.filter(t => groups(card).includes(t.group_broadcast_id ?? t.id) ||
+    const matchingTours = tours.filter(t => groups(card).includes(t.group_broadcast_id ?? t.id) ||
         (card.openingTourId && card.openingTourId === t.id))
       .sort((a, b) => Number(b.id === card.openingTourId) - Number(a.id === card.openingTourId) ||
-        String(a.id).localeCompare(String(b.id)))
+        String(a.id).localeCompare(String(b.id)));
+    const roundWriters = {};
+    const games = matchingTours
       .flatMap(tour => {
         const current = tour.games.filter(g => /^[\w.:-]{1,160}$/.test(g.id) && !['.', '..'].includes(g.id));
         if (!current.length) return [];
         const latest = current.reduce((a, b) => Date.parse(a.last_move_time) > Date.parse(b.last_move_time) ? a : b);
+        const w = tourWriter(tour);
+        if (w && latest.round_id) roundWriters[latest.round_id] = w;
         return current.filter(g => g.round_id === latest.round_id);
       });
-    if (games.length) events.push({ slug: card.slug, title: card.title, round: card.round, games });
+    const writer = matchingTours.map(tourWriter).find(Boolean) ?? null;
+    if (games.length) {
+      events.push({
+        slug: card.slug,
+        title: card.title,
+        round: card.round,
+        round_id: games[0].round_id ?? null,
+        broadcast_writer: writer,
+        round_writers: roundWriters,
+        games,
+      });
+    }
   }
   // A game can end between the roster and PGN reads. Give the next
   // board a chance without fetching the PGNs of an entire open tournament.
@@ -91,6 +112,18 @@ async function load(env, ctx) {
     ({ slug, title, start: startsAt || start, games: [] })) };
 }
 
+function withDirectStreamFlag(response, env) {
+  if (env.DIRECT_STREAM !== 'off' || !response.ok) return response;
+  return response.text().then(text => {
+    const body = text.startsWith('{"')
+      ? '{"directStream":false,' + text.slice(1)
+      : text;
+    const patched = new Response(body, response);
+    patched.headers.delete('Content-Length');
+    return patched;
+  });
+}
+
 export async function liveFeed(env, ctx) {
   const cache = globalThis.caches?.default;
   const key = new Request(site + '/api/live');
@@ -102,15 +135,15 @@ export async function liveFeed(env, ctx) {
       if (!feed.ok || !feed.headers.get('Content-Type')?.startsWith('application/json')) {
         throw Error('Live feed unavailable');
       }
-      return feed;
+      return await withDirectStreamFlag(feed, env);
     }
     const hit = await cache?.match(key).catch(() => null);
-    if (hit) return hit;
+    if (hit) return await withDirectStreamFlag(hit, env);
     const response = Response.json(await load(env, ctx), {
       headers: { 'Cache-Control': 'public, max-age=5' },
     });
     if (cache) ctx.waitUntil(cache.put(key, response.clone()));
-    return response;
+    return await withDirectStreamFlag(response, env);
   } catch {
     return Response.json({ error: 'Live games unavailable' }, { status: 503 });
   }
