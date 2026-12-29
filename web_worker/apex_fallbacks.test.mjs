@@ -383,3 +383,19 @@ test('a round is read once for everybody, and an outage leaves the last answer',
   assert.equal((await ask()).off, true);
   assert.equal(reads, before);
 });
+
+test('the openings board has the colors of the app board', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const at = (path) => readFile(new URL('../' + path, import.meta.url), 'utf8');
+  const app = await at('lib/theme/app_theme.dart');
+  const boards = await at('third_party/chessground/lib/src/board_color_scheme.dart');
+  const [, blue] = boards.split('static const blue = ');
+  const hex = (source, name) => source.match(new RegExp(name + '[^0]*0x[fF]{2}([0-9a-fA-F]{6})'))[1].toLowerCase();
+  const css = await at('openings/styles/base.css');
+  const own = (name) => css.match(new RegExp(`--${name}: #([0-9a-f]{6});`))[1];
+  assert.equal(own('pale'), hex(blue, 'lightSquare: Color'));
+  assert.equal(own('deep'), hex(blue, 'darkSquare: Color'));
+  assert.equal(own('hl1'), hex(app, 'kBlueBoardMoveLight = Color'));
+  assert.equal(own('hl2'), hex(app, 'kBlueBoardMoveDark = Color'));
+  assert.equal(own('selected'), hex(app, 'kPrimaryColor = Color'));
+});

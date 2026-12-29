@@ -127,7 +127,7 @@ export function boardInner(fen, u, flip = false) {
     .map((p, i) => {
       const sq = sqAt(i, flip),
         sprite = pieceName(p);
-      return `<button type="button" class="square ${((i % 8) + (i >> 3)) % 2 ? 'dark' : 'light'}${last.includes(sq) ? ' last' : ''}" data-sq="${sq}" data-piece="${sprite}" tabindex="${i === 0 ? '0' : '-1'}" aria-label="${sq}, ${pieceAlt(sprite)}">${i % 8 === 0 ? `<span class="rank">${sq[1]}</span>` : ''}${i >= 56 ? `<span class="file">${sq[0]}</span>` : ''}${art(sprite)}</button>`;
+      return `<button type="button" class="square ${((i % 8) + (i >> 3)) % 2 ? 'dark' : 'light'}${last.includes(sq) ? ' last' : ''}" data-sq="${sq}" data-piece="${sprite}" tabindex="${i === 0 ? '0' : '-1'}" aria-label="${sq}, ${pieceAlt(sprite)}">${i % 8 === 7 ? `<span class="rank">${sq[1]}</span>` : ''}${i >= 56 ? `<span class="file">${sq[0]}</span>` : ''}${art(sprite)}</button>`;
     })
     .join('');
 }
@@ -135,17 +135,22 @@ export const point = (sq, flip) => {
   const i = sqIndex(sq, flip);
   return [50 + (i % 8) * 100, 50 + Math.floor(i / 8) * 100];
 };
-export function marker(value, flip, color = '#008567') {
+// The colors someone can draw with on ChessEver's board
+// (lib/desktop/state/board_annotations.dart), and the engine's first arrow there.
+export const inks = { G: '#15781b', R: '#b72217', B: '#0044cc', Y: '#e6a100' };
+export const bestInk = '#98b39a';
+// White's arrows and Black's.
+export const sideInks = { w: inks.Y, b: inks.B };
+export function marker(value, flip, color = inks.G, opacity = 0.8) {
   if (!/^([a-h][1-8]){1,2}$/.test(value)) return '';
   const [x, y] = point(value.slice(0, 2), flip);
   if (value.length === 2 || value.slice(2) === value.slice(0, 2))
-    return `<circle cx="${x}" cy="${y}" r="44" fill="${color}" fill-opacity=".1" stroke="${color}" stroke-width="6" stroke-opacity=".94"/>`;
+    return `<circle cx="${x}" cy="${y}" r="44" fill="${color}" fill-opacity=".1" stroke="${color}" stroke-width="6" stroke-opacity="${opacity}"/>`;
   const [a, b] = point(value.slice(2), flip);
   const angle = (Math.atan2(b - y, a - x) * 180) / Math.PI;
   const d = Math.hypot(b - y, a - x) - 13;
-  return `<g transform="translate(${x} ${y}) rotate(${angle})"><path d="M 36 -6 H ${d - 32} V -20 L ${d} 0 L ${d - 32} 20 V 6 H 36 A 6 6 0 0 1 36 -6Z" fill="${color}" fill-opacity=".94"/></g>`;
+  return `<g transform="translate(${x} ${y}) rotate(${angle})"><path d="M 36 -6 H ${d - 32} V -20 L ${d} 0 L ${d - 32} 20 V 6 H 36 A 6 6 0 0 1 36 -6Z" fill="${color}" fill-opacity="${opacity}"/></g>`;
 }
-export const sideInks = { w: '#e07b00', b: '#0f6fc0' };
 export function miniBoard(fen, u, cls = '') {
   const last = (typeof u === 'string' ? u.split(' ') : u).at(-1) || '';
   const cells = decodeBoard(fen)

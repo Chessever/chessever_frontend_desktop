@@ -184,11 +184,11 @@
 }
 .square.light.last {
   background: var(--hl1);
-  color: #417685;
+  color: color-mix(in srgb, var(--hl1) 40%, #000);
 }
 .square.dark.last {
   background: var(--hl2);
-  color: #d6fbff;
+  color: color-mix(in srgb, var(--hl2) 25%, #fff);
 }
 .no-last .square.light.last {
   background: var(--pale);
@@ -206,11 +206,23 @@
   touch-action: pan-y;
 }
 .square.selected {
-  background: var(--selected) !important;
+  background-color: var(--selected) !important;
 }
 .square.check {
-  background:
-    radial-gradient(ellipse, #d43434bb, #f76d66 60%, transparent 100%), var(--deep) !important;
+  background-image: radial-gradient(circle, #f00, #e70000e6 28%, #a9000055 68%, #9e000000);
+}
+/* The piece that can be picked up. */
+@media (hover: hover) {
+  .square.friendly:hover:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border: 1.25px solid #0fb4e56b;
+    border-radius: 6px;
+    background: #0fb4e514;
+  }
 }
 .square .piece {
   pointer-events: none;
@@ -245,25 +257,24 @@
 .square.target:after {
   content: '';
   position: absolute;
-  width: 29%;
-  height: 29%;
-  background: #0b26353b;
+  width: 33.4%;
+  height: 33.4%;
+  background: var(--selected);
   border-radius: 50%;
   pointer-events: none;
 }
+/* A piece that can be taken: a ring so wide that only its corners show. */
 .square.target:not([data-piece='']):after {
-  width: 86%;
-  height: 86%;
-  border: 1cqw solid #13334047;
-  background: none;
-}
-.square.target:hover:after,
-.square.drag-over:after {
   width: 100%;
   height: 100%;
-  background: #0e515548;
-  border: 0;
   border-radius: 0;
+  background: radial-gradient(circle, transparent 80%, var(--selected) 80.6%);
+}
+.square.target:is(:hover, .drag-over) {
+  background-image: linear-gradient(#0003, #0003);
+}
+.no-targets .square.target:not(.drag-over) {
+  background-image: none;
 }
 .no-targets .square.target:not(.drag-over):after {
   opacity: 0;
@@ -278,11 +289,11 @@
 }
 .square .file {
   bottom: 3.1%;
-  right: 4%;
+  left: 4%;
 }
 .square .rank {
   top: 4%;
-  left: 4%;
+  right: 4%;
 }
 .no-coords .file,
 .no-coords .rank {

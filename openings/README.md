@@ -136,7 +136,7 @@ A move gets ChessEver's own symbol (blunder, mistake, inaccuracy, great, top mov
 
 Scrolling a guide never moves a piece. It changes the arrows on the position of the opening, and nothing else. The build leaves out an arrow without a piece at its start (`drawable` in `tools/build.mjs`). "Board follows the guide" in the board settings (off at first) takes the board to the line of each paragraph; moves someone plays (`board.mine`) stay also then, until the board is reset. `Study.paintMine` shows the guide they reached and the way back under the tabs.
 
-The board color a reader picks is set on the page (`src/theme.mjs`), so every small board follows it.
+The boards are the ones of ChessEver's own settings, with the same colors for the selected piece, the squares it can go to, the last move and the arrows. Change them there and in `src/theme.mjs`, `styles/base.css` and `inks` in `src/format.mjs` together. The board color a reader picks is set on the page, so every small board follows it.
 
 ### Attaching videos
 
