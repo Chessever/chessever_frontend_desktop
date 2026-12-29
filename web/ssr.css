@@ -152,3 +152,30 @@ html[data-theme="light"] #public-page-preview {
   & .analysis { display: grid; grid-template-columns: min(58%,75vh) 1fr; align-items: start; gap: 16px; }
   @media (width < 700px) { & .analysis { grid-template-columns: 1fr; } }
 }
+
+#public-page-preview .live-game {
+  display: grid;
+  grid-template-columns: clamp(220px, 25%, 320px) min(37%, 500px) 1fr;
+  grid-template-areas: "count black notes" "list board notes" ". white notes";
+  gap: 6px 14px;
+  & > strong:first-child { grid-area: count; color: var(--muted); }
+  & > strong:nth-child(2) { grid-area: black; }
+  & > strong:last-of-type { grid-area: white; }
+  & .chessboard { grid-area: board; width: 100%; margin: 0; }
+  & .live-notation { grid-area: notes; overflow: auto; contain: size; }
+  & ol { grid-area: list; contain: size; overflow: auto; margin: 0; list-style: none; padding: 4px; background: var(--panel); border-radius: 8px; }
+  & li { padding: 0; }
+  & li a { display: grid; grid-template-columns: 28px 1fr; padding: 8px; font-size: 13px; border-radius: 6px; }
+  & li b { grid-row: span 2; align-self: center; }
+  & li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (width < 1160px) {
+    grid-template-columns: minmax(220px, 39%) minmax(0, 500px);
+    grid-template-areas: "count black" "list board" ". white" "notes notes";
+    & .live-notation { contain: none; }
+  }
+  @media (width < 700px) {
+    grid-template-columns: 1fr;
+    grid-template-areas: "count" "list" "black" "board" "white" "notes";
+    & ol { contain: none; max-height: 120px; }
+  }
+}

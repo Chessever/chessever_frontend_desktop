@@ -366,6 +366,7 @@ class NotationLadderView extends StatefulWidget {
     this.positionArrowKeys = const <String>{},
     this.repertoireKeys = const <String>{},
     this.movesOnly = false,
+    this.keepParentScrollPosition = false,
     this.footer,
   });
 
@@ -411,6 +412,9 @@ class NotationLadderView extends StatefulWidget {
   /// For a host that edits lines but keeps no comments or symbols and binds
   /// none of the Board's editing keys: the move menu leaves those out.
   final bool movesOnly;
+
+  /// A move arriving in one of several boards must not scroll the page.
+  final bool keepParentScrollPosition;
 
   /// Shown inside the moves' scroll, right after the last move, so it
   /// scrolls with them. The board supplies Report, plus Like on phones.
@@ -821,12 +825,25 @@ class _NotationLadderViewState extends State<NotationLadderView> {
       // every step, alongside the board's piece animation. Leave the list
       // still while the move stays clear of the edges; center it otherwise.
       if (_isComfortablyVisible(ctx)) return;
+      final duration =
+          !widget.phoneLayout && MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180);
+      if (widget.keepParentScrollPosition) {
+        final box = ctx.findRenderObject();
+        if (box != null && box.attached && _scroll.hasClients) {
+          _scroll.position.ensureVisible(
+            box,
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            alignment: 0.5,
+          );
+        }
+        return;
+      }
       Scrollable.ensureVisible(
         ctx,
-        duration:
-            !widget.phoneLayout && MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
+        duration: duration,
         curve: Curves.easeOutCubic,
         alignment: 0.5,
       );

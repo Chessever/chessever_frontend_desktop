@@ -14,13 +14,17 @@ import 'package:chessever/desktop/services/toby/toby_prediction.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/state/toby_panel.dart';
+import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
 import 'package:chessever/desktop/widgets/desktop_tappable.dart';
 import 'package:chessever/desktop/widgets/engine_panel.dart';
+import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
 import 'package:chessever/desktop/widgets/toby/what_toby_thinks.dart';
 import 'package:chessever/providers/board_settings_provider_new.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
 import 'package:chessever/theme/app_theme.dart';
@@ -231,37 +235,22 @@ class LiveGames extends HookConsumerWidget {
                         ),
                     ],
                   ),
-                  if (game != null) ...[
-                    if (games.length > 1)
-                      SizedBox(
-                        height: 42,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: games.length,
-                          itemBuilder: (context, i) {
-                            final g = games[i];
-                            return _action(
-                              context,
-                              '${g["board_nr"] ?? i + 1}. ${g["player_white"]} – ${g["player_black"]}',
-                              () {
-                                selected.value = {
-                                  ...selected.value,
-                                  slug: g['id'],
-                                };
-                                focus.value = slug;
-                              },
-                              selected: g == game,
-                            );
-                          },
-                        ),
-                      ),
+                  if (game != null)
                     _Game(
                       key: ValueKey(game['id']),
                       game: game,
+                      boards: _BoardList(
+                        key: PageStorageKey(slug),
+                        games: games,
+                        selected: game,
+                        onSelect: (id) {
+                          selected.value = {...selected.value, slug: id};
+                          focus.value = slug;
+                        },
+                      ),
                       focused: owner == slug,
                       onFocus: () => focus.value = slug,
                     ),
-                  ],
                 ],
               ),
             );
@@ -272,14 +261,76 @@ class LiveGames extends HookConsumerWidget {
   }
 }
 
+class _BoardList extends StatelessWidget {
+  const _BoardList({
+    super.key,
+    required this.games,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<_Row> games;
+  final _Row selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chessColors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: ListView.builder(
+        primary: false,
+        padding: const EdgeInsets.all(4),
+        itemCount: games.length,
+        itemBuilder: (context, index) {
+          final row = games[index];
+          final active = row['id'] == selected['id'];
+          final summary = TournamentGameSummary(
+            id: row['id'],
+            name: '${row["player_white"]} – ${row["player_black"]}',
+            whitePlayer: row['player_white'] ?? 'White',
+            blackPlayer: row['player_black'] ?? 'Black',
+            whiteClockSeconds: row['last_clock_white'],
+            blackClockSeconds: row['last_clock_black'],
+            boardNumber: row['board_nr'] ?? index + 1,
+            lastMoveTime: DateTime.tryParse(row['last_move_time'] ?? ''),
+            fen: row['fen'],
+            status: GameStatus.ongoing,
+            hasStarted: true,
+            hasPgn: row['pgn'] != null,
+          );
+          return DesktopTappable(
+            key: ValueKey(summary.id),
+            onPress: () => onSelect(summary.id),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 56),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: active ? colors.accent.withValues(alpha: .16) : null,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: EventBoardMatchup(game: summary, selected: active),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _Game extends HookConsumerWidget {
   const _Game({
     super.key,
     required this.game,
+    required this.boards,
     required this.focused,
     required this.onFocus,
   });
   final _Row game;
+  final _BoardList boards;
   final bool focused;
   final VoidCallback onFocus;
 
@@ -294,7 +345,7 @@ class _Game extends HookConsumerWidget {
     );
     final remote = useFuture(fetch);
     final pgn = game['pgn'] as String? ?? remote.data;
-    final line = useMemoized(() => LiveLine(pgn), [pgn]);
+    final line = useMemoized(() => LiveLine(pgn, gameId: game['id']), [pgn]);
     final cursor = useState<int?>(null);
     final flip = useState(false);
     final ply = math.min(cursor.value ?? line.moves.length, line.moves.length);
@@ -309,6 +360,15 @@ class _Game extends HookConsumerWidget {
         const BoardSettingsNew();
     final colors = context.chessColors;
     final tab = ref.watch(tobyTabSelectedProvider);
+    final mode =
+        settings.notationInline
+            ? NotationLayoutMode.inline
+            : NotationLayoutMode.ladder;
+    final layout = useValueNotifier(mode);
+    useEffect(() {
+      layout.value = mode;
+      return null;
+    }, [mode]);
     if (pgn == null && game['fen'] == null) {
       return Center(
         child:
@@ -370,40 +430,102 @@ class _Game extends HookConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, c) {
-        final stacked = c.maxWidth < 640;
-        final size = math.min(500.0, stacked ? c.maxWidth : c.maxWidth * .48);
+        const gap = 14.0;
+        final narrow = c.maxWidth < 560;
+        final stacked = c.maxWidth < 900;
+        final railWidth =
+            narrow
+                ? 0.0
+                : (c.maxWidth * (stacked ? .39 : .25)).clamp(
+                  220.0,
+                  EventGamesTable.width,
+                );
+        final available = c.maxWidth - railWidth - (narrow ? 0 : gap);
+        final size = math.min(
+          500.0,
+          stacked ? available : (available - gap) * .53,
+        );
+        final boardWidth = size + (narrow ? 0 : railWidth + gap);
         final board = SizedBox(
-          width: size,
+          width: boardWidth,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              player(flip.value ? 'white' : 'black'),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: DesktopEndgameBoard(
-                  size: size,
-                  fen: fen,
-                  orientation: flip.value ? Side.black : Side.white,
-                  status: GameStatus.ongoing,
-                  settings: settings,
-                  lastMove: ply > 0 ? Move.parse(line.uci[ply - 1]) : null,
+              if (narrow) ...[
+                SizedBox(
+                  height: math.min(120, 8.0 + 56 * boards.games.length),
+                  child: boards,
+                ),
+                const SizedBox(height: 8),
+              ],
+              Row(
+                children: [
+                  if (!narrow)
+                    SizedBox(
+                      width: railWidth + gap,
+                      child: Text(
+                        'Boards (${boards.games.length})',
+                        style: TextStyle(
+                          color: colors.secondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  Expanded(child: player(flip.value ? 'white' : 'black')),
+                ],
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: size,
+                child: Row(
+                  children: [
+                    if (!narrow) ...[
+                      SizedBox(width: railWidth, child: boards),
+                      const SizedBox(width: gap),
+                    ],
+                    SizedBox.square(
+                      dimension: size,
+                      child: DesktopEndgameBoard(
+                        size: size,
+                        fen: fen,
+                        orientation: flip.value ? Side.black : Side.white,
+                        status: GameStatus.ongoing,
+                        settings: settings,
+                        lastMove:
+                            ply > 0 ? Move.parse(line.uci[ply - 1]) : null,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              player(flip.value ? 'black' : 'white'),
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  _action(context, '|‹', () => go(0)),
-                  _action(context, '‹', () => go(ply - 1)),
-                  _action(context, '›', () => go(ply + 1)),
-                  _action(
-                    context,
-                    'Live',
-                    () => go(line.moves.length),
-                    selected: cursor.value == null,
-                  ),
-                  _action(context, 'Flip', () => flip.value = !flip.value),
-                ],
+              const SizedBox(height: 6),
+              Padding(
+                padding: EdgeInsets.only(left: boardWidth - size),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    player(flip.value ? 'black' : 'white'),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        _action(context, '|‹', () => go(0)),
+                        _action(context, '‹', () => go(ply - 1)),
+                        _action(context, '›', () => go(ply + 1)),
+                        _action(
+                          context,
+                          'Live',
+                          () => go(line.moves.length),
+                          selected: cursor.value == null,
+                        ),
+                        _action(
+                          context,
+                          'Flip',
+                          () => flip.value = !flip.value,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -439,35 +561,24 @@ class _Game extends HookConsumerWidget {
               else
                 _action(context, 'Analyze with Stockfish & Toby', onFocus),
               const SizedBox(height: 8),
-              Text(
-                'Notation',
-                style: TextStyle(
-                  color: colors.secondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
               Expanded(
-                child: SingleChildScrollView(
-                  primary: false,
-                  reverse: true,
-                  child: Wrap(
-                    children: [
-                      if (line.moves.isEmpty)
-                        Text(
-                          remote.connectionState == ConnectionState.waiting
-                              ? 'Loading moves…'
-                              : 'Waiting for moves',
-                          style: TextStyle(color: colors.secondary),
-                        ),
-                      for (var i = 0; i < line.moves.length; i++)
-                        _action(
-                          context,
-                          line.moves[i],
-                          () => go(i + 1),
-                          selected: ply == i + 1,
-                        ),
-                    ],
-                  ),
+                child: NotationLadderView(
+                  game: line.game,
+                  movesOnly: true,
+                  keepParentScrollPosition: true,
+                  phoneLayout: narrow,
+                  activePointer: ply == 0 ? const [] : [ply - 1],
+                  onJump:
+                      (pointer) => go(pointer.isEmpty ? 0 : pointer.first + 1),
+                  useFigurine: settings.useFigurine,
+                  pieceAssets: settings.pieceAssets,
+                  layoutModeController: layout,
+                  onSwitchLayout:
+                      () => unawaited(
+                        ref
+                            .read(boardSettingsProviderNew.notifier)
+                            .toggleNotationInline(!settings.notationInline),
+                      ),
                 ),
               ),
             ],
@@ -478,7 +589,7 @@ class _Game extends HookConsumerWidget {
             : Row(
               children: [
                 board,
-                const SizedBox(width: 16),
+                const SizedBox(width: gap),
                 Expanded(child: analysis),
               ],
             );
@@ -489,31 +600,32 @@ class _Game extends HookConsumerWidget {
 
 /// Main-line positions indexed by ply, including the starting position at 0.
 class LiveLine {
-  LiveLine(String? pgn) {
+  LiveLine(String? pgn, {String gameId = ''}) {
     try {
-      final parsed = PgnGame.parsePgn(pgn ?? '');
-      headers = parsed.headers;
-      var position = PgnGame.startingPosition(headers);
-      positions[0] = position.fen;
-      for (final node in parsed.moves.mainline()) {
-        final move = position.parseSan(node.san);
-        if (move == null) break;
-        final next = position.play(move);
-        moves.add(
-          position.turn == Side.white
-              ? '${position.fullmoves}. ${node.san}'
-              : node.san,
-        );
-        uci.add(move.uci);
-        positions.add(next.fen);
-        position = next;
-      }
+      final parsed = ChessGame.fromPgn(gameId, pgn ?? '');
+      // Replay and engine requests follow the broadcast main line only.
+      game = parsed.copyWith(
+        mainline: [
+          for (final move in parsed.mainline)
+            move.variations == null
+                ? move
+                : move.copyWith(overrideVariations: true),
+        ],
+      );
     } catch (_) {
-      // A broadcast may be between writes. Keep its last readable ply.
+      // The board can still show the feed's FEN during a partial PGN update.
+      game = ChessGame(
+        gameId: gameId,
+        startingFen: kInitialFEN,
+        metadata: {},
+        mainline: [],
+      );
     }
   }
-  Map<String, String> headers = {};
-  final positions = <String>[kInitialFEN];
-  final moves = <String>[];
-  final uci = <String>[];
+
+  late final ChessGame game;
+  ChessLine get moves => game.mainline;
+  Map<String, String> get headers => game.metadata.cast<String, String>();
+  late final positions = [game.startingFen, for (final move in moves) move.fen];
+  late final uci = [for (final move in moves) move.uci];
 }

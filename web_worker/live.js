@@ -137,13 +137,18 @@ export async function liveDocument(env, ctx, page) {
     const game = event.games[0];
     const title = `<h2><a href="events/${event.slug}">${escape(event.title)}</a></h2>`;
     if (!game) return title + '<p>' + escape(event.start) + '</p>';
-    const links = event.games.map(g =>
-      `<li><a href="games/${encodeURIComponent(g.id)}">${escape(g.player_white)} – ${escape(g.player_black)}</a></li>`).join('');
-    return title + `<p>${event.round ? escape(event.round) + " · " : ""}<a href="events/${event.slug}/games">Open event</a></p>` +
-      `<div class="analysis"><div>${player(game.player_black, game.last_clock_black)}${board(game.fen)}${player(game.player_white, game.last_clock_white)}</div>` +
-      `<div><a href="games/${encodeURIComponent(game.id)}">Open board</a><h3>Stockfish &amp; Toby Predicts</h3>` +
-      `<h3>Notation</h3><p>${escape(notation(game.pgn) || game.last_move)}</p>` +
-      `<details><summary>Live boards (${event.games.length})</summary><ol>${links}</ol></details></div></div>`;
+    const links = event.games.map((g, index) =>
+      `<li><a href="games/${encodeURIComponent(g.id)}"${index ? '' : ' aria-current="true"'}>` +
+      `<b>${escape(g.board_nr ?? index + 1)}</b><span>${player(g.player_white, g.last_clock_white)}</span>` +
+      `<span>${player(g.player_black, g.last_clock_black)}</span></a></li>`).join('');
+    return title + `<p>${event.round ? escape(event.round) + ' · ' : ''}<a href="events/${event.slug}/games">Open event</a> · ` +
+      `<a href="games/${encodeURIComponent(game.id)}">Open board</a></p>` +
+      `<div class="live-game"><strong>Boards (${event.games.length})</strong>` +
+      `<strong>${player(game.player_black, game.last_clock_black)}</strong>` +
+      `<ol aria-label="Live boards">${links}</ol>${board(game.fen)}` +
+      `<strong>${player(game.player_white, game.last_clock_white)}</strong>` +
+      `<div class="live-notation"><h3>Stockfish &amp; Toby Predicts</h3>` +
+      `<h3>Notation</h3><p>${escape(notation(game.pgn) || game.last_move)}</p></div></div>`;
   }).join('');
   const schema = { '@type': 'CollectionPage', name: page.title, url: page.canonical,
     mainEntity: { '@type': 'ItemList', itemListElement: events.map((event, i) => ({

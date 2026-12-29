@@ -6727,6 +6727,26 @@ class _RailLiveScope extends InheritedWidget {
       streaming != oldWidget.streaming;
 }
 
+/// A broadcast pairing for selectors that already have live snapshots.
+class EventBoardMatchup extends StatelessWidget {
+  const EventBoardMatchup({
+    super.key,
+    required this.game,
+    required this.selected,
+  });
+
+  final TournamentGameSummary game;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      SizedBox(width: 28, child: _BoardBadge(game: game, selected: selected)),
+      Expanded(child: _EventGameMatchupCell(game: game, selected: selected)),
+    ],
+  );
+}
+
 /// Realtime is deliberately consumed once per visible matchup, not at the rail
 /// or round level. One clock/status push therefore dirties one compact row leaf
 /// instead of rebuilding every board in a large event.
