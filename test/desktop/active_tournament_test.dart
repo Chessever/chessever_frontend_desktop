@@ -33,6 +33,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
@@ -628,12 +629,19 @@ void main() {
       http.Response('{"path":"/events/$id/games?tour=$id"}', 200),
     );
 
-    Future<void> mount(WidgetTester tester) async {
+    Future<void> mount(
+      WidgetTester tester, {
+      GroupBroadcastRepository? groups,
+      List<Override> more = const [],
+    }) async {
       asked = [];
       answers = {};
       container = ProviderContainer(
         overrides: [
-          groupBroadcastRepositoryProvider.overrideWithValue(_OwnPrimaryTour()),
+          ...more,
+          groupBroadcastRepositoryProvider.overrideWithValue(
+            groups ?? _OwnPrimaryTour(),
+          ),
           desktopEventsReaderProvider.overrideWithValue(
             DesktopEventsReader(
               MockClient((request) {
@@ -674,6 +682,34 @@ void main() {
       await tester.pump();
       expect(addresses.toSet(), {'/events/a/games?tour=a'});
       expect(asked, ['a']);
+    });
+
+    testWidgets('a remembered address gives way to the section being played', (
+      tester,
+    ) async {
+      final live = StreamController<List<String>>();
+      addTearDown(live.close);
+      await mount(
+        tester,
+        groups: _RapidThenBlitz(),
+        more: [liveTourIdProvider.overrideWith((ref) => live.stream)],
+      );
+      container.listen(liveTourIdProvider, (_, _) {});
+      warmup().request(_event(id: 'a'), () => true);
+      await tester.pump();
+      answer('rapid');
+      await tester.pump();
+      live.add(['blitz']);
+      await tester.pump();
+      unawaited(setActiveTournament(ref, _event(id: 'a')));
+      await tester.pump();
+      answer('blitz');
+      await tester.pump();
+      expect(asked, ['rapid', 'blitz']);
+      expect(
+        container.read(desktopWebLocationProvider),
+        '/events/blitz/games?tour=blitz',
+      );
     });
 
     testWidgets('opening an event joins the lookup already running', (
@@ -1169,6 +1205,22 @@ class _OwnPrimaryTour extends _PrimaryTour {
   Future<({String id, String slug})?> getPrimaryTourSlugAndId(
     String groupId,
   ) async => (id: groupId, slug: groupId);
+}
+
+/// Two sections that both play today, on different days otherwise.
+class _RapidThenBlitz extends _PrimaryTour {
+  @override
+  Future<List<OpenableSection>> getOpenableSections(String groupId) async {
+    final now = DateTime.now();
+    OpenableSection section(String id, int from, int to) => (
+      id: id,
+      slug: id,
+      dates: [now.add(Duration(days: from)), now.add(Duration(days: to))],
+      avgElo: 2700,
+      isMirror: false,
+    );
+    return [section('rapid', -2, 0), section('blitz', -1, 1)];
+  }
 }
 
 class _ScheduledRounds extends _HomeRounds {
