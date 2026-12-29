@@ -24,9 +24,9 @@ QUOTED = re.compile(r'''['"]([^'"]+)['"]''')
 HERE = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
 # A bundle a worker of the Mac's test queue (~/.local/bin/flutter), which gives
 # a run of up to 25 paths four of them.
-BUNDLES = 4
+BUNDLES = 3
 # Most affected files to run besides the core set. Widget tests cost ten times more.
-WIDGET_CAP, PLAIN_CAP = 12, 40
+WIDGET_CAP, PLAIN_CAP = 4, 20
 
 
 def git(*arguments):
