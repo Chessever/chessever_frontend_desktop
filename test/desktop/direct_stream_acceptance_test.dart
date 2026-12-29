@@ -226,7 +226,7 @@ void main() {
       hub.dispose();
     });
   });
-  test('F: after a short break a board without a new move is covered again', () {
+  test('F: after a short break a board without a new move is covered at once', () {
     fakeAsync((async) {
       final t = _T();
       final hub = DirectBroadcastStreamHub(
@@ -250,12 +250,17 @@ void main() {
       t.last.add(
         '{"t":"hello","round":"r","v":6,"resumed":true,"streamId":"y","epoch":1}',
       );
-      t.last.add('{"t":"d","v":6,"b":[{"id":"g1","n":1,"ply":3}]}');
-      async.elapse(const Duration(seconds: 40));
+      // The real server, 2026-12-29: a resume brings a snapshot of only the
+      // boards that changed meanwhile.
+      t.last.add('{"t":"snapshot","v":6,"b":[{"id":"g1","n":1,"ply":3}]}');
+      final lines = t.asked.length;
+      async.elapse(const Duration(seconds: 1));
       expect(
         (hub.isGameStreamAlive('g1'), hub.isGameStreamAlive('g2')),
         (true, true),
       );
+      async.elapse(const Duration(seconds: 20));
+      expect(t.asked.length, lines, reason: 'no second full connection');
       hub.dispose();
     });
   });
