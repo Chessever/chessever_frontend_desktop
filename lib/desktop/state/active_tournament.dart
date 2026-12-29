@@ -282,7 +282,7 @@ OpenableSection? _sectionToOpen(
   sections,
   now: DateTime.now(),
   liveTourIds: container.read(knownLiveTourIdsProvider),
-  picked:
+  pick:
       followsPick
           ? container
               .read(sectionPicksProvider)

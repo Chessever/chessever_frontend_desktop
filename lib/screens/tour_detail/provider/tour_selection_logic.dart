@@ -62,31 +62,70 @@ int _bySectionStrength(OpenableSection a, OpenableSection b) {
   return a.id.compareTo(b.id);
 }
 
-/// The section a new opening of an event shows: the one the reader [picked],
-/// then the strongest live one, then [defaultSection].
+/// A section the reader chose from an event's Section list, and when.
+typedef SectionPick = ({String id, DateTime at});
+
+/// How long a pick counts although another section is on: long enough to go
+/// back to where one was, not to miss the Blitz after a day of Rapid.
+const pickBesidePlay = Duration(minutes: 30);
+
+/// How long a pick counts while nothing is on.
+const pickWithoutPlay = Duration(hours: 12);
+
+/// Whether a section is being played: live, or between its first and last
+/// round with an hour on both sides. Its last date is the start of its last
+/// round.
+bool _isOn(
+  OpenableSection section,
+  DateTime now,
+  Iterable<String> liveTourIds,
+) =>
+    liveTourIds.contains(section.id) ||
+    section.dates.isNotEmpty &&
+        !now.isBefore(section.dates.first.subtract(const Duration(hours: 1))) &&
+        !now.isAfter(section.dates.last.add(const Duration(hours: 1)));
+
+/// The section a new opening of an event shows.
 ///
-/// The phone app has the same rule (`selectDefaultTour` in chessever-frontend,
-/// `lib/screens/tour_detail/provider/tour_selection_logic.dart`), and the same
-/// tests; change both together.
+/// A [pick] counts as long as its section is on, however old it is. Beside
+/// other play it counts for [pickBesidePlay]; then the section of the same
+/// kind that is on opens (Women's Rapid, Women's Blitz). While nothing is on
+/// it counts for [pickWithoutPlay]. Without a pick that counts: the strongest
+/// live section, then [defaultSection].
+///
+/// The phone app has the same rule and the same table of cases; change both
+/// together. A link names its section itself and never comes here.
 OpenableSection? sectionToOpen(
   List<OpenableSection> sections, {
   required DateTime now,
   required Iterable<String> liveTourIds,
-  String? picked,
+  SectionPick? pick,
 }) {
-  for (final section in sections) {
-    if (section.id == picked) return section;
+  final own = sections.where((section) => !section.isMirror).toList();
+  final choice = own.isEmpty ? sections : own;
+  // By the live list first: while a last round is played, its section already
+  // reads as over by its dates.
+  OpenableSection? unpicked(List<OpenableSection> from) {
+    final live =
+        from.where((section) => liveTourIds.contains(section.id)).toList()
+          ..sort(_bySectionStrength);
+    return live.firstOrNull ?? defaultSection(from, now) ?? from.firstOrNull;
   }
-  // By the live list alone: a section's last date is the start of its last
-  // round, so while that round is played it already reads as over.
-  final live =
-      sections.where((section) => liveTourIds.contains(section.id)).toList()
-        ..sort((a, b) {
-          final byMirror = (a.isMirror ? 1 : 0).compareTo(b.isMirror ? 1 : 0);
-          return byMirror != 0 ? byMirror : _bySectionStrength(a, b);
-        });
-  if (live.isNotEmpty) return live.first;
-  return defaultSection(sections, now) ?? sections.firstOrNull;
+
+  final picked = sections.where((section) => section.id == pick?.id);
+  if (pick == null || picked.isEmpty) return unpicked(choice);
+  if (_isOn(picked.first, now, liveTourIds)) return picked.first;
+
+  final age = now.difference(pick.at);
+  final on =
+      choice.where((section) => _isOn(section, now, liveTourIds)).toList();
+  if (age <= (on.isEmpty ? pickWithoutPlay : pickBesidePlay)) {
+    return picked.first;
+  }
+  final women = _women.hasMatch(picked.first.name);
+  final sameKind =
+      on.where((section) => _women.hasMatch(section.name) == women).toList();
+  return unpicked(sameKind.isEmpty ? choice : sameKind);
 }
 
 /// The section an event opens on while none is live: the one played next, or,

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever/repository/sqlite/app_database.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
+import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 final tourDetailRepoProvider = AutoDisposeProvider<_TourDetailRepo>((ref) {
@@ -31,8 +33,9 @@ class _TourDetailRepo {
   }
 }
 
-/// The sections the reader picked from an event's Section list. As on the
-/// phone, a pick decides what the event opens on for the next 12 hours.
+/// The sections the reader picked from an event's Section list, and when.
+/// How long a pick counts is up to [sectionToOpen]: one in a league can count
+/// for months.
 class SectionPicks {
   SectionPicks({required AppDatabase? store, DateTime Function()? now})
     : _database = store,
@@ -41,13 +44,14 @@ class SectionPicks {
   }
 
   static const _key = 'picked_event_sections';
-  static const keptFor = Duration(hours: 12);
+  static const _keptFor = Duration(days: 400);
+  static const _kept = 200;
 
   final AppDatabase? _database;
   final DateTime Function() _now;
   final Map<String, DateTime> _picks = {};
 
-  bool _fresh(DateTime at) => _now().difference(at) <= keptFor;
+  bool _fresh(DateTime at) => _now().difference(at) <= _keptFor;
 
   Future<void> _load() async {
     try {
@@ -68,6 +72,10 @@ class SectionPicks {
   void save(String sectionId) {
     _picks[sectionId] = _now();
     _picks.removeWhere((_, at) => !_fresh(at));
+    if (_picks.length > _kept) {
+      final latest = _picks.values.sorted((a, b) => b.compareTo(a));
+      _picks.removeWhere((_, at) => at.isBefore(latest[_kept - 1]));
+    }
     unawaited(_store());
   }
 
@@ -86,12 +94,12 @@ class SectionPicks {
   }
 
   /// The latest pick among an event's sections.
-  String? among(Iterable<String> sectionIds) {
-    String? latest;
+  SectionPick? among(Iterable<String> sectionIds) {
+    SectionPick? latest;
     for (final id in sectionIds) {
       final at = _picks[id];
-      if (at == null || !_fresh(at)) continue;
-      if (latest == null || at.isAfter(_picks[latest]!)) latest = id;
+      if (at == null) continue;
+      if (latest == null || at.isAfter(latest.at)) latest = (id: id, at: at);
     }
     return latest;
   }
