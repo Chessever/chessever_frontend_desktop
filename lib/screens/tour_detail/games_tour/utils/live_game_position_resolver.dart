@@ -15,7 +15,14 @@ class PgnPositionSnapshot {
 }
 
 const int _kMaxPgnPositionCacheEntries = 500;
-final Map<String, PgnPositionSnapshot> _pgnPositionCache = {};
+final Map<String, PgnPositionSnapshot?> _pgnPositionCache = {};
+
+void _cachePgnPosition(String raw, PgnPositionSnapshot? snapshot) {
+  if (_pgnPositionCache.length >= _kMaxPgnPositionCacheEntries) {
+    _pgnPositionCache.remove(_pgnPositionCache.keys.first);
+  }
+  _pgnPositionCache[raw] = snapshot;
+}
 
 bool isValidGameFen(String? fen) {
   final raw = fen?.trim();
@@ -33,8 +40,7 @@ PgnPositionSnapshot? resolveFinalPositionFromPgn(String? pgn) {
   final raw = pgn?.trim();
   if (raw == null || raw.isEmpty) return null;
 
-  final cached = _pgnPositionCache[raw];
-  if (cached != null) return cached;
+  if (_pgnPositionCache.containsKey(raw)) return _pgnPositionCache[raw];
 
   try {
     final game = PgnGame.parsePgn(raw);
@@ -51,7 +57,10 @@ PgnPositionSnapshot? resolveFinalPositionFromPgn(String? pgn) {
       moveCount++;
     }
 
-    if (moveCount == 0) return null;
+    if (moveCount == 0) {
+      _cachePgnPosition(raw, null);
+      return null;
+    }
 
     final snapshot = PgnPositionSnapshot(
       fen: position.fen,
@@ -60,13 +69,11 @@ PgnPositionSnapshot? resolveFinalPositionFromPgn(String? pgn) {
       lastMoveUci: lastMove?.uci,
     );
 
-    if (_pgnPositionCache.length >= _kMaxPgnPositionCacheEntries) {
-      _pgnPositionCache.remove(_pgnPositionCache.keys.first);
-    }
-    _pgnPositionCache[raw] = snapshot;
+    _cachePgnPosition(raw, snapshot);
 
     return snapshot;
   } catch (_) {
+    _cachePgnPosition(raw, null);
     return null;
   }
 }

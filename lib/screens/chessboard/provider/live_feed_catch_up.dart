@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:chessever/desktop/services/direct_broadcast_reconciler.dart';
 import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -24,10 +24,14 @@ class LiveFeedCatchUp {
     this._repository, {
     Random? random,
     this.isDirectStreamAlive,
+    this.streamStateForGame,
+    this.clearStreamStateForGame,
   }) : _spread = (random ?? Random()).nextDouble();
 
   final GameStreamRepository Function() _repository;
   final bool Function(String gameId)? isDirectStreamAlive;
+  final DirectStreamGameState? Function(String gameId)? streamStateForGame;
+  final void Function(String gameId)? clearStreamStateForGame;
 
   /// From 0 to 1. Hundreds of readers watch the same games: each waits up to
   /// twice the time given here, so they do not ask in the same second.
@@ -280,15 +284,28 @@ class _Watched {
     if (next == fromFeed) return;
     final overtaken = row != fromFeed;
     fromFeed = next;
-    final directAlive = _owner.isDirectStreamAlive?.call(next.gameId) ?? false;
-    // Old moves the feed delivers late, after a read has overtaken them or
-    // while the direct broadcast stream is ahead of Postgres.
-    if (!next.isDirectCorrection &&
-        _isOlderOrLowerPly(next, row) &&
-        (overtaken || (!next.isDirectStream && directAlive))) {
-      return;
-    }
     final now = clock.now();
+    if (!next.isDirectStream) {
+      final reconciled = reconcileDirectLiveGame(
+        streamState: _owner.streamStateForGame?.call(next.gameId),
+        dbRow: next,
+        streamAlive: _owner.isDirectStreamAlive?.call(next.gameId) ?? false,
+        now: now,
+        retainedPgn: row.pgn,
+      );
+      switch (reconciled.action) {
+        case DirectReconcileAction.useDatabaseLegacyPath:
+          // No stream state (e.g. Lichess event): exact main behavior.
+          if (overtaken && _isOlderLegacy(next, row)) return;
+        case DirectReconcileAction.useStreamView:
+          if (!reconciled.dbMatchedStreamPosition) return;
+          next = reconciled.row!;
+        case DirectReconcileAction.handBackToDatabase:
+          _owner.clearStreamStateForGame?.call(next.gameId);
+        case DirectReconcileAction.needsConfirmedRead:
+          return;
+      }
+    }
     _take(next, now, now);
     // A live move was made just now. Its time stamp is the server's, and the
     // reader's own clock can be minutes off.
@@ -301,16 +318,26 @@ class _Watched {
   }
 
   bool repair(LiveGameUpdate next) {
-    final directAlive = _owner.isDirectStreamAlive?.call(row.gameId) ?? false;
-    if (_isOlderOrLowerPly(next, row) ||
-        (directAlive &&
-            _plyOf(next) != null &&
-            _plyOf(next) == _plyOf(row) &&
-            GameStatus.fromString(row.status).isFinished &&
-            !GameStatus.fromString(next.status).isFinished)) {
-      return false;
-    }
     final now = clock.now();
+    final reconciled = reconcileDirectLiveGame(
+      streamState: _owner.streamStateForGame?.call(row.gameId),
+      dbRow: next,
+      streamAlive: _owner.isDirectStreamAlive?.call(row.gameId) ?? false,
+      now: now,
+      retainedPgn: row.pgn,
+    );
+    switch (reconciled.action) {
+      case DirectReconcileAction.useDatabaseLegacyPath:
+        // Point 5: non-direct (Lichess) events keep repairing lost takebacks.
+        break;
+      case DirectReconcileAction.useStreamView:
+        if (!reconciled.dbMatchedStreamPosition) return false;
+        next = reconciled.row!;
+      case DirectReconcileAction.handBackToDatabase:
+      case DirectReconcileAction.needsConfirmedRead:
+        // `repair` already comes from an exact server read: clear stream state.
+        _owner.clearStreamStateForGame?.call(row.gameId);
+    }
     _take(
       next,
       now.add(LiveFeedCatchUp.silentAfter),
@@ -411,22 +438,7 @@ class _Watched {
         now.difference(movedAt).abs() < LiveFeedCatchUp.givenUpAfter;
   }
 
-  static int? _plyOf(LiveGameUpdate update) {
-    if (update.directPly != null) return update.directPly;
-    final pgnPly = resolveFinalPositionFromPgn(update.pgn)?.moveCount;
-    final fenPly = plyFromFen(update.fen);
-    if (pgnPly == null) return fenPly;
-    if (fenPly == null) return pgnPly;
-    return pgnPly > fenPly ? pgnPly : fenPly;
-  }
-
-  static bool _isOlderOrLowerPly(LiveGameUpdate a, LiveGameUpdate b) {
-    final aPly = _plyOf(a);
-    final bPly = _plyOf(b);
-    if (aPly != null && bPly != null) {
-      if (aPly < bPly) return true;
-      if (aPly > bPly) return false;
-    }
+  static bool _isOlderLegacy(LiveGameUpdate a, LiveGameUpdate b) {
     final cmp = compareLiveTimestampsMs(
       DateTime.tryParse(a.lastMoveTime ?? ''),
       DateTime.tryParse(b.lastMoveTime ?? ''),
@@ -440,6 +452,13 @@ final liveFeedCatchUpProvider = Provider<LiveFeedCatchUp>((ref) {
     () => ref.read(gameStreamRepositoryProvider),
     isDirectStreamAlive:
         (id) => ref.read(directBroadcastStreamHubProvider).isGameStreamAlive(id),
+    streamStateForGame:
+        (id) =>
+            ref.read(directBroadcastStreamHubProvider).streamStateForGame(id),
+    clearStreamStateForGame:
+        (id) => ref
+            .read(directBroadcastStreamHubProvider)
+            .clearStreamStateForGame(id),
   );
   ref.onDispose(catchUp.dispose);
   return catchUp;

@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:chessever/desktop/services/direct_broadcast_reconciler.dart';
 import 'package:chessever/desktop/services/direct_broadcast_transport.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show GameStatus;
 import 'package:chessever/web/direct_stream_switch.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -262,7 +266,9 @@ DirectBroadcastFrame? parseDirectBroadcastFrame(String rawLine) {
       }
       return DirectByeFrame(reason: (reason as String?) ?? '');
     default:
-      throw FormatException('Unknown direct broadcast frame type: $type');
+      // Fault G1: ignore unknown future frame types without dropping the line.
+      if (type is String && type.isNotEmpty) return null;
+      throw FormatException('Missing or invalid direct broadcast frame type: $type');
   }
 }
 
@@ -429,23 +435,31 @@ Duration directStreamReconnectDelay(
 }
 
 /// Checks whether a round belongs to a `group_broadcasts.broadcast_writer ==
-/// 'chessever_direct'` event. Caches resolved answers and deduplicates
-/// in-flight lookups. Fails closed (`false`) on error or uninitialized client.
+/// 'chessever_direct'` event. Caches definitive answers permanently and
+/// transient errors only for [errorCooldown]. Fails closed (`false`) on error
+/// or uninitialized client.
 class DirectBroadcastEligibility {
   DirectBroadcastEligibility({
     Future<bool> Function(String roundId, String? tourId)? resolver,
+    this.errorCooldown = const Duration(minutes: 1),
   }) : _resolver = resolver;
 
   final Future<bool> Function(String roundId, String? tourId)? _resolver;
+  final Duration errorCooldown;
   final Map<String, bool> _roundCache = {};
   final Map<String, bool> _tourCache = {};
+  final Map<String, DateTime> _errorUntil = {};
   final Map<String, Future<bool>> _inFlight = {};
+
+  String _errorKey(String rId, String? tId) =>
+      (tId != null && tId.isNotEmpty) ? 't:$tId|r:$rId' : 'r:$rId';
 
   /// Seeds a known `roundId` -> `broadcast_writer` mapping from API payloads.
   void seedRoundWriter(String roundId, String? writer) {
     final id = roundId.trim();
     if (id.isEmpty) return;
     _roundCache[id] = writer == GroupBroadcast.chesseverDirectWriter;
+    _errorUntil.remove('r:$id');
   }
 
   /// Seeds a known `tourId` -> `broadcast_writer` mapping from API payloads.
@@ -453,6 +467,16 @@ class DirectBroadcastEligibility {
     final id = tourId.trim();
     if (id.isEmpty) return;
     _tourCache[id] = writer == GroupBroadcast.chesseverDirectWriter;
+  }
+
+  bool hasDefinitiveAnswer(String roundId, {String? tourId}) {
+    final rId = roundId.trim();
+    if (rId.isNotEmpty && _roundCache.containsKey(rId)) return true;
+    final tId = tourId?.trim();
+    if (tId != null && tId.isNotEmpty && _tourCache.containsKey(tId)) {
+      return true;
+    }
+    return false;
   }
 
   bool? cachedEligibility(String roundId, {String? tourId}) {
@@ -464,6 +488,13 @@ class DirectBroadcastEligibility {
     if (tId != null && tId.isNotEmpty && _tourCache.containsKey(tId)) {
       return _tourCache[tId];
     }
+    final key = _errorKey(rId, tId);
+    final until = _errorUntil[key] ?? _errorUntil['r:$rId'];
+    if (until != null) {
+      if (clock.now().isBefore(until)) return false;
+      _errorUntil.remove(key);
+      _errorUntil.remove('r:$rId');
+    }
     return null;
   }
 
@@ -473,15 +504,17 @@ class DirectBroadcastEligibility {
     if (rId.isEmpty) return Future<bool>.value(false);
     final cached = cachedEligibility(rId, tourId: tId);
     if (cached != null) return Future<bool>.value(cached);
-    final key = (tId != null && tId.isNotEmpty) ? 't:$tId|r:$rId' : 'r:$rId';
+    final key = _errorKey(rId, tId);
     return _inFlight.putIfAbsent(key, () async {
       try {
         final allowed = await (_resolver ?? _querySupabase)(rId, tId);
+        _errorUntil.remove(key);
+        _errorUntil.remove('r:$rId');
         _roundCache[rId] = allowed;
         if (tId != null && tId.isNotEmpty) _tourCache[tId] = allowed;
         return allowed;
       } catch (_) {
-        _roundCache[rId] = false;
+        _errorUntil[key] = clock.now().add(errorCooldown);
         return false;
       } finally {
         _inFlight.remove(key);
@@ -547,10 +580,15 @@ class DirectRoundSubscription {
   final _RoundListener _listener;
   bool _cancelled = false;
 
-  void updateViewport(Set<int> boardNrs, Set<String> gameIds) {
+  void updateViewport(
+    Set<int> boardNrs,
+    Set<String> gameIds, {
+    Set<String> finishedGameIds = const {},
+  }) {
     if (_cancelled) return;
     _listener.boardNrs = Set<int>.of(boardNrs);
     _listener.gameIds = Set<String>.of(gameIds);
+    _listener.finishedGameIds = Set<String>.of(finishedGameIds);
     _hub._onListenerViewportChanged(_session);
   }
 
@@ -583,8 +621,12 @@ class DirectBroadcastStreamHub {
     this.maxOpenStreams = 3,
     this.defaultSilenceTimeout = const Duration(seconds: 45),
     this.viewportDebounce = const Duration(milliseconds: 200),
-    this.uncoveredRetryBase = const Duration(seconds: 4),
+    this.uncoveredRetryBase = const Duration(seconds: 6),
     this.uncoveredRetryMax = const Duration(seconds: 30),
+    this.maxUncoveredRetries = 4,
+    this.postHelloSnapshotGrace = const Duration(milliseconds: 500),
+    this.directProtectionWindow = const Duration(seconds: 60),
+    this.stableConnectionWindow = const Duration(seconds: 30),
   }) : _enabled = enabled,
        _lifecycleActive = lifecycleActive,
        _random = random ?? Random();
@@ -598,6 +640,10 @@ class DirectBroadcastStreamHub {
   final Duration viewportDebounce;
   final Duration uncoveredRetryBase;
   final Duration uncoveredRetryMax;
+  final int maxUncoveredRetries;
+  final Duration postHelloSnapshotGrace;
+  final Duration directProtectionWindow;
+  final Duration stableConnectionWindow;
 
   bool _enabled;
   bool _lifecycleActive;
@@ -605,12 +651,42 @@ class DirectBroadcastStreamHub {
   int _activitySeq = 0;
 
   final Map<String, _RoundSession> _sessions = {};
+  final Map<String, DirectStreamGameState> _streamStates = {};
 
   bool get isStreamingPermitted => !_disposed && _enabled && _lifecycleActive;
 
+  /// Last accepted stream state for [gameId], kept separate from DB rows.
+  DirectStreamGameState? streamStateForGame(String gameId) =>
+      _streamStates[gameId];
+
+  /// Clears the retained stream state after handing control back to Postgres
+  /// or completing a confirmed read.
+  void clearStreamStateForGame(String gameId) {
+    _streamStates.remove(gameId);
+  }
+
+  /// Latest stream ply seen on an active covered connection for [gameId].
+  int? latestPlyForGame(String gameId) {
+    if (!isGameStreamAlive(gameId)) return null;
+    return _streamStates[gameId]?.ply;
+  }
+
+  /// True while [gameId] is actively covered by a healthy stream OR within
+  /// [directProtectionWindow] of the last accepted stream message.
+  bool isDirectPositionProtected(String gameId, {DateTime? now}) {
+    final state = _streamStates[gameId];
+    if (state == null) return false;
+    return state.isProtected(
+      streamAlive: isGameStreamAlive(gameId),
+      now: now ?? clock.now(),
+      protectionWindow: directProtectionWindow,
+    );
+  }
+
   /// True ONLY when [gameId]'s round has an open healthy connection that has
   /// received `hello` AND has already delivered a `snapshot` or `d` frame for
-  /// [gameId] in the current connection/epoch.
+  /// [gameId] in the current connection/epoch (or restored across a same-epoch
+  /// `resumed: true` reconnect).
   bool isGameStreamAlive(String gameId) {
     if (!isStreamingPermitted || gameId.isEmpty) return false;
     for (final session in _sessions.values) {
@@ -626,6 +702,7 @@ class DirectBroadcastStreamHub {
     String? tourId,
     required Set<int> boardNrs,
     required Set<String> gameIds,
+    Set<String> finishedGameIds = const {},
     required void Function(LiveGameUpdate) onDelta,
   }) {
     final normalizedRoundId = roundId.trim();
@@ -639,6 +716,7 @@ class DirectBroadcastStreamHub {
     final listener = _RoundListener(
       boardNrs: Set<int>.of(boardNrs),
       gameIds: Set<String>.of(gameIds),
+      finishedGameIds: Set<String>.of(finishedGameIds),
       onDelta: onDelta,
     );
     session.listeners.add(listener);
@@ -684,7 +762,14 @@ class DirectBroadcastStreamHub {
         tourId: session.tourId,
       );
       if (cached != null) {
-        session.eligible = cached;
+        if (eligibility.hasDefinitiveAnswer(
+          session.roundId,
+          tourId: session.tourId,
+        )) {
+          session.eligible = cached;
+        } else {
+          session.scheduleEligibilityRecheck(eligibility.errorCooldown);
+        }
       } else if (!session.checkingEligibility) {
         session.checkingEligibility = true;
         unawaited(
@@ -693,8 +778,15 @@ class DirectBroadcastStreamHub {
               .then((allowed) {
                 session.checkingEligibility = false;
                 if (_disposed || session.disposed) return;
-                session.eligible = allowed;
-                _reconcileOpenStreams();
+                if (eligibility.hasDefinitiveAnswer(
+                  session.roundId,
+                  tourId: session.tourId,
+                )) {
+                  session.eligible = allowed;
+                  _reconcileOpenStreams();
+                } else {
+                  session.scheduleEligibilityRecheck(eligibility.errorCooldown);
+                }
               }),
         );
       }
@@ -742,6 +834,7 @@ class DirectBroadcastStreamHub {
       session.dispose();
     }
     _sessions.clear();
+    _streamStates.clear();
   }
 }
 
@@ -749,24 +842,14 @@ class _RoundListener {
   _RoundListener({
     required this.boardNrs,
     required this.gameIds,
+    required this.finishedGameIds,
     required this.onDelta,
   });
 
   Set<int> boardNrs;
   Set<String> gameIds;
+  Set<String> finishedGameIds;
   final void Function(LiveGameUpdate) onDelta;
-}
-
-class _StreamGameState {
-  const _StreamGameState({
-    required this.ply,
-    required this.version,
-    required this.epoch,
-  });
-
-  final int ply;
-  final int version;
-  final int epoch;
 }
 
 class _RoundSession {
@@ -786,11 +869,13 @@ class _RoundSession {
 
   int? _lastEpoch;
   int _lastV = 0;
+  int? _lastCoveredEpoch;
   bool _forceFullSnapshot = false;
   bool _hasHello = false;
   bool _awaitingPostReconnectSnapshot = true;
   String? _streamId;
   String? _activeViewportBoards;
+  DateTime? _connectedAt;
   int _connectionGen = 0;
   int _reconnectAttempt = 0;
   int _uncoveredRetryAttempt = 0;
@@ -802,10 +887,14 @@ class _RoundSession {
   Timer? _silenceTimer;
   Timer? _viewportTimer;
   Timer? _uncoveredRetryTimer;
+  Timer? _snapshotGraceTimer;
+  Timer? _eligibilityRecheckTimer;
+  Set<String>? _gaveUpUncoveredGameIds;
 
   final Set<String> _coveredGameIds = {};
+  final Set<String> _lastCoveredGameIds = {};
   final Set<int> _coveredBoardNrs = {};
-  final Map<String, _StreamGameState> _lastGameStates = {};
+  final Set<String> _streamFinishedGameIds = {};
 
   Set<int> get _mergedBoardNrs => {
     for (final listener in listeners) ...listener.boardNrs,
@@ -815,6 +904,26 @@ class _RoundSession {
     for (final listener in listeners)
       if (listener.boardNrs.any((n) => n > 0)) ...listener.gameIds,
   };
+
+  bool _isGameFinished(String gameId) =>
+      _streamFinishedGameIds.contains(gameId) ||
+      listeners.any((l) => l.finishedGameIds.contains(gameId));
+
+  Set<String> get _uncoveredOngoingGameIds => {
+    for (final id in _requestedGameIds)
+      if (!_coveredGameIds.contains(id) && !_isGameFinished(id)) id,
+  };
+
+  void scheduleEligibilityRecheck(Duration delay) {
+    if (disposed || eligible != null || _eligibilityRecheckTimer != null) {
+      return;
+    }
+    _eligibilityRecheckTimer = Timer(delay, () {
+      _eligibilityRecheckTimer = null;
+      if (disposed || eligible != null) return;
+      hub._ensureEligibilityAndReconcile(this);
+    });
+  }
 
   bool get hasRequestedBoards => encodeDirectBoardRanges(_mergedBoardNrs) != null;
 
@@ -844,13 +953,43 @@ class _RoundSession {
     if (disposed) return;
     disposed = true;
     active = false;
+    _eligibilityRecheckTimer?.cancel();
+    _eligibilityRecheckTimer = null;
     _cancelTimers();
     _closeConnection(clearCoverage: true);
     listeners.clear();
   }
 
+  void _postViewportNow(int gen, String boards) {
+    final streamId = _streamId;
+    if (!active || disposed || !_hasHello || streamId == null) return;
+    final uri = Uri.parse('${hub.baseUrl}/api/stream/viewport');
+    unawaited(
+      hub.transport
+          .postViewport(uri, streamId: streamId, boards: boards)
+          .then((ok) {
+            if (!active || disposed || gen != _connectionGen) return;
+            if (ok) {
+              _activeViewportBoards = boards;
+            } else {
+              _closeConnection(clearCoverage: true);
+              _open();
+            }
+          }),
+    );
+  }
+
   void syncViewport() {
     if (!active || disposed || unsupported) return;
+    if (_gaveUpUncoveredGameIds != null) {
+      final hasNewOngoing = _uncoveredOngoingGameIds.any(
+        (id) => !_gaveUpUncoveredGameIds!.contains(id),
+      );
+      if (hasNewOngoing) {
+        _gaveUpUncoveredGameIds = null;
+        _uncoveredRetryAttempt = 0;
+      }
+    }
     final encoded = encodeDirectBoardRanges(_mergedBoardNrs);
     if (encoded == null) {
       _cancelTimers();
@@ -869,22 +1008,7 @@ class _RoundSession {
       if (!active || disposed || !_hasHello || _streamId == null) return;
       final latestBoards = encodeDirectBoardRanges(_mergedBoardNrs);
       if (latestBoards == null || latestBoards == _activeViewportBoards) return;
-      final gen = _connectionGen;
-      final streamId = _streamId!;
-      final uri = Uri.parse('${hub.baseUrl}/api/stream/viewport');
-      unawaited(
-        hub.transport
-            .postViewport(uri, streamId: streamId, boards: latestBoards)
-            .then((ok) {
-              if (!active || disposed || gen != _connectionGen) return;
-              if (ok) {
-                _activeViewportBoards = latestBoards;
-              } else {
-                _closeConnection(clearCoverage: true);
-                _open();
-              }
-            }),
-      );
+      _postViewportNow(_connectionGen, latestBoards);
     });
   }
 
@@ -898,10 +1022,13 @@ class _RoundSession {
     _uncoveredRetryTimer = null;
 
     final gen = ++_connectionGen;
-    final sentSince = (!_forceFullSnapshot && _lastV > 0) ? _lastV : 0;
+    final sentSince =
+        (!_forceFullSnapshot && _lastV > 0 && _lastEpoch != null) ? _lastV : 0;
+    final sentEpoch = sentSince > 0 ? _lastEpoch : null;
     final query = <String, String>{
       'boards': boards,
       if (sentSince > 0) 'since': '$sentSince',
+      if (sentEpoch != null) 'epoch': '$sentEpoch',
     };
     final uri = Uri.parse(
       '${hub.baseUrl}/api/stream/round/${Uri.encodeComponent(roundId)}',
@@ -966,96 +1093,104 @@ class _RoundSession {
 
     switch (frame) {
       case DirectHelloFrame():
-        // Live server bug #2: resuming with ?since=<v> across a restart can
-        // deliver only part of the round. Drop `since` and request a full
-        // snapshot immediately whenever `epoch` changes on a resumed request.
+        // Point 2 + live server bug #2: resuming with ?since=&epoch= across a
+        // restart. Old servers (`resumed: true` with changed epoch) may return
+        // only part of the round, so force a clean full-snapshot reconnect.
+        // Newer servers refuse the resume (`resumed: false`) and send a full
+        // snapshot on this connection.
         if (_lastEpoch != null && frame.epoch != _lastEpoch && sentSince > 0) {
-          _lastEpoch = frame.epoch;
+          if (frame.resumed) {
+            _lastEpoch = frame.epoch;
+            _lastV = 0;
+            _lastCoveredEpoch = null;
+            _lastCoveredGameIds.clear();
+            _forceFullSnapshot = true;
+            _closeConnection(clearCoverage: true);
+            _open();
+            return;
+          }
           _lastV = 0;
-          _forceFullSnapshot = true;
-          _closeConnection(clearCoverage: true);
-          _open();
-          return;
-        }
-        if (_lastEpoch != null && frame.epoch != _lastEpoch) {
+          _lastCoveredEpoch = null;
+          _lastCoveredGameIds.clear();
+          _coveredGameIds.clear();
+          _coveredBoardNrs.clear();
+          _awaitingPostReconnectSnapshot = true;
+        } else if (_lastEpoch != null && frame.epoch != _lastEpoch) {
           _lastV = 0;
+          _lastCoveredEpoch = null;
+          _lastCoveredGameIds.clear();
           _coveredGameIds.clear();
           _coveredBoardNrs.clear();
         }
+        final wasHello = _hasHello;
         _lastEpoch = frame.epoch;
         _forceFullSnapshot = false;
         _hasHello = true;
         _streamId = frame.streamId;
-        _reconnectAttempt = 0;
+        if (!wasHello) {
+          // Fault G2: track connection start instead of resetting backoff here;
+          // backoff only resets after staying alive for stableConnectionWindow.
+          _connectedAt = clock.now();
+        }
+        // Fault F: on resumed: true in the same epoch, restore coverage for
+        // boards that did not receive a new move during the short break.
+        if (frame.resumed && frame.epoch == _lastCoveredEpoch) {
+          _coveredGameIds.addAll(
+            _lastCoveredGameIds.intersection(_requestedGameIds),
+          );
+          _awaitingPostReconnectSnapshot = false;
+        } else if (!frame.resumed && !wasHello) {
+          _lastCoveredEpoch = null;
+          _lastCoveredGameIds.clear();
+        }
         final heartbeatMs = (frame.heartbeatMs * 1.5).round();
         final timeout =
             heartbeatMs > hub.defaultSilenceTimeout.inMilliseconds
                 ? Duration(milliseconds: heartbeatMs)
                 : hub.defaultSilenceTimeout;
         _armSilenceTimer(gen, timeout);
+        // Fault E: send boards added while the line was opening immediately.
+        final wished = encodeDirectBoardRanges(_mergedBoardNrs);
+        if (wished != null && wished != _activeViewportBoards) {
+          _postViewportNow(gen, wished);
+        }
+        // Point 4 + Point 9: only arm the snapshot grace timer on the first
+        // hello of a non-resumed connection with unfinished requested games.
+        if (!wasHello) {
+          _snapshotGraceTimer?.cancel();
+          _snapshotGraceTimer = null;
+          if (!frame.resumed &&
+              frame.boards > 0 &&
+              _uncoveredOngoingGameIds.isNotEmpty) {
+            _snapshotGraceTimer = Timer(hub.postHelloSnapshotGrace, () {
+              _snapshotGraceTimer = null;
+              if (!active || disposed || gen != _connectionGen) return;
+              _checkUncoveredBoards(gen);
+            });
+          }
+        }
       case DirectSnapshotFrame():
+        _snapshotGraceTimer?.cancel();
+        _snapshotGraceTimer = null;
         _armSilenceTimer(gen, hub.defaultSilenceTimeout);
         if (frame.boards.isNotEmpty) {
           _lastV = max(_lastV, frame.version);
         }
-        final currentEpoch = _lastEpoch ?? 0;
-        for (final delta in frame.boards) {
-          final previous = _lastGameStates[delta.id];
-          final isCorrection =
-              delta.corrected || (previous != null && delta.ply < previous.ply);
-          _coveredGameIds.add(delta.id);
-          if (delta.boardNr != null && delta.boardNr! > 0) {
-            _coveredBoardNrs.add(delta.boardNr!);
-          }
-          _lastGameStates[delta.id] = _StreamGameState(
-            ply: delta.ply,
-            version: frame.version,
-            epoch: currentEpoch,
-          );
-          _emitDelta(
-            delta.toLiveGameUpdate(
-              isSnapshot: true,
-              isCorrection: isCorrection,
-            ),
-          );
-        }
+        _applyFrameBoards(
+          frame.boards,
+          version: frame.version,
+          isSnapshot: true,
+        );
         _awaitingPostReconnectSnapshot = false;
         _checkUncoveredBoards(gen);
       case DirectDeltaFrame():
         _armSilenceTimer(gen, hub.defaultSilenceTimeout);
         _lastV = max(_lastV, frame.version);
-        final currentEpoch = _lastEpoch ?? 0;
-        for (final delta in frame.boards) {
-          final previous = _lastGameStates[delta.id];
-          var isCorrection = delta.corrected;
-          if (!isCorrection && previous != null && delta.ply < previous.ply) {
-            final isSameEpochTakeback =
-                !_awaitingPostReconnectSnapshot &&
-                currentEpoch == previous.epoch &&
-                frame.version > previous.version;
-            if (!isSameEpochTakeback) {
-              // Rule 3: lower ply after a reconnect is only trusted from a
-              // snapshot, never from an ordinary `d` frame.
-              continue;
-            }
-            isCorrection = true;
-          }
-          _coveredGameIds.add(delta.id);
-          if (delta.boardNr != null && delta.boardNr! > 0) {
-            _coveredBoardNrs.add(delta.boardNr!);
-          }
-          _lastGameStates[delta.id] = _StreamGameState(
-            ply: delta.ply,
-            version: frame.version,
-            epoch: currentEpoch,
-          );
-          _emitDelta(
-            delta.toLiveGameUpdate(
-              isSnapshot: false,
-              isCorrection: isCorrection,
-            ),
-          );
-        }
+        _applyFrameBoards(
+          frame.boards,
+          version: frame.version,
+          isSnapshot: false,
+        );
         _checkUncoveredBoards(gen, scheduleOnlyIfPending: true);
       case DirectPingFrame():
         _armSilenceTimer(gen, hub.defaultSilenceTimeout);
@@ -1064,17 +1199,103 @@ class _RoundSession {
     }
   }
 
+  void _applyFrameBoards(
+    List<DirectBoardDelta> boards, {
+    required int version,
+    required bool isSnapshot,
+  }) {
+    final currentEpoch = _lastEpoch ?? 0;
+    final now = clock.now();
+    for (final delta in boards) {
+      Object? players;
+      final detailPlayers = delta.details?['players'];
+      if (detailPlayers is List &&
+          detailPlayers.length >= 2 &&
+          detailPlayers[0] is Map &&
+          detailPlayers[1] is Map) {
+        players = detailPlayers;
+      } else if ((delta.whiteName != null &&
+              delta.whiteName!.trim().isNotEmpty) ||
+          (delta.blackName != null && delta.blackName!.trim().isNotEmpty)) {
+        players = <Map<String, dynamic>>[
+          <String, dynamic>{'name': delta.whiteName?.trim() ?? ''},
+          <String, dynamic>{'name': delta.blackName?.trim() ?? ''},
+        ];
+      }
+      final incoming = DirectStreamGameState(
+        gameId: delta.id,
+        epoch: currentEpoch,
+        version: version,
+        ply: delta.ply,
+        fen: delta.fen,
+        lastMove: delta.hasLastMove ? delta.lastMove : null,
+        lastMoveTime:
+            delta.moveTimeMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(
+                  delta.moveTimeMs!,
+                  isUtc: true,
+                ).toIso8601String()
+                : null,
+        clockWhiteSeconds: delta.clockWhiteSeconds,
+        clockBlackSeconds: delta.clockBlackSeconds,
+        status: delta.status,
+        players: players,
+        receivedAt: now,
+        isSnapshot: isSnapshot,
+        clearLastMove: delta.hasLastMove && delta.lastMove == null,
+        clearMoveTime: delta.hasMoveTime && delta.moveTimeMs == null,
+      );
+      final accepted = acceptDirectStreamMessage(
+        current: hub._streamStates[delta.id],
+        incoming: incoming,
+        isSnapshot: isSnapshot,
+        awaitingPostReconnectSnapshot: _awaitingPostReconnectSnapshot,
+        corrected: delta.corrected,
+      );
+      if (!accepted.accepted) continue;
+      hub._streamStates[delta.id] = accepted.state;
+      _coveredGameIds.add(delta.id);
+      _lastCoveredEpoch = currentEpoch;
+      _lastCoveredGameIds.add(delta.id);
+      if (delta.boardNr != null && delta.boardNr! > 0) {
+        _coveredBoardNrs.add(delta.boardNr!);
+      }
+      final status = GameStatus.fromString(accepted.state.status);
+      if (status.isFinished) {
+        _streamFinishedGameIds.add(delta.id);
+      } else if (status == GameStatus.ongoing) {
+        _streamFinishedGameIds.remove(delta.id);
+      }
+      _emitDelta(
+        accepted.state.toLiveGameUpdate(isCorrection: accepted.isCorrection),
+      );
+    }
+  }
+
   void _checkUncoveredBoards(int gen, {bool scheduleOnlyIfPending = false}) {
-    final missingGame = _requestedGameIds.any(
-      (id) => !_coveredGameIds.contains(id),
-    );
-    if (!missingGame) {
+    final missing = _uncoveredOngoingGameIds;
+    if (missing.isEmpty) {
       _uncoveredRetryAttempt = 0;
+      _gaveUpUncoveredGameIds = null;
+      _uncoveredRetryTimer?.cancel();
+      _uncoveredRetryTimer = null;
+      return;
+    }
+    if (_gaveUpUncoveredGameIds != null &&
+        missing.every(_gaveUpUncoveredGameIds!.contains)) {
       _uncoveredRetryTimer?.cancel();
       _uncoveredRetryTimer = null;
       return;
     }
     if (scheduleOnlyIfPending || _uncoveredRetryTimer != null) return;
+    if (_uncoveredRetryAttempt >= hub.maxUncoveredRetries) {
+      // Point 4: stop tearing down a healthy stream forever for boards that
+      // are never covered; leave those games on Supabase.
+      _gaveUpUncoveredGameIds = Set<String>.of(missing);
+      _uncoveredRetryTimer?.cancel();
+      _uncoveredRetryTimer = null;
+      return;
+    }
     // Live server bug #1: when many clients connect after a restart, later
     // readers can get an empty or partial snapshot. Keep missing games on
     // Supabase and ask again after a jittered pause without `?since=`.
@@ -1087,11 +1308,14 @@ class _RoundSession {
     _uncoveredRetryTimer = Timer(Duration(milliseconds: jitteredMs), () {
       _uncoveredRetryTimer = null;
       if (!active || disposed || gen != _connectionGen) return;
-      final stillMissing = _requestedGameIds.any(
-        (id) => !_coveredGameIds.contains(id),
-      );
-      if (!stillMissing) {
+      final stillMissing = _uncoveredOngoingGameIds;
+      if (stillMissing.isEmpty) {
         _uncoveredRetryAttempt = 0;
+        _gaveUpUncoveredGameIds = null;
+        return;
+      }
+      if (_gaveUpUncoveredGameIds != null &&
+          stillMissing.every(_gaveUpUncoveredGameIds!.contains)) {
         return;
       }
       _forceFullSnapshot = true;
@@ -1125,6 +1349,11 @@ class _RoundSession {
     int? retryAfterSeconds,
   }) {
     if (gen != _connectionGen) return;
+    final connectedAt = _connectedAt;
+    if (connectedAt != null &&
+        clock.now().difference(connectedAt) >= hub.stableConnectionWindow) {
+      _reconnectAttempt = 0;
+    }
     _closeConnection(clearCoverage: true);
     if (!active || disposed || unsupported || !hub.isStreamingPermitted) return;
     final delay = directStreamReconnectDelay(
@@ -1153,12 +1382,15 @@ class _RoundSession {
     _viewportTimer = null;
     _uncoveredRetryTimer?.cancel();
     _uncoveredRetryTimer = null;
+    _snapshotGraceTimer?.cancel();
+    _snapshotGraceTimer = null;
   }
 
   void _closeConnection({required bool clearCoverage}) {
     _connectionGen++;
     _connecting = false;
     _hasHello = false;
+    _connectedAt = null;
     _streamId = null;
     _silenceTimer?.cancel();
     _silenceTimer = null;
@@ -1166,6 +1398,8 @@ class _RoundSession {
     _viewportTimer = null;
     _uncoveredRetryTimer?.cancel();
     _uncoveredRetryTimer = null;
+    _snapshotGraceTimer?.cancel();
+    _snapshotGraceTimer = null;
     if (clearCoverage) {
       _coveredGameIds.clear();
       _coveredBoardNrs.clear();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever/desktop/services/direct_broadcast_reconciler.dart';
 import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/providers/live_refresh.dart';
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
@@ -9,6 +10,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
     show baseGameProvider;
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -81,13 +83,121 @@ final liveGameUpdateArrivalStreamProvider = AutoDisposeStreamProvider.family<
   LiveStreamArrival<LiveGameUpdate?>,
   String
 >((ref, gameId) {
+  final repository = ref.read(gameStreamRepositoryProvider);
+  final hub = ref.read(directBroadcastStreamHubProvider);
+
+  _DirectGameMeta? knownMeta;
+  void Function()? onMetaChanged;
+  void recordMeta(GamesTourModel? game) {
+    final roundId = game?.roundId.trim() ?? '';
+    if (roundId.isEmpty) return;
+    final tourId = (game?.tourId.trim().isNotEmpty ?? false)
+        ? game!.tourId.trim()
+        : null;
+    final next = (
+      roundId: roundId,
+      tourId: tourId,
+      boardNr: game?.boardNr,
+      isFinished: game?.gameStatus.isFinished ?? false,
+    );
+    if (knownMeta == next) return;
+    knownMeta = next;
+    onMetaChanged?.call();
+  }
+
+  ref.listen<GamesTourModel?>(
+    baseGameProvider(gameId),
+    (_, game) => recordMeta(game),
+    fireImmediately: true,
+  );
+
   return _lifecycleRetainedArrivalStream(
     ref: ref,
     initialValue: null,
-    createSource:
-        () => ref
-            .read(gameStreamRepositoryProvider)
-            .subscribeToLiveGameUpdate(gameId),
+    createSource: () {
+      DirectRoundSubscription? directSub;
+      String? activeRoundId;
+      StreamSubscription<LiveGameUpdate?>? supabaseSub;
+      LiveGameUpdate? lastDbRow;
+      late final StreamController<LiveGameUpdate?> controller;
+      var closed = false;
+
+      void syncDirectSubscription() {
+        if (closed) return;
+        final meta = knownMeta;
+        final boardNr = meta?.boardNr;
+        if (meta == null || boardNr == null || boardNr <= 0) {
+          directSub?.cancel();
+          directSub = null;
+          activeRoundId = null;
+          return;
+        }
+        final finishedIds =
+            meta.isFinished ? <String>{gameId} : const <String>{};
+        if (directSub != null && activeRoundId == meta.roundId) {
+          directSub!.updateViewport(
+            <int>{boardNr},
+            <String>{gameId},
+            finishedGameIds: finishedIds,
+          );
+          return;
+        }
+        directSub?.cancel();
+        activeRoundId = meta.roundId;
+        directSub = hub.subscribeRound(
+          roundId: meta.roundId,
+          tourId: meta.tourId,
+          boardNrs: <int>{boardNr},
+          gameIds: <String>{gameId},
+          finishedGameIds: finishedIds,
+          onDelta: (delta) {
+            if (closed || delta.gameId != gameId || controller.isClosed) return;
+            controller.add(delta);
+          },
+        );
+      }
+
+      void tearDown() {
+        if (closed) return;
+        closed = true;
+        if (identical(onMetaChanged, syncDirectSubscription)) {
+          onMetaChanged = null;
+        }
+        directSub?.cancel();
+        directSub = null;
+        activeRoundId = null;
+        final dbSub = supabaseSub;
+        supabaseSub = null;
+        unawaited(dbSub?.cancel());
+      }
+
+      controller = StreamController<LiveGameUpdate?>(
+        onListen: () {
+          onMetaChanged = syncDirectSubscription;
+          syncDirectSubscription();
+          supabaseSub = repository.subscribeToLiveGameUpdate(gameId).listen(
+            (dbRow) {
+              if (closed || controller.isClosed) return;
+              if (dbRow != null && dbRow == lastDbRow) return;
+              lastDbRow = dbRow;
+              controller.add(dbRow);
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (!closed && !controller.isClosed) {
+                controller.addError(error, stackTrace);
+              }
+            },
+            onDone: () {
+              if (!closed && !controller.isClosed) {
+                unawaited(controller.close());
+              }
+            },
+          );
+        },
+        onCancel: tearDown,
+      );
+      return controller.stream;
+    },
   );
 });
 
@@ -162,38 +272,45 @@ int? _plyOfLiveUpdate(LiveGameUpdate update) {
 }
 
 /// Applies a compact direct-stream delta onto the latest retained row for a
-/// game while preserving fields omitted by the delta and keeping
-/// `isFullRow: false` (never clearing PGN unless [delta.isDirectCorrection]).
+/// game using the unified reconciler's rules:
+/// - Explicit `delta.status` always wins (Fault D: `'*'` clears mistaken `'1-0'`).
+/// - Retained PGN is kept ONLY when its final position matches `delta.fen`
+///   (Fault A: keeps PGN on same-position late results marked `corrected: true`).
+/// - Carried-over `players` are stripped of stale DB `'clock'` centiseconds.
 @visibleForTesting
 LiveGameUpdate mergeDirectDeltaOntoRow({
   required LiveGameUpdate delta,
   required LiveGameUpdate? current,
 }) {
-  final currentIsFinished = GameStatus.fromString(current?.status).isFinished;
-  final deltaIsFinished = GameStatus.fromString(delta.status).isFinished;
-  final currentPly = current == null ? null : _plyOfLiveUpdate(current);
-  final keepFinishedStatus =
-      !delta.isDirectCorrection &&
-      currentIsFinished &&
-      !deltaIsFinished &&
-      delta.directPly != null &&
-      current != null &&
-      (currentPly == null || delta.directPly! > currentPly);
+  final mergedFen = delta.fen ?? current?.fen;
+  final currentPgn = current?.pgn;
+  String? retainedPgn;
+  if (currentPgn != null && currentPgn.trim().isNotEmpty) {
+    final targetPos = directPositionKey(mergedFen);
+    final pgnSnap = resolveFinalPositionFromPgn(currentPgn);
+    if (targetPos != null &&
+        pgnSnap != null &&
+        directPositionKey(pgnSnap.fen) == targetPos) {
+      retainedPgn = currentPgn;
+    }
+  }
+  final mergedLastMove =
+      delta.clearLastMove ? null : (delta.lastMove ?? current?.lastMove);
+  final mergedLastMoveTime =
+      delta.clearMoveTime
+          ? null
+          : (delta.lastMoveTime ?? current?.lastMoveTime);
+  final mergedPlayers = stripClockFromPlayers(delta.players ?? current?.players);
   return LiveGameUpdate(
     gameId: delta.gameId,
-    pgn: delta.isDirectCorrection ? null : current?.pgn,
-    fen: delta.fen ?? current?.fen,
-    lastMove:
-        delta.clearLastMove ? null : (delta.lastMove ?? current?.lastMove),
-    lastMoveTime:
-        delta.clearMoveTime
-            ? null
-            : (delta.lastMoveTime ?? current?.lastMoveTime),
+    pgn: retainedPgn,
+    fen: mergedFen,
+    lastMove: mergedLastMove,
+    lastMoveTime: mergedLastMoveTime,
     lastClockWhite: delta.lastClockWhite ?? current?.lastClockWhite,
     lastClockBlack: delta.lastClockBlack ?? current?.lastClockBlack,
-    status:
-        keepFinishedStatus ? current.status : (delta.status ?? current?.status),
-    players: delta.players ?? current?.players,
+    status: delta.status ?? current?.status,
+    players: mergedPlayers,
     isFullRow: false,
     isDirectStream: true,
     isDirectSnapshot: delta.isDirectSnapshot,
@@ -204,8 +321,8 @@ LiveGameUpdate mergeDirectDeltaOntoRow({
   );
 }
 
-/// Reconciles a Postgres Realtime row against the current retained row while
-/// the direct stream may be ahead of the database.
+/// Reconciles a Postgres Realtime row against the current retained direct row
+/// by delegating to [reconcileDirectLiveGame].
 @visibleForTesting
 LiveGameUpdate mergeDbRowWithDirectUpdate({
   required LiveGameUpdate dbRow,
@@ -215,46 +332,40 @@ LiveGameUpdate mergeDbRowWithDirectUpdate({
   if (!directStreamAlive || current == null || !current.isDirectStream) {
     return dbRow;
   }
-  final curPly = _plyOfLiveUpdate(current);
-  final dbPly = _plyOfLiveUpdate(dbRow);
-  final dbTime = DateTime.tryParse(dbRow.lastMoveTime ?? '');
-  final curTime = DateTime.tryParse(current.lastMoveTime ?? '');
-  if (curPly != null && (dbPly == null || dbPly < curPly)) {
-    return current;
-  }
-  if (curPly != null && dbPly == curPly) {
-    final cmp = compareLiveTimestampsMs(dbTime, curTime);
-    if (cmp != null && cmp < 0) return current;
-    if (GameStatus.fromString(current.status).isFinished &&
-        !GameStatus.fromString(dbRow.status).isFinished) {
-      return LiveGameUpdate(
-        gameId: current.gameId,
-        pgn: dbRow.pgn ?? current.pgn,
-        fen: current.fen ?? dbRow.fen,
-        lastMove: current.lastMove ?? dbRow.lastMove,
-        lastMoveTime: current.lastMoveTime ?? dbRow.lastMoveTime,
-        lastClockWhite: current.lastClockWhite ?? dbRow.lastClockWhite,
-        lastClockBlack: current.lastClockBlack ?? dbRow.lastClockBlack,
-        status: current.status,
-        players: dbRow.players ?? current.players,
-        isFullRow: false,
-        isDirectStream: true,
-        directPly: curPly,
-      );
-    }
-    return dbRow;
-  }
-  if (curPly != null &&
-      dbPly != null &&
-      dbPly > curPly &&
-      current.isDirectCorrection) {
-    final cmp = compareLiveTimestampsMs(dbTime, curTime);
-    if (cmp != null && cmp <= 0) return current;
-  }
-  return dbRow;
+  final now = clock.now();
+  final state = DirectStreamGameState(
+    gameId: current.gameId,
+    epoch: 0,
+    version: 0,
+    ply: _plyOfLiveUpdate(current) ?? 0,
+    fen: current.fen,
+    lastMove: current.lastMove,
+    lastMoveTime: current.lastMoveTime,
+    clockWhiteSeconds: current.lastClockWhite?.round(),
+    clockBlackSeconds: current.lastClockBlack?.round(),
+    status: current.status,
+    players: current.players,
+    receivedAt: now,
+    isSnapshot: current.isDirectSnapshot,
+    clearLastMove: current.clearLastMove,
+    clearMoveTime: current.clearMoveTime,
+  );
+  final result = reconcileDirectLiveGame(
+    streamState: state,
+    dbRow: dbRow,
+    streamAlive: true,
+    now: now,
+    retainedPgn: current.pgn,
+  );
+  return result.row ?? dbRow;
 }
 
-typedef _DirectGameMeta = ({String roundId, String? tourId, int? boardNr});
+typedef _DirectGameMeta = ({
+  String roundId,
+  String? tourId,
+  int? boardNr,
+  bool isFinished,
+});
 
 final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
   LiveStreamArrival<Map<String, LiveGameUpdate>>,
@@ -264,8 +375,8 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
   final catchUp = ref.read(liveFeedCatchUpProvider).open;
   final hub = ref.read(directBroadcastStreamHubProvider);
 
-  // Discover (roundId, tourId, boardNr) dynamically because `_ensureBaseGame`
-  // seeds `baseGameProvider` in a microtask after the initial build.
+  // Discover (roundId, tourId, boardNr, isFinished) dynamically because
+  // `_ensureBaseGame` seeds `baseGameProvider` in a microtask after build.
   final knownMeta = <String, _DirectGameMeta>{};
   void Function()? onMetaChanged;
   void recordMeta(String gameId, GamesTourModel? game) {
@@ -277,7 +388,13 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
         ? game!.tourId.trim()
         : (key.tourId?.trim().isNotEmpty ?? false ? key.tourId!.trim() : null);
     final boardNr = game?.boardNr;
-    final next = (roundId: roundId, tourId: tourId, boardNr: boardNr);
+    final isFinished = game?.gameStatus.isFinished ?? false;
+    final next = (
+      roundId: roundId,
+      tourId: tourId,
+      boardNr: boardNr,
+      isFinished: isFinished,
+    );
     if (knownMeta[gameId] == next) return;
     knownMeta[gameId] = next;
     onMetaChanged?.call();
@@ -309,6 +426,7 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
     openCatchUp: catchUp,
     createSource: () {
       var mergedRows = <String, LiveGameUpdate>{};
+      var lastDbRows = <String, LiveGameUpdate>{};
       final roundSubs = <String, DirectRoundSubscription>{};
       StreamSubscription<Map<String, LiveGameUpdate>>? supabaseSub;
       late final StreamController<Map<String, LiveGameUpdate>> controller;
@@ -317,7 +435,15 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
       void syncDirectSubscriptions() {
         if (closed) return;
         final byRound =
-            <String, ({String? tourId, Set<int> boards, Set<String> gameIds})>{};
+            <
+              String,
+              ({
+                String? tourId,
+                Set<int> boards,
+                Set<String> gameIds,
+                Set<String> finishedIds,
+              })
+            >{};
         for (final entry in knownMeta.entries) {
           final meta = entry.value;
           final boardNr = meta.boardNr;
@@ -329,30 +455,39 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
               tourId: meta.tourId,
               boards: <int>{boardNr},
               gameIds: <String>{entry.key},
+              finishedIds: meta.isFinished ? <String>{entry.key} : <String>{},
             );
           } else {
             existing.boards.add(boardNr);
             existing.gameIds.add(entry.key);
+            if (meta.isFinished) existing.finishedIds.add(entry.key);
           }
         }
         for (final entry in byRound.entries) {
           final sub = roundSubs[entry.key];
           if (sub != null) {
-            sub.updateViewport(entry.value.boards, entry.value.gameIds);
+            sub.updateViewport(
+              entry.value.boards,
+              entry.value.gameIds,
+              finishedGameIds: entry.value.finishedIds,
+            );
           } else {
             roundSubs[entry.key] = hub.subscribeRound(
               roundId: entry.key,
               tourId: entry.value.tourId,
               boardNrs: entry.value.boards,
               gameIds: entry.value.gameIds,
+              finishedGameIds: entry.value.finishedIds,
               onDelta: (delta) {
                 if (closed || !key.contains(delta.gameId)) return;
+                final current = mergedRows[delta.gameId];
+                final mergedDelta = mergeDirectDeltaOntoRow(
+                  delta: delta,
+                  current: current,
+                );
                 mergedRows = <String, LiveGameUpdate>{
                   ...mergedRows,
-                  delta.gameId: mergeDirectDeltaOntoRow(
-                    delta: delta,
-                    current: mergedRows[delta.gameId],
-                  ),
+                  delta.gameId: mergedDelta,
                 };
                 if (!controller.isClosed) {
                   controller.add(
@@ -394,21 +529,51 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
           supabaseSub = createSupabaseSource().listen(
             (dbRows) {
               if (closed) return;
+              final now = clock.now();
               final nextMerged = <String, LiveGameUpdate>{};
+              var changed = false;
               for (final entry in dbRows.entries) {
-                nextMerged[entry.key] = mergeDbRowWithDirectUpdate(
-                  dbRow: entry.value,
-                  current: mergedRows[entry.key],
-                  directStreamAlive: hub.isGameStreamAlive(entry.key),
+                final id = entry.key;
+                final dbRow = entry.value;
+                final previousMerged = mergedRows[id];
+                // Item 6: skip reconciliation for unchanged DB rows.
+                if (previousMerged != null && lastDbRows[id] == dbRow) {
+                  nextMerged[id] = previousMerged;
+                  continue;
+                }
+                final reconciled = reconcileDirectLiveGame(
+                  streamState: hub.streamStateForGame(id),
+                  dbRow: dbRow,
+                  streamAlive: hub.isGameStreamAlive(id),
+                  now: now,
+                  retainedPgn: previousMerged?.pgn,
                 );
+                late final LiveGameUpdate next;
+                switch (reconciled.action) {
+                  case DirectReconcileAction.useDatabaseLegacyPath:
+                    next = dbRow;
+                  case DirectReconcileAction.useStreamView:
+                    next = reconciled.row!;
+                  case DirectReconcileAction.handBackToDatabase:
+                    hub.clearStreamStateForGame(id);
+                    next = dbRow;
+                  case DirectReconcileAction.needsConfirmedRead:
+                    // Forward DB row so _watchMergedLiveGame runs one confirmed
+                    // LiveRowCheck read while holding the displayed position.
+                    next = dbRow;
+                }
+                nextMerged[id] = next;
+                if (next != previousMerged) changed = true;
               }
               for (final entry in mergedRows.entries) {
                 if (!nextMerged.containsKey(entry.key) &&
                     entry.value.isDirectStream &&
-                    hub.isGameStreamAlive(entry.key)) {
+                    hub.isDirectPositionProtected(entry.key, now: now)) {
                   nextMerged[entry.key] = entry.value;
                 }
               }
+              lastDbRows = dbRows;
+              if (!changed && nextMerged.length == mergedRows.length) return;
               mergedRows = nextMerged;
               if (!controller.isClosed) {
                 controller.add(

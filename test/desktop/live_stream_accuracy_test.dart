@@ -1852,6 +1852,296 @@ void main() {
         isFalse,
       );
     });
+
+    test('1a: classifies DB rows against board applied ply, never shared baseGameProvider', () {
+      final t0 = DateTime.utc(2026, 12, 29, 12, 0, 0);
+      final baseAhead = _liveGame(
+        pgn: '1. e4 e5 2. Nf3 *',
+        fen: _afterNf3,
+        lastMove: 'g1f3',
+        lastMoveTime: t0.add(const Duration(seconds: 10)),
+        whiteClockSeconds: 170,
+        blackClockSeconds: 170,
+      );
+      // Board sits at ply 1 (e4), cards/stream put baseGameProvider at ply 3 (Nf3),
+      // DB delivers ply 2 (e5): board MUST advance to ply 2 without regressing base.
+      expect(
+        classifyBoardLiveUpdate(
+          update: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 *',
+            fen: _afterE4E5,
+            lastMove: 'e7e5',
+            status: '*',
+            isFullRow: true,
+          ),
+          boardAppliedPly: 1,
+          boardAppliedTime: t0,
+          lastAppliedPgn: '1. e4 *',
+          sharedBase: baseAhead,
+          streamProtected: true,
+        ),
+        BoardLiveUpdateDecision.applyToBoardOnly,
+      );
+      // DB row strictly behind board's own applied ply while stream is protected -> drop.
+      expect(
+        classifyBoardLiveUpdate(
+          update: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 *',
+            fen: _afterE4,
+            lastMove: 'e2e4',
+            status: '*',
+            isFullRow: true,
+          ),
+          boardAppliedPly: 2,
+          boardAppliedTime: t0,
+          lastAppliedPgn: '1. e4 e5 *',
+          sharedBase: baseAhead,
+          streamProtected: true,
+        ),
+        BoardLiveUpdateDecision.dropLateForBoard,
+      );
+      // Item 11: terminal result with null last_move_time at board's ply is NEVER dropped.
+      expect(
+        classifyBoardLiveUpdate(
+          update: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 *',
+            fen: _afterE4E5,
+            lastMove: 'e7e5',
+            lastMoveTime: null,
+            status: '1/2-1/2',
+            isFullRow: true,
+          ),
+          boardAppliedPly: 2,
+          boardAppliedTime: t0,
+          lastAppliedPgn: '1. e4 e5 *',
+          sharedBase: _liveGame(
+            pgn: '1. e4 e5 *',
+            fen: _afterE4E5,
+            lastMove: 'e7e5',
+            lastMoveTime: t0,
+            whiteClockSeconds: 180,
+            blackClockSeconds: 180,
+          ),
+          streamProtected: true,
+        ),
+        isNot(BoardLiveUpdateDecision.dropLateForBoard),
+      );
+    });
+
+    test('1a: direct +1 append preserves variations, cursor, and reconciles with full clock PGN', () {
+      const startPgn = '[Result "*"]\n\n1. e4 (1. d4 d5) e5 *';
+      final initial = ChessGame.fromPgn('game-1', startPgn);
+      // User is exploring the 1. d4 variation (pointer [0, 0, 0]).
+      final appended = tryAppendDirectMoveToBroadcastGame(
+        currentGame: initial,
+        currentCanonicalPly: 2,
+        currentPointer: const <int>[0, 0, 0],
+        delta: const LiveGameUpdate(
+          gameId: 'game-1',
+          fen: _afterNf3,
+          lastMove: 'g1f3',
+          lastClockWhite: 165,
+          lastClockBlack: 170,
+          status: '*',
+          isDirectStream: true,
+          directPly: 3,
+        ),
+      );
+      expect(appended, isNotNull);
+      expect(appended!.game.mainline.map((m) => m.san), ['e4', 'e5', 'Nf3']);
+      expect(appended.game.mainline.last.clockTime, '02:45');
+      expect(appended.game.mainline.first.variations, hasLength(1));
+      expect(appended.pointer, [0, 0, 0]);
+      expect(appended.landedOnTip, isFalse);
+
+      // Re-reading a tip pointer advances to the new move.
+      final tipAppend = tryAppendDirectMoveToBroadcastGame(
+        currentGame: initial,
+        currentCanonicalPly: 2,
+        currentPointer: const <int>[1],
+        delta: const LiveGameUpdate(
+          gameId: 'game-1',
+          fen: _afterNf3,
+          lastMove: 'g1f3',
+          status: '*',
+          isDirectStream: true,
+          directPly: 3,
+        ),
+      );
+      expect(tipAppend!.pointer, [2]);
+      expect(tipAppend.landedOnTip, isTrue);
+
+      // Canonical exported PGN matches subsequent full server PGN move order.
+      final canonical = ChessGame.fromPgn(
+        'game-1',
+        appended.canonicalBroadcastPgn,
+      );
+      expect(canonical.mainline.map((m) => m.uci), ['e2e4', 'e7e5', 'g1f3']);
+
+      // Gap, illegal move, FEN mismatch, and correction return null.
+      expect(
+        tryAppendDirectMoveToBroadcastGame(
+          currentGame: initial,
+          currentCanonicalPly: 2,
+          currentPointer: const <int>[1],
+          delta: const LiveGameUpdate(
+            gameId: 'game-1',
+            fen: _afterNf3,
+            lastMove: 'g1f3',
+            isDirectStream: true,
+            directPly: 5,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        tryAppendDirectMoveToBroadcastGame(
+          currentGame: initial,
+          currentCanonicalPly: 2,
+          currentPointer: const <int>[1],
+          delta: const LiveGameUpdate(
+            gameId: 'game-1',
+            fen: _afterNf3,
+            lastMove: 'e4e5',
+            isDirectStream: true,
+            directPly: 3,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        tryAppendDirectMoveToBroadcastGame(
+          currentGame: initial,
+          currentCanonicalPly: 2,
+          currentPointer: const <int>[1],
+          delta: const LiveGameUpdate(
+            gameId: 'game-1',
+            fen: _afterE4,
+            lastMove: 'g1f3',
+            isDirectStream: true,
+            directPly: 3,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        tryAppendDirectMoveToBroadcastGame(
+          currentGame: initial,
+          currentCanonicalPly: 2,
+          currentPointer: const <int>[1],
+          delta: const LiveGameUpdate(
+            gameId: 'game-1',
+            fen: _afterNf3,
+            lastMove: 'g1f3',
+            isDirectStream: true,
+            isDirectCorrection: true,
+            directPly: 3,
+          ),
+        ),
+        isNull,
+      );
+
+      // shouldApplyBoardGapRead refuses DB behind stream or stale pre-takeback DB.
+      expect(
+        shouldApplyBoardGapRead(
+          fetchedRow: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 *',
+            fen: _afterE4E5,
+            isFullRow: true,
+          ),
+          latestStreamPly: 3,
+          streamAlive: true,
+          isCorrection: false,
+          expectedCorrectionFen: null,
+          boardAppliedPly: 2,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldApplyBoardGapRead(
+          fetchedRow: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 2. Nf3 *',
+            fen: _afterNf3,
+            isFullRow: true,
+          ),
+          latestStreamPly: 2,
+          streamAlive: true,
+          isCorrection: true,
+          expectedCorrectionFen: _afterE4E5,
+          boardAppliedPly: 3,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldApplyBoardGapRead(
+          fetchedRow: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 2. Nf3 *',
+            fen: _afterNf3,
+            isFullRow: true,
+          ),
+          latestStreamPly: 3,
+          streamAlive: true,
+          isCorrection: false,
+          expectedCorrectionFen: null,
+          boardAppliedPly: 2,
+        ),
+        isTrue,
+      );
+    });
+
+    test('1b: safety poller rests ONLY while board has applied the stream ply', () {
+      expect(
+        shouldRestBoardSafetyPoll(
+          streamAlive: true,
+          streamPly: 40,
+          boardAppliedPly: 39,
+          hasAppliedPgn: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRestBoardSafetyPoll(
+          streamAlive: true,
+          streamPly: null,
+          boardAppliedPly: 40,
+          hasAppliedPgn: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRestBoardSafetyPoll(
+          streamAlive: true,
+          streamPly: 40,
+          boardAppliedPly: 40,
+          hasAppliedPgn: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRestBoardSafetyPoll(
+          streamAlive: true,
+          streamPly: 40,
+          boardAppliedPly: 40,
+          hasAppliedPgn: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldRestBoardSafetyPoll(
+          streamAlive: false,
+          streamPly: 40,
+          boardAppliedPly: 40,
+          hasAppliedPgn: true,
+        ),
+        isFalse,
+      );
+    });
   });
 }
 

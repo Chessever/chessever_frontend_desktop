@@ -203,8 +203,10 @@ import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/desktop/services/direct_broadcast_reconciler.dart';
 import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever/screens/chessboard/provider/lichess_move_annotations_provider.dart';
@@ -674,6 +676,284 @@ bool shouldAcceptFocusedLiveCandidate({
   return serverConfirmedRegression ||
       (!heldPositionReset &&
           (current == incoming || shouldReplaceBaseGame(current, incoming)));
+}
+
+@visibleForTesting
+enum BoardLiveUpdateDecision {
+  applyDirectDelta,
+  dropLateForBoard,
+  applyToBoardOnly,
+  syncAndApply,
+}
+
+/// Decides how the open board handles [update], judging "late" strictly
+/// against what THIS board has applied ([boardAppliedPly], [boardAppliedTime]),
+/// never against the shared `baseGameProvider` (which cards/stream can advance
+/// ahead of the board's notation).
+@visibleForTesting
+BoardLiveUpdateDecision classifyBoardLiveUpdate({
+  required LiveGameUpdate update,
+  required int boardAppliedPly,
+  required DateTime? boardAppliedTime,
+  required String? lastAppliedPgn,
+  required GamesTourModel? sharedBase,
+  required bool streamProtected,
+}) {
+  if (update.isDirectStream) {
+    return BoardLiveUpdateDecision.applyDirectDelta;
+  }
+  final dbPly = liveUpdateKnownPly(update);
+  final dbStatus = GameStatus.fromString(update.status);
+  final sharedFinished = sharedBase?.gameStatus.isFinished ?? false;
+
+  if (dbPly != null && dbPly < boardAppliedPly) {
+    if (streamProtected) return BoardLiveUpdateDecision.dropLateForBoard;
+    return BoardLiveUpdateDecision.syncAndApply;
+  }
+  if (dbPly != null && dbPly > boardAppliedPly) {
+    if (isLateDbUpdateComparedToBase(sharedBase, update)) {
+      return BoardLiveUpdateDecision.applyToBoardOnly;
+    }
+    return BoardLiveUpdateDecision.syncAndApply;
+  }
+  if (dbPly != null && dbPly == boardAppliedPly) {
+    // Item 11: never drop a terminal result due to null or older timestamp.
+    if (dbStatus.isFinished && !sharedFinished) {
+      return BoardLiveUpdateDecision.syncAndApply;
+    }
+    final incomingPgn = update.pgn?.trim();
+    if (incomingPgn != null &&
+        incomingPgn.isNotEmpty &&
+        incomingPgn != lastAppliedPgn?.trim()) {
+      if (isLateDbUpdateComparedToBase(sharedBase, update)) {
+        return BoardLiveUpdateDecision.applyToBoardOnly;
+      }
+      return BoardLiveUpdateDecision.syncAndApply;
+    }
+    if (streamProtected && !dbStatus.isFinished) {
+      final cmp = compareLiveTimestampsMs(
+        DateTime.tryParse(update.lastMoveTime ?? ''),
+        boardAppliedTime,
+      );
+      if (cmp != null && cmp < 0) {
+        return BoardLiveUpdateDecision.dropLateForBoard;
+      }
+    }
+  }
+  return BoardLiveUpdateDecision.syncAndApply;
+}
+
+/// Blocker 1b: the open board's safety poll may rest ONLY while the direct
+/// stream is alive AND this board has already applied the stream's ply.
+@visibleForTesting
+bool shouldRestBoardSafetyPoll({
+  required bool streamAlive,
+  required int? streamPly,
+  required int boardAppliedPly,
+  required bool hasAppliedPgn,
+}) {
+  return streamAlive &&
+      streamPly != null &&
+      boardAppliedPly >= streamPly &&
+      hasAppliedPgn;
+}
+
+/// Refuses a gap/correction REST read that is still behind the direct stream
+/// (or still carries the pre-takeback position on a correction).
+@visibleForTesting
+bool shouldApplyBoardGapRead({
+  required LiveGameUpdate fetchedRow,
+  required int? latestStreamPly,
+  required bool streamAlive,
+  required bool isCorrection,
+  required String? expectedCorrectionFen,
+  required int boardAppliedPly,
+}) {
+  final fetchedPly = liveUpdateKnownPly(fetchedRow);
+  if (streamAlive && latestStreamPly != null) {
+    if (fetchedPly == null || fetchedPly < latestStreamPly) {
+      return false;
+    }
+    if (isCorrection) {
+      if (fetchedPly != latestStreamPly) return false;
+      if (expectedCorrectionFen != null &&
+          fetchedRow.fen != null &&
+          _fenPositionKey(expectedCorrectionFen) !=
+              _fenPositionKey(fetchedRow.fen!)) {
+        return false;
+      }
+    }
+  }
+  return isCorrection || fetchedPly == null || fetchedPly >= boardAppliedPly;
+}
+
+/// Appends one direct-stream move onto the board's canonical broadcast
+/// mainline when `delta.directPly == currentCanonicalPly + 1`, `lm` is legal,
+/// and the resulting FEN matches `delta.fen`. Preserves reader variations,
+/// comments, and cursor, and exports a variation-stripped canonical PGN so a
+/// later server PGN with clock comments reconciles cleanly.
+@visibleForTesting
+({
+  ChessGame game,
+  ChessMovePointer pointer,
+  String canonicalBroadcastPgn,
+  bool landedOnTip,
+  bool wasAtMainlineTip,
+  bool isLive,
+})?
+tryAppendDirectMoveToBroadcastGame({
+  required ChessGame currentGame,
+  required int currentCanonicalPly,
+  required LiveGameUpdate delta,
+  required ChessMovePointer currentPointer,
+}) {
+  if (!delta.isDirectStream || delta.isDirectCorrection) return null;
+  if (delta.directPly != currentCanonicalPly + 1) return null;
+  if (currentCanonicalPly < 0 ||
+      currentGame.mainline.length < currentCanonicalPly) {
+    return null;
+  }
+  final liveUci = delta.lastMove?.trim();
+  final liveFen = delta.fen?.trim();
+  if (liveUci == null ||
+      liveUci.isEmpty ||
+      liveFen == null ||
+      liveFen.isEmpty) {
+    return null;
+  }
+
+  final canonicalPrefix = currentGame.mainline.sublist(0, currentCanonicalPly);
+  final plies = _pliesFromPath(currentGame.startingFen, canonicalPrefix);
+  if (plies.length != currentCanonicalPly + 1) return null;
+  final finalPosition = plies.last.position;
+  final extraMove = Move.parse(liveUci);
+  if (extraMove == null || !finalPosition.isLegal(extraMove)) return null;
+
+  final made = finalPosition.makeSan(extraMove);
+  final nextPosition = made.$1;
+  if (_fenPositionKey(nextPosition.fen) != _fenPositionKey(liveFen)) {
+    return null;
+  }
+
+  final clockSeconds =
+      finalPosition.turn == Side.white
+          ? delta.lastClockWhite
+          : delta.lastClockBlack;
+  final nextMove = ChessMove(
+    num: finalPosition.fullmoves,
+    fen: nextPosition.fen,
+    san: made.$2,
+    uci: extraMove.uci,
+    turn:
+        finalPosition.turn == Side.black
+            ? ChessColor.black
+            : ChessColor.white,
+    clockTime:
+        clockSeconds == null
+            ? null
+            : formatClockDisplayFromSeconds(clockSeconds.round()),
+  );
+
+  final updatedMainline = List<ChessMove>.of(canonicalPrefix);
+  if (currentGame.mainline.length > currentCanonicalPly) {
+    final localSuffix = currentGame.mainline.sublist(currentCanonicalPly);
+    if (localSuffix.first.uci == extraMove.uci) {
+      final first = localSuffix.first;
+      updatedMainline.add(
+        first.copyWith(
+          clockTime: nextMove.clockTime ?? first.clockTime,
+          san: nextMove.san,
+        ),
+      );
+      updatedMainline.addAll(localSuffix.sublist(1));
+    } else if (currentCanonicalPly > 0) {
+      final anchorIndex = currentCanonicalPly - 1;
+      final anchor = updatedMainline[anchorIndex];
+      updatedMainline[anchorIndex] = anchor.copyWith(
+        variations: _mergeBroadcastVariations(
+          oldVariations: <ChessLine>[localSuffix],
+          freshVariations: anchor.variations,
+        ),
+        overrideVariations: true,
+      );
+      updatedMainline.add(nextMove);
+    } else {
+      updatedMainline.add(nextMove);
+    }
+  } else {
+    updatedMainline.add(nextMove);
+  }
+
+  final status = delta.status?.trim();
+  final apiStatus = GameStatus.fromString(status);
+  final metadata =
+      mergeRecognizedLiveStatusMetadata(
+        currentMetadata: currentGame.metadata,
+        rawStatus: status,
+      ) ??
+      Map<String, dynamic>.of(currentGame.metadata);
+  final isLive =
+      apiStatus == GameStatus.unknown
+          ? currentGame.metadata[ChessGame.metadataIsLiveKey] == true
+          : apiStatus.isOngoing;
+
+  final updatedGame = currentGame
+      .copyWith(metadata: metadata, mainline: updatedMainline)
+      .rememberGameEndingPlyIndex(currentCanonicalPly);
+
+  final canonicalOnlyMainline = <ChessMove>[
+    for (final move in canonicalPrefix)
+      ChessMove(
+        num: move.num,
+        fen: move.fen,
+        san: move.san,
+        uci: move.uci,
+        turn: move.turn,
+      ),
+    ChessMove(
+      num: nextMove.num,
+      fen: nextMove.fen,
+      san: nextMove.san,
+      uci: nextMove.uci,
+      turn: nextMove.turn,
+    ),
+  ];
+  final canonicalBroadcastPgn = exportGameToPgn(
+    ChessGame(
+      gameId: currentGame.gameId,
+      startingFen: currentGame.startingFen,
+      metadata: metadata,
+      mainline: canonicalOnlyMainline,
+    ),
+  );
+
+  final wasAtMainlineTip =
+      currentCanonicalPly == 0
+          ? currentPointer.isEmpty
+          : (currentPointer.length == 1 &&
+              currentPointer.first == currentCanonicalPly - 1);
+  ChessMovePointer newPointer;
+  if (currentPointer.isEmpty && currentCanonicalPly > 0) {
+    newPointer = const <int>[];
+  } else if (wasAtMainlineTip) {
+    newPointer = <int>[currentCanonicalPly];
+  } else {
+    newPointer =
+        _isPointerValid(updatedGame, currentPointer)
+            ? currentPointer
+            : <int>[currentCanonicalPly];
+  }
+  final landedOnTip =
+      newPointer.length == 1 &&
+      newPointer.first == updatedGame.mainline.length - 1;
+  return (
+    game: updatedGame,
+    pointer: newPointer,
+    canonicalBroadcastPgn: canonicalBroadcastPgn,
+    landedOnTip: landedOnTip,
+    wasAtMainlineTip: wasAtMainlineTip,
+    isLive: isLive,
+  );
 }
 
 @immutable
@@ -1719,6 +1999,11 @@ class _BoardPaneContent extends HookConsumerWidget {
     final lastAppliedGameId = useRef<String?>(
       restoredSession?.lastAppliedGameId,
     );
+    final appliedBroadcastPly = useRef<int>(0);
+    final appliedBroadcastTime = useRef<DateTime?>(null);
+    final pendingBoardGapFetch = useRef<
+      ({String gameId, void Function() cancel})?
+    >(null);
     final lastAppliedInitialFenKey = useRef<String?>(
       restoredSession?.lastAppliedInitialFenKey,
     );
@@ -2330,6 +2615,8 @@ class _BoardPaneContent extends HookConsumerWidget {
           entry.subscription.close();
         }
         pending.clear();
+        pendingBoardGapFetch.value?.cancel();
+        pendingBoardGapFetch.value = null;
       };
     }, [activeGameId, isOnScreenSurface]);
     final boardRenderKey =
@@ -2877,6 +3164,10 @@ class _BoardPaneContent extends HookConsumerWidget {
               : null;
       lastAppliedPgn.value = trimmed;
       lastBroadcastPgn.value = trimmed;
+      appliedBroadcastPly.value =
+          isCanonicalBroadcastSource
+              ? freshGame.mainline.length
+              : game.mainline.length;
       lastAppliedInitialFenKey.value = initialFenKey;
       if (gameId != null) lastAppliedGameId.value = gameId;
       chessGame.value = game;
@@ -3116,6 +3407,13 @@ class _BoardPaneContent extends HookConsumerWidget {
       }
       lastAppliedPgn.value = pgn;
       lastBroadcastPgn.value = pgn;
+      appliedBroadcastPly.value = updatedGame.mainline.length;
+      final incrementalTime = DateTime.tryParse(
+        data['last_move_time'] as String? ?? '',
+      );
+      if (incrementalTime != null) {
+        appliedBroadcastTime.value = incrementalTime;
+      }
       lastAppliedInitialFenKey.value = initialFenKey;
       lastAppliedGameId.value = gameId;
       chessGame.value = updatedGame;
@@ -3725,23 +4023,170 @@ class _BoardPaneContent extends HookConsumerWidget {
     final lastLiveUpdateAt = useRef<DateTime?>(null);
     final lastHandled = useRef<LiveGameUpdate?>(null);
 
+    void requestDirectGapOrCorrectionRead(
+      String gameId,
+      LiveGameUpdate trigger,
+    ) {
+      pendingBoardGapFetch.value?.cancel();
+      final question = ref.read(liveRowCheckProvider).ask(gameId, trigger);
+      pendingBoardGapFetch.value = (gameId: gameId, cancel: question.cancel);
+      unawaited(
+        question.answer
+            .then((fetched) {
+              if (!context.mounted || !focusedGameIsStillActive(gameId)) return;
+              final hub = ref.read(directBroadcastStreamHubProvider);
+              final streamAlive = hub.isGameStreamAlive(gameId);
+              if (!shouldApplyBoardGapRead(
+                fetchedRow: fetched,
+                latestStreamPly: hub.latestPlyForGame(gameId),
+                streamAlive: streamAlive,
+                isCorrection: trigger.isDirectCorrection,
+                expectedCorrectionFen:
+                    trigger.isDirectCorrection ? trigger.fen : null,
+                boardAppliedPly: appliedBroadcastPly.value,
+              )) {
+                return;
+              }
+              final fetchedTime = DateTime.tryParse(fetched.lastMoveTime ?? '');
+              if (fetchedTime != null) {
+                appliedBroadcastTime.value = fetchedTime;
+              }
+              final streamState = hub.streamStateForGame(gameId);
+              final shouldClearExpired =
+                  streamState != null &&
+                  !streamState.isProtected(
+                    streamAlive: streamAlive,
+                    now: clock.now(),
+                    protectionWindow: hub.directProtectionWindow,
+                  );
+              if (shouldClearExpired) {
+                hub.clearStreamStateForGame(gameId);
+              }
+              final base = ref.read(baseGameProvider(gameId));
+              if (trigger.isDirectCorrection ||
+                  shouldClearExpired ||
+                  !isLateDbUpdateComparedToBase(base, fetched)) {
+                syncLiveGameRowWithDesktopSurfaces(
+                  gameId,
+                  fetched,
+                  serverConfirmedRegression:
+                      trigger.isDirectCorrection || shouldClearExpired,
+                );
+              }
+              applySyncedLiveRow(
+                gameId,
+                fetched,
+                origin: 'direct-gap:$gameId',
+              );
+            })
+            .catchError((_) {}),
+      );
+    }
+
     void handleLiveUpdate(
       String gameId,
       LiveGameUpdate update, {
       required String origin,
     }) {
-      if (!update.isDirectStream &&
-          ref
-              .read(directBroadcastStreamHubProvider)
-              .isGameStreamAlive(gameId) &&
-          isLateDbUpdateComparedToBase(
-            ref.read(baseGameProvider(gameId)),
-            update,
-          )) {
+      final hub = ref.read(directBroadcastStreamHubProvider);
+      final now = clock.now();
+      final streamState = hub.streamStateForGame(gameId);
+      final streamAlive = hub.isGameStreamAlive(gameId);
+      final streamProtected = hub.isDirectPositionProtected(gameId, now: now);
+      final decision = classifyBoardLiveUpdate(
+        update: update,
+        boardAppliedPly: appliedBroadcastPly.value,
+        boardAppliedTime: appliedBroadcastTime.value,
+        lastAppliedPgn: lastAppliedPgn.value,
+        sharedBase: ref.read(baseGameProvider(gameId)),
+        streamProtected: streamProtected,
+      );
+      if (decision == BoardLiveUpdateDecision.dropLateForBoard) {
         return;
       }
-      lastLiveUpdateAt.value = clock.now();
+      if (decision == BoardLiveUpdateDecision.applyToBoardOnly) {
+        lastLiveUpdateAt.value = now;
+        lastHandled.value = update;
+        final time = DateTime.tryParse(update.lastMoveTime ?? '');
+        if (time != null) appliedBroadcastTime.value = time;
+        applySyncedLiveRow(gameId, update, origin: origin);
+        return;
+      }
+      if (decision == BoardLiveUpdateDecision.applyDirectDelta) {
+        syncLiveGameRowWithDesktopSurfaces(
+          gameId,
+          update,
+          serverConfirmedRegression: update.isDirectCorrection,
+        );
+        if (hasBroadcastCut(gameId)) return;
+        // Item 11: always apply terminal results immediately even with mt: null.
+        if (GameStatus.fromString(update.status).isFinished) {
+          applyLiveResultStatus(update.toLegacyMap());
+        }
+        if (!update.isDirectCorrection &&
+            update.directPly == appliedBroadcastPly.value) {
+          lastLiveUpdateAt.value = now;
+          final time = DateTime.tryParse(update.lastMoveTime ?? '');
+          if (time != null) appliedBroadcastTime.value = time;
+          return;
+        }
+        final appended = tryAppendDirectMoveToBroadcastGame(
+          currentGame: chessGame.value,
+          currentCanonicalPly: appliedBroadcastPly.value,
+          delta: update,
+          currentPointer: pointer.value,
+        );
+        if (appended != null) {
+          final followSave = followSavedAnalysisThroughFeed();
+          lastLiveUpdateAt.value = now;
+          lastBroadcastPgn.value = appended.canonicalBroadcastPgn;
+          appliedBroadcastPly.value = update.directPly!;
+          final time = DateTime.tryParse(update.lastMoveTime ?? '');
+          if (time != null) appliedBroadcastTime.value = time;
+          chessGame.value = appended.game;
+          pgnHeaders.value = appended.game.metadata.map(
+            (key, value) => MapEntry(key, value?.toString() ?? ''),
+          );
+          pointer.value = appended.pointer;
+          recordTip(
+            appended.game,
+            appliedBroadcastPly.value - 1,
+            appended.wasAtMainlineTip && appended.landedOnTip,
+          );
+          if (appended.isLive && !appended.landedOnTip) {
+            hasUnseenMoves.value = true;
+          } else if (appended.landedOnTip) {
+            hasUnseenMoves.value = false;
+          }
+          followSave?.call();
+          return;
+        }
+        // Gap, illegal move, FEN mismatch, or correction: read full row once.
+        requestDirectGapOrCorrectionRead(gameId, update);
+        return;
+      }
+      if (!update.isDirectStream && streamState != null) {
+        final reconciled = reconcileDirectLiveGame(
+          streamState: streamState,
+          dbRow: update,
+          streamAlive: streamAlive,
+          now: now,
+          retainedPgn: lastAppliedPgn.value,
+        );
+        if (reconciled.action == DirectReconcileAction.handBackToDatabase) {
+          hub.clearStreamStateForGame(gameId);
+        } else if (reconciled.action ==
+            DirectReconcileAction.needsConfirmedRead) {
+          requestDirectGapOrCorrectionRead(gameId, update);
+          return;
+        }
+      }
+      lastLiveUpdateAt.value = now;
       lastHandled.value = update;
+      final updateTime = DateTime.tryParse(update.lastMoveTime ?? '');
+      if (updateTime != null) {
+        appliedBroadcastTime.value = updateTime;
+      }
       if (!syncLiveGameRowWithDesktopSurfaces(gameId, update)) {
         confirmRejectedLiveRegression(gameId, update);
         return;
@@ -3782,6 +4227,10 @@ class _BoardPaneContent extends HookConsumerWidget {
         if (activeGameId != null) {
           lastAppliedPgn.value = null;
           lastBroadcastPgn.value = null;
+          appliedBroadcastPly.value = 0;
+          appliedBroadcastTime.value = null;
+          pendingBoardGapFetch.value?.cancel();
+          pendingBoardGapFetch.value = null;
           lastAppliedInitialFenKey.value = null;
           chessGame.value = _emptyChessGame;
           pgnHeaders.value = const {};
@@ -3814,6 +4263,18 @@ class _BoardPaneContent extends HookConsumerWidget {
       // correction. A listener retains it without rebuilding the Board on
       // high-frequency clock changes.
       ref.listen<GamesTourModel?>(baseGameProvider(activeGameId), (_, __) {});
+      final seedSource = boardArgs?.sourceGame;
+      if (seedSource != null &&
+          seedSource.gameId == activeGameId &&
+          ref.read(baseGameProvider(activeGameId)) == null) {
+        final seedGameId = activeGameId;
+        Future.microtask(() {
+          if (!context.mounted || !focusedGameIsStillActive(seedGameId)) return;
+          if (ref.read(baseGameProvider(seedGameId)) == null) {
+            ref.read(baseGameProvider(seedGameId).notifier).state = seedSource;
+          }
+        });
+      }
       ref.listen<AsyncValue<LiveStreamArrival<LiveGameUpdate?>>>(
         liveGameUpdateArrivalStreamProvider(activeGameId),
         (previous, next) {
@@ -3888,10 +4349,13 @@ class _BoardPaneContent extends HookConsumerWidget {
             isDue: () {
               if (cancelled || !context.mounted) return false;
               if (!focusedGameIsStillActive(gameId)) return false;
-              if (ref
-                      .read(directBroadcastStreamHubProvider)
-                      .isGameStreamAlive(gameId) &&
-                  lastAppliedPgn.value != null) {
+              final hub = ref.read(directBroadcastStreamHubProvider);
+              if (shouldRestBoardSafetyPoll(
+                streamAlive: hub.isGameStreamAlive(gameId),
+                streamPly: hub.latestPlyForGame(gameId),
+                boardAppliedPly: appliedBroadcastPly.value,
+                hasAppliedPgn: lastAppliedPgn.value != null,
+              )) {
                 return false;
               }
               final current =
