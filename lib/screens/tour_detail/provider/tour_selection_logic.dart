@@ -1,5 +1,6 @@
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/utils/event_time_control.dart';
 
 RoundStatus calculateTourRoundStatus({
   required String tourId,
@@ -34,77 +35,86 @@ Tour? findTourById(List<TourModel> tourModels, String? tourId) {
 }
 
 typedef OpenableSection =
-    ({String id, String slug, List<DateTime> dates, int avgElo, bool isMirror});
+    ({
+      String id,
+      String slug,
+      String name,
+      List<DateTime> dates,
+      int avgElo,
+      bool isMirror,
+      TimeControlBucket? speed,
+    });
 
-/// The section a new opening of an event shows, from its [sections], oldest
-/// first. Prefer live play, then the latest stage under way or completed.
+final RegExp _women = RegExp(
+  r'\b(?:women|womens|woman|girls|ladies|female)\b',
+  caseSensitive: false,
+);
+
+/// The stronger section first, Open before Women, then a stable order.
+int _bySectionStrength(OpenableSection a, OpenableSection b) {
+  int women(OpenableSection section) => _women.hasMatch(section.name) ? 1 : 0;
+  for (final order in [
+    b.avgElo.compareTo(a.avgElo),
+    women(a).compareTo(women(b)),
+  ]) {
+    if (order != 0) return order;
+  }
+  return a.id.compareTo(b.id);
+}
+
+/// The section a new opening of an event shows: the one the reader [picked],
+/// then the strongest live one, then [defaultSection].
 ///
-/// [playing] names sections known to have boards in play. It may be empty:
-/// the dates alone tell a finished Rapid from the Blitz that follows it.
+/// The phone app has the same rule (`selectDefaultTour` in chessever-frontend,
+/// `lib/screens/tour_detail/provider/tour_selection_logic.dart`), and the same
+/// tests; change both together.
 OpenableSection? sectionToOpen(
   List<OpenableSection> sections, {
   required DateTime now,
-  Set<String> playing = const {},
+  required Iterable<String> liveTourIds,
+  String? picked,
 }) {
-  final oldest = sections.firstOrNull;
-  if (oldest == null) return null;
-
-  DateTime day(DateTime date) {
-    final utc = date.toUtc();
-    return DateTime.utc(utc.year, utc.month, utc.day);
+  for (final section in sections) {
+    if (section.id == picked) return section;
   }
+  // By the live list alone: a section's last date is the start of its last
+  // round, so while that round is played it already reads as over.
+  final live =
+      sections.where((section) => liveTourIds.contains(section.id)).toList()
+        ..sort((a, b) {
+          final byMirror = (a.isMirror ? 1 : 0).compareTo(b.isMirror ? 1 : 0);
+          return byMirror != 0 ? byMirror : _bySectionStrength(a, b);
+        });
+  if (live.isNotEmpty) return live.first;
+  return defaultSection(sections, now) ?? sections.firstOrNull;
+}
 
-  // The last date is the start of the last round, so its whole day counts.
-  bool over(OpenableSection section) =>
-      section.dates.isNotEmpty && day(now).isAfter(day(section.dates.last));
-  bool underWay(OpenableSection section) =>
-      section.dates.isNotEmpty &&
-      !now.isBefore(section.dates.first) &&
-      !over(section);
-
-  final live = [
-    for (final section in sections)
-      if (playing.contains(section.id) && !over(section)) section,
-  ];
-  // Open and Women play the same days, but pause at different minutes: a
-  // pause in one does not hand the opening to the other.
-  bool besideLive(OpenableSection section) =>
-      underWay(section) &&
-      live.any(
-        (other) =>
-            other.dates.isNotEmpty &&
-            day(other.dates.first) == day(section.dates.first) &&
-            day(other.dates.last) == day(section.dates.last),
-      );
-  final current = [
-    for (final section in sections)
-      if (live.isEmpty
-          ? underWay(section)
-          : live.contains(section) || besideLive(section))
-        section,
-  ];
-  // In a break between stages or after the event, keep the latest stage
-  // that has started. Never jump ahead to a future section.
-  final candidates =
-      current.isNotEmpty
-          ? current
-          : [
-            for (final section in sections)
-              if (section.dates.isNotEmpty &&
-                  !now.isBefore(section.dates.first))
-                section,
-          ];
-  if (candidates.isEmpty) return oldest;
-  final real = candidates.where((section) => !section.isMirror);
-  final choice = real.isEmpty ? candidates : real;
-  return choice.reduce((a, b) {
-    if (a.dates.isNotEmpty && b.dates.isNotEmpty) {
-      final order = day(b.dates.first).compareTo(day(a.dates.first));
-      if (order != 0) return order > 0 ? b : a;
-    }
-    if (a == oldest) return a;
-    return b.avgElo > a.avgElo ? b : a;
+/// The section an event opens on while none is live: the one played next, or,
+/// when all are over, the one played last. A section between its first and
+/// last round counts as next. Null when none has dates.
+OpenableSection? defaultSection(List<OpenableSection> sections, DateTime now) {
+  final own = sections.where((section) => !section.isMirror);
+  final dated =
+      (own.isEmpty ? sections : own)
+          .where((section) => section.dates.isNotEmpty)
+          .toList();
+  if (dated.isEmpty) return null;
+  final ahead =
+      dated.where((section) => !section.dates.last.isBefore(now)).toList();
+  if (ahead.isEmpty) {
+    dated.sort((a, b) {
+      final byEnd = b.dates.last.compareTo(a.dates.last);
+      return byEnd != 0 ? byEnd : _bySectionStrength(a, b);
+    });
+    return dated.first;
+  }
+  DateTime next(OpenableSection section) =>
+      section.dates.first.isBefore(now) ? now : section.dates.first;
+  ahead.sort((a, b) {
+    final byNext = next(a).compareTo(next(b));
+    return byNext != 0 ? byNext : _bySectionStrength(a, b);
   });
+  return ahead.first;
 }
 
 Tour selectDefaultTour({

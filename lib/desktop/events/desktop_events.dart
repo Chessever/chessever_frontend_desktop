@@ -15,6 +15,8 @@ import 'package:chessever/desktop/services/desktop_web_location.dart'
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/utils/event_liveness.dart';
@@ -1208,10 +1210,12 @@ Future<EventDetails> _openingGamesDetails(
     final selected = sectionToOpen(
       sections,
       now: DateTime.now(),
-      playing:
-          ref.exists(liveTourIdProvider)
-              ? ref.read(liveTourIdProvider).valueOrNull?.toSet() ?? const {}
-              : const {},
+      liveTourIds:
+          (ref.exists(liveTourIdProvider)
+              ? ref.read(liveTourIdProvider).valueOrNull
+              : null) ??
+          ref.read(knownLiveTourIdsProvider),
+      picked: ref.read(sectionPicksProvider).among(ids),
     );
     if (selected != null && selected.id != data.tour) {
       final updated = await ref.read(desktopEventsReaderProvider).details((
@@ -1251,6 +1255,8 @@ final eventDetailsProvider = FutureProvider.autoDispose
         cancelled.complete();
       });
       try {
+        // The stored picks load while the website answers.
+        ref.read(sectionPicksProvider);
         final data = await ref
             .watch(desktopEventsReaderProvider)
             .details(request, cancelled: cancelled.future);

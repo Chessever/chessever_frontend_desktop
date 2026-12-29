@@ -44,6 +44,10 @@ final _strictLiveGroupBroadcastResolverProvider =
       ),
     );
 
+/// The sections live now, from the settings row [liveGroupBroadcastIdsProvider]
+/// reads anyway. Empty until its first answer.
+final knownLiveTourIdsProvider = StateProvider<Set<String>>((_) => const {});
+
 /// The live event ids: the settings ledger (re-checked by the RPC), the RPC's
 /// between-games events, and events whose boards are moving now.
 ///
@@ -176,6 +180,9 @@ final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
   // re-checked against the server once a minute.
   void applySettingsSnapshot(Settings? settings, {bool force = true}) {
     settingsSnapshotVersion += 1;
+    final liveTours = {...?settings?.liveTourIds};
+    final known = ref.read(knownLiveTourIdsProvider.notifier);
+    if (!setEquals(known.state, liveTours)) known.state = liveTours;
     final nextConfigured = List<String>.unmodifiable(
       settings?.liveGroupBroadcastIds ?? const <String>[],
     );

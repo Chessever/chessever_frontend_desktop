@@ -14,11 +14,12 @@ import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
+import 'package:chessever/utils/event_time_control.dart';
 
 /// Per-tab tournament focus. Each Tournament-Detail tab has its own entry so
 /// the user can keep multiple tournaments open side-by-side and not lose
@@ -224,33 +225,70 @@ final _homeEventLocationsProvider = Provider(
       >{},
 );
 
-/// The sections of [groupId] with boards in play, as far as the app already
-/// knows. Nothing is requested for it.
-Set<String> _playingSections(ProviderContainer container, String groupId) => {
-  if (container.exists(liveTourIdProvider))
-    ...?container.read(liveTourIdProvider).valueOrNull,
-  for (final game
-      in container
-              .read(forYouTopGamesSnapshotCacheProvider)[groupId]
-              ?.visibleGames ??
-          const <GamesTourModel>[])
-    if (game.gameStatus == GameStatus.ongoing &&
-        (game.lastMove?.isNotEmpty ?? false))
-      game.tourId,
-};
+/// The sections of the events looked up so far, by event id: a card shows the
+/// speed of the one being played without asking for it.
+final eventSectionsProvider = StateProvider<Map<String, List<OpenableSection>>>(
+  (_) => const {},
+);
+
+/// The time control an event's card names. An event that plays several, such
+/// as Rapid & Blitz, stores only one of them; its card names the one of the
+/// section being played, and none until the sections are known.
+final eventCardSpeedProvider = Provider.autoDispose.family<
+  String,
+  ({String id, String title, String timeControl})
+>((ref, event) {
+  final sections = ref.watch(
+    eventSectionsProvider.select((known) => known[event.id]),
+  );
+  if (sections == null) {
+    return timeControlsNamedIn(event.title).length > 1 ? '' : event.timeControl;
+  }
+  if ({for (final section in sections) section.speed}.length < 2) {
+    return event.timeControl;
+  }
+  final section = sectionToOpen(
+    sections,
+    now: DateTime.now(),
+    liveTourIds: ref.watch(knownLiveTourIdsProvider),
+  );
+  return switch (section?.speed) {
+    TimeControlBucket.classical => 'Standard',
+    TimeControlBucket.rapid => 'Rapid',
+    TimeControlBucket.blitz => 'Blitz',
+    null => '',
+  };
+});
+
+/// [event] with the time control its card names ([eventCardSpeedProvider]).
+GroupEventCardModel watchEventCardSpeed(
+  WidgetRef ref,
+  GroupEventCardModel event,
+) => event.copyWith(
+  timeControl: ref.watch(
+    eventCardSpeedProvider((
+      id: event.id,
+      title: event.title,
+      timeControl: event.timeControl,
+    )),
+  ),
+);
 
 OpenableSection? _sectionToOpen(
   ProviderContainer container,
-  String groupId,
-  List<OpenableSection> sections,
-) =>
-    sections.length < 2
-        ? sections.firstOrNull
-        : sectionToOpen(
-          sections,
-          now: DateTime.now(),
-          playing: _playingSections(container, groupId),
-        );
+  List<OpenableSection> sections, {
+  bool followsPick = true,
+}) => sectionToOpen(
+  sections,
+  now: DateTime.now(),
+  liveTourIds: container.read(knownLiveTourIdsProvider),
+  picked:
+      followsPick
+          ? container
+              .read(sectionPicksProvider)
+              .among(sections.map((section) => section.id))
+          : null,
+);
 
 /// A remembered address, unless it is old or names a section that is no
 /// longer the one to open: the Rapid, once the Blitz has begun.
@@ -260,7 +298,7 @@ OpenableSection? _sectionToOpen(
 ) {
   final known = container.read(_homeEventLocationsProvider)[groupId];
   if (known == null || !known.expires.isAfter(DateTime.now())) return null;
-  final section = _sectionToOpen(container, groupId, known.sections);
+  final section = _sectionToOpen(container, known.sections);
   return section != null && section.id != known.primaryTour
       ? null
       : (location: known.location, primaryTour: known.primaryTour);
@@ -353,12 +391,17 @@ Future<_ResolvedEvent?> _resolveTournamentEvent(
     final groups = container.read(groupBroadcastRepositoryProvider);
     var sections = const <OpenableSection>[];
     Future<({String id, String slug})?> findPrimary() async {
+      // The stored picks load while the sections do.
+      container.read(sectionPicksProvider);
       try {
         sections = await groups.getOpenableSections(tournament.id);
+        container
+            .read(eventSectionsProvider.notifier)
+            .update((known) => {...known, tournament.id: sections});
       } catch (_) {
         return groups.getPrimaryTourSlugAndId(tournament.id);
       }
-      final section = _sectionToOpen(container, tournament.id, sections);
+      final section = _sectionToOpen(container, sections);
       return section == null ? null : (id: section.id, slug: section.slug);
     }
 
@@ -423,6 +466,20 @@ _EventResolution _eventResolution(
     primaryTour: primary.future,
     canonical: canonical,
   );
+}
+
+/// The section a link to [event] names: the one being played, whatever this
+/// reader picked for themselves.
+Future<OpenableSection?> sectionForLink(
+  ProviderContainer container,
+  GroupEventCardModel event,
+) async {
+  final sections =
+      container.read(eventSectionsProvider)[event.id] ??
+      await container
+          .read(groupBroadcastRepositoryProvider)
+          .getOpenableSections(event.id);
+  return _sectionToOpen(container, sections, followsPick: false);
 }
 
 /// Finds the addresses of event cards the reader is looking at, so opening

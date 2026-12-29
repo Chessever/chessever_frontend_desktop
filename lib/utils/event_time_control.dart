@@ -1,9 +1,39 @@
+import 'package:chessever/utils/fide_time_control_pool.dart';
+import 'package:collection/collection.dart';
+
 /// Broadcast / game time-control categories used by the home Filter popup.
 ///
 /// The chips store `{standard, rapid, blitz}`. The database mixes `standard`
 /// with `classical`, and Blitz events are sometimes tagged `bullet`. Matching
 /// is by bucket so every surface (home list, search, smart-event fetch) agrees.
 enum TimeControlBucket { classical, rapid, blitz }
+
+final RegExp timeControlWord = RegExp(
+  r'\b(classical|standard|rapid|blitz|bullet)\b',
+  caseSensitive: false,
+);
+
+/// The time controls [text] names: two for "Rapid & Blitz".
+Set<TimeControlBucket> timeControlsNamedIn(String text) => {
+  for (final word in timeControlWord.allMatches(text))
+    if (timeControlBucketFor(word.group(1)) case final control?) control,
+};
+
+/// A section's time control, from its [clock] ("3 min + 2 sec / move"), else
+/// its own [name]. The feed's FIDE category is not asked: it says "standard"
+/// for the World Rapid Championship.
+TimeControlBucket? sectionTimeControl({required String name, String? clock}) {
+  final timed = timeControlBucketFor(fidePoolFromTimeControlText(clock));
+  if (timed != null) return timed;
+  // The last part that names one, and only one: "Rapid & Blitz" is neither.
+  final named =
+      name
+          .split('|')
+          .map(timeControlsNamedIn)
+          .where((controls) => controls.isNotEmpty)
+          .lastOrNull;
+  return named?.singleOrNull;
+}
 
 /// Maps a stored or UI time-control token onto a filter chip.
 TimeControlBucket? timeControlBucketFor(String? raw) {
