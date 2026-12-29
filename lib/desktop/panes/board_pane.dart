@@ -989,6 +989,20 @@ class BoardDirectGapReadCoordinator {
   }
 }
 
+/// The first move of a reader's own [line] is now [played] in the game. Only
+/// that move joins the main line; what the reader played on from there stays
+/// their variation, hung on it.
+ChessMove _playedFromReaderLine(ChessLine line, ChessMove played) {
+  final first = line.first;
+  final rest = line.sublist(1);
+  return first.copyWith(
+    clockTime: played.clockTime ?? first.clockTime,
+    san: played.san,
+    variations: <ChessLine>[if (rest.isNotEmpty) rest, ...?first.variations],
+    overrideVariations: rest.isNotEmpty || first.variations != null,
+  );
+}
+
 /// Appends one direct-stream move onto the board's canonical broadcast
 /// mainline when `delta.directPly == currentCanonicalPly + 1`, `lm` is legal,
 /// and the resulting FEN matches `delta.fen`. Preserves reader variations,
@@ -1065,14 +1079,7 @@ tryAppendDirectMoveToBroadcastGame({
   if (currentGame.mainline.length > currentCanonicalPly) {
     final localSuffix = currentGame.mainline.sublist(currentCanonicalPly);
     if (localSuffix.first.uci == extraMove.uci) {
-      final first = localSuffix.first;
-      updatedMainline.add(
-        first.copyWith(
-          clockTime: nextMove.clockTime ?? first.clockTime,
-          san: nextMove.san,
-        ),
-      );
-      updatedMainline.addAll(localSuffix.sublist(1));
+      updatedMainline.add(_playedFromReaderLine(localSuffix, nextMove));
     } else if (currentCanonicalPly > 0) {
       final anchorIndex = currentCanonicalPly - 1;
       final anchor = updatedMainline[anchorIndex];
@@ -1112,14 +1119,7 @@ tryAppendDirectMoveToBroadcastGame({
         variations: remaining.isEmpty ? null : remaining,
         overrideVariations: true,
       );
-      final first = matched.first;
-      updatedMainline.add(
-        first.copyWith(
-          clockTime: nextMove.clockTime ?? first.clockTime,
-          san: nextMove.san,
-        ),
-      );
-      updatedMainline.addAll(matched.sublist(1));
+      updatedMainline.add(_playedFromReaderLine(matched, nextMove));
     } else {
       updatedMainline.add(nextMove);
     }

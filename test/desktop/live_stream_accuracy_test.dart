@@ -1934,7 +1934,58 @@ void main() {
       );
     });
 
-    test('1a: direct +1 append preserves variations, cursor, and reconciles with full clock PGN', () {
+    test('a reader who guessed the move keeps the rest as their own variation', () {
+    final before = 'e4 e5 Nf3'.split(' ');
+    String fenAfter(Iterable<String> moves) {
+      Position position = Chess.initial;
+      for (final move in moves) {
+        position = position.playUnchecked(position.parseSan(move)!);
+      }
+      return position.fen;
+    }
+
+    final own =
+        ChessGame.fromPgn('own', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *').mainline;
+    final game = ChessGame.fromPgn('g', '1. e4 e5 2. Nf3 *');
+    final withOwn = game.copyWith(
+      mainline: [
+        ...game.mainline.sublist(0, 2),
+        game.mainline[2].copyWith(
+          variations: [own.sublist(3)],
+          overrideVariations: true,
+        ),
+      ],
+    );
+    // The second case is the same line at the end of the main line itself.
+    for (final (current, pointer) in [
+      (withOwn, const [2, 0, 2]),
+      (game.copyWith(mainline: own), const [5]),
+    ]) {
+      final played =
+          tryAppendDirectMoveToBroadcastGame(
+            currentGame: current,
+            currentCanonicalPly: before.length,
+            currentPointer: pointer,
+            delta: LiveGameUpdate(
+              gameId: 'g',
+              fen: fenAfter([...before, 'Nc6']),
+              lastMove: 'b8c6',
+              status: '*',
+              isDirectStream: true,
+              directPly: 4,
+            ),
+          )!;
+      expect(played.game.mainline.map((move) => move.san), [...before, 'Nc6']);
+      expect(
+        played.game.mainline.last.variations!.single.map((move) => move.san),
+        ['Bb5', 'a6'],
+      );
+      expect(played.pointer, [3, 0, 1]);
+      expect(played.landedOnTip, isFalse);
+    }
+  });
+
+  test('1a: direct +1 append preserves variations, cursor, and reconciles with full clock PGN', () {
       const startPgn = '[Result "*"]\n\n1. e4 (1. d4 d5) e5 *';
       final initial = ChessGame.fromPgn('game-1', startPgn);
       // User is exploring the 1. d4 variation (pointer [0, 0, 0]).
@@ -2257,14 +2308,13 @@ void main() {
         ),
       );
       expect(matchLive, isNotNull);
-      expect(matchLive!.game.mainline.map((m) => m.san), [
-        'e4',
-        'e5',
-        'Bc4',
-        'Nc6',
-      ]);
+      expect(matchLive!.game.mainline.map((m) => m.san), ['e4', 'e5', 'Bc4']);
       expect(matchLive.game.mainline[1].variations, isNull);
-      expect(matchLive.pointer, [3]);
+      expect(
+        matchLive.game.mainline.last.variations!.single.map((m) => m.san),
+        ['Nc6'],
+      );
+      expect(matchLive.pointer, [2, 0, 0]);
       expect(matchLive.landedOnTip, isFalse);
 
       // Ply 0 with two own moves [e4, e5] at [1] when live 1. d4 arrives.
