@@ -7,6 +7,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:chessever/desktop/services/desktop_share_actions.dart';
+import 'package:chessever/utils/event_time_control.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart';
 import 'package:chessever/desktop/events/phone_event_header.dart';
@@ -33,6 +35,8 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/widgets/persistent_tab_state.dart';
@@ -683,13 +687,12 @@ void main() {
     Future<void> mount(
       WidgetTester tester, {
       GroupBroadcastRepository? groups,
-      List<Override> more = const [],
     }) async {
       asked = [];
       answers = {};
       container = ProviderContainer(
         overrides: [
-          ...more,
+          sectionPicksProvider.overrideWithValue(SectionPicks(store: null)),
           groupBroadcastRepositoryProvider.overrideWithValue(
             groups ?? _OwnPrimaryTour(),
           ),
@@ -735,34 +738,53 @@ void main() {
       expect(asked, ['a']);
     });
 
-    testWidgets('a remembered address gives way to the section being played', (
+    testWidgets('a tap, the card and a link follow play and the pick', (
       tester,
     ) async {
-      final live = StreamController<List<String>>();
-      addTearDown(live.close);
-      await mount(
-        tester,
-        groups: _RapidThenBlitz(),
-        more: [liveTourIdProvider.overrideWith((ref) => live.stream)],
+      await mount(tester, groups: _RapidThenBlitz());
+      final live = container.read(knownLiveTourIdsProvider.notifier);
+      String speed() => container.read(
+        eventCardSpeedProvider((
+          id: 'a',
+          title: 'World Rapid & Blitz',
+          timeControl: 'Rapid',
+        )),
       );
-      container.listen(liveTourIdProvider, (_, _) {});
-      live.add(['rapid']);
-      await tester.pump();
+      Future<String?> link() =>
+          resolveDesktopEventShareUrl(ref: ref, event: _event(id: 'a'));
+      Future<void> tap() async {
+        unawaited(setActiveTournament(ref, _event(id: 'a')));
+        await tester.pump();
+      }
+
+      expect(speed(), '', reason: 'the event stores only one of its two');
+      live.state = {'rapid'};
       warmup().request(_event(id: 'a'), () => true);
       await tester.pump();
       answer('rapid');
       await tester.pump();
-      live.add(['blitz']);
-      await tester.pump();
-      unawaited(setActiveTournament(ref, _event(id: 'a')));
-      await tester.pump();
+      expect(speed(), 'Rapid');
+
+      // The address remembered during the Rapid does not outlive it.
+      live.state = {'blitz'};
+      expect(speed(), 'Blitz');
+      await tap();
       answer('blitz');
       await tester.pump();
       expect(asked, ['rapid', 'blitz']);
+      final location = container.read(desktopWebLocationProvider);
+      expect(location, '/events/blitz/games?tour=blitz');
+
+      // A pick is the reader's own: the card and a link keep to the play.
+      container.read(sectionPicksProvider).save('rapid');
+      await tap();
+      await tester.pump();
       expect(
         container.read(desktopWebLocationProvider),
-        '/events/blitz/games?tour=blitz',
+        '/events/rapid/games?tour=rapid',
       );
+      expect(speed(), 'Blitz');
+      expect(await link(), 'https://chessever.com$location');
     });
 
     testWidgets('opening an event joins the lookup already running', (
@@ -1272,9 +1294,11 @@ class _RapidThenBlitz extends _PrimaryTour {
     OpenableSection section(String id, int from, int to) => (
       id: id,
       slug: id,
+      name: id,
       dates: [now.add(Duration(days: from)), now.add(Duration(days: to))],
       avgElo: 2700,
       isMirror: false,
+      speed: timeControlBucketFor(id),
     );
     return [section('rapid', -2, 0), section('blitz', -1, 1)];
   }

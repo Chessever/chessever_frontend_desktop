@@ -265,6 +265,7 @@ class _TourDetailScreenNotifier
       setDataState(updatedViewModel);
 
       if (!remember) return;
+      ref.read(sectionPicksProvider).save(tourId);
 
       // ✅ Save the user's selection for future sessions (ensure persistence before any reloads)
       try {

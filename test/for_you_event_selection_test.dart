@@ -3,6 +3,7 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -100,79 +101,187 @@ Games _makeGame({
 }
 
 void main() {
+  // The phone's cases (chessever-frontend, the test of the same name).
   group('sectionToOpen', () {
     OpenableSection section(
-      String id,
-      String first,
-      String last,
-      int elo, {
+      String id, {
+      String? name,
+      List<String> dates = const [],
+      int elo = 0,
       bool mirror = false,
     }) => (
       id: id,
       slug: id,
-      dates: [DateTime.parse(first), DateTime.parse(last)],
+      name: name ?? id,
+      dates: dates.map(DateTime.parse).toList(),
       avgElo: elo,
       isMirror: mirror,
-    );
-    // The World Rapid & Blitz of 2026 as stored, oldest first.
-    final event = [
-      section('rapid', '2026-12-26T11:05Z', '2026-12-28T15:05Z', 2699),
-      section('rapid-w', '2026-12-26T11:05Z', '2026-12-28T13:45Z', 2426),
-      section('blitz', '2026-12-29T11:02Z', '2026-12-30T13:32Z', 2730),
-      section('blitz-w', '2026-12-29T11:02Z', '2026-12-30T13:02Z', 2411),
-    ];
-    String? open(String now, [Set<String> playing = const {}]) =>
-        sectionToOpen(event, now: DateTime.parse(now), playing: playing)?.id;
-
-    test('opens the Rapid until the Blitz begins, then the Blitz', () {
-      expect(open('2026-12-27T12:00Z', {'rapid', 'rapid-w'}), 'rapid');
-      expect(open('2026-12-29T10:47Z'), 'rapid');
-      expect(open('2026-12-29T11:04Z', {'blitz', 'blitz-w'}), 'blitz');
-      expect(open('2026-12-29T11:04Z'), 'blitz', reason: 'no live data yet');
-      expect(open('2026-12-29T22:00Z'), 'blitz', reason: 'between the days');
-      expect(open('2026-12-30T19:00Z', {'blitz'}), 'blitz');
-    });
-
-    test('is not moved by a pause or by a game left unfinished', () {
-      expect(open('2026-12-29T12:00Z', {'blitz-w'}), 'blitz');
-      expect(open('2026-12-29T12:00Z', {'rapid', 'blitz-w'}), 'blitz');
-      expect(open('2026-12-29T12:00Z', {'rapid'}), 'blitz');
-    });
-
-    test(
-      'keeps the latest stage after play and the original order for parallel groups',
-      () {
-        expect(open('2026-12-20T12:00Z'), 'rapid');
-        expect(open('2027-01-05T12:00Z'), 'blitz');
-        final groups = [
-          section('b', '2026-12-26T10:00Z', '2026-12-30T10:00Z', 2300),
-          section('a', '2026-12-26T10:00Z', '2026-12-30T10:00Z', 2600),
-        ];
-        final now = DateTime.parse('2026-12-28T12:00Z');
-        expect(sectionToOpen(groups, now: now)?.id, 'b');
-        expect(sectionToOpen(groups, now: now, playing: {'a'})?.id, 'b');
-        expect(sectionToOpen(const [], now: now), isNull);
-      },
+      speed: null,
     );
 
-    test('a live side section wins over a resting one, a mirror never', () {
-      final festival = [
-        section('classical', '2026-12-20T10:00Z', '2026-12-31T10:00Z', 2700),
+    group('World Rapid & Blitz 2026 opens', () {
+      const rapidDays = ['2026-12-26T11:05:00Z', '2026-12-28T15:05:00Z'];
+      final event = [
         section(
-          'mirror',
-          '2026-12-28T10:00Z',
-          '2026-12-28T16:00Z',
-          2800,
-          mirror: true,
+          'blitz-w',
+          name: 'World Rapid & Blitz | Blitz | Women',
+          dates: ['2026-12-29T11:02:00Z', '2026-12-30T13:02:00Z'],
         ),
-        section('rapid', '2026-12-28T10:00Z', '2026-12-28T16:00Z', 2600),
+        section(
+          'blitz',
+          name: 'World Rapid & Blitz | Blitz | Open',
+          dates: ['2026-12-29T11:02:00Z', '2026-12-30T13:32:00Z'],
+        ),
+        section(
+          'rapid-w',
+          name: 'World Rapid & Blitz | Rapid | Women',
+          dates: ['2026-12-26T11:05:00Z', '2026-12-28T13:45:00Z'],
+        ),
+        section(
+          'rapid',
+          name: 'World Rapid & Blitz | Rapid | Open',
+          dates: rapidDays,
+        ),
       ];
-      final now = DateTime.parse('2026-12-28T12:00Z');
+      String? opens(
+        String now, {
+        List<String> live = const [],
+        String? picked,
+      }) =>
+          sectionToOpen(
+            event,
+            now: DateTime.parse(now),
+            liveTourIds: live,
+            picked: picked,
+          )?.id;
+
+      test('on the section played next, then on the one played last', () {
+        for (final (now, expected) in [
+          ('2026-12-24T18:00:00Z', 'rapid'),
+          ('2026-12-27T08:00:00Z', 'rapid'),
+          ('2026-12-28T14:30:00Z', 'rapid'),
+          ('2026-12-28T20:00:00Z', 'blitz'),
+          ('2026-12-30T08:00:00Z', 'blitz'),
+          ('2026-12-31T08:00:00Z', 'blitz'),
+        ]) {
+          expect(opens(now), expected, reason: now);
+        }
+      });
+
+      test('on the live one, also after its last round has started', () {
+        expect(opens('2026-12-28T15:30:00Z', live: ['rapid']), 'rapid');
+        expect(opens('2026-12-27T12:00:00Z', live: ['rapid-w']), 'rapid-w');
+        expect(
+          opens('2026-12-29T11:04:00Z', live: ['blitz-w', 'blitz']),
+          'blitz',
+        );
+      });
+
+      test('on the one the reader picked, whatever is live', () {
+        expect(
+          opens('2026-12-27T12:00:00Z', live: ['rapid'], picked: 'blitz'),
+          'blitz',
+        );
+        expect(
+          opens('2026-12-29T12:00:00Z', live: ['blitz'], picked: 'gone'),
+          'blitz',
+        );
+      });
+    });
+
+    test('several live sections: the strongest one', () {
       expect(
-        sectionToOpen(festival, now: now, playing: {'mirror', 'rapid'})?.id,
-        'rapid',
+        sectionToOpen(
+          [
+            section(
+              'lower-elo-later',
+              dates: ['2026-05-10T10:00:00Z', '2026-05-10T16:00:00Z'],
+              elo: 2550,
+            ),
+            section(
+              'higher-elo-earlier',
+              dates: ['2026-05-10T09:00:00Z', '2026-05-10T15:00:00Z'],
+              elo: 2750,
+            ),
+          ],
+          now: DateTime.utc(2026, 5, 10, 12),
+          liveTourIds: const ['lower-elo-later', 'higher-elo-earlier'],
+        )?.id,
+        'higher-elo-earlier',
       );
     });
+
+    test('league divisions of one season open the strongest', () {
+      expect(
+        sectionToOpen(
+          [
+            for (final (id, elo) in [
+              ('div-27', 649),
+              ('div-7', 0),
+              ('div-1', 2519),
+            ])
+              section(
+                id,
+                dates: ['2026-04-01T00:00:00Z', '2026-05-20T00:00:00Z'],
+                elo: elo,
+              ),
+          ],
+          now: DateTime.utc(2026, 5, 10),
+          liveTourIds: const [],
+        )?.id,
+        'div-1',
+      );
+    });
+
+    test('a mirror of the other sections never opens by itself', () {
+      const dates = ['2026-12-26T00:00:00Z', '2026-12-28T00:00:00Z'];
+      final sections = [
+        section('all', dates: dates, elo: 2700, mirror: true),
+        section('own', dates: dates),
+      ];
+      for (final live in [
+        <String>[],
+        ['all', 'own'],
+      ]) {
+        expect(
+          sectionToOpen(
+            sections,
+            now: DateTime.utc(2026, 12, 25),
+            liveTourIds: live,
+          )?.id,
+          'own',
+        );
+      }
+    });
+
+    test('sections without dates open the first one', () {
+      expect(
+        sectionToOpen(
+          [section('a'), section('b')],
+          now: DateTime.utc(2026),
+          liveTourIds: const [],
+        )?.id,
+        'a',
+      );
+      expect(
+        sectionToOpen(const [], now: DateTime.utc(2026), liveTourIds: const []),
+        isNull,
+      );
+    });
+  });
+
+  test('a picked section counts for 12 hours, the latest pick first', () {
+    var now = DateTime.utc(2026, 12, 28, 12);
+    final picks = SectionPicks(now: () => now, store: null);
+    picks.save('rapid');
+    now = now.add(const Duration(hours: 1));
+    picks.save('rapid-w');
+    expect(picks.among(['rapid', 'rapid-w', 'blitz']), 'rapid-w');
+    expect(picks.among(['rapid', 'blitz']), 'rapid');
+    expect(picks.among(['other']), isNull);
+    now = now.add(const Duration(hours: 11, minutes: 30));
+    expect(picks.among(['rapid']), isNull);
+    expect(picks.among(['rapid-w']), 'rapid-w');
   });
 
   group('selectDefaultTour', () {

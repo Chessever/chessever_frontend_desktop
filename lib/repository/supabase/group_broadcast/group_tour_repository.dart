@@ -3,6 +3,7 @@ import 'package:chessever/repository/supabase/base_repository.dart';
 import 'package:chessever/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
+import 'package:chessever/utils/event_time_control.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -677,8 +678,9 @@ class GroupBroadcastRepository extends BaseRepository {
   Future<List<OpenableSection>> getEventSections(List<String> ids) =>
       _readSections(_sections.inFilter('id', ids));
 
-  PostgrestFilterBuilder<PostgrestList> get _sections =>
-      supabase.from('tours').select('id, slug, dates, avg_elo, is_mirror');
+  PostgrestFilterBuilder<PostgrestList> get _sections => supabase
+      .from('tours')
+      .select('id, slug, name, dates, avg_elo, is_mirror, tc:info->>tc');
 
   Future<List<OpenableSection>> _readSections(
     PostgrestFilterBuilder<PostgrestList> query,
@@ -694,6 +696,7 @@ class GroupBroadcastRepository extends BaseRepository {
             (
               id: id,
               slug: slug,
+              name: row['name'] as String? ?? '',
               dates: [
                 if (row['dates'] case final List dates)
                   for (final date in dates)
@@ -701,6 +704,10 @@ class GroupBroadcastRepository extends BaseRepository {
               ],
               avgElo: (row['avg_elo'] as num?)?.toInt() ?? 0,
               isMirror: row['is_mirror'] == true,
+              speed: sectionTimeControl(
+                name: row['name'] as String? ?? '',
+                clock: row['tc'] as String?,
+              ),
             ),
       ];
     });

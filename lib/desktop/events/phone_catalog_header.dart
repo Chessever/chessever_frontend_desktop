@@ -5,6 +5,7 @@ import 'package:forui/forui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/desktop_events_panes.dart'
     show eventBroadcastProvider;
@@ -176,6 +177,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
 
     void selectTour(String id) {
       final combined = id.isEmpty;
+      if (!combined) ref.read(sectionPicksProvider).save(id);
       navigate((
         slug: location.slug,
         section: section,

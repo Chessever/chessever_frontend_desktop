@@ -1735,22 +1735,32 @@ class _HomeEventCardState extends State<_HomeEventCard> {
                 ),
                 const SizedBox(height: 5),
                 // The place right under the dates, as on the Events page.
-                for (final line in [
-                  eventCardMetaLine(event),
-                  eventLocationLabel(event.location),
-                ])
-                  if (line.isNotEmpty)
-                    Text(
-                      line,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.secondary,
-                        fontSize: 12.5,
-                        height: 1.4,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                Consumer(
+                  builder:
+                      (_, ref, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final line in [
+                            eventCardMetaLine(watchEventCardSpeed(ref, event)),
+                            eventLocationLabel(event.location),
+                          ])
+                            if (line.isNotEmpty)
+                              Text(
+                                line,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.secondary,
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                        ],
                       ),
-                    ),
+                ),
                 const SizedBox(height: 5),
                 // Kept while empty: the next round's start arrives a moment
                 // after the card, and must not move the rows under it.
@@ -3296,8 +3306,9 @@ class _CompactEventCardBody extends ConsumerWidget {
               TourEventCategory.ongoing => null,
             }
             : null;
+    final speed = watchEventCardSpeed(ref, event).timeControl.trim();
     final metadata = [
-      if (event.timeControl.trim().isNotEmpty) event.timeControl.trim(),
+      if (speed.isNotEmpty) speed,
       if (_eventDates(event) case final dates when dates.isNotEmpty) dates,
     ].join(' · ');
 
@@ -5311,7 +5322,7 @@ class _ForYouEventSummary extends StatelessWidget {
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [title, const Spacer(), _facts(context)],
+                children: [title, const Spacer(), _facts()],
               ),
             ),
           ],
@@ -5334,7 +5345,7 @@ class _ForYouEventSummary extends StatelessWidget {
               ],
             ),
           const Spacer(),
-          _facts(context),
+          _facts(),
         ],
       );
     },
@@ -5379,56 +5390,61 @@ class _ForYouEventSummary extends StatelessWidget {
     );
   }
 
-  Widget _facts(BuildContext context) {
-    final colors = context.chessColors;
-    final style = TextStyle(
-      color: colors.secondary,
-      fontSize: 13,
-      height: 1.35,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    final tempo = _eventTimeControlAsset(event.timeControl);
-    final pixels = (17 * MediaQuery.devicePixelRatioOf(context)).round();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        _EventCardStatus(event: event, showCompleted: true),
-        Text(
-          _eventMetaLine(event),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: style,
-        ),
-        Row(
-          children: [
-            Image.asset(
-              tempo,
-              color: colors.tempoAssetTint(tempo),
-              excludeFromSemantics: true,
-              width: 17,
-              height: 17,
-              cacheWidth: pixels,
-              cacheHeight: pixels,
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text(
-                [
-                  _tempoCaption(event.timeControl),
-                  if (event.maxAvgElo > 0) 'Avg ${event.maxAvgElo}',
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+  Widget _facts() => Consumer(
+    builder: (context, ref, _) {
+      final speed = watchEventCardSpeed(ref, event).timeControl.trim();
+      final tempo = _eventTimeControlAsset(speed);
+      final colors = context.chessColors;
+      final style = TextStyle(
+        color: colors.secondary,
+        fontSize: 13,
+        height: 1.35,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+      final pixels = (17 * MediaQuery.devicePixelRatioOf(context)).round();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          _EventCardStatus(event: event, showCompleted: true),
+          Text(
+            _eventMetaLine(event),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+          Row(
+            children: [
+              if (speed.isNotEmpty) ...[
+                Image.asset(
+                  tempo,
+                  color: colors.tempoAssetTint(tempo),
+                  excludeFromSemantics: true,
+                  width: 17,
+                  height: 17,
+                  cacheWidth: pixels,
+                  cacheHeight: pixels,
+                ),
+                const SizedBox(width: 7),
+              ],
+              Expanded(
+                child: Text(
+                  [
+                    if (speed.isNotEmpty) _tempoCaption(speed),
+                    if (event.maxAvgElo > 0) 'Avg ${event.maxAvgElo}',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
               ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+            ],
+          ),
+        ],
+      );
+    },
+  );
 }
 
 /// Horizontal strip of square grid-style game cards next to the event card.
