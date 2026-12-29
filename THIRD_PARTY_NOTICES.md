@@ -94,6 +94,16 @@ Flag, font, and image assets retained from the upstream Chessever app remain
 under their original licenses. Where an asset's license requires attribution,
 the attribution travels with the asset directory.
 
+### Chess pieces
+
+The default piece set, `cburnett`, on the boards of the app and of the opening
+pages.
+
+- **Author:** Colin M. L. Burnett
+- **License:** Creative Commons Attribution-ShareAlike 3.0,
+  https://creativecommons.org/licenses/by-sa/3.0/
+- **Changes:** converted to WebP
+
 ### Map data of the Events globe
 
 `assets/events_globe/`: town names and positions are derived from GeoNames;

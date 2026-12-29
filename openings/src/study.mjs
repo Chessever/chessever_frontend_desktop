@@ -527,17 +527,6 @@ export class Study {
       board.reset();
       this.writeTab();
     });
-    on('[data-citation]', (link, e) => {
-      e.preventDefault();
-      const item = document.getElementById('source-' + link.dataset.citation);
-      if (item) {
-        item.closest('details').open = true;
-        item.classList.add('cited');
-        reveal(item, true);
-        $('a', item)?.focus({ preventScroll: true });
-        setTimeout(() => item.classList.remove('cited'), 2400);
-      }
-    });
     on('[data-line]', (b) => {
       this.games.leave();
       this.traps.leave();

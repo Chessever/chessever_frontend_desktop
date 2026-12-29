@@ -15,7 +15,7 @@ import {
   moveText,
   miniBoard,
 } from '../src/format.mjs';
-import { shell, stage, crumbs, breadSchema, footer } from './shell.mjs';
+import { shell, stage, crumbs, breadSchema } from './shell.mjs';
 import { videoPanel, videoBar } from './videos.mjs';
 import {
   annotated,
@@ -183,7 +183,6 @@ export function study(book, opts, params = {}) {
         .filter((t) => !beside.includes(t))
         .map(section)
         .join('')}</div>
-      ${footer}
     </div></main>`;
   const schema = [breadSchema([...path, { name: title, url: canonical }])];
   if (article && !codeOnly)

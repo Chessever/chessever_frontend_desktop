@@ -21,7 +21,7 @@ import { videoTargets } from '../src/video-targets.mjs';
 import { study } from './article.mjs';
 import { Line } from '../src/chess.mjs';
 import { MOST_MOVES, reached } from '../server/reached.mjs';
-import { home, shell, footer, crumbs, frame } from './shell.mjs';
+import { home, shell, crumbs, frame } from './shell.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const output = 'dist/',
@@ -305,6 +305,11 @@ const credits = [
   ['More icons', 'Lucide · ISC and MIT', assets + 'legal/icons.txt'],
   ['Flags', 'flag-icons · MIT', assets + 'legal/flags.txt'],
 ];
+const historySources = [
+  ...new Set(Object.values(guides).flatMap((g) => g.history.flatMap((claim) => claim.source_ids))),
+]
+  .map((key) => book.sources[key])
+  .sort((a, b) => a.title.localeCompare(b.title));
 save(
   pageDir + 'credits.html',
   shell({
@@ -315,12 +320,14 @@ save(
     robots: 'noindex, follow',
     data: { view: 'credits' },
     body: `<main id="content" class="simple-page">${crumbs([{ name: 'Openings', url: '/openings' }])}<h1>Sources &amp; licenses</h1><div class="prose">
-<p>The guides and the traps are written for ChessEver. Each guide lists the sources for its history. The Games tab shows games from ChessEver’s own database for the position on the board.</p>
+<p>The guides and the traps are written for ChessEver. Their history draws on the sources at the end of this page. The Games tab shows games from ChessEver’s own database for the position on the board.</p>
 <p>Move percentages describe wins for White, draws and wins for Black among games with a result. They are rounded to total 100%. The engine score uses White’s point of view. Stockfish runs locally when switched on.</p>
-<p>Saved openings and preferences are stored on this device.</p>
+<p>Saved openings and preferences are stored on this device. See also the <a href="${host}/privacy-policy">privacy policy</a>.</p>
 <h2>Video links</h2>
 <p>You can save a link to an opening, a line or a game. Your additions stay in this browser unless you export them. Choosing to play a YouTube video connects to YouTube and loads its player. You can also open a link on the provider’s website. Twitch and Kick links go directly to the channel.</p>
-${credits.map(([label, source, url]) => `<h2>${label}</h2><a href="${url}">${source}</a>`).join('')}</div>${footer}</main>`,
+${credits.map(([label, source, url]) => `<h2>${label}</h2><a href="${url}">${source}</a>`).join('')}
+<h2>History in the guides</h2>
+<ul class="source-list">${historySources.map((s) => `<li><a href="${h(s.url)}" target="_blank" rel="noopener noreferrer">${h(s.title)}</a> <span>${h(s.publisher)}</span></li>`).join('')}</ul></div></main>`,
   }),
 );
 save(
@@ -332,7 +339,7 @@ save(
     canonical: '/openings',
     robots: 'noindex, follow',
     data: { view: 'missing' },
-    body: `<main id="content" class="simple-page"><p class="code">404</p><h1>Opening not found</h1><p>Try a name, a move sequence or an ECO code from A00 to E99.</p><div class="missing-links"><button type="button" class="primary" data-search>Search openings</button><a class="text-link" href="/openings">Browse openings</a></div>${footer}</main>`,
+    body: `<main id="content" class="simple-page"><p class="code">404</p><h1>Opening not found</h1><p>Try a name, a move sequence or an ECO code from A00 to E99.</p><div class="missing-links"><button type="button" class="primary" data-search>Search openings</button><a class="text-link" href="/openings">Browse openings</a></div></main>`,
   }),
 );
 

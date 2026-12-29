@@ -70,25 +70,7 @@ function sceneAttributes(scene) {
   );
 }
 export function guideContent(article, entry, data, context, eco = entry.eco, more = {}) {
-  const sources = new Map();
-  const history = article.history
-    .map((s) => {
-      const notes = s.source_ids
-        .map((key) => {
-          if (!sources.has(key)) sources.set(key, sources.size + 1);
-          return `<a class="citation" href="#sources" data-citation="${h(key)}" title="${h(data.sources[key]?.title)}">[${sources.get(key)}]</a>`;
-        })
-        .join('');
-      // The word joiner keeps the number on the line of the last word.
-      return `<p>${linkNames(s.claim)}&#8288;${notes}</p>`;
-    })
-    .join('');
-  const references = Array.from(sources.keys())
-    .map((key) => {
-      const source = data.sources[key];
-      return `<li id="source-${h(key)}"><a href="${h(source.url)}" target="_blank" rel="noopener noreferrer">${h(source.title)} ${icon('arrow-up-right', 13)}</a> <span>${h(source.publisher)}</span></li>`;
-    })
-    .join('');
+  const history = article.history.map((s) => `<p>${linkNames(s.claim)}</p>`).join('');
   const sections = article.sections
     .map((s) => {
       const color = s.heading.includes('White')
@@ -129,12 +111,6 @@ export function guideContent(article, entry, data, context, eco = entry.eco, mor
     ${article.alternative_names.length ? `<section class="prose" data-section id="also-called"><h2>Also called</h2><p>${h(article.alternative_names.join(', '))}</p></section>` : ''}
     ${keepGoing(more)}
     ${relatives.length ? `<section class="prose" data-section id="related"><h2>Related openings</h2>${entriesList(relatives)}</section>` : ''}
-    <details class="references" id="sources">
-      <summary>Sources${sources.size ? ` <span>${sources.size}</span>` : ''}${icon('chevron-down', 14)}</summary>
-      ${references ? `<ol>${references}</ol>` : ''}
-      ${article.history.some((a) => !a.source_ids.length) ? '<p>Unnumbered history notes draw on the game records used to prepare this guide.</p>' : ''}
-      <p>Opening names and move orders from <a href="https://github.com/lichess-org/chess-openings">Lichess chess-openings</a> (CC0). Game statistics from ChessEver.</p>
-    </details>
   </div>`;
 }
 

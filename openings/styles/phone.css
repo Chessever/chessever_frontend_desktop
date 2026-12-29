@@ -109,9 +109,6 @@
   .panel {
     padding-top: 13px;
   }
-  .site-footer {
-    column-gap: 9px;
-  }
   .nav-shell {
     gap: 26px;
   }
@@ -266,12 +263,6 @@
   }
   .letter-grid {
     columns: 2;
-  }
-  .site-footer .link-button {
-    display: none;
-  }
-  .site-footer {
-    font-size: 11px;
   }
   .modal {
     max-height: 85dvh;
@@ -437,9 +428,6 @@
   }
   .lib-head .text-link {
     font-size: 12px;
-  }
-  .site-footer {
-    font-size: 10.5px;
   }
 }
 @media (max-width: 540px) {
