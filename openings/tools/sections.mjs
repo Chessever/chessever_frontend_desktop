@@ -3,14 +3,17 @@ import { icon, escape as h, refPath, fmtInt, words, num, rowsHtml } from '../src
 import { lineGuides } from './line-guides.mjs';
 import { person, linkNames } from '../src/player.mjs';
 
-// A named square that is really a planned move ("f3", "...Bb7") takes the color
-// of the arrow it has on the board.
+// A move without a line of its own ("...Bb7") is a plan: it keeps its color and
+// shows as an arrow on the position in view. A named square that is really a
+// planned move ("f3") takes the color of the arrow it has on the board.
 export function annotated(parts, scene) {
   const plan = words(scene?.a);
   return parts
     .map((p, i) => {
       if (typeof p === 'string') return linkNames(p);
+      const move = /^(\.\.\.|[KQRBN]|[a-h]x)/.test(p.t);
       const side = p.u ? (words(p.u).length % 2 ? 'by-white' : 'by-black')
+        : move ? (p.t.startsWith('...') ? 'by-black' : 'by-white')
         : plan.some(
               (v) =>
                 v[0] === (p.t.startsWith('...') ? 'b' : 'w') &&
@@ -22,12 +25,12 @@ export function annotated(parts, scene) {
           : '';
       const attr = p.u
         ? `data-line="${p.u}" title="Play ${h(p.t)} on the board"`
-        : `data-square="${p.sq}" title="Highlight ${p.sq} on the board"`;
+        : `data-square="${p.sq}" ${move ? `data-plan="${h(p.t)}" title="Show ${h(p.t)} on the board"` : `title="Highlight ${p.sq} on the board"`}`;
       return `<button type="button" class="inline-move ${p.sq ? 'inline-square ' + side : side}" ${attr}>${h(p.t)}</button>`;
     })
     .join('')
     .replace(
-      /(\(?)(<button type="button" class="inline-move[^>]*>[^<]*<\/button>)([.,;:!?)]*)/g,
+      /(\(?)(<button type="button" class="inline-move[^>]*>[^<]*<\/button>)((?:-[a-z]+)?[.,;:!?)]*)/g,
       (all, open, _, close) => (open || close ? `<span class="unbroken">${all}</span>` : all),
     );
 }

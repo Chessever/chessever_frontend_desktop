@@ -17,7 +17,7 @@ import { TrapView } from './traps.mjs';
 import { Reading } from './reading.mjs';
 import { lineBoards } from './line-boards.mjs';
 import { starterCard } from './library.mjs';
-import { Line, knownPosition } from './chess.mjs';
+import { Line, knownPosition, planned } from './chess.mjs';
 
 // Wide screens show three panes, like a game on chessever.com: moves and
 // games on the left, the board, and the guide on the right. Narrower screens
@@ -81,8 +81,11 @@ export class Study {
     });
     this.explorer.onPageTop = (name = 'explorer') => this.showTop(false, name);
     // At the end of a line, forward goes on with the guide's main line.
+    board.elsewhere = () => !!this.games.origin || !!this.traps.active;
     board.onAhead = (u) => {
-      if (this.games.origin || this.traps.active) return '';
+      if (board.elsewhere()) return '';
+      const own = board.own.next(u);
+      if (own) return own;
       const main = page.main || [];
       const exact = main.find((l) => l.u.startsWith(u ? u + ' ' : '') && l.u !== u);
       if (exact || !u) return exact?.u || '';
@@ -545,9 +548,11 @@ export class Study {
       if (b.classList.contains('inline-move')) board.setMarks(board.line.last.slice(0, 4));
       if (b.closest('.starter-choice')) this.select('explorer');
     });
+    // A plan is an arrow on the position in view. A square is a circle.
+    const markOf = (b) => (b.dataset.plan && planned(board.fen, b.dataset.plan)) || b.dataset.square;
     on('[data-square]', (b) => {
       board.stage.classList.remove('compact');
-      board.setMarks(b.dataset.square);
+      board.setMarks(markOf(b));
       for (const el of $$('.inline-square.active')) el.classList.remove('active');
       b.classList.add('active');
     });
@@ -556,7 +561,7 @@ export class Study {
       (b, e) => {
         if (e.pointerType === 'touch') return;
         if (b.dataset.square) {
-          board.preview(b.dataset.square);
+          board.preview(markOf(b));
           return;
         }
         const path = words(b.dataset.line);

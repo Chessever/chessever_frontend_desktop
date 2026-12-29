@@ -1,6 +1,7 @@
 import { themes, applyTheme } from './theme.mjs';
 import { host, escape as h, icon, fileMode } from './format.mjs';
-import { $, $$, on, page, save, modal, dialog, selector, copy } from './ui.mjs';
+import { $, $$, on, page, save, modal, dialog, selector, copy, toast } from './ui.mjs';
+import { branches, treePgn } from './own-lines.mjs';
 
 // A position on ChessEver's own board, its explorer panel open.
 export const boardLink = (u) =>
@@ -132,6 +133,14 @@ export function boardTools(board) {
       body,
     );
   });
+  // With lines of their own the file has all of them, otherwise the moves on the
+  // board.
+  const pgn = () => {
+    const tree = board.keeps && board.own.lines.length && board.tree;
+    return tree && branches(tree)
+      ? treePgn(tree, page.title)
+      : board.line.export(page.title, board.annotations);
+  };
   function share() {
     if (fileMode) {
       const body = modal(
@@ -147,7 +156,7 @@ export function boardTools(board) {
       };
       $('[data-file-pgn]', body).onclick = () => {
         dialog.close();
-        download(board.line.export(page.title, board.annotations), page.id || page.title);
+        download(pgn(), page.id || page.title);
       };
       return;
     }
@@ -186,14 +195,26 @@ export function boardTools(board) {
       [
         'clipboard',
         'Copy PGN',
-        () => copy(board.line.export(page.title, board.annotations), 'PGN copied'),
+        () => copy(pgn(), 'PGN copied'),
       ],
       [
         'download',
         'Download PGN',
-        () => download(board.line.export(page.title, board.annotations), page.id || page.title),
+        () => download(pgn(), page.id || page.title),
       ],
     ];
+    if (board.keeps && board.own.lines.length) {
+      if (board.own.has(board.u) && !(board.seed + ' ').startsWith(board.u + ' ') && board.u)
+        actions.push(['trash-2', 'Delete this move and what follows', () => board.removeMove()]);
+      actions.push([
+        'x',
+        'Clear my moves',
+        () => {
+          board.clearOwn();
+          toast('Your moves are cleared');
+        },
+      ]);
+    }
     if (matchMedia('(max-width: 860px)').matches) {
       const collapsed = board.stage.classList.contains('compact');
       actions.push([

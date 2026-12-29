@@ -22,6 +22,19 @@ export function nextPositions(fen) {
   const b = new Chess(fen);
   return b.moves({ verbose: true }).map((m) => ({ u: m.lan, s: m.san, k: positionKey(m.after) }));
 }
+// A plan in a sentence ("...e5", "Bd3") as an arrow, when the piece can go there
+// in this position. Whose turn it is does not matter for a plan.
+export function planned(fen, text) {
+  const bare = (san) => san.replace(/^\.{3}|[+#]$/g, '');
+  const [board, , castling] = fen.split(' ');
+  try {
+    const game = new Chess(`${board} ${text.startsWith('...') ? 'b' : 'w'} ${castling} - 0 1`);
+    const found = game.moves({ verbose: true }).filter((m) => bare(m.san) === bare(text));
+    return found.length === 1 ? found[0].from + found[0].to : '';
+  } catch {
+    return '';
+  }
+}
 export function knownPosition(data, fen, u) {
   const choices = data.boards.get(positionKey(fen)) || [];
   return choices.find((c) => c.line.u === u) ?? choices[0];

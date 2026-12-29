@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 import { Chess } from 'chess.js';
-import { makeMove, Line } from '../src/chess.mjs';
+import { makeMove, Line, planned } from '../src/chess.mjs';
 import {
   videoSource,
   videoFile,
@@ -39,6 +39,7 @@ import { analysisLine } from '../src/evaluation.mjs';
 import { asKey, parseMoves } from '../src/position-search.mjs';
 import { requestFor, normalize, FREE_PLIES, PLIES } from '../server/gamebase.mjs';
 import { readSession, sessionCookie, sessionCookies } from '../server/account.mjs';
+import { OwnLines, moveTree, branches, treeHtml, treePgn } from '../src/own-lines.mjs';
 import { answer, starters, sideOf } from '../src/questions.mjs';
 import { openings, isBookPath } from '../server/worker.mjs';
 import { localAssets } from '../serve.mjs';
@@ -784,6 +785,36 @@ assert.equal((await get('/openings/not-a-real-opening')).status, 404);
 for (const [id, to] of Object.entries(redirects).filter((_, i) => i % 99 === 0)) {
   assert.equal((await get(guidePath(id))).headers.get('Location'), to);
 }
+// Plans in the text are arrows only where the piece can go.
+assert.equal(planned(najdorf.k + ' 0 1', '...e5'), 'e7e5');
+assert.equal(planned(najdorf.k + ' 0 1', 'Bg5'), 'c1g5');
+assert.equal(planned(najdorf.k + ' 0 1', '...Rc8'), '');
+// Someone's own moves stay in the notation next to each other.
+let stored = {};
+const storage = { read: () => stored, save: (key, value) => (stored = value) };
+const seed = 'e2e4 c7c5';
+const own = new OwnLines('test', storage);
+for (const u of ['e2e4 c7c5 g1f3', 'e2e4 c7c5 g1f3 d7d6', 'e2e4 c7c5 b1c3', 'e2e4 c7c5 g1f3 b8c6', 'e2e4 c7c5 g1f3']) own.add(u);
+assert.deepEqual(own.lines, ['e2e4 c7c5 g1f3 d7d6', 'e2e4 c7c5 b1c3', 'e2e4 c7c5 g1f3 b8c6']);
+assert.deepEqual(new OwnLines('test', storage).lines, own.lines);
+assert.deepEqual(new OwnLines('other', storage).lines, []);
+assert.equal(own.next(seed), own.lines[0]);
+assert.equal(own.next('e2e4 c7c5 b1c3'), '');
+const tries = moveTree([seed, ...own.lines, 'e2e4 c7c5 c2c3']);
+assert(branches(tries) && !branches(moveTree([seed, own.lines[0]])));
+const written = treeHtml(tries, 'e2e4 c7c5 c2c3', () => '');
+assert.equal(written.match(/class="try"/g).length, 3);
+assert.equal(written.match(/data-ply=/g).length, 3);
+assert.match(treePgn(tries, 'Mine'), /\n\n1\. e4 c5 2\. Nf3 \(2\. Nc3\) \(2\. c3\) 2\.\.\. d6 \(2\.\.\. Nc6\) \*\n$/);
+own.remove('e2e4 c7c5 g1f3 b8c6', seed);
+assert.deepEqual(own.lines, ['e2e4 c7c5 g1f3 d7d6', 'e2e4 c7c5 b1c3']);
+own.remove('e2e4 c7c5 g1f3', seed);
+assert.deepEqual(own.lines, ['e2e4 c7c5 b1c3']);
+own.clear();
+assert.deepEqual(stored, {});
+stored = { test: { lines: ['e2e5', 'e2e4', 7] } };
+assert.deepEqual(new OwnLines('test', storage).lines, ['e2e4']);
+
 // The reader's account, from the sign-in the app keeps in its cookies.
 const token = (id, seconds) =>
   ['{"alg":"none"}', JSON.stringify({ sub: id, exp: Math.floor(Date.now() / 1000) + seconds })]
