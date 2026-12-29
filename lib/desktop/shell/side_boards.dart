@@ -28,6 +28,8 @@ import 'package:chessever/repository/gamebase/collections/collection_copy_rules.
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart'
+    show LiveGamesBatchKey;
 import 'package:chessever/theme/app_theme.dart';
 
 const double _gap = 8;
@@ -1098,6 +1100,12 @@ class _SideBoardCardState extends ConsumerState<_SideBoardCard> {
         viewSource: args.viewSource,
         accessContext: args.accessContext,
         streamingEnabled: false,
+        // The round's shared rows, which the board's own tab follows as well.
+        liveBatchKey: LiveGamesBatchKey(
+          scopeId: 'side-board',
+          gameIds: [game.gameId],
+        ),
+        paneActive: true,
         onTap: _activate,
         onRemove: () => unawaited(_remove()),
         onMoveToOwnTab: _moveToOwnTab,

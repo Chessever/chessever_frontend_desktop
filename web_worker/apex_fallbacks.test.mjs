@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './index.js';
+import { liveRound } from './live_round.js';
 import { publicRedirect } from './public_routes.js';
 import { profileHeader } from './app_shell.js';
 
@@ -358,6 +359,8 @@ test('a round is read once for everybody, and an outage leaves the last answer',
   const env = apexEnv(() => assert.fail('unexpected upstream lookup'));
   env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
   env.CATALOG_ANON_KEY = 'anonymous';
+  // The switch that leaves the live stream's snapshot out.
+  env.LIVE_ROUND_SOURCE = 'supabase';
   const ask = async (id = 'bDNumlhe') => {
     const response = await worker.fetch(new Request('https://chessever.com/api/live-round/' + id), env, ctx);
     return { status: response.status, ...await response.json() };
@@ -382,4 +385,67 @@ test('a round is read once for everybody, and an outage leaves the last answer',
   env.LIVE_ROUND = 'off';
   assert.equal((await ask()).off, true);
   assert.equal(reads, before);
+});
+
+test('a live round comes from the stream, and the database never sets it back', async (t) => {
+  const fen = (ply) => `8/8/8/8/8/8/8/K1k5 ${ply % 2 ? 'b' : 'w'} - - 0 ${(ply >> 1) + 1}`;
+  const row = (id, ply) => ({ id, board_nr: 1, fen: fen(ply), status: '*' });
+  const clock = t.mock.method(Date, 'now', () => now);
+  const kept = new Map();
+  const waiting = [];
+  let now = 1_798_560_000_000;
+  let stream = () => Response.json({ at: now, source: 'do', games: [{ ...row('a', 30), ply: 30 }, row('b', 11)] });
+  let database = [row('a', 28), row('b', 12)];
+  const reads = { stream: 0, database: 0 };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).startsWith('https://live.chessever.com/v1/round/r1/snapshot')) {
+      reads.stream++;
+      return stream();
+    }
+    assert.match(String(url), /\/rest\/v1\/games\?/);
+    reads.database++;
+    return Response.json(database);
+  });
+  const caches = globalThis.caches;
+  globalThis.caches = { default: {
+    match: async (key) => kept.get(key.url)?.clone(),
+    put: async (key, response) => void kept.set(key.url, response),
+  } };
+  t.after(() => { globalThis.caches = caches; });
+  const env = { CATALOG_SUPABASE_URL: 'https://abc.supabase.co', CATALOG_ANON_KEY: 'key' };
+  const ask = async (extra) => {
+    const response = await liveRound({ ...env, ...extra }, { waitUntil: (work) => waiting.push(work) }, '/api/live-round/r1');
+    await Promise.all(waiting.splice(0));
+    assert.equal(response.status, 200);
+    return (await response.json()).games.map((game) => game.fen);
+  };
+
+  assert.deepEqual(await ask(), [fen(30), fen(11)]);
+  now += 900;
+  await ask();
+  assert.deepEqual(reads, { stream: 1, database: 0 });
+  now += 200;
+  await ask();
+  assert.deepEqual(reads, { stream: 2, database: 0 });
+
+  // The stream is gone: game a waits for the database, game b goes on.
+  stream = () => new Response(null, { status: 204 });
+  now += 1100;
+  assert.deepEqual(await ask(), [fen(30), fen(12)]);
+  now += 1900;
+  await ask();
+  assert.deepEqual(reads, { stream: 3, database: 1 });
+  stream = () => { throw new TypeError('unreachable'); };
+  database = [row('a', 31), row('b', 13)];
+  now += 200;
+  assert.deepEqual(await ask(), [fen(31), fen(13)]);
+  // After a minute the database alone decides, also about a move taken back.
+  database = [row('a', 26), row('b', 13)];
+  now += 60_000;
+  assert.deepEqual(await ask(), [fen(26), fen(13)]);
+  const before = reads.stream;
+  now += 3000;
+  await ask({ LIVE_ROUND_SOURCE: 'supabase' });
+  assert.equal(reads.stream, before);
+  assert.ok(clock.mock.callCount() > 0);
 });

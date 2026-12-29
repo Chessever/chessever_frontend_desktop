@@ -653,11 +653,13 @@ GamesTourModel selectFreshestNavigationGame({
   required GamesTourModel incoming,
 }) {
   if (current.gameId != incoming.gameId) return current;
-  final useIncoming = _shouldUseIncomingGame(
-    current,
-    incoming,
-    allowEqualFreshnessUpdate: true,
-  ) || _incomingHasRicherPgn(current, incoming);
+  final useIncoming =
+      _shouldUseIncomingGame(
+        current,
+        incoming,
+        allowEqualFreshnessUpdate: true,
+      ) ||
+      _incomingHasRicherPgn(current, incoming);
   return retainMissingGameTimeControl(
     selected: useIncoming ? incoming : current,
     alternate: useIncoming ? current : incoming,
@@ -684,12 +686,13 @@ GamesTourModel _mergeLiveUpdate({
   required LiveGameUpdate update,
   required _LiveGameMergeMode mode,
   bool serverConfirmed = false,
-}) => _mergeLiveUpdateDetailed(
-  baseGame: baseGame,
-  update: update,
-  mode: mode,
-  serverConfirmed: serverConfirmed,
-).game;
+}) =>
+    _mergeLiveUpdateDetailed(
+      baseGame: baseGame,
+      update: update,
+      mode: mode,
+      serverConfirmed: serverConfirmed,
+    ).game;
 
 ({GamesTourModel game, bool heldPlayedPosition}) _mergeLiveUpdateDetailed({
   required GamesTourModel baseGame,
@@ -711,24 +714,28 @@ GamesTourModel _mergeLiveUpdate({
     authoritativeFullRow: authoritativeFullRow,
   );
 
-  final mergedPgn = includePosition
-      ? (authoritativeFullRow ? update.pgn : update.pgn ?? baseGame.pgn)
-      : baseGame.pgn;
-  final mergedLastMove = includePosition
-      ? (authoritativeFullRow
-            ? update.lastMove
-            : update.lastMove ?? baseGame.lastMove)
-      : baseGame.lastMove;
-  final mergedStatus = includePosition || mode == _LiveGameMergeMode.clock
-      ? _parseGameStatus(update.status, baseGame.gameStatus)
-      : baseGame.gameStatus;
-  final mergedFen = includePosition
-      ? resolveFreshestGameFen(
-          fen: authoritativeFullRow ? update.fen : update.fen ?? baseGame.fen,
-          pgn: mergedPgn,
-          lastMove: mergedLastMove,
-        )
-      : baseGame.fen;
+  final mergedPgn =
+      includePosition
+          ? (authoritativeFullRow ? update.pgn : update.pgn ?? baseGame.pgn)
+          : baseGame.pgn;
+  final mergedLastMove =
+      includePosition
+          ? (authoritativeFullRow
+              ? update.lastMove
+              : update.lastMove ?? baseGame.lastMove)
+          : baseGame.lastMove;
+  final mergedStatus =
+      includePosition || mode == _LiveGameMergeMode.clock
+          ? _parseGameStatus(update.status, baseGame.gameStatus)
+          : baseGame.gameStatus;
+  final mergedFen =
+      includePosition
+          ? resolveFreshestGameFen(
+            fen: authoritativeFullRow ? update.fen : update.fen ?? baseGame.fen,
+            pgn: mergedPgn,
+            lastMove: mergedLastMove,
+          )
+          : baseGame.fen;
 
   // A full row is authoritative for metadata, but an absent/placeholder
   // position cannot prove that a played broadcast was intentionally reset.
@@ -741,43 +748,48 @@ GamesTourModel _mergeLiveUpdate({
       _isIncompletePositionReset(baseGame, mergedPgn, mergedFen);
   final includeRowClock = includeClock && !retainPlayedPosition;
 
-  final normalizedWhiteClock = includeRowClock
-      ? (authoritativeFullRow
-            ? update.lastClockWhite?.round()
-            : GamesTourModel.normalizeClockSeconds(
+  final normalizedWhiteClock =
+      includeRowClock
+          ? (authoritativeFullRow
+              ? update.lastClockWhite?.round()
+              : GamesTourModel.normalizeClockSeconds(
                 clockSeconds: update.lastClockWhite?.round(),
                 clockCentiseconds: baseGame.whiteClockCentiseconds,
               ))
-      : baseGame.whiteClockSeconds;
-  final normalizedBlackClock = includeRowClock
-      ? (authoritativeFullRow
-            ? update.lastClockBlack?.round()
-            : GamesTourModel.normalizeClockSeconds(
+          : baseGame.whiteClockSeconds;
+  final normalizedBlackClock =
+      includeRowClock
+          ? (authoritativeFullRow
+              ? update.lastClockBlack?.round()
+              : GamesTourModel.normalizeClockSeconds(
                 clockSeconds: update.lastClockBlack?.round(),
                 clockCentiseconds: baseGame.blackClockCentiseconds,
               ))
-      : baseGame.blackClockSeconds;
-  final mergedLastMoveTime = includePosition
-      ? (update.lastMoveTime == null
-            ? (authoritativeFullRow ? null : baseGame.lastMoveTime)
-            : DateTime.tryParse(update.lastMoveTime!))
-      : baseGame.lastMoveTime;
+          : baseGame.blackClockSeconds;
+  final mergedLastMoveTime =
+      includePosition
+          ? (update.lastMoveTime == null
+              ? (authoritativeFullRow ? null : baseGame.lastMoveTime)
+              : DateTime.tryParse(update.lastMoveTime!))
+          : baseGame.lastMoveTime;
 
   final game = baseGame.copyWith(
     whitePlayer: livePlayers?.white ?? baseGame.whitePlayer,
     blackPlayer: livePlayers?.black ?? baseGame.blackPlayer,
-    whiteClockCentiseconds: includeRowClock
-        ? (authoritativeFullRow
-              ? livePlayers?.whiteClockCentiseconds ?? 0
-              : livePlayers?.whiteClockCentiseconds ??
+    whiteClockCentiseconds:
+        includeRowClock
+            ? (authoritativeFullRow
+                ? livePlayers?.whiteClockCentiseconds ?? 0
+                : livePlayers?.whiteClockCentiseconds ??
                     baseGame.whiteClockCentiseconds)
-        : baseGame.whiteClockCentiseconds,
-    blackClockCentiseconds: includeRowClock
-        ? (authoritativeFullRow
-              ? livePlayers?.blackClockCentiseconds ?? 0
-              : livePlayers?.blackClockCentiseconds ??
+            : baseGame.whiteClockCentiseconds,
+    blackClockCentiseconds:
+        includeRowClock
+            ? (authoritativeFullRow
+                ? livePlayers?.blackClockCentiseconds ?? 0
+                : livePlayers?.blackClockCentiseconds ??
                     baseGame.blackClockCentiseconds)
-        : baseGame.blackClockCentiseconds,
+            : baseGame.blackClockCentiseconds,
     pgn: retainPlayedPosition ? baseGame.pgn : mergedPgn,
     clearPgn:
         !retainPlayedPosition &&
@@ -796,9 +808,8 @@ GamesTourModel _mergeLiveUpdate({
         includePosition &&
         authoritativeFullRow &&
         mergedLastMove == null,
-    lastMoveTime: retainPlayedPosition
-        ? baseGame.lastMoveTime
-        : mergedLastMoveTime,
+    lastMoveTime:
+        retainPlayedPosition ? baseGame.lastMoveTime : mergedLastMoveTime,
     clearLastMoveTime:
         !retainPlayedPosition &&
         includePosition &&
@@ -966,7 +977,9 @@ PlayerCard _mergeLivePlayerCard(
     countryCode: federation.isNotEmpty ? federation : base.countryCode,
     team: nonEmptyString('team'),
     customPoints: customPoints,
-    clearCustomPoints: (row.containsKey('customPoints') || row.containsKey('custom_points')) && customPoints == null,
+    clearCustomPoints:
+        (row.containsKey('customPoints') || row.containsKey('custom_points')) &&
+        customPoints == null,
   );
 }
 
@@ -1113,7 +1126,8 @@ GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
     if (ply == shownPly &&
         movedAt != null &&
         shownAt != null &&
-        movedAt.isBefore(shownAt)) {
+        // The stream counts milliseconds, the table microseconds.
+        movedAt.millisecondsSinceEpoch < shownAt.millisecondsSinceEpoch) {
       return live;
     }
     if (samePosition && live.gameStatus.isFinished && !status.isFinished) {

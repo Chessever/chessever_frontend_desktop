@@ -37,8 +37,20 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 
 The live feed (Supabase Realtime) runs a minute and more late when thousands watch one round; the rows themselves are current. So the cards and the games rail also read their round from the apex Worker (`web_worker/live_round.js`): position, clocks and result of each game, no moves. `LiveRoundRows` asks once per round and page every 3 s while a game is played, not while hidden or when the round is over, and a data center reads the database about once in 2 s however many people watch.
 
+The Worker asks the live stream for its snapshot first (`live.chessever.com/v1/round/<id>/snapshot`, kept 1 s, no database read) and goes to the database when the stream has none that is complete and fresh. For a minute after such a switch no game goes back to fewer moves than the stream has shown. Database only, without a build: `printf supabase | npx wrangler@4 secret put LIVE_ROUND_SOURCE -c wrangler.web.apex.jsonc`.
+
 - **For display only.** The rows are laid over the card (`withLiveRoundRow`) and never go into the shared base game: they have no moves, and an open board would take its own next row for a step back.
 - **Switch it off** without a build: `printf off | npx wrangler@4 secret put LIVE_ROUND -c wrangler.web.apex.jsonc`. Open pages hear of it with their next question, live on the feed alone and ask again after 5 minutes. Back on: `npx wrangler@4 secret delete LIVE_ROUND -c wrangler.web.apex.jsonc`.
+
+## The live stream (WebSocket)
+
+Rounds our own broadcast server publishes also reach the page over one WebSocket per round (`lib/services/live_stream/`), on the website and in the desktop apps. It only adds speed: when it is switched off, not reachable or silent, everything goes on from `/api/live-round` and Realtime, and nothing on screen is cleared.
+
+- `live_ws_client.dart` holds the socket, shared by every card, rail row and board of the round, and tells the server which games are on screen. `LiveRoundRows` puts its frames into the rows the cards show and asks `/api/live-round` only every 10 s meanwhile.
+- `live_board_reducer.dart` alone decides what a report does to a game, for cards and boards. It is shared in meaning with the phone app and tested against `test/fixtures/live_durable_objects_v1_fixtures.json`, which both repos copy from the same contract: change neither alone.
+- `live_board_follower.dart` follows a game for an open board. Ply and position always come from the board's broadcast notation. A legal next move that leads to the reported position is added at once; anything else reads the exact row, retried because the stream is ahead of the database.
+- **Who gets it** is the server's answer at `live.chessever.com/v1/config` (switch, share, rounds allowed and denied), read again every minute by open pages.
+- **Trying it out:** `?live_ws=1` takes part whatever the share, `?live_ws=shadow` connects and measures but shows nothing of it, `?live_ws=0` stays out. The choice lasts for the browser tab. With `1` or `shadow`, `chesseverLive()` in the browser console tells how long moves took (`paintAt-pubAt`, `recvAt-pubAt`, `doAt-pubAt`; p50 and p95 in milliseconds). The first two compare the reader's clock with the server's, so a wrong clock shifts them.
 
 ## The limit for ShapBot
 

@@ -7,16 +7,19 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:chessever/services/live_stream/live_board_reducer.dart';
+import 'package:chessever/services/live_stream/live_ws_client.dart';
 import 'package:chessever/web/web_mount.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-/// The rows of a round's games by id; null when the server has switched this
-/// off.
-typedef FetchLiveRound =
-    Future<Map<String, LiveGameUpdate>?> Function(String roundId);
+/// A round's games by id, and when the server read them.
+typedef LiveRoundAnswer = ({DateTime? at, Map<String, LiveGameUpdate> rows});
+
+/// Reads one round; null when the server has switched this off.
+typedef FetchLiveRound = Future<LiveRoundAnswer?> Function(String roundId);
 
 /// A game as the database has it, without its moves and players.
 @immutable
@@ -45,16 +48,31 @@ List<String> liveRoundPositionKeys(String fen, GameStatus status) {
 /// all readers of a place with one small read. One question per round, shared
 /// by all its cards, and none while the app is hidden or nothing is played.
 ///
+/// Where the round is also streamed ([LiveRoundStream]), its frames land in
+/// the same rows within a moment, and the questions become a rare safety net.
+/// [reduceLiveBoard] decides for both what a card shows.
+///
 /// The rows are for display only and never become the shared base game: they
 /// have no moves, so a board would take its own next row for a step back.
 class LiveRoundRows {
-  LiveRoundRows(this._fetch, {Random? random}) : _random = random ?? Random();
+  LiveRoundRows(this._fetch, {Random? random, LiveRoundStream? stream})
+    : _random = random ?? Random(),
+      _stream = stream {
+    stream
+      ?..onFrame = _takeFrame
+      ..onAlive = _streamChanged;
+  }
 
   final FetchLiveRound _fetch;
   final Random _random;
+  final LiveRoundStream? _stream;
 
   static const Duration pause = Duration(seconds: 3);
   static const Duration beforeStart = Duration(seconds: 10);
+
+  /// Between two questions about a round that is streamed: enough to notice a
+  /// stream that has gone quiet, or a result it never got.
+  static const Duration whileStreamed = Duration(seconds: 10);
   static const Duration longestPause = Duration(seconds: 30);
   static const Duration offPause = Duration(minutes: 5);
 
@@ -75,6 +93,7 @@ class LiveRoundRows {
   set active(bool value) {
     if (_active == value) return;
     _active = value;
+    _stream?.active = value;
     if (value) {
       final soon = clock.now().add(_gather);
       for (final round in _rounds.values) {
@@ -94,9 +113,97 @@ class LiveRoundRows {
     return _rounds.values.any(
       (round) =>
           round.rows.containsKey(gameId) &&
-          round.answeredAt != null &&
-          now.difference(round.answeredAt!).abs() < _current,
+          (round.isStreamed(gameId) ||
+              (round.answeredAt != null &&
+                  now.difference(round.answeredAt!).abs() < _current)),
     );
+  }
+
+  /// Whether the stream is connected and has reported on the game.
+  bool isStreamed(String roundId, String gameId) =>
+      _rounds[roundId]?.isStreamed(gameId) ?? false;
+
+  /// Keeps an open board current: [onReport] gets everything a source says
+  /// about the game, for the board to judge by its own notation. What is known
+  /// already comes first. Returns how to stop.
+  void Function() follow(
+    String roundId,
+    String gameId,
+    void Function(LiveBoardIncoming) onReport,
+  ) {
+    final stop = watch(roundId, gameId, (_) {});
+    final round = _rounds[roundId]!;
+    (round.followers[gameId] ??= {}).add(onReport);
+    var stopped = false;
+    scheduleMicrotask(() {
+      final known = round.states[gameId];
+      if (stopped || _disposed || known == null) return;
+      onReport(
+        LiveBoardIncoming(
+          source: known.lastSource ?? LiveBoardSource.liveRound,
+          at: known.lastSourceAt,
+          streamAlive: round.isStreamed(gameId),
+          board: LiveWireBoard(
+            id: gameId,
+            ply: known.ply,
+            status: known.status,
+            fen: known.fen,
+            lastMove: known.lastMove,
+            lastMoveTime: known.lastMoveTime,
+            clockWhite: known.clockWhite,
+            clockBlack: known.clockBlack,
+          ),
+        ),
+      );
+    });
+    return () {
+      stopped = true;
+      final followers = round.followers[gameId];
+      followers?.remove(onReport);
+      if (followers?.isEmpty ?? false) round.followers.remove(gameId);
+      stop();
+    };
+  }
+
+  bool _takeFrame(String roundId, LiveWsFrame frame) {
+    final round = _rounds[roundId];
+    if (round == null) return false;
+    final readAt = round.readAt?.millisecondsSinceEpoch;
+    var changed = false;
+    for (final board in frame.boards) {
+      round.streamed.add(board.id);
+      // What a round looked like when its stream stopped long ago takes
+      // nothing back from a later read of the table.
+      final isStale =
+          frame.isSnapshot &&
+          readAt != null &&
+          frame.pubAt < readAt &&
+          board.ply < (round.states[board.id]?.ply ?? 0);
+      if (isStale) continue;
+      changed |= round.hear(
+        LiveBoardIncoming(
+          source: LiveBoardSource.stream,
+          epoch: frame.epoch,
+          seq: frame.seq,
+          at: frame.pubAt,
+          full: frame.isSnapshot,
+          streamAlive: true,
+          board: board,
+        ),
+      );
+    }
+    return changed;
+  }
+
+  void _streamChanged(String roundId, bool alive) {
+    final round = _rounds[roundId];
+    if (round == null || round.streamAlive == alive) return;
+    round.streamAlive = alive;
+    if (alive) return;
+    round.streamed.clear();
+    // The cards keep what they show and go on from the table.
+    if (round.nextAt != null) round.nextAt = clock.now().add(_gather);
+    _schedule();
   }
 
   /// Keeps [gameId] current while its card is on screen. Returns how to stop.
@@ -119,8 +226,10 @@ class LiveRoundRows {
     if (answered == null || now.difference(answered) > lookAgain) {
       round.nextAt ??= now.add(_gather);
     }
+    final stopStream = _stream?.watch(roundId, gameId);
     _schedule();
     return () {
+      stopStream?.call();
       final watchers = round.watchers[gameId];
       watchers?.remove(onRow);
       if (watchers?.isEmpty ?? false) round.watchers.remove(gameId);
@@ -155,18 +264,19 @@ class LiveRoundRows {
     round.asking = true;
     Duration? wait;
     try {
-      final rows = await _fetch(roundId).timeout(_readLimit);
+      final answer = await _fetch(roundId).timeout(_readLimit);
       if (_disposed) return;
       round.failures = 0;
-      if (rows == null) {
+      if (answer == null) {
         round.answeredAt = null;
-        round.clear();
+        if (!round.streamAlive) round.clear();
         wait = offPause;
       } else {
-        round
-          ..answeredAt = clock.now()
-          ..take(rows);
-        wait = _pauseAfter(round, rows.values);
+        if (round.take(answer)) round.answeredAt = clock.now();
+        wait = _pauseAfter(round, answer.rows.values);
+        if (wait != null && round.streamAlive && wait < whileStreamed) {
+          wait = whileStreamed;
+        }
       }
     } catch (_) {
       final longer = pause * (1 << min(++round.failures, 4));
@@ -214,19 +324,30 @@ class LiveRoundRows {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _stream?.dispose();
     _rounds.clear();
   }
 }
 
 class _Round {
   final Map<String, Set<void Function(LiveRoundRow?)>> watchers = {};
+  final Map<String, Set<void Function(LiveBoardIncoming)>> followers = {};
   final Map<String, LiveRoundRow> rows = {};
-  final Set<String> _steppedBack = {};
+  final Map<String, LiveBoardState> states = {};
+
+  /// The games the open stream has reported on.
+  final Set<String> streamed = {};
+  bool streamAlive = false;
+
+  /// When the server read the rows, by its own clock.
+  DateTime? readAt;
   DateTime? answeredAt;
   DateTime? nextAt;
   bool asking = false;
   bool wasPlayed = false;
   int failures = 0;
+
+  bool isStreamed(String gameId) => streamAlive && streamed.contains(gameId);
 
   void _tell(String gameId, LiveRoundRow? row) {
     for (final watcher in [...?watchers[gameId]]) {
@@ -237,59 +358,153 @@ class _Round {
   void clear() {
     final ids = rows.keys.toList();
     rows.clear();
-    _steppedBack.clear();
+    states.clear();
+    readAt = null;
     for (final id in ids) {
       _tell(id, null);
     }
   }
 
-  void take(Map<String, LiveGameUpdate> answer) {
-    for (final MapEntry(key: id, value: next) in answer.entries) {
-      if (!isValidGameFen(next.fen)) continue;
-      final held = rows[id];
-      if (held?.row == next) {
-        _steppedBack.remove(id);
-        continue;
-      }
-      var takenBack = held?.takenBack ?? const <String>{};
-      if (held != null && _isBehind(next, held.row)) {
-        // Two answers in a row, or it was only one from another cache.
-        if (_steppedBack.add(id)) continue;
-        final was = liveRoundPositionKeys(
-          held.row.fen!,
-          GameStatus.fromString(held.row.status),
-        );
-        final samePosition = _position(next) == _position(held.row);
-        takenBack = {...takenBack, samePosition ? was.last : was.first};
-      }
-      _steppedBack.remove(id);
-      if (takenBack.isNotEmpty) {
-        takenBack = takenBack.difference(
-          liveRoundPositionKeys(
-            next.fen!,
-            GameStatus.fromString(next.status),
-          ).toSet(),
-        );
-      }
-      _tell(id, rows[id] = LiveRoundRow(next, takenBack: takenBack));
+  /// False for an answer from another cache, older than the one at hand.
+  bool take(LiveRoundAnswer answer) {
+    final at = answer.at, last = readAt;
+    if (at != null && last != null) {
+      if (at.isBefore(last)) return false;
+      // The same read once more proves nothing about a move taken back.
+      if (at.isAtSameMomentAs(last)) return true;
     }
+    readAt = at ?? last;
+    for (final MapEntry(key: id, value: row) in answer.rows.entries) {
+      final ply = plyFromFen(row.fen);
+      if (ply == null || !isValidGameFen(row.fen)) continue;
+      hear(
+        LiveBoardIncoming(
+          source: LiveBoardSource.liveRound,
+          at: (at ?? clock.now()).millisecondsSinceEpoch,
+          streamAlive: isStreamed(id),
+          board: liveWireBoardFromRow(row, ply: ply),
+        ),
+        row: row,
+      );
+    }
+    return true;
   }
 
-  static String _position(LiveGameUpdate row) =>
-      liveRoundPositionKeys(row.fen!, GameStatus.unknown).first;
-
-  static bool _isBehind(LiveGameUpdate next, LiveGameUpdate held) {
-    final plies = (plyFromFen(next.fen) ?? 0) - (plyFromFen(held.fen) ?? 0);
-    if (plies != 0) return plies < 0;
-    final nextAt = DateTime.tryParse(next.lastMoveTime ?? '');
-    final heldAt = DateTime.tryParse(held.lastMoveTime ?? '');
-    if (nextAt != null && heldAt != null && nextAt != heldAt) {
-      return nextAt.isBefore(heldAt);
+  /// Whether the card of the game shows something else now.
+  bool hear(LiveBoardIncoming incoming, {LiveGameUpdate? row}) {
+    final id = incoming.board.id;
+    for (final follower in [...?followers[id]]) {
+      follower(incoming);
     }
-    return _position(next) == _position(held) &&
-        GameStatus.fromString(held.status).isFinished &&
-        !GameStatus.fromString(next.status).isFinished;
+    final held = states[id];
+    if (held == null) {
+      if (incoming.board.fen == null) return false;
+      return _show(id, states[id] = LiveBoardState.seed(incoming), row: row);
+    }
+    final decision = reduceLiveBoard(held, incoming);
+    // A card draws no moves, so it need not wait for them.
+    final next = decision.target ?? decision.state;
+    states[id] = next;
+    if (decision.action == LiveBoardAction.ignore || next.fen == null) {
+      return false;
+    }
+    return _show(id, next, row: row, held: held);
   }
+
+  bool _show(
+    String id,
+    LiveBoardState state, {
+    LiveGameUpdate? row,
+    LiveBoardState? held,
+  }) {
+    final was = rows[id];
+    var takenBack = was?.takenBack ?? const <String>{};
+    final status = GameStatus.fromString(state.status);
+    if (held?.fen case final fen?) {
+      final samePosition = isSameLivePosition(fen, state.fen);
+      final keys = liveRoundPositionKeys(
+        fen,
+        GameStatus.fromString(held!.status),
+      );
+      if (!samePosition && state.ply <= held.ply) {
+        takenBack = {...takenBack, keys.first};
+      } else if (samePosition && held.isFinished && !state.isFinished) {
+        takenBack = {...takenBack, keys.last};
+      }
+    }
+    if (takenBack.isNotEmpty) {
+      takenBack = takenBack.difference(
+        liveRoundPositionKeys(state.fen!, status).toSet(),
+      );
+    }
+    // Milliseconds are all the stream has; a row says it more exactly.
+    final movedAt = state.lastMoveTime;
+    final exact = [row?.lastMoveTime, was?.row.lastMoveTime].firstWhere(
+      (time) =>
+          movedAt != null &&
+          DateTime.tryParse(time ?? '')?.millisecondsSinceEpoch == movedAt,
+      orElse: () => null,
+    );
+    final shown = LiveRoundRow(
+      LiveGameUpdate(
+        gameId: id,
+        fen: state.fen,
+        lastMove: state.lastMove,
+        lastMoveTime:
+            exact ??
+            (movedAt == null
+                ? null
+                : DateTime.fromMillisecondsSinceEpoch(
+                  movedAt,
+                  isUtc: true,
+                ).toIso8601String()),
+        lastClockWhite: state.clockWhite,
+        lastClockBlack: state.clockBlack,
+        status: state.status,
+      ),
+      takenBack: takenBack,
+    );
+    if (was?.row == shown.row && setEquals(was?.takenBack, takenBack)) {
+      return false;
+    }
+    _tell(id, rows[id] = shown);
+    return true;
+  }
+}
+
+/// A row of the table in the words of the stream.
+LiveWireBoard liveWireBoardFromRow(LiveGameUpdate row, {required int ply}) =>
+    LiveWireBoard(
+      id: row.gameId,
+      ply: ply,
+      status: canonicalLiveStatus(row.status),
+      fen: row.fen,
+      lastMove: row.lastMove,
+      lastMoveTime:
+          DateTime.tryParse(row.lastMoveTime ?? '')?.millisecondsSinceEpoch,
+      clockWhite: row.lastClockWhite,
+      clockBlack: row.lastClockBlack,
+    );
+
+/// The body of /api/live-round; null when it says that it is switched off.
+@visibleForTesting
+LiveRoundAnswer? parseLiveRound(String body) {
+  final json = jsonDecode(body) as Map<String, dynamic>;
+  if (json['off'] == true) return null;
+  final at = json['at'];
+  return (
+    at:
+        at is num
+            ? DateTime.fromMillisecondsSinceEpoch(at.toInt(), isUtc: true)
+            : null,
+    rows: {
+      for (final row in (json['games'] as List).cast<Map<String, dynamic>>())
+        row['id'] as String: LiveGameUpdate.fromLegacyMap(
+          row['id'] as String,
+          row,
+        ),
+    },
+  );
 }
 
 final liveRoundRowsProvider = Provider<LiveRoundRows>((ref) {
@@ -302,17 +517,8 @@ final liveRoundRowsProvider = Provider<LiveRoundRows>((ref) {
           : Uri.https(chesseverComHost, path),
     );
     if (response.statusCode != 200) throw http.ClientException('No round');
-    final json =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    if (json['off'] == true) return null;
-    return {
-      for (final row in (json['games'] as List).cast<Map<String, dynamic>>())
-        row['id'] as String: LiveGameUpdate.fromLegacyMap(
-          row['id'] as String,
-          row,
-        ),
-    };
-  });
+    return parseLiveRound(utf8.decode(response.bodyBytes));
+  }, stream: ref.watch(liveRoundStreamProvider));
   ref.listen<bool>(
     liveGameStreamingLifecycleProvider,
     (_, active) => rows.active = active,

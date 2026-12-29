@@ -82,6 +82,7 @@ import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
+import 'package:chessever/services/live_stream/live_ws_client.dart';
 import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
 import 'package:chessever/utils/foreground_task_scheduler.dart';
@@ -110,6 +111,7 @@ Future<void> desktopMain({
   // assertion at startup. One zone also means a release-mode crash on any
   // path — board window, primary boot — gets logged before the OS kills us.
   _bootClock.start();
+  liveWsMode; // Read before the app rewrites its address.
   await runZonedGuarded(() => _desktopEntrypoint(initialArguments), (
     error,
     stack,
@@ -580,23 +582,31 @@ Future<void> _desktopBoot({
 
   DesktopFileOpenService.instance.listenForOpenPaths(
     (paths) => unawaited(
-      container.read(desktopAttachmentDeliveryProvider).deliverFiles(() async {
-        try {
-          if (await windowManager.isMinimized()) await windowManager.restore();
-          await windowManager.show();
-          await windowManager.focus();
-        } catch (e, stack) {
-          // The file opens in any case.
-          ErrorReporter.report(
-            e,
-            stackTrace: stack,
-            tag: 'desktop.file_window',
-          );
-        }
-        await _openLocalChessPaths(container, paths, 'Opened local files');
-      }).catchError((Object e, StackTrace stack) {
-        ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.file_open');
-      }),
+      container
+          .read(desktopAttachmentDeliveryProvider)
+          .deliverFiles(() async {
+            try {
+              if (await windowManager.isMinimized())
+                await windowManager.restore();
+              await windowManager.show();
+              await windowManager.focus();
+            } catch (e, stack) {
+              // The file opens in any case.
+              ErrorReporter.report(
+                e,
+                stackTrace: stack,
+                tag: 'desktop.file_window',
+              );
+            }
+            await _openLocalChessPaths(container, paths, 'Opened local files');
+          })
+          .catchError((Object e, StackTrace stack) {
+            ErrorReporter.report(
+              e,
+              stackTrace: stack,
+              tag: 'desktop.file_open',
+            );
+          }),
     ),
     initialPaths: startupOpenPaths,
   );
