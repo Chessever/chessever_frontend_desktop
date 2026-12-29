@@ -338,3 +338,83 @@ test('a first board finishing during the PGN read hands off to the next live boa
   const response = await worker.fetch(new Request('https://chessever.com/api/live'), env, ctx);
   assert.deepEqual((await response.json()).events[0].games.map(g => g.id), ['second']);
 });
+
+test('DIRECT_STREAM=off switches off directory, live feed, and HTML documents without touching static asset headers', async t => {
+  const list = 'https://chessever.com/api/events/directory?status=current';
+  const env = apexEnv(() => Response.json({ view: 'timeline', groups: [] }));
+  env.DIRECT_STREAM = 'off';
+  assert.deepEqual(
+    await (await worker.fetch(new Request(list), env, ctx)).json(),
+    { directStream: false, view: 'timeline', groups: [] },
+  );
+  env.EVENTS_GLOBE = 'off';
+  assert.deepEqual(
+    await (await worker.fetch(new Request(list), env, ctx)).json(),
+    { globe: false, directStream: false, view: 'timeline', groups: [] },
+  );
+
+  const seenAssetHeaders = [];
+  env.ASSETS.fetch = (req) => {
+    const url = new URL(req.url);
+    seenAssetHeaders.push({ path: url.pathname, inm: req.headers.get('If-None-Match') });
+    if (url.pathname.endsWith('.js')) {
+      return new Response('console.log(1);', {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript' },
+      });
+    }
+    return new Response('<html><head><title>ChessEver</title></head><body></body></html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html', ETag: '"abc"' },
+    });
+  };
+
+  const docRes = await worker.fetch(new Request('https://chessever.com/app/settings', {
+    headers: { 'If-None-Match': '"abc"', 'User-Agent': 'Mozilla/5.0' },
+  }), env, ctx);
+  const docHtml = await docRes.text();
+  assert.match(docHtml, /<meta name="chessever-direct-stream" content="off">/);
+  assert.equal(docRes.headers.get('Cache-Control'), 'private, no-cache');
+  assert.equal(docRes.headers.get('ETag'), null);
+  assert.equal(seenAssetHeaders[0].inm, null);
+
+  await worker.fetch(new Request('https://chessever.com/main.dart.js', {
+    headers: { 'If-None-Match': '"js-tag"' },
+  }), env, ctx);
+  assert.equal(seenAssetHeaders[1].inm, '"js-tag"');
+
+  const liveEnv = apexEnv(() => Response.json({ groups: [{ cards: [
+    { slug: 'open', title: 'Open', state: 'live', groupIds: ['group'] },
+  ] }] }));
+  liveEnv.DIRECT_STREAM = 'off';
+  liveEnv.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  liveEnv.CATALOG_ANON_KEY = 'anonymous';
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.pathname.endsWith('/tours')) {
+      return Response.json([
+        {
+          id: 'tour-a',
+          group_broadcast_id: 'group',
+          group_broadcasts: { broadcast_writer: 'chessever_direct' },
+          games: [{ id: 'g1', round_id: 'r-direct', last_move_time: '2026-12-29T12:00:00Z' }],
+        },
+        {
+          id: 'tour-b',
+          group_broadcast_id: 'group',
+          group_broadcasts: [{ broadcast_writer: 'lichess_data_hub' }],
+          games: [{ id: 'g2', round_id: 'r-hub', last_move_time: '2026-12-29T12:00:00Z' }],
+        },
+      ]);
+    }
+    return Response.json([{ id: 'g1', status: '*', fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' }]);
+  });
+  const liveRes = await worker.fetch(new Request('https://chessever.com/api/live'), liveEnv, ctx);
+  const liveJson = await liveRes.json();
+  assert.equal(liveJson.directStream, false);
+  assert.equal(liveJson.events[0].round_id, 'r-direct');
+  assert.equal(liveJson.events[0].broadcast_writer, 'chessever_direct');
+  assert.deepEqual(liveJson.events[0].round_writers, {
+    'r-direct': 'chessever_direct',
+    'r-hub': 'lichess_data_hub',
+  });
+});

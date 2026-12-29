@@ -4,6 +4,7 @@ import 'package:chessever/utils/awarded_points.dart';
 
 import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart' show Chess, PgnGame;
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
@@ -302,6 +303,7 @@ GamesTourModel? _watchMergedLiveGame({
     baseGame: baseGame,
     update: arrival.update,
     mode: mode,
+    serverConfirmed: arrival.update.isDirectCorrection,
   );
   final mergedGame = merge.game;
   // A held reset merges back to the retained position, so it can look like
@@ -316,12 +318,28 @@ GamesTourModel? _watchMergedLiveGame({
   }
 
   final canUseWholeRow =
-      !heldPlayedPosition && shouldReplaceBaseGame(baseGame, mergedGame);
+      arrival.update.isDirectCorrection ||
+      (!heldPlayedPosition && shouldReplaceBaseGame(baseGame, mergedGame));
   LiveGameRegressionConfirmationKey? confirmedRegressionKey;
   late final GamesTourModel displayedGame;
   if (canUseWholeRow) {
     displayedGame = mergedGame;
+    if (arrival.update.isDirectCorrection) {
+      confirmedRegressionKey = LiveGameRegressionConfirmationKey.from(
+        current: baseGame,
+        rejectedUpdate: arrival.update,
+      );
+    }
   } else {
+    // While the direct broadcast stream is alive and covering this game, it
+    // can be ahead of Postgres; drop late DB rows without asking LiveRowCheck.
+    if (!arrival.update.isDirectStream &&
+        ref
+            .read(directBroadcastStreamHubProvider)
+            .isGameStreamAlive(params.gameId) &&
+        isLateDbUpdateComparedToBase(baseGame, arrival.update)) {
+      return baseGame;
+    }
     // `SupabaseQueryBuilder.stream()` publishes full query snapshots and does
     // not expose whether an emission is a row mutation or an initial/reconnect
     // select. Arrival order therefore cannot safely distinguish a stale
@@ -706,24 +724,36 @@ GamesTourModel _mergeLiveUpdate({
     authoritativeFullRow: authoritativeFullRow,
   );
 
-  final mergedPgn = includePosition
-      ? (authoritativeFullRow ? update.pgn : update.pgn ?? baseGame.pgn)
-      : baseGame.pgn;
-  final mergedLastMove = includePosition
-      ? (authoritativeFullRow
-            ? update.lastMove
-            : update.lastMove ?? baseGame.lastMove)
-      : baseGame.lastMove;
-  final mergedStatus = includePosition || mode == _LiveGameMergeMode.clock
-      ? _parseGameStatus(update.status, baseGame.gameStatus)
-      : baseGame.gameStatus;
-  final mergedFen = includePosition
-      ? resolveFreshestGameFen(
-          fen: authoritativeFullRow ? update.fen : update.fen ?? baseGame.fen,
-          pgn: mergedPgn,
-          lastMove: mergedLastMove,
-        )
-      : baseGame.fen;
+  final clearPgnForCorrection =
+      includePosition && update.isDirectCorrection && update.pgn == null;
+  final mergedPgn =
+      clearPgnForCorrection
+          ? null
+          : (includePosition
+              ? (authoritativeFullRow
+                  ? update.pgn
+                  : update.pgn ?? baseGame.pgn)
+              : baseGame.pgn);
+  final mergedLastMove =
+      includePosition
+          ? (update.clearLastMove
+              ? null
+              : (authoritativeFullRow
+                  ? update.lastMove
+                  : update.lastMove ?? baseGame.lastMove))
+          : baseGame.lastMove;
+  final mergedStatus =
+      includePosition || mode == _LiveGameMergeMode.clock
+          ? _parseGameStatus(update.status, baseGame.gameStatus)
+          : baseGame.gameStatus;
+  final mergedFen =
+      includePosition
+          ? resolveFreshestGameFen(
+            fen: authoritativeFullRow ? update.fen : update.fen ?? baseGame.fen,
+            pgn: mergedPgn,
+            lastMove: mergedLastMove,
+          )
+          : baseGame.fen;
 
   // A full row is authoritative for metadata, but an absent/placeholder
   // position cannot prove that a played broadcast was intentionally reset.
@@ -736,49 +766,61 @@ GamesTourModel _mergeLiveUpdate({
       _isIncompletePositionReset(baseGame, mergedPgn, mergedFen);
   final includeRowClock = includeClock && !retainPlayedPosition;
 
-  final normalizedWhiteClock = includeRowClock
-      ? (authoritativeFullRow
-            ? update.lastClockWhite?.round()
-            : GamesTourModel.normalizeClockSeconds(
+  final normalizedWhiteClock =
+      includeRowClock
+          ? (authoritativeFullRow
+              ? update.lastClockWhite?.round()
+              : GamesTourModel.normalizeClockSeconds(
                 clockSeconds: update.lastClockWhite?.round(),
                 clockCentiseconds: baseGame.whiteClockCentiseconds,
               ))
-      : baseGame.whiteClockSeconds;
-  final normalizedBlackClock = includeRowClock
-      ? (authoritativeFullRow
-            ? update.lastClockBlack?.round()
-            : GamesTourModel.normalizeClockSeconds(
+          : baseGame.whiteClockSeconds;
+  final normalizedBlackClock =
+      includeRowClock
+          ? (authoritativeFullRow
+              ? update.lastClockBlack?.round()
+              : GamesTourModel.normalizeClockSeconds(
                 clockSeconds: update.lastClockBlack?.round(),
                 clockCentiseconds: baseGame.blackClockCentiseconds,
               ))
-      : baseGame.blackClockSeconds;
-  final mergedLastMoveTime = includePosition
-      ? (update.lastMoveTime == null
-            ? (authoritativeFullRow ? null : baseGame.lastMoveTime)
-            : DateTime.tryParse(update.lastMoveTime!))
-      : baseGame.lastMoveTime;
+          : baseGame.blackClockSeconds;
+  final mergedLastMoveTime =
+      includePosition
+          ? (update.clearMoveTime
+              ? null
+              : (update.lastMoveTime == null
+                  ? (authoritativeFullRow ? null : baseGame.lastMoveTime)
+                  : DateTime.tryParse(update.lastMoveTime!)))
+          : baseGame.lastMoveTime;
 
   final game = baseGame.copyWith(
     whitePlayer: livePlayers?.white ?? baseGame.whitePlayer,
     blackPlayer: livePlayers?.black ?? baseGame.blackPlayer,
-    whiteClockCentiseconds: includeRowClock
-        ? (authoritativeFullRow
-              ? livePlayers?.whiteClockCentiseconds ?? 0
-              : livePlayers?.whiteClockCentiseconds ??
-                    baseGame.whiteClockCentiseconds)
-        : baseGame.whiteClockCentiseconds,
-    blackClockCentiseconds: includeRowClock
-        ? (authoritativeFullRow
-              ? livePlayers?.blackClockCentiseconds ?? 0
-              : livePlayers?.blackClockCentiseconds ??
-                    baseGame.blackClockCentiseconds)
-        : baseGame.blackClockCentiseconds,
+    whiteClockCentiseconds:
+        includeRowClock
+            ? (authoritativeFullRow
+                ? livePlayers?.whiteClockCentiseconds ?? 0
+                : livePlayers?.whiteClockCentiseconds ??
+                    (update.isDirectStream && normalizedWhiteClock != null
+                        ? normalizedWhiteClock * 100
+                        : baseGame.whiteClockCentiseconds))
+            : baseGame.whiteClockCentiseconds,
+    blackClockCentiseconds:
+        includeRowClock
+            ? (authoritativeFullRow
+                ? livePlayers?.blackClockCentiseconds ?? 0
+                : livePlayers?.blackClockCentiseconds ??
+                    (update.isDirectStream && normalizedBlackClock != null
+                        ? normalizedBlackClock * 100
+                        : baseGame.blackClockCentiseconds))
+            : baseGame.blackClockCentiseconds,
     pgn: retainPlayedPosition ? baseGame.pgn : mergedPgn,
     clearPgn:
-        !retainPlayedPosition &&
-        includePosition &&
-        authoritativeFullRow &&
-        mergedPgn == null,
+        clearPgnForCorrection ||
+        (!retainPlayedPosition &&
+            includePosition &&
+            authoritativeFullRow &&
+            mergedPgn == null),
     fen: retainPlayedPosition ? baseGame.fen : mergedFen,
     clearFen:
         !retainPlayedPosition &&
@@ -789,16 +831,15 @@ GamesTourModel _mergeLiveUpdate({
     clearLastMove:
         !retainPlayedPosition &&
         includePosition &&
-        authoritativeFullRow &&
-        mergedLastMove == null,
-    lastMoveTime: retainPlayedPosition
-        ? baseGame.lastMoveTime
-        : mergedLastMoveTime,
+        (update.clearLastMove ||
+            (authoritativeFullRow && mergedLastMove == null)),
+    lastMoveTime:
+        retainPlayedPosition ? baseGame.lastMoveTime : mergedLastMoveTime,
     clearLastMoveTime:
         !retainPlayedPosition &&
         includePosition &&
-        authoritativeFullRow &&
-        mergedLastMoveTime == null,
+        (update.clearMoveTime ||
+            (authoritativeFullRow && mergedLastMoveTime == null)),
     whiteClockSeconds: normalizedWhiteClock,
     clearWhiteClockSeconds:
         includeRowClock && authoritativeFullRow && normalizedWhiteClock == null,
@@ -1259,6 +1300,39 @@ bool _canRecoverFinishedPosition(
           position!.split(' ').first != Chess.initial.fen.split(' ').first);
 }
 
+/// True when a non-direct database row is strictly behind [current] (lower
+/// ply, same ply with older millisecond timestamp, or same ply reverting a
+/// finished result). Used to drop late Postgres rows while the direct stream
+/// is alive and covering a game.
+bool isLateDbUpdateComparedToBase(
+  GamesTourModel? current,
+  LiveGameUpdate update,
+) {
+  if (current == null || update.isDirectStream) return false;
+  final curPly = _knownPly(current);
+  final pgnPly = resolveFinalPositionFromPgn(update.pgn)?.moveCount;
+  final fenPly = plyFromFen(update.fen);
+  final updPly =
+      pgnPly == null
+          ? fenPly
+          : (fenPly == null ? pgnPly : (pgnPly > fenPly ? pgnPly : fenPly));
+  if (curPly != null && updPly != null && updPly < curPly) {
+    return true;
+  }
+  if (curPly != null && updPly == curPly) {
+    final cmp = compareLiveTimestampsMs(
+      DateTime.tryParse(update.lastMoveTime ?? ''),
+      current.lastMoveTime,
+    );
+    if (cmp != null && cmp < 0) return true;
+    if (current.gameStatus.isFinished &&
+        !GameStatus.fromString(update.status).isFinished) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool _shouldUseIncomingGame(
   GamesTourModel? current,
   GamesTourModel incoming, {
@@ -1287,8 +1361,9 @@ bool _shouldUseIncomingGame(
   final currentTime = current.lastMoveTime;
   final incomingTime = incoming.lastMoveTime;
   if (currentTime != null && incomingTime != null) {
-    if (incomingTime.isBefore(currentTime)) return false;
-    if (incomingTime.isAfter(currentTime)) return true;
+    final cmp = compareLiveTimestampsMs(incomingTime, currentTime)!;
+    if (cmp < 0) return false;
+    if (cmp > 0) return true;
   } else if (currentTime != null && incomingTime == null) {
     return false;
   } else if (currentTime == null && incomingTime != null) {
@@ -1335,6 +1410,18 @@ bool _shouldUseIncomingGame(
     return true;
   }
 
+  // Same position caught up by the DB row after a compact direct delta: allow
+  // full PGN and players to fill in on the zero-REST fast path.
+  if (currentPly != null &&
+      incomingPly == currentPly &&
+      _resolvedPositionKey(current) == _resolvedPositionKey(incoming) &&
+      (current.lastMove?.trim().toLowerCase() ==
+          incoming.lastMove?.trim().toLowerCase()) &&
+      (resolveFinalPositionFromPgn(incoming.pgn)?.moveCount ?? 0) >
+          (resolveFinalPositionFromPgn(current.pgn)?.moveCount ?? 0)) {
+    return true;
+  }
+
   // Equal-time/equal-ply positional divergence is ambiguous: Supabase table
   // streams do not label reconnect snapshots versus mutations, and arbiters
   // can correct a move without bumping `last_move_time`. Route this case
@@ -1346,7 +1433,7 @@ bool _hasPositionFieldChanges(GamesTourModel current, GamesTourModel incoming) {
   return current.pgn != incoming.pgn ||
       current.fen != incoming.fen ||
       current.lastMove != incoming.lastMove ||
-      current.lastMoveTime != incoming.lastMoveTime;
+      !sameLiveTimestampMs(current.lastMoveTime, incoming.lastMoveTime);
 }
 
 bool _hasLiveFieldChanges(GamesTourModel current, GamesTourModel incoming) {
@@ -1355,7 +1442,7 @@ bool _hasLiveFieldChanges(GamesTourModel current, GamesTourModel incoming) {
       current.pgn != incoming.pgn ||
       current.fen != incoming.fen ||
       current.lastMove != incoming.lastMove ||
-      current.lastMoveTime != incoming.lastMoveTime ||
+      !sameLiveTimestampMs(current.lastMoveTime, incoming.lastMoveTime) ||
       current.whiteClockCentiseconds != incoming.whiteClockCentiseconds ||
       current.blackClockCentiseconds != incoming.blackClockCentiseconds ||
       current.whiteClockSeconds != incoming.whiteClockSeconds ||
@@ -1392,9 +1479,8 @@ bool _incomingHasRicherPgn(GamesTourModel current, GamesTourModel incoming) {
 
   final currentTime = current.lastMoveTime;
   final incomingTime = incoming.lastMoveTime;
-  if (currentTime != null &&
-      incomingTime != null &&
-      incomingTime.isBefore(currentTime)) {
+  final timeCmp = compareLiveTimestampsMs(incomingTime, currentTime);
+  if (timeCmp != null && timeCmp < 0) {
     return false;
   }
 

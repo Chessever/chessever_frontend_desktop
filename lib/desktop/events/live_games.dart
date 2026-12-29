@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/desktop/services/toby/toby_prediction.dart';
 import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -55,7 +56,30 @@ final liveGamesFeedProvider = StreamProvider.autoDispose<List<_Row>>((
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) throw const FormatException();
       final json = jsonDecode(utf8.decode(response.bodyBytes)) as _Row;
+      syncDirectBroadcastRemoteSwitch(
+        ref,
+        enabled: json['directStream'] != false,
+      );
+      final eligibility = ref.read(directBroadcastEligibilityProvider);
       previous = (json['events'] as List).cast<_Row>();
+      for (final event in previous) {
+        final roundWriters = event['round_writers'];
+        if (roundWriters is Map) {
+          for (final entry in roundWriters.entries) {
+            if (entry.key is String) {
+              eligibility.seedRoundWriter(
+                entry.key as String,
+                entry.value?.toString(),
+              );
+            }
+          }
+        }
+        final roundId = event['round_id'];
+        final writer = event['broadcast_writer'];
+        if (roundId is String && roundId.isNotEmpty) {
+          eligibility.seedRoundWriter(roundId, writer?.toString());
+        }
+      }
       missed = 0;
       yield previous;
     } catch (_) {

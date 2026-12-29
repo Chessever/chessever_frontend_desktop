@@ -1,5 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
+
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
+import 'package:chessever/desktop/services/direct_broadcast_transport.dart';
 
 import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
@@ -2126,4 +2130,975 @@ void main() {
       expect(repository.subscribeToGameUpdatesCount, 1);
     });
   });
+
+  group('direct broadcast stream client and card integration', () {
+    const startFen =
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const fenAfterE4 =
+        'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const fenAfterE4E5 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    const fenAfterNf3 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+    const fenAfterNc6 =
+        'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+
+    test('parses hello, snapshot, delta, ping, bye and rejects malformed lines', () {
+      expect(parseDirectBroadcastFrame('   '), isNull);
+
+      final hello =
+          parseDirectBroadcastFrame(
+                jsonEncode(<String, Object?>{
+                  't': 'hello',
+                  'round': 'r1',
+                  'v': 7,
+                  'boards': 12,
+                  'heartbeat': 30000,
+                  'resumed': true,
+                  'streamId': 'sid-1',
+                  'epoch': 3,
+                  'viewport': 4,
+                  'clamped': false,
+                  'missing': 0,
+                  'maxViewport': 250,
+                }),
+              )
+              as DirectHelloFrame;
+      expect(hello.roundId, 'r1');
+      expect(hello.version, 7);
+      expect(hello.resumed, isTrue);
+      expect(hello.streamId, 'sid-1');
+      expect(hello.epoch, 3);
+
+      final snap =
+          parseDirectBroadcastFrame(
+                jsonEncode(<String, Object?>{
+                  't': 'snapshot',
+                  'v': 10,
+                  'b': <Object?>[
+                    <String, Object?>{
+                      'id': 'g1',
+                      'ply': 2,
+                      'n': 1,
+                      'fen': fenAfterE4E5,
+                      'lm': 'e7e5',
+                      'st': '*',
+                      'cw': 170,
+                      'cb': 165,
+                      'mt': 1700000000500,
+                      'w': 'White Name',
+                      'bl': 'Black Name',
+                      'corrected': false,
+                    },
+                  ],
+                }),
+              )
+              as DirectSnapshotFrame;
+      expect(snap.boards, hasLength(1));
+      final snapUpdate = snap.boards.single.toLiveGameUpdate(
+        isSnapshot: true,
+        isCorrection: false,
+      );
+      expect(snapUpdate.isFullRow, isFalse);
+      expect(snapUpdate.isDirectStream, isTrue);
+      expect(snapUpdate.isDirectSnapshot, isTrue);
+      expect(snapUpdate.directPly, 2);
+      expect(snapUpdate.lastMove, 'e7e5');
+      expect(snapUpdate.lastClockWhite, 170);
+      expect(snapUpdate.lastClockBlack, 165);
+
+      // Absent lm/mt must NOT clear; explicit null lm/mt MUST clear.
+      final delta =
+          parseDirectBroadcastFrame(
+                jsonEncode(<String, Object?>{
+                  't': 'd',
+                  'v': 11,
+                  'b': <Object?>[
+                    <String, Object?>{
+                      'id': 'g1',
+                      'ply': 2,
+                      'st': '1-0',
+                      'details': <String, Object?>{
+                        'players': <Object?>[
+                          <String, Object?>{'name': 'Alice', 'rating': 2700},
+                          <String, Object?>{'name': 'Bob', 'rating': 2690},
+                        ],
+                      },
+                    },
+                    <String, Object?>{
+                      'id': 'g2',
+                      'ply': 0,
+                      'fen': startFen,
+                      'lm': null,
+                      'mt': null,
+                      'corrected': true,
+                    },
+                  ],
+                }),
+              )
+              as DirectDeltaFrame;
+      final omitted = delta.boards[0].toLiveGameUpdate(
+        isSnapshot: false,
+        isCorrection: false,
+      );
+      expect(omitted.clearLastMove, isFalse);
+      expect(omitted.clearMoveTime, isFalse);
+      expect(omitted.players, isA<List>());
+
+      final cleared = delta.boards[1].toLiveGameUpdate(
+        isSnapshot: false,
+        isCorrection: true,
+      );
+      expect(cleared.clearLastMove, isTrue);
+      expect(cleared.clearMoveTime, isTrue);
+      expect(cleared.isDirectCorrection, isTrue);
+
+      expect(
+        parseDirectBroadcastFrame('{"t":"ping","v":12,"at":1700000001000}'),
+        isA<DirectPingFrame>(),
+      );
+      expect(
+        parseDirectBroadcastFrame('{"t":"bye","reason":"shutdown"}'),
+        isA<DirectByeFrame>(),
+      );
+      expect(
+        () => parseDirectBroadcastFrame('{not-json'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => parseDirectBroadcastFrame('{"t":"unknown"}'),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('decodes lines split mid-line and mid-UTF-8 character', () async {
+      final line1 = '{"t":"hello","round":"r1","streamId":"s","epoch":1}\n';
+      final line2 = '{"t":"d","v":1,"b":[],"w":"Müller"}\n';
+      final bytes1 = utf8.encode(line1);
+      final bytes2 = utf8.encode(line2);
+      final splitAt = bytes2.indexOf(0xC3) + 1;
+      final controller = StreamController<List<int>>();
+      final decodedFuture = decodeDirectBroadcastLines(controller.stream).toList();
+      controller.add([...bytes1, ...bytes2.sublist(0, splitAt)]);
+      controller.add(bytes2.sublist(splitAt));
+      await controller.close();
+      final lines = await decodedFuture;
+      expect(lines, [line1.trim(), line2.trim()]);
+      expect(lines[1], contains('Müller'));
+    });
+
+    test('encodes viewport board ranges and caps at 250', () {
+      expect(encodeDirectBoardRanges([3, 1, 2, 0, -4, 5, 6, 7, 10, 2]), '1-3,5-7,10');
+      expect(encodeDirectBoardRanges([0, -1]), isNull);
+      final many = List<int>.generate(260, (i) => i + 1);
+      expect(encodeDirectBoardRanges(many), '1-250');
+    });
+
+    test('skips non-chessever_direct rounds completely', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(
+            resolver: (_, __) async => false,
+          ),
+          random: Random(0),
+        );
+        addTearDown(hub.dispose);
+
+        final sub = hub.subscribeRound(
+          roundId: 'lichess-round',
+          tourId: 't1',
+          boardNrs: {1, 2},
+          gameIds: {'g1', 'g2'},
+          onDelta: (_) {},
+        );
+        addTearDown(sub.cancel);
+        async.flushMicrotasks();
+
+        expect(transport.openedUris, isEmpty);
+        expect(hub.isGameStreamAlive('g1'), isFalse);
+      });
+    });
+
+    test('handles 404 permanently and 503 with overload backoff floor', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        transport.onOpen = (uri) async {
+          if (uri.path.endsWith('/gone-round')) {
+            throw const DirectBroadcastHttpException(404);
+          }
+          if (transport.openedUris.where((u) => u.path.endsWith('/busy-round')).length == 1) {
+            throw const DirectBroadcastHttpException(503);
+          }
+          return transport.addConnection();
+        };
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+          random: Random(1),
+        );
+        addTearDown(hub.dispose);
+
+        final gone = hub.subscribeRound(
+          roundId: 'gone-round',
+          boardNrs: {1},
+          gameIds: {'g-gone'},
+          onDelta: (_) {},
+        );
+        final busy = hub.subscribeRound(
+          roundId: 'busy-round',
+          boardNrs: {1},
+          gameIds: {'g-busy'},
+          onDelta: (_) {},
+        );
+        addTearDown(gone.cancel);
+        addTearDown(busy.cancel);
+        async.flushMicrotasks();
+
+        expect(transport.openedUris.where((u) => u.path.endsWith('/gone-round')), hasLength(1));
+        expect(transport.openedUris.where((u) => u.path.endsWith('/busy-round')), hasLength(1));
+
+        // 503 overload floor is >= 4 s; gone round stays permanently disabled.
+        async.elapse(const Duration(seconds: 3));
+        expect(transport.openedUris.where((u) => u.path.endsWith('/busy-round')), hasLength(1));
+        async.elapse(const Duration(seconds: 5));
+        expect(transport.openedUris.where((u) => u.path.endsWith('/busy-round')), hasLength(2));
+        expect(transport.openedUris.where((u) => u.path.endsWith('/gone-round')), hasLength(1));
+      });
+    });
+
+    test('handles bye, broken line, silence timeout, lifecycle hide, off-switch and 3-stream cap', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+          random: Random(0),
+        );
+        addTearDown(hub.dispose);
+
+        final s1 = hub.subscribeRound(roundId: 'r1', boardNrs: {1}, gameIds: {'g1'}, onDelta: (_) {});
+        final s2 = hub.subscribeRound(roundId: 'r2', boardNrs: {1}, gameIds: {'g2'}, onDelta: (_) {});
+        final s3 = hub.subscribeRound(roundId: 'r3', boardNrs: {1}, gameIds: {'g3'}, onDelta: (_) {});
+        final s4 = hub.subscribeRound(roundId: 'r4', boardNrs: {1}, gameIds: {'g4'}, onDelta: (_) {});
+        addTearDown(s1.cancel);
+        addTearDown(s2.cancel);
+        addTearDown(s3.cancel);
+        addTearDown(s4.cancel);
+        async.flushMicrotasks();
+
+        // 3-stream cap: most recent 3 rounds stay open (r2, r3, r4); r1 is closed.
+        expect(transport.connections.where((c) => !c.closed), hasLength(3));
+        expect(transport.connections.first.closed, isTrue);
+        expect(hub.isGameStreamAlive('g1'), isFalse);
+        final conn4 = transport.connections.last;
+        conn4.emitHello(roundId: 'r4', epoch: 1);
+        conn4.emitSnapshot(version: 1, boards: [{'id': 'g4', 'ply': 1, 'n': 1, 'fen': fenAfterE4}]);
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isTrue);
+
+        // Broken NDJSON line drops connection and reconnects with backoff.
+        final opensBeforeBroken = transport.openedUris.length;
+        conn4.emitLine('{broken');
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isFalse);
+        async.elapse(const Duration(seconds: 2));
+        expect(transport.openedUris.length, greaterThan(opensBeforeBroken));
+
+        // Bye frame drops connection and marks game not alive.
+        final afterBrokenConn = transport.connections.last;
+        afterBrokenConn.emitHello(roundId: 'r4', epoch: 1);
+        afterBrokenConn.emitSnapshot(version: 2, boards: [{'id': 'g4', 'ply': 1, 'n': 1, 'fen': fenAfterE4}]);
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isTrue);
+        afterBrokenConn.emitLine('{"t":"bye","reason":"restart"}');
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isFalse);
+        async.elapse(const Duration(seconds: 2));
+
+        // 45 s silence marks dead and reconnects.
+        final silentConn = transport.connections.last;
+        silentConn.emitHello(roundId: 'r4', epoch: 1);
+        silentConn.emitSnapshot(version: 3, boards: [{'id': 'g4', 'ply': 1, 'n': 1, 'fen': fenAfterE4}]);
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isTrue);
+        async.elapse(const Duration(seconds: 46));
+        expect(hub.isGameStreamAlive('g4'), isFalse);
+        async.flushMicrotasks();
+
+        // Hidden lifecycle closes all streams; resume reopens them.
+        final activeConn = transport.connections.last;
+        activeConn.emitHello(roundId: 'r4', epoch: 1);
+        activeConn.emitSnapshot(version: 4, boards: [{'id': 'g4', 'ply': 1, 'n': 1, 'fen': fenAfterE4}]);
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isTrue);
+        hub.setLifecycleActive(false);
+        expect(hub.isGameStreamAlive('g4'), isFalse);
+        final opensWhileHidden = transport.openedUris.length;
+        hub.setLifecycleActive(true);
+        async.flushMicrotasks();
+        expect(transport.openedUris.length, greaterThan(opensWhileHidden));
+
+        // Remote off-switch closes all streams immediately.
+        final reopenConn = transport.connections.last;
+        reopenConn.emitHello(roundId: 'r4', epoch: 1);
+        reopenConn.emitSnapshot(version: 5, boards: [{'id': 'g4', 'ply': 1, 'n': 1, 'fen': fenAfterE4}]);
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g4'), isTrue);
+        hub.setEnabled(false);
+        expect(hub.isGameStreamAlive('g4'), isFalse);
+      });
+    });
+
+    test('empty or partial snapshot keeps missing boards uncovered and retries without since', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+          random: Random(0),
+        );
+        addTearDown(hub.dispose);
+
+        final sub = hub.subscribeRound(
+          roundId: 'r1',
+          boardNrs: {1, 2},
+          gameIds: {'g1', 'g2'},
+          onDelta: (_) {},
+        );
+        addTearDown(sub.cancel);
+        async.flushMicrotasks();
+
+        // Server bug #1: empty snapshot after restart.
+        final first = transport.connections.single;
+        first.emitHello(roundId: 'r1', epoch: 1, version: 5);
+        first.emitSnapshot(version: 5, boards: const []);
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isFalse);
+        expect(hub.isGameStreamAlive('g2'), isFalse);
+
+        // Wait for jittered retry: reconnects without ?since=.
+        async.elapse(const Duration(seconds: 9));
+        expect(transport.openedUris, hasLength(2));
+        expect(transport.openedUris[1].queryParameters.containsKey('since'), isFalse);
+
+        // Partial snapshot delivers g1 only; g2 stays uncovered on Supabase.
+        final second = transport.connections[1];
+        second.emitHello(roundId: 'r1', epoch: 1, version: 6);
+        second.emitSnapshot(
+          version: 6,
+          boards: [{'id': 'g1', 'ply': 1, 'n': 1, 'fen': fenAfterE4}],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isTrue);
+        expect(hub.isGameStreamAlive('g2'), isFalse);
+
+        // Next jittered retry fetches g2 as well without ?since=.
+        async.elapse(const Duration(seconds: 17));
+        expect(transport.openedUris, hasLength(3));
+        expect(transport.openedUris[2].queryParameters.containsKey('since'), isFalse);
+        final third = transport.connections[2];
+        third.emitHello(roundId: 'r1', epoch: 1, version: 7);
+        third.emitSnapshot(
+          version: 7,
+          boards: [
+            {'id': 'g1', 'ply': 1, 'n': 1, 'fen': fenAfterE4},
+            {'id': 'g2', 'ply': 2, 'n': 2, 'fen': fenAfterE4E5},
+          ],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isTrue);
+        expect(hub.isGameStreamAlive('g2'), isTrue);
+      });
+    });
+
+    test('changed epoch on ?since= resume drops since and requests a full snapshot', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+          random: Random(0),
+        );
+        addTearDown(hub.dispose);
+
+        final received = <LiveGameUpdate>[];
+        final sub = hub.subscribeRound(
+          roundId: 'r1',
+          boardNrs: {1},
+          gameIds: {'g1'},
+          onDelta: received.add,
+        );
+        addTearDown(sub.cancel);
+        async.flushMicrotasks();
+
+        final first = transport.connections.first;
+        first.emitHello(roundId: 'r1', epoch: 10, version: 42);
+        first.emitSnapshot(
+          version: 42,
+          boards: [{'id': 'g1', 'ply': 2, 'n': 1, 'fen': fenAfterE4E5}],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isTrue);
+
+        // Drop and reconnect with ?since=42.
+        first.emitLine('{"t":"bye","reason":"restart"}');
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 2));
+        expect(transport.openedUris, hasLength(2));
+        expect(transport.openedUris[1].queryParameters['since'], '42');
+
+        // Server bug #2: server restarted with new epoch 11 on resume.
+        final resumed = transport.connections[1];
+        resumed.emitHello(roundId: 'r1', epoch: 11, version: 3, resumed: true);
+        async.flushMicrotasks();
+
+        // Client immediately reopens WITHOUT ?since= to get a full snapshot.
+        expect(transport.openedUris, hasLength(3));
+        expect(transport.openedUris[2].queryParameters.containsKey('since'), isFalse);
+        expect(hub.isGameStreamAlive('g1'), isFalse);
+
+        final full = transport.connections[2];
+        full.emitHello(roundId: 'r1', epoch: 11, version: 3, resumed: false);
+        full.emitSnapshot(
+          version: 3,
+          boards: [{'id': 'g1', 'ply': 3, 'n': 1, 'fen': fenAfterNf3}],
+        );
+        async.flushMicrotasks();
+        expect(hub.isGameStreamAlive('g1'), isTrue);
+        expect(received.last.directPly, 3);
+      });
+    });
+
+    test('enforces Rule 3 takeback guards for same epoch, corrected, and post-reconnect d vs snapshot', () {
+      fakeAsync((async) {
+        final transport = _FakeDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+          random: Random(0),
+        );
+        addTearDown(hub.dispose);
+
+        final received = <LiveGameUpdate>[];
+        final sub = hub.subscribeRound(
+          roundId: 'r1',
+          boardNrs: {1},
+          gameIds: {'g1'},
+          onDelta: received.add,
+        );
+        addTearDown(sub.cancel);
+        async.flushMicrotasks();
+
+        final c1 = transport.connections.first;
+        c1.emitHello(roundId: 'r1', epoch: 1, version: 10);
+        c1.emitSnapshot(
+          version: 10,
+          boards: [{'id': 'g1', 'ply': 4, 'n': 1, 'fen': fenAfterNc6}],
+        );
+        async.flushMicrotasks();
+
+        // Same epoch + higher v -> real takeback.
+        c1.emitDelta(
+          version: 11,
+          boards: [{'id': 'g1', 'ply': 3, 'n': 1, 'fen': fenAfterNf3, 'lm': 'g1f3'}],
+        );
+        async.flushMicrotasks();
+        expect(received.last.directPly, 3);
+        expect(received.last.isDirectCorrection, isTrue);
+
+        // Explicit corrected flag applies as correction.
+        c1.emitDelta(
+          version: 12,
+          boards: [{'id': 'g1', 'ply': 2, 'n': 1, 'fen': fenAfterE4E5, 'corrected': true}],
+        );
+        async.flushMicrotasks();
+        expect(received.last.directPly, 2);
+        expect(received.last.isDirectCorrection, isTrue);
+
+        // Advance to ply 4, reconnect, then send lower ply via ordinary `d`
+        // BEFORE a snapshot: MUST be ignored.
+        c1.emitDelta(
+          version: 13,
+          boards: [{'id': 'g1', 'ply': 4, 'n': 1, 'fen': fenAfterNc6}],
+        );
+        async.flushMicrotasks();
+        c1.emitLine('{"t":"bye","reason":"bounce"}');
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 2));
+
+        final c2 = transport.connections.last;
+        c2.emitHello(roundId: 'r1', epoch: 1, version: 14, resumed: true);
+        final countBefore = received.length;
+        c2.emitDelta(
+          version: 14,
+          boards: [{'id': 'g1', 'ply': 2, 'n': 1, 'fen': fenAfterE4E5}],
+        );
+        async.flushMicrotasks();
+        expect(received.length, countBefore);
+
+        // Lower ply delivered via `snapshot` after reconnect IS real.
+        c2.emitSnapshot(
+          version: 15,
+          boards: [{'id': 'g1', 'ply': 2, 'n': 1, 'fen': fenAfterE4E5}],
+        );
+        async.flushMicrotasks();
+        expect(received.length, countBefore + 1);
+        expect(received.last.directPly, 2);
+        expect(received.last.isDirectCorrection, isTrue);
+      });
+    });
+
+    test('card stays ahead at zero REST cost when DB sends older rows then catches up with PGN and players', () async {
+      final dbController = StreamController<Map<String, LiveGameUpdate>>();
+      addTearDown(dbController.close);
+      final transport = _FakeDirectTransport();
+      final repo = _CountingBatchGameStreamRepository(dbController.stream);
+      final hub = DirectBroadcastStreamHub(
+        transport: transport,
+        eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+        random: Random(0),
+      );
+      addTearDown(hub.dispose);
+
+      final container = ProviderContainer(
+        overrides: [
+          gameStreamRepositoryProvider.overrideWithValue(repo),
+          directBroadcastStreamHubProvider.overrideWithValue(hub),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final moveTimeMs = DateTime.utc(2026, 12, 29, 12, 0, 0, 500);
+      final moveTimeMicros = DateTime.utc(2026, 12, 29, 12, 0, 0, 500, 123);
+      final base = _directCardGame(
+        id: 'g1',
+        boardNr: 1,
+        fen: fenAfterE4,
+        pgn: '1. e4 *',
+        lastMove: 'e2e4',
+        lastMoveTime: moveTimeMs.subtract(const Duration(seconds: 10)),
+      );
+      container.read(baseGameProvider('g1').notifier).state = base;
+
+      final key = LiveGamesBatchKey(scopeId: 'test', gameIds: const ['g1']);
+      final params = LiveGameWatchParams(gameId: 'g1', batchKey: key);
+      final cardSub = container.listen(
+        scopedLiveGameCardProvider(params),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(cardSub.close);
+      await Future<void>.delayed(Duration.zero);
+
+      final conn = transport.connections.single;
+      conn.emitHello(roundId: 'round-1', epoch: 1, version: 10);
+      conn.emitSnapshot(
+        version: 10,
+        boards: [
+          {
+            'id': 'g1',
+            'ply': 3,
+            'n': 1,
+            'fen': fenAfterNf3,
+            'lm': 'g1f3',
+            'st': '*',
+            'cw': 150,
+            'cb': 160,
+            'mt': moveTimeMs.millisecondsSinceEpoch,
+          },
+        ],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final atPly3 = container.read(scopedLiveGameCardProvider(params))!;
+      expect(atPly3.lastMove, 'g1f3');
+      expect(atPly3.whiteClockSeconds, 150);
+      expect(atPly3.whiteClockCentiseconds, 15000);
+
+      // DB lags at ply 1 and ply 2: card stays at ply 3 with ZERO REST reads.
+      dbController.add({
+        'g1': LiveGameUpdate(
+          gameId: 'g1',
+          pgn: '1. e4 *',
+          fen: fenAfterE4,
+          lastMove: 'e2e4',
+          lastMoveTime: moveTimeMs.subtract(const Duration(seconds: 10)).toIso8601String(),
+          status: '*',
+          isFullRow: true,
+        ),
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      dbController.add({
+        'g1': LiveGameUpdate(
+          gameId: 'g1',
+          pgn: '1. e4 e5 *',
+          fen: fenAfterE4E5,
+          lastMove: 'e7e5',
+          lastMoveTime: moveTimeMs.subtract(const Duration(seconds: 5)).toIso8601String(),
+          status: '*',
+          isFullRow: true,
+        ),
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(scopedLiveGameCardProvider(params))!.lastMove, 'g1f3');
+      expect(repo.fetchCurrentCount, 0);
+      expect(repo.fetchBatchCount, 0);
+      expect(repo.fetchStatesCount, 0);
+
+      // DB catches up at ply 3 with microsecond timestamp, full PGN and players.
+      dbController.add({
+        'g1': LiveGameUpdate(
+          gameId: 'g1',
+          pgn: '1. e4 e5 2. Nf3 *',
+          fen: fenAfterNf3,
+          lastMove: 'g1f3',
+          lastMoveTime: moveTimeMicros.toIso8601String(),
+          lastClockWhite: 150,
+          lastClockBlack: 160,
+          status: '*',
+          players: const [
+            {'name': 'Magnus Carlsen', 'rating': 2830},
+            {'name': 'Hikaru Nakamura', 'rating': 2800},
+          ],
+          isFullRow: true,
+        ),
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final enriched = container.read(scopedLiveGameCardProvider(params))!;
+      expect(enriched.pgn, '1. e4 e5 2. Nf3 *');
+      expect(enriched.whitePlayer.name, 'Magnus Carlsen');
+      expect(repo.fetchCurrentCount, 0);
+      expect(repo.fetchBatchCount, 0);
+      expect(repo.fetchStatesCount, 0);
+
+      // Direct correction clears stale PGN and rolls card back without REST.
+      conn.emitDelta(
+        version: 11,
+        boards: [
+          {
+            'id': 'g1',
+            'ply': 2,
+            'n': 1,
+            'fen': fenAfterE4E5,
+            'lm': 'e7e5',
+            'corrected': true,
+            'mt': moveTimeMs.add(const Duration(seconds: 1)).millisecondsSinceEpoch,
+          },
+        ],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final corrected = container.read(scopedLiveGameCardProvider(params))!;
+      expect(corrected.fen, fenAfterE4E5);
+      expect(corrected.pgn, isNull);
+      expect(repo.fetchCurrentCount, 0);
+      expect(repo.fetchBatchCount, 0);
+    });
+
+    test('handles result without move, result before last move, and stream fallback', () {
+      const mt = '2026-12-29T12:00:00.500Z';
+      final atPly2 = LiveGameUpdate(
+        gameId: 'g1',
+        fen: fenAfterE4E5,
+        lastMove: 'e7e5',
+        lastMoveTime: mt,
+        status: '*',
+        isDirectStream: true,
+        directPly: 2,
+      );
+      // Result arrives with same ply and same mt.
+      final resultOnly = mergeDirectDeltaOntoRow(
+        delta: const LiveGameUpdate(
+          gameId: 'g1',
+          status: '1-0',
+          isDirectStream: true,
+          directPly: 2,
+        ),
+        current: atPly2,
+      );
+      expect(resultOnly.status, '1-0');
+      expect(resultOnly.lastMove, 'e7e5');
+      expect(resultOnly.lastMoveTime, mt);
+
+      // Last move arrives after result carrying '*': finished status stays.
+      final moveAfterResult = mergeDirectDeltaOntoRow(
+        delta: const LiveGameUpdate(
+          gameId: 'g1',
+          fen: fenAfterNf3,
+          lastMove: 'g1f3',
+          status: '*',
+          isDirectStream: true,
+          directPly: 3,
+        ),
+        current: resultOnly,
+      );
+      expect(moveAfterResult.status, '1-0');
+      expect(moveAfterResult.lastMove, 'g1f3');
+
+      // Lagging DB row at same ply with status '*' cannot revert finished status.
+      final laggingDb = mergeDbRowWithDirectUpdate(
+        dbRow: const LiveGameUpdate(
+          gameId: 'g1',
+          pgn: '1. e4 e5 *',
+          fen: fenAfterE4E5,
+          lastMove: 'e7e5',
+          lastMoveTime: '2026-12-29T12:00:00.500123Z',
+          status: '*',
+          isFullRow: true,
+        ),
+        current: resultOnly,
+        directStreamAlive: true,
+      );
+      expect(laggingDb.status, '1-0');
+      expect(laggingDb.pgn, '1. e4 e5 *');
+
+      // Once direct stream dies, DB rows take back over seamlessly.
+      const dbAhead = LiveGameUpdate(
+        gameId: 'g1',
+        pgn: '1. e4 e5 2. Nf3 2... Nc6 *',
+        fen: fenAfterNc6,
+        lastMove: 'b8c6',
+        status: '*',
+        isFullRow: true,
+      );
+      expect(
+        mergeDbRowWithDirectUpdate(
+          dbRow: dbAhead,
+          current: resultOnly,
+          directStreamAlive: false,
+        ),
+        same(dbAhead),
+      );
+    });
+
+    test('LiveFeedCatchUp never regresses a newer direct-stream row on repair', () {
+      fakeAsync((async) {
+        var repaired = false;
+        final repo = _CountingBatchGameStreamRepository(
+          const Stream<Map<String, LiveGameUpdate>>.empty(),
+          statesAnswer: {
+            'g1': const LiveGameState(
+              status: '*',
+              lastMove: 'e7e5',
+              lastMoveTime: '2026-12-29T12:00:00.000Z',
+            ),
+          },
+          rowsAnswer: {
+            'g1': const LiveGameUpdate(
+              gameId: 'g1',
+              pgn: '1. e4 e5 *',
+              fen: fenAfterE4E5,
+              lastMove: 'e7e5',
+              lastMoveTime: '2026-12-29T12:00:00.000Z',
+              status: '*',
+              isFullRow: true,
+            ),
+          },
+        );
+        final catchUp = LiveFeedCatchUp(
+          () => repo,
+          random: Random(0),
+          isDirectStreamAlive: (_) => false,
+        );
+        addTearDown(catchUp.dispose);
+        final remove = catchUp.show('g1');
+        addTearDown(remove);
+
+        final channel = catchUp.open((_) => repaired = true);
+        addTearDown(channel.close);
+        final shown = channel.heard({
+          'g1': const LiveGameUpdate(
+            gameId: 'g1',
+            fen: fenAfterNf3,
+            lastMove: 'g1f3',
+            lastMoveTime: '2026-12-29T12:00:05.000Z',
+            status: '*',
+            isDirectStream: true,
+            directPly: 3,
+          ),
+        });
+        expect(shown['g1']!.lastMove, 'g1f3');
+
+        // Even after silence triggers a catch-up read, the older DB row at
+        // ply 2 must NOT replace ply 3.
+        async.elapse(const Duration(seconds: 60));
+        expect(repaired, isFalse);
+      });
+    });
+  });
+}
+
+GamesTourModel _directCardGame({
+  required String id,
+  required int boardNr,
+  required String fen,
+  required String pgn,
+  required String lastMove,
+  required DateTime lastMoveTime,
+}) {
+  return GamesTourModel(
+    gameId: id,
+    whitePlayer: PlayerCard(
+      name: 'White',
+      federation: '',
+      title: '',
+      rating: 2500,
+      countryCode: '',
+      team: null,
+    ),
+    blackPlayer: PlayerCard(
+      name: 'Black',
+      federation: '',
+      title: '',
+      rating: 2500,
+      countryCode: '',
+      team: null,
+    ),
+    whiteTimeDisplay: '--:--',
+    blackTimeDisplay: '--:--',
+    whiteClockCentiseconds: 0,
+    blackClockCentiseconds: 0,
+    whiteClockSeconds: 180,
+    blackClockSeconds: 180,
+    gameStatus: GameStatus.ongoing,
+    fen: fen,
+    pgn: pgn,
+    lastMove: lastMove,
+    lastMoveTime: lastMoveTime,
+    roundId: 'round-1',
+    tourId: 'tour-1',
+    boardNr: boardNr,
+  );
+}
+
+class _CountingBatchGameStreamRepository extends GameStreamRepository {
+  _CountingBatchGameStreamRepository(
+    this.batchStream, {
+    this.statesAnswer = const {},
+    this.rowsAnswer = const {},
+  });
+
+  final Stream<Map<String, LiveGameUpdate>> batchStream;
+  final Map<String, LiveGameState> statesAnswer;
+  final Map<String, LiveGameUpdate> rowsAnswer;
+  int fetchCurrentCount = 0;
+  int fetchBatchCount = 0;
+  int fetchStatesCount = 0;
+
+  @override
+  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesBatch(
+    List<String> gameIds,
+  ) => batchStream;
+
+  @override
+  Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
+    fetchCurrentCount++;
+    return rowsAnswer[gameId];
+  }
+
+  @override
+  Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
+    List<String> gameIds,
+  ) async {
+    fetchBatchCount++;
+    return rowsAnswer;
+  }
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async {
+    fetchStatesCount++;
+    return statesAnswer;
+  }
+}
+
+class _FakeDirectTransport implements DirectBroadcastTransport {
+  final List<Uri> openedUris = [];
+  final List<_FakeDirectConnection> connections = [];
+  Future<DirectBroadcastStreamConnection> Function(Uri uri)? onOpen;
+
+  _FakeDirectConnection addConnection() {
+    final conn = _FakeDirectConnection();
+    connections.add(conn);
+    return conn;
+  }
+
+  @override
+  Future<DirectBroadcastStreamConnection> open(
+    Uri uri, {
+    Duration connectTimeout = const Duration(seconds: 6),
+  }) async {
+    openedUris.add(uri);
+    final handler = onOpen;
+    if (handler != null) return handler(uri);
+    return addConnection();
+  }
+
+  @override
+  Future<bool> postViewport(
+    Uri uri, {
+    required String streamId,
+    required String? boards,
+    Duration timeout = const Duration(seconds: 5),
+  }) async => true;
+}
+
+class _FakeDirectConnection implements DirectBroadcastStreamConnection {
+  final StreamController<String> _lines = StreamController<String>();
+  bool closed = false;
+
+  @override
+  Stream<String> get lines => _lines.stream;
+
+  void emitLine(String line) {
+    if (!closed && !_lines.isClosed) _lines.add(line);
+  }
+
+  void emitHello({
+    required String roundId,
+    required int epoch,
+    int version = 0,
+    bool resumed = false,
+  }) {
+    emitLine(
+      jsonEncode(<String, Object?>{
+        't': 'hello',
+        'round': roundId,
+        'v': version,
+        'boards': 1,
+        'heartbeat': 30000,
+        'resumed': resumed,
+        'streamId': 'stream-$epoch',
+        'epoch': epoch,
+        'viewport': 1,
+        'clamped': false,
+        'missing': 0,
+        'maxViewport': 250,
+      }),
+    );
+  }
+
+  void emitSnapshot({
+    required int version,
+    required List<Map<String, Object?>> boards,
+  }) {
+    emitLine(
+      jsonEncode(<String, Object?>{'t': 'snapshot', 'v': version, 'b': boards}),
+    );
+  }
+
+  void emitDelta({
+    required int version,
+    required List<Map<String, Object?>> boards,
+  }) {
+    emitLine(jsonEncode(<String, Object?>{'t': 'd', 'v': version, 'b': boards}));
+  }
+
+  @override
+  Future<void> close() async {
+    if (closed) return;
+    closed = true;
+    await _lines.close();
+  }
 }

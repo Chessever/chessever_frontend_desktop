@@ -203,6 +203,7 @@ import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -458,7 +459,7 @@ bool liveUpdateCarriesNewGameData(
       update.lastMoveTime == null
           ? null
           : DateTime.tryParse(update.lastMoveTime!);
-  if (lastMoveTime != current.lastMoveTime) return true;
+  if (!sameLiveTimestampMs(lastMoveTime, current.lastMoveTime)) return true;
   final status = GameStatus.fromString(update.status);
   if (status != GameStatus.unknown && status != current.gameStatus) return true;
   if (update.lastClockWhite != null &&
@@ -479,7 +480,10 @@ bool liveGameStateIsNews(GamesTourModel? current, LiveGameState state) {
   if ((state.lastMove?.trim() ?? '') != (current.lastMove?.trim() ?? '')) {
     return true;
   }
-  if (DateTime.tryParse(state.lastMoveTime ?? '') != current.lastMoveTime) {
+  if (!sameLiveTimestampMs(
+    DateTime.tryParse(state.lastMoveTime ?? ''),
+    current.lastMoveTime,
+  )) {
     return true;
   }
   final status = GameStatus.fromString(state.status);
@@ -3726,6 +3730,16 @@ class _BoardPaneContent extends HookConsumerWidget {
       LiveGameUpdate update, {
       required String origin,
     }) {
+      if (!update.isDirectStream &&
+          ref
+              .read(directBroadcastStreamHubProvider)
+              .isGameStreamAlive(gameId) &&
+          isLateDbUpdateComparedToBase(
+            ref.read(baseGameProvider(gameId)),
+            update,
+          )) {
+        return;
+      }
       lastLiveUpdateAt.value = clock.now();
       lastHandled.value = update;
       if (!syncLiveGameRowWithDesktopSurfaces(gameId, update)) {
@@ -3874,6 +3888,12 @@ class _BoardPaneContent extends HookConsumerWidget {
             isDue: () {
               if (cancelled || !context.mounted) return false;
               if (!focusedGameIsStillActive(gameId)) return false;
+              if (ref
+                      .read(directBroadcastStreamHubProvider)
+                      .isGameStreamAlive(gameId) &&
+                  lastAppliedPgn.value != null) {
+                return false;
+              }
               final current =
                   ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
               if (current?.gameStatus.isFinished ?? false) {

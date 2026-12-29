@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:chessever/desktop/events/event_detail_request.dart';
 import 'package:chessever/desktop/events/event_players.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
@@ -717,13 +718,17 @@ class EventDirectoryPage {
           ],
       },
       nextPage = json['nextPage'] as int?,
-      globe = json['globe'] != false;
+      globe = json['globe'] != false,
+      directStream = json['directStream'] != false;
 
   final Map<String, List<EventCardData>> groups;
 
   /// The globe's off switch: the site's Worker says so in the list itself, so
   /// it needs no build and no request of its own (docs/agents/web.md).
   final bool globe;
+
+  /// Zero-deploy off switch for direct broadcast streaming.
+  final bool directStream;
   final int? nextPage;
   final int? timelineRenderedAt;
 
@@ -1165,7 +1170,10 @@ final desktopEventsReaderProvider = Provider<DesktopEventsReader>((ref) {
 });
 
 final eventDirectoryPageProvider = FutureProvider.autoDispose
-    .family<EventDirectoryPage, EventDirectorySelection>((ref, selection) {
+    .family<EventDirectoryPage, EventDirectorySelection>((
+      ref,
+      selection,
+    ) async {
       // The incoming page of a swipe should still be available when its
       // preview becomes the active list. Keep recently visited lists briefly.
       final link = ref.keepAlive();
@@ -1175,7 +1183,11 @@ final eventDirectoryPageProvider = FutureProvider.autoDispose
       );
       ref.onResume(() => expiry?.cancel());
       ref.onDispose(() => expiry?.cancel());
-      return ref.watch(desktopEventsReaderProvider).directory(selection);
+      final page = await ref
+          .watch(desktopEventsReaderProvider)
+          .directory(selection);
+      syncDirectBroadcastRemoteSwitch(ref, enabled: page.directStream);
+      return page;
     });
 
 Future<EventDetails> _openingGamesDetails(

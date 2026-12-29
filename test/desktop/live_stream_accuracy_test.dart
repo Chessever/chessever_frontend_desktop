@@ -1734,6 +1734,139 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 325));
     expect(repository.subscriptionCount, 1);
   });
+
+  group('direct stream millisecond timestamp and late DB guards', () {
+    test('treats equal millisecond timestamps as identical across microsecond DB rows', () {
+      final base = _liveGame(
+        pgn: '1. e4 e5 *',
+        fen: _afterE4E5,
+        lastMove: 'e7e5',
+        lastMoveTime: DateTime.utc(2026, 12, 29, 12, 0, 0, 500),
+        whiteClockSeconds: 180,
+        blackClockSeconds: 180,
+      );
+      const state = LiveGameState(
+        status: '*',
+        lastMove: 'e7e5',
+        lastMoveTime: '2026-12-29T12:00:00.500123Z',
+        lastClockWhite: 180,
+        lastClockBlack: 180,
+      );
+      const update = LiveGameUpdate(
+        gameId: 'game-1',
+        pgn: '1. e4 e5 *',
+        fen: _afterE4E5,
+        lastMove: 'e7e5',
+        lastMoveTime: '2026-12-29T12:00:00.500123Z',
+        lastClockWhite: 180,
+        lastClockBlack: 180,
+        status: '*',
+        isFullRow: true,
+      );
+
+      expect(liveGameStateIsNews(base, state), isFalse);
+      expect(liveUpdateCarriesNewGameData(base, update), isFalse);
+      expect(state.differsFrom(update.copyWithForTest()), isFalse);
+    });
+
+    test('isLateDbUpdateComparedToBase drops behind rows and allows caught-up or direct rows', () {
+      final base = _liveGame(
+        pgn: '1. e4 e5 *',
+        fen: _afterE4E5,
+        lastMove: 'e7e5',
+        lastMoveTime: DateTime.utc(2026, 12, 29, 12, 0, 0, 500),
+        whiteClockSeconds: 180,
+        blackClockSeconds: 180,
+      );
+      expect(
+        isLateDbUpdateComparedToBase(
+          base,
+          const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 *',
+            fen: _afterE4,
+            lastMove: 'e2e4',
+            status: '*',
+            isFullRow: true,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isLateDbUpdateComparedToBase(
+          base,
+          const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 *',
+            fen: _afterE4E5,
+            lastMove: 'e7e5',
+            lastMoveTime: '2026-12-29T12:00:00.499000Z',
+            status: '*',
+            isFullRow: true,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isLateDbUpdateComparedToBase(
+          base.copyWith(gameStatus: GameStatus.whiteWins),
+          const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 *',
+            fen: _afterE4E5,
+            lastMove: 'e7e5',
+            lastMoveTime: '2026-12-29T12:00:00.500000Z',
+            status: '*',
+            isFullRow: true,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isLateDbUpdateComparedToBase(
+          base,
+          const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 e5 2. Nf3 *',
+            fen: _afterNf3,
+            lastMove: 'g1f3',
+            lastMoveTime: '2026-12-29T12:00:00.500123Z',
+            status: '*',
+            isFullRow: true,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isLateDbUpdateComparedToBase(
+          base,
+          const LiveGameUpdate(
+            gameId: 'game-1',
+            fen: _afterE4,
+            lastMove: 'e2e4',
+            status: '*',
+            isDirectStream: true,
+            directPly: 1,
+          ),
+        ),
+        isFalse,
+      );
+    });
+  });
+}
+
+extension on LiveGameUpdate {
+  LiveGameUpdate copyWithForTest() => LiveGameUpdate(
+    gameId: gameId,
+    pgn: pgn,
+    fen: fen,
+    lastMove: lastMove,
+    lastMoveTime: '2026-12-29T12:00:00.500Z',
+    lastClockWhite: lastClockWhite,
+    lastClockBlack: lastClockBlack,
+    status: status,
+    isFullRow: isFullRow,
+  );
 }
 
 class _StalledLiveStreamRepository extends GameStreamRepository {

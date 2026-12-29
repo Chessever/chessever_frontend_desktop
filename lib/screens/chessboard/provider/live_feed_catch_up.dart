@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,10 +20,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// While nothing changes the pause doubles, so a long think costs next to
 /// nothing.
 class LiveFeedCatchUp {
-  LiveFeedCatchUp(this._repository, {Random? random})
-    : _spread = (random ?? Random()).nextDouble();
+  LiveFeedCatchUp(
+    this._repository, {
+    Random? random,
+    this.isDirectStreamAlive,
+  }) : _spread = (random ?? Random()).nextDouble();
 
   final GameStreamRepository Function() _repository;
+  final bool Function(String gameId)? isDirectStreamAlive;
 
   /// From 0 to 1. Hundreds of readers watch the same games: each waits up to
   /// twice the time given here, so they do not ask in the same second.
@@ -217,10 +223,9 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
     Map<String, LiveGameUpdate> rows,
   ) {
     // One lost change proves the feed broken: the others are not left alone
-    // for longer then.
-    final repaired = asked.entries.any(
-      (game) => rows[game.key] != null && rows[game.key] != game.value,
-    );
+    // for longer then. Only count rows that `repair` actually accepted (not
+    // older DB rows rejected while the direct stream is ahead).
+    var repaired = false;
     for (final MapEntry(key: id, value: before) in asked.entries) {
       final game = _games[id];
       // The feed was faster than the read.
@@ -228,8 +233,10 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
       final row = rows[id];
       if (row == null || row == before) {
         game.nothingNew(sureOfFeed: !repaired);
+      } else if (game.repair(row)) {
+        repaired = true;
       } else {
-        game.repair(row);
+        game.nothingNew(sureOfFeed: !repaired);
       }
     }
     if (repaired) {
@@ -273,16 +280,36 @@ class _Watched {
     if (next == fromFeed) return;
     final overtaken = row != fromFeed;
     fromFeed = next;
-    // Old moves the feed delivers late, after a read has overtaken them.
-    if (overtaken && _isOlder(next, row)) return;
+    final directAlive = _owner.isDirectStreamAlive?.call(next.gameId) ?? false;
+    // Old moves the feed delivers late, after a read has overtaken them or
+    // while the direct broadcast stream is ahead of Postgres.
+    if (!next.isDirectCorrection &&
+        _isOlderOrLowerPly(next, row) &&
+        (overtaken || (!next.isDirectStream && directAlive))) {
+      return;
+    }
     final now = clock.now();
     _take(next, now, now);
     // A live move was made just now. Its time stamp is the server's, and the
     // reader's own clock can be minutes off.
-    _startClock(readAgain ? DateTime.tryParse(next.lastMoveTime ?? '') : now);
+    final isDirectLive = next.isDirectStream && !next.isDirectSnapshot;
+    _startClock(
+      isDirectLive
+          ? now
+          : (readAgain ? DateTime.tryParse(next.lastMoveTime ?? '') : now),
+    );
   }
 
-  void repair(LiveGameUpdate next) {
+  bool repair(LiveGameUpdate next) {
+    final directAlive = _owner.isDirectStreamAlive?.call(row.gameId) ?? false;
+    if (_isOlderOrLowerPly(next, row) ||
+        (directAlive &&
+            _plyOf(next) != null &&
+            _plyOf(next) == _plyOf(row) &&
+            GameStatus.fromString(row.status).isFinished &&
+            !GameStatus.fromString(next.status).isFinished)) {
+      return false;
+    }
     final now = clock.now();
     _take(
       next,
@@ -290,12 +317,17 @@ class _Watched {
       now.add(LiveFeedCatchUp._shortestGap),
     );
     _startClock(DateTime.tryParse(next.lastMoveTime ?? ''));
+    return true;
   }
 
   void _take(LiveGameUpdate next, DateTime look, DateTime clockLook) {
     final wasFinished = _finished;
     final moved =
-        next.lastMove != row.lastMove || next.lastMoveTime != row.lastMoveTime;
+        next.lastMove != row.lastMove ||
+        !sameLiveTimestampMs(
+          DateTime.tryParse(next.lastMoveTime ?? ''),
+          DateTime.tryParse(row.lastMoveTime ?? ''),
+        );
     row = next;
     _pause = LiveFeedCatchUp.silentAfter;
     _nextLook = look;
@@ -348,6 +380,7 @@ class _Watched {
   }
 
   bool isDue(DateTime now, {required bool silent}) {
+    if (_owner.isDirectStreamAlive?.call(row.gameId) ?? false) return false;
     if (_finished) {
       return (_checkResult || _expected) && !now.isBefore(_nextLook);
     }
@@ -378,15 +411,36 @@ class _Watched {
         now.difference(movedAt).abs() < LiveFeedCatchUp.givenUpAfter;
   }
 
-  static bool _isOlder(LiveGameUpdate a, LiveGameUpdate b) {
-    final first = DateTime.tryParse(a.lastMoveTime ?? '');
-    final second = DateTime.tryParse(b.lastMoveTime ?? '');
-    return first != null && second != null && first.isBefore(second);
+  static int? _plyOf(LiveGameUpdate update) {
+    if (update.directPly != null) return update.directPly;
+    final pgnPly = resolveFinalPositionFromPgn(update.pgn)?.moveCount;
+    final fenPly = plyFromFen(update.fen);
+    if (pgnPly == null) return fenPly;
+    if (fenPly == null) return pgnPly;
+    return pgnPly > fenPly ? pgnPly : fenPly;
+  }
+
+  static bool _isOlderOrLowerPly(LiveGameUpdate a, LiveGameUpdate b) {
+    final aPly = _plyOf(a);
+    final bPly = _plyOf(b);
+    if (aPly != null && bPly != null) {
+      if (aPly < bPly) return true;
+      if (aPly > bPly) return false;
+    }
+    final cmp = compareLiveTimestampsMs(
+      DateTime.tryParse(a.lastMoveTime ?? ''),
+      DateTime.tryParse(b.lastMoveTime ?? ''),
+    );
+    return cmp != null && cmp < 0;
   }
 }
 
 final liveFeedCatchUpProvider = Provider<LiveFeedCatchUp>((ref) {
-  final catchUp = LiveFeedCatchUp(() => ref.read(gameStreamRepositoryProvider));
+  final catchUp = LiveFeedCatchUp(
+    () => ref.read(gameStreamRepositoryProvider),
+    isDirectStreamAlive:
+        (id) => ref.read(directBroadcastStreamHubProvider).isGameStreamAlive(id),
+  );
   ref.onDispose(catchUp.dispose);
   return catchUp;
 });

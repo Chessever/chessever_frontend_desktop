@@ -2,6 +2,22 @@ import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Compares two timestamps truncated to whole milliseconds so millisecond
+/// direct-stream timestamps (`mt`) and microsecond Postgres timestamps
+/// (`last_move_time`) compare equal for the same move.
+int? compareLiveTimestampsMs(DateTime? a, DateTime? b) {
+  if (a == null || b == null) return null;
+  return a.millisecondsSinceEpoch.compareTo(b.millisecondsSinceEpoch);
+}
+
+/// Returns true when [a] and [b] represent the same millisecond instant
+/// (or are both null).
+bool sameLiveTimestampMs(DateTime? a, DateTime? b) {
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  return a.millisecondsSinceEpoch == b.millisecondsSinceEpoch;
+}
+
 class LiveGameUpdate {
   static const DeepCollectionEquality _playersEquality =
       DeepCollectionEquality();
@@ -17,6 +33,12 @@ class LiveGameUpdate {
     this.status,
     this.players,
     this.isFullRow = false,
+    this.isDirectStream = false,
+    this.isDirectSnapshot = false,
+    this.isDirectCorrection = false,
+    this.directPly,
+    this.clearLastMove = false,
+    this.clearMoveTime = false,
   });
 
   factory LiveGameUpdate.fromRow(Map<String, dynamic> row) {
@@ -67,6 +89,26 @@ class LiveGameUpdate {
   /// In that form a null/zero is canonical data, not an omitted partial field.
   final bool isFullRow;
 
+  /// True when this value originated from the direct broadcast NDJSON stream.
+  final bool isDirectStream;
+
+  /// True when this direct update came from a `snapshot` frame (not `d`).
+  final bool isDirectSnapshot;
+
+  /// True when this direct update is a server-confirmed correction/takeback
+  /// (either `corrected: true`, same-epoch lower ply with higher `v`, or a
+  /// lower ply delivered by a post-reconnect `snapshot`).
+  final bool isDirectCorrection;
+
+  /// Half-move count reported by the direct stream delta.
+  final int? directPly;
+
+  /// Explicit null `lm` from the direct stream (clear last move).
+  final bool clearLastMove;
+
+  /// Explicit null `mt` from the direct stream (clear move timestamp).
+  final bool clearMoveTime;
+
   Map<String, dynamic> toLegacyMap() {
     return {
       'pgn': pgn,
@@ -85,6 +127,7 @@ class LiveGameUpdate {
       pgn != null ||
       fen != null ||
       lastMove != null ||
+      clearLastMove ||
       status != null;
 
   @override
@@ -100,7 +143,13 @@ class LiveGameUpdate {
             other.lastClockBlack == lastClockBlack &&
             other.status == status &&
             _playersEquality.equals(other.players, players) &&
-            other.isFullRow == isFullRow;
+            other.isFullRow == isFullRow &&
+            other.isDirectStream == isDirectStream &&
+            other.isDirectSnapshot == isDirectSnapshot &&
+            other.isDirectCorrection == isDirectCorrection &&
+            other.directPly == directPly &&
+            other.clearLastMove == clearLastMove &&
+            other.clearMoveTime == clearMoveTime;
   }
 
   @override
@@ -116,6 +165,12 @@ class LiveGameUpdate {
       status,
       _playersEquality.hash(players),
       isFullRow,
+      isDirectStream,
+      isDirectSnapshot,
+      isDirectCorrection,
+      directPly,
+      clearLastMove,
+      clearMoveTime,
     );
   }
 }
@@ -139,8 +194,10 @@ class LiveGameState {
   bool differsFrom(LiveGameUpdate row) =>
       status != row.status ||
       lastMove != row.lastMove ||
-      DateTime.tryParse(lastMoveTime ?? '') !=
-          DateTime.tryParse(row.lastMoveTime ?? '') ||
+      !sameLiveTimestampMs(
+        DateTime.tryParse(lastMoveTime ?? ''),
+        DateTime.tryParse(row.lastMoveTime ?? ''),
+      ) ||
       (lastClockWhite != null && lastClockWhite != row.lastClockWhite) ||
       (lastClockBlack != null && lastClockBlack != row.lastClockBlack);
 }
