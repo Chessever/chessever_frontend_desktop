@@ -1,4 +1,4 @@
-import { themes, applyTheme } from './theme.mjs';
+import { themes, themeOf, applyTheme } from './theme.mjs';
 import { host, escape as h, icon, fileMode } from './format.mjs';
 import { $, $$, on, page, save, modal, dialog, selector, copy, toast } from './ui.mjs';
 import { branches, treePgn } from './own-lines.mjs';
@@ -85,7 +85,7 @@ export function boardTools(board) {
     const inner = `<h3>Board color</h3><div class="theme-options">${Object.entries(themes)
       .map(
         ([name, [a, b]]) =>
-          `<button class="theme-choice" type="button" data-theme="${name}" aria-pressed="${name === prefs.theme}"><i style="--a:${a};--b:${b}"></i>${name}</button>`,
+          `<button class="theme-choice" type="button" data-theme="${name}" aria-pressed="${name === themeOf(prefs.theme)}"><i style="--a:${a};--b:${b}"></i>${name}</button>`,
       )
       .join('')}</div>
       ${board.reading ? `<label class="option">Board follows the guide as you scroll<input type="checkbox" name="follow" ${board.reading.on ? 'checked' : ''}></label>` : ''}

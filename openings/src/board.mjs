@@ -14,6 +14,8 @@ import {
   marker,
   point,
   sideInks,
+  inks,
+  bestInk,
 } from './format.mjs';
 import { Line } from './chess.mjs';
 import { OwnLines, moveTree, branches, treeHtml } from './own-lines.mjs';
@@ -46,7 +48,6 @@ function turned(state) {
   }
   return false;
 }
-const inks = { G: '#008365', R: '#de3546', B: '#1d5fca', Y: '#dc7e0b' };
 export class Board {
   constructor() {
     this.root = $('#board');
@@ -56,7 +57,7 @@ export class Board {
     this.own = new OwnLines(page.id, { read, save });
     this.flip = false;
     this.prefs = {
-      theme: 'Slate',
+      theme: '',
       speed: 1050,
       coords: true,
       targets: true,
@@ -325,7 +326,7 @@ export class Board {
       !auto.length;
     const drag = this.pointer?.mark && this.pointer.to;
     $('#arrows').innerHTML =
-      (showBest ? marker(this.best, this.flip, inks.G) : '') +
+      (showBest ? marker(this.best, this.flip, bestInk, 0.88) : '') +
       auto
         .map((v) =>
           this.manual.has(v) ? '' : marker(

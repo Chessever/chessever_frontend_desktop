@@ -30,11 +30,11 @@
   --green: #68d8b0;
   --amber: #ffbf72;
   --error: #ff998e;
-  --pale: #e0e8ed;
-  --deep: #889fac;
-  --hl1: #85d6e3;
-  --hl2: #52b4cb;
-  --selected: #f0d480;
+  --pale: #dee3e6;
+  --deep: #8ca2ad;
+  --hl1: #9fe2ef;
+  --hl2: #65bfd3;
+  --selected: #0fb4e5;
   --ink: #0e151a;
   --border: 1px solid var(--line);
   --radius: 9px;
@@ -55,6 +55,15 @@
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+/* A phone starts with the grey board, as in the app (phone_board_settings.dart). */
+@media (max-width: 699.98px) {
+  :root {
+    --pale: #a8a8a8;
+    --deep: #888888;
+    --hl1: #adb9cf;
+    --hl2: #9daac2;
+  }
 }
 * {
   box-sizing: border-box;
