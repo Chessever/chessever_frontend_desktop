@@ -6707,7 +6707,7 @@ TournamentGameSummary _watchArbitratedEventSummary(
   );
   return tournamentSummaryWithArbitratedLiveGame(
     structuralSummary: game,
-    liveGame: live,
+    liveGame: withLiveRoundRow(ref, live, batchKey: batchKey),
   );
 }
 

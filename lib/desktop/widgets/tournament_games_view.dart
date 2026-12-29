@@ -4449,7 +4449,13 @@ class LiveDesktopGameCard extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamingEnabled,
     );
-    if (acceptLiveGame?.call(game, liveGame) == false) {
+    final shownGame = withLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: effectiveLiveBatchKey,
+      streamEnabled: streamingEnabled,
+    );
+    if (acceptLiveGame?.call(game, shownGame) == false) {
       return const SizedBox.shrink();
     }
     final hydratedPgn =
@@ -4469,7 +4475,10 @@ class LiveDesktopGameCard extends ConsumerWidget {
       consultationPairsTourIdFor(displayGame),
     );
     var data = GameCardData.fromGamesTourModel(
-      withConsultationPairs(displayGame, pairs),
+      withConsultationPairs(
+        identical(shownGame, liveGame) ? displayGame : shownGame,
+        pairs,
+      ),
     );
     if (matchPlayAnchorIsWhite case final anchorIsWhite?) {
       data = data.copyWith(matchPlayAnchorIsWhite: anchorIsWhite);

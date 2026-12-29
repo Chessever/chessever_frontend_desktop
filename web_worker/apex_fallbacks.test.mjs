@@ -338,3 +338,48 @@ test('a first board finishing during the PGN read hands off to the next live boa
   const response = await worker.fetch(new Request('https://chessever.com/api/live'), env, ctx);
   assert.deepEqual((await response.json()).events[0].games.map(g => g.id), ['second']);
 });
+
+test('a round is read once for everybody, and an outage leaves the last answer', async t => {
+  const stored = new Map();
+  let now = 1_000_000, reads = 0, down = false;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async url => {
+    reads++;
+    assert.equal(url.searchParams.get('round_id'), 'eq.bDNumlhe');
+    assert.ok(!/pgn|players/.test(url.searchParams.get('select')));
+    if (down) return new Response('no', { status: 500 });
+    return Response.json([{ id: 'bDNumlhe-1', fen: 'f' + reads, status: '*' }]);
+  });
+  globalThis.caches = { default: {
+    match: async key => stored.get(key.url)?.clone(),
+    put: async (key, response) => { stored.set(key.url, response); },
+  } };
+  t.after(() => { delete globalThis.caches; });
+  const env = apexEnv(() => assert.fail('unexpected upstream lookup'));
+  env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  env.CATALOG_ANON_KEY = 'anonymous';
+  const ask = async (id = 'bDNumlhe') => {
+    const response = await worker.fetch(new Request('https://chessever.com/api/live-round/' + id), env, ctx);
+    return { status: response.status, ...await response.json() };
+  };
+  assert.equal((await ask()).games[0].fen, 'f1');
+  now += 1500;
+  assert.equal((await ask()).games[0].fen, 'f1');
+  now += 1000;
+  assert.equal((await ask()).games[0].fen, 'f2');
+  // Two at once: the second does not wait and does not ask again.
+  now += 2500;
+  const together = await Promise.all([ask(), ask()]);
+  assert.equal(reads, 3);
+  assert.deepEqual(together.map(a => a.games[0].fen).sort(), ['f2', 'f3']);
+  down = true;
+  now += 10_000;
+  assert.equal((await ask()).games[0].fen, 'f3');
+  now += 20_000;
+  assert.equal((await ask()).status, 503);
+  const before = reads;
+  assert.equal((await ask('a,b)')).status, 404);
+  env.LIVE_ROUND = 'off';
+  assert.equal((await ask()).off, true);
+  assert.equal(reads, before);
+});
