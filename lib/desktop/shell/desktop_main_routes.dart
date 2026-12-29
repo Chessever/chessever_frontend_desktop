@@ -74,8 +74,8 @@ const List<DesktopMainRoute> desktopMainRoutes = [
   ),
   DesktopMainRoute(
     pane: DesktopPane.players,
-    label: 'Prepare',
-    paletteTitle: 'Open Prepare',
+    label: 'Prep',
+    paletteTitle: 'Open Prep',
     paletteSubtitle: 'Prep a player from ChessEver, Lichess, and Chess.com',
     icon: DesktopNavIcons.prepare,
   ),

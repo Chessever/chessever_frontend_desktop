@@ -431,7 +431,7 @@ class PhoneHomeTiles extends StatelessWidget {
                 actions.onRepertoireTap,
               ),
               tile(
-                'Prepare',
+                'Prep',
                 'Study an opponent',
                 art('my_prep_simple'),
                 onPrepare,

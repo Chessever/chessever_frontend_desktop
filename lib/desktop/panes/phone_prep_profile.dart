@@ -170,7 +170,7 @@ class _PhonePrepProfileState extends ConsumerState<_PhonePrepProfile> {
       ),
       if (layout.embedded)
         PhoneEventAction(
-          label: 'Use another prep profile',
+          label: 'Use another player',
           icon: Icons.swap_horiz_rounded,
           onPress:
               () =>

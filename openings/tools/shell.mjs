@@ -35,7 +35,7 @@ const destinations = [
   ['Creators', 'tv-minimal-play', '/watch/creators'],
   ['Rankings', 'users-round', '/rankings'],
   ['Library', 'library-big', '/databases'],
-  ['Prepare', 'user-round-search', '/players'],
+  ['Prep', 'user-round-search', '/players'],
   ['Openings', 'compass', '/openings'],
   ['Board', 'board', '/analysis'],
   ['Play', 'gamepad-2', '/play'],

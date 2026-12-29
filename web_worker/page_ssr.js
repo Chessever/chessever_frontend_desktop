@@ -188,7 +188,7 @@ export function pageDocument(request, url) {
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
   const exactWorkspace = WORKSPACES.get(logical) ??
     (logical === '/players/saved'
-      ? ['Prepare', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
+      ? ['Prep', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title)) {
     const source = workspaceSource(path, url.searchParams);

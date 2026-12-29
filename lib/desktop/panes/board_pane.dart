@@ -13136,8 +13136,7 @@ class _BoardArea extends ConsumerWidget {
                             bottomRowHeight -
                             rowGrowth -
                             _playerGap;
-                        if (hasHeaders &&
-                            !focusMode &&
+                        if (!focusMode &&
                             hasResizeHandle &&
                             Rect.fromLTWH(
                               cornerRight - 16,
@@ -13382,7 +13381,7 @@ class _BoardArea extends ConsumerWidget {
                       ),
                     ),
                   ),
-                if (hasHeaders && !focusMode && resizeHandle != null)
+                if (!focusMode && resizeHandle != null)
                   Positioned(
                     // Coordinates are inside the squares, not a separate gutter.
                     // Keep the target in the extreme 16px corner, away from the

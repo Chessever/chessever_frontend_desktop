@@ -6,7 +6,7 @@ const routes = [
   ['search', 'Search', 'M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0'],
   ['home', 'Home', 'M3 10l9-8 9 8v11h-7v-7h-4v7H3Z'],
   ['library', 'Library', 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14'],
-  ['players', 'Prepare', 'M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20v-2q0-5 8-5 M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0m-1 3 3 3'],
+  ['players', 'Prep', 'M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20v-2q0-5 8-5 M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0m-1 3 3 3'],
   ['analysis', 'Board', 'M3 3h18v18H3ZM9 3v18M15 3v18M3 9h18M3 15h18'],
   ['play', 'Play', 'M7 6h10q3 0 4 5l1 6q0 4-5-1H7q-5 5-5 1l1-6q1-5 4-5M6 11h4m-2-2v4m7-1h.3m2-2h.3'],
   ['events', 'Events', 'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2'],
