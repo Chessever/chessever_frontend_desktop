@@ -15,6 +15,7 @@ ChessEver's desktop app (macOS Silicon and Intel, Windows, Linux, plus a Mac App
 ## Tests
 
 - Before a push run `scripts/quick_tests.sh` (usually under a minute): the tests your change affects plus the core set in `test/ci/core_tests.txt`. Green means push and merge. Do not wait for GitHub, and never run the whole suite on this Mac.
+- Never run mutation loops or "prove it fails on old code" reruns locally. Reviewers read the diff and run at most one focused file (`scripts/quick_tests.sh <file>`), never full suites locally.
 - GitHub runs everything after a merge to `main`; it blocks neither merging nor deploys. If it goes red, whoever merged last fixes it before their next merge: fix the code, or delete the test if it no longer guards anything. There is no list of accepted failures. `scripts/ci_tests.sh` runs it for a pushed branch when a change is risky.
 - Add a test for a real bug that reached users, or for logic where a mistake costs money, access or data: checkout and plans, sign-in, saved games and sync, URLs and Back, event pages loading, live games, the updater. Put it in an existing file.
 - Do not test looks, sizes, positions, wording, trivial code, or source files read as text. No screenshot tests.
