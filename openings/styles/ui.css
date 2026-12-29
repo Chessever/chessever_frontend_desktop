@@ -129,7 +129,11 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 @media (min-width: 861px) {
   .game-open .moves-shell { display: none; }
 }
-.game-bar { display: flex; justify-content: space-between; align-items: center; min-height: 32px; margin-bottom: 4px; }
+.game-bar { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 32px; margin-bottom: 4px; }
+/* A long opening name makes room for what stands beside it. */
+.game-bar [data-games-back] { min-width: 0; }
+.game-bar [data-games-back] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-bar > :not([data-games-back]) { flex: none; }
 .game-facts { color: var(--muted); font-size: 13px; line-height: 1.45; margin: 0; padding-bottom: 12px; }
 /* Who plays and the way back stay in view while the moves go by. */
 .game-top { position: sticky; top: calc(var(--nav) + var(--tabs, 0px)); z-index: 2; background: var(--surface); margin: 0 -20px 6px; padding: 10px 20px 0; }

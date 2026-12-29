@@ -533,6 +533,15 @@ assert.equal(
   parseMoves('e4').k,
 );
 assert.equal(parseMoves('e2e4 e7e6 e2e4'), null);
+// A game as a file has it, and texts that only look like one.
+assert.equal(
+  parseMoves('[Event "A (B) {C}"]\n[Result "1-0"]\n\n1. e4 {a (b} c5 $1 (1... e5 2. Nf3 (2. f4)) 2. Nf3 ; so\nd6 1-0').s,
+  'e4 c5 Nf3 d6',
+);
+const longGame = 'Nf3 Nf6 Ng1 Ng8 '.repeat(100);
+assert.equal(parseMoves(longGame).path.length, 300);
+for (const text of ['', '(', '{', '[', '1.', 'It was 1.e4', '('.repeat(1e6), '{('.repeat(5e5), 'e4 '.repeat(4e5), ' '.repeat(1e6) + '('])
+  assert.equal(parseMoves(text), null);
 assert.equal(findMatches(catalog, index, 'Caro-Kann Defence', 1)[0].id, 'caro-kann-defense');
 const played = new Line(najdorf.u);
 const original = played.now;
@@ -814,6 +823,20 @@ own.clear();
 assert.deepEqual(stored, {});
 stored = { test: { lines: ['e2e5', 'e2e4', 7] } };
 assert.deepEqual(new OwnLines('test', storage).lines, ['e2e4']);
+// Two tabs of one browser, and a browser that has no room.
+stored = {};
+const [here, there] = [new OwnLines('test', storage), new OwnLines('test', storage)];
+here.add('e2e4');
+there.add('d2d4');
+here.add('c2c4');
+assert.deepEqual(stored.test.lines, ['e2e4', 'd2d4', 'c2c4']);
+there.remove('e2e4', '');
+here.add('g1f3');
+assert.deepEqual(stored.test.lines, ['d2d4', 'c2c4', 'g1f3']);
+const full = new OwnLines('test', { read: () => stored, save: () => false });
+full.add('b2b3');
+full.add('a2a3');
+assert.deepEqual(full.lines, ['d2d4', 'c2c4', 'g1f3', 'b2b3', 'a2a3']);
 
 // The reader's account, from the sign-in the app keeps in its cookies.
 const token = (id, seconds) =>

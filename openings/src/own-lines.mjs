@@ -26,19 +26,32 @@ export class OwnLines {
   constructor(id, storage) {
     this.id = id || 'start';
     this.storage = storage;
-    const kept = storage.read('own-lines', {})[this.id]?.lines;
-    this.lines = Array.isArray(kept) ? kept.filter(legal).slice(-LINES) : [];
+    this.lines = this.kept();
+  }
+  kept() {
+    const kept = this.storage.read('own-lines', {})[this.id]?.lines;
+    return Array.isArray(kept) ? kept.filter(legal).slice(-LINES) : [];
+  }
+  // Another tab may have changed them since. Without room in this browser they
+  // live only here.
+  refresh() {
+    if (!this.unsaved) this.lines = this.kept();
   }
   has(u) {
     return this.lines.some((line) => within(u, line));
   }
   add(u) {
+    this.refresh();
     if (this.has(u) || words(u).length > LONGEST) return;
+    this.put(u);
+    this.store();
+  }
+  put(u) {
+    if (this.has(u)) return;
     const at = this.lines.findIndex((line) => within(line, u));
     if (at < 0) this.lines.push(u);
     else this.lines[at] = u;
     this.lines = this.lines.slice(-LINES);
-    this.store();
   }
   // The line someone played on from here, for the forward button.
   next(u) {
@@ -46,9 +59,10 @@ export class OwnLines {
   }
   // A move goes with everything after it. What led to it stays.
   remove(u, seed) {
+    this.refresh();
     const before = words(u).slice(0, -1).join(' ');
     this.lines = this.lines.filter((line) => !within(u, line));
-    if (!within(before, seed)) this.add(before);
+    if (!within(before, seed)) this.put(before);
     this.store();
   }
   clear() {
@@ -56,10 +70,11 @@ export class OwnLines {
     this.store();
   }
   store() {
-    const all = this.storage.read('own-lines', {});
+    const all = { ...this.storage.read('own-lines', {}) };
     delete all[this.id];
     if (this.lines.length) all[this.id] = { lines: this.lines };
-    this.storage.save('own-lines', Object.fromEntries(Object.entries(all).slice(-OPENINGS)));
+    this.unsaved =
+      this.storage.save('own-lines', Object.fromEntries(Object.entries(all).slice(-OPENINGS))) === false;
   }
 }
 

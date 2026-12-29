@@ -1,5 +1,5 @@
 import { escape as h, icon, num, moveText, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
-import { $, $$, on, page, hash, stack, readJSON, empty } from './ui.mjs';
+import { $, $$, on, page, hash, stack, unstack, readJSON, empty, failed } from './ui.mjs';
 import { Line } from './chess.mjs';
 import { profile } from './player.mjs';
 import { me, readMember } from './account.mjs';
@@ -218,17 +218,17 @@ export class GameView {
       const notes = await notesOf(id, game.u);
       if (request !== this.request) return;
       this.game = { ...game, moves: words(game.u), san: line.san, notes };
-    } catch {
+    } catch (error) {
       if (request !== this.request) return;
       this.game = null;
       this.name();
-      this.view.innerHTML =
-        this.bar() +
-        empty(
-          'This game could not be opened.',
-          `<a class="text-link" target="_blank" rel="noopener" href="${h(site(id))}">Open it on the analysis board ${icon('arrow-up-right', 15)}</a>`,
-          'swords',
-        );
+      this.view.innerHTML = this.bar() + '<div></div>';
+      const box = this.view.lastElementChild;
+      const text = 'This game could not be opened.';
+      const board = `<a class="text-link" target="_blank" rel="noopener" href="${h(site(id))}">Open it on the analysis board ${icon('arrow-up-right', 15)}</a>`;
+      // There is no such game, or it is Premium: asking again changes nothing.
+      if (fileMode || [400, 401, 403, 404].includes(error.status)) box.innerHTML = empty(text, board, 'swords');
+      else failed(box, text, () => this.shown === id && this.open(id, ply), board, 'swords');
       return;
     }
     this.paint();
@@ -246,7 +246,7 @@ export class GameView {
   }
   bar(id) {
     const back = this.study.split ? headline(page.title) : 'All games';
-    return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} ${h(back)}</button>${
+    return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} <span>${h(back)}</span></button>${
       id
         ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>
           <button type="button" class="primary" data-game-return hidden>${icon('rotate-ccw', 15)}Back to the game</button>`
@@ -389,9 +389,8 @@ export class GameView {
     }
     study.onVideoContext?.();
   }
-  // The way back in the page is the same step as Back in the browser.
   back() {
-    if (history.state?.over && this.below !== null) history.back();
+    if (history.state?.over && this.below !== null) unstack();
     else this.return();
   }
   return() {

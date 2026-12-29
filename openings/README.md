@@ -22,6 +22,7 @@ Open [the library](http://localhost:3000/openings), [the Najdorf](http://localho
 | --- | --- |
 | `npm run build` | HTML, directory redirects and sitemap in `dist/_book/`. Browser assets in `dist/opening-assets/`. Rebuilds the small chess.js module at `server/rules.mjs`. |
 | `npm test` | Fresh build followed by every check in `tools/audit.mjs`. Requires no external service. |
+| `python3 tools/break_test.py` | Uses the built pages in a browser like somebody who wants to break them: double clicks, no connection halfway, two tabs, damaged storage, a novel in the search field. Needs Playwright for Python. Every check in it broke once. |
 | `npm run audit:pages` | Validates an existing build, including legal moves, metadata, links, public routes and the guest API contract. |
 | `npm run portable` | Web build plus `dist/ChessEver-Openings.html`. Open the downloaded file in a modern browser with JavaScript enabled. |
 | `npm run study` | Writes three PGN collections in `dist/study/` (opening ideas, main lines and traps) and replays each exported record with chess.js. |
@@ -30,7 +31,7 @@ The single HTML file embeds the guides, search index, complete games, 311 traps,
 
 ## What readers can do
 
-- Search openings, games or attached videos. Opening search accepts aliases, ECO, SAN, coordinate moves, four-field EPD or a full FEN, and trap names. Whole questions work too, such as `how to beat the london` or `best opening for black` (`src/questions.mjs`). That file also holds the "Good first openings" of the main page: each one is a guide whose own level starts at beginner or all levels, and `tools/audit.mjs` checks it. Game search accepts a pairing such as `So vs Carlsen` in either color order.
+- Search openings, games or attached videos. Opening search accepts aliases, ECO, SAN, coordinate moves, four-field EPD or a full FEN, and trap names. A whole game can be pasted as it stands in a PGN file. Whole questions work too, such as `how to beat the london` or `best opening for black` (`src/questions.mjs`). That file also holds the "Good first openings" of the main page: each one is a guide whose own level starts at beginner or all levels, and `tools/audit.mjs` checks it. Game search accepts a pairing such as `So vs Carlsen` in either color order.
 - Click or drag pieces, promote, castle, flip the board, change colors, copy a FEN, download a PGN or save an opening in this browser. A flipped board stays flipped on the next guide in the same browser tab. Press `?` for shortcuts. Hold the right mouse button and drag for an arrow, or right-click a square for a circle. Share a marked position or export its PGN.
 - Keep the moves they play. Going back and trying something else adds a row under the first line, and a click on a move in the guide leaves these rows alone (`src/own-lines.mjs`). They are kept per opening in this browser and go into the PGN. "Delete this move" and "Clear my moves" are in the menu under the board.
 - Choose a move row to explore. Its result bar shows wins for White, draws and wins for Black. Select the total for absolute counts, draw-adjusted scores and the source date. The engine receives the played moves and shows scores from White’s perspective. The board distinguishes claimable draws by repetition or the 50-move rule from automatic draws by fivefold repetition or the 75-move rule.

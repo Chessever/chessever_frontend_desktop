@@ -1,5 +1,5 @@
 import { escape as h, icon, words, num, verdictIcon } from './format.mjs';
-import { $, $$, on, page, hash, stack, reduceMotion } from './ui.mjs';
+import { $, $$, on, page, hash, stack, unstack, reduceMotion } from './ui.mjs';
 import { sanFrom } from './chess.mjs';
 import { modelRow } from './games.mjs';
 
@@ -142,9 +142,8 @@ export class TrapView {
     this.board.load(this.board.seed);
     if (back) scrollTo({ top: this.scroll, behavior: 'instant' });
   }
-  // The way back in the page is the same step as Back in the browser.
   back() {
-    if (history.state?.over && this.below !== null) history.back();
+    if (history.state?.over && this.below !== null) unstack();
     else this.close(true);
   }
   bind() {

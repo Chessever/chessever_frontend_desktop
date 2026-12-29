@@ -130,7 +130,8 @@ export function startAccount() {
     return;
   }
   const last = hasSession() && read('account', null);
-  if (last?.signedIn) Object.assign(me, last);
+  const text = (value) => (typeof value === 'string' ? value : '');
+  if (last?.signedIn) Object.assign(me, last, { name: text(last.name), avatar: text(last.avatar) });
   paintAccount();
   refreshAccount();
   // Signed in or out, or bought Premium, in another tab.
@@ -141,4 +142,5 @@ export function startAccount() {
   document.addEventListener('visibilitychange', back);
   window.addEventListener('focus', back);
   window.addEventListener('pageshow', back);
+  window.addEventListener('online', back);
 }
