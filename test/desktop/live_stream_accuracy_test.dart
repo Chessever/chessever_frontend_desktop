@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/services/direct_broadcast_stream.dart';
+import 'package:chessever/desktop/services/direct_broadcast_transport.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_pane_session.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
@@ -2044,7 +2047,25 @@ void main() {
         isNull,
       );
 
-      // shouldApplyBoardGapRead refuses DB behind stream or stale pre-takeback DB.
+      // shouldApplyBoardGapRead refuses DB behind boardAppliedPly or stale
+      // pre-takeback DB, and accepts DB at or ahead of boardAppliedPly up to
+      // latestStreamPly so kept direct moves can complete it.
+      expect(
+        shouldApplyBoardGapRead(
+          fetchedRow: const LiveGameUpdate(
+            gameId: 'game-1',
+            pgn: '1. e4 *',
+            fen: _afterE4,
+            isFullRow: true,
+          ),
+          latestStreamPly: 3,
+          streamAlive: true,
+          isCorrection: false,
+          expectedCorrectionFen: null,
+          boardAppliedPly: 2,
+        ),
+        isFalse,
+      );
       expect(
         shouldApplyBoardGapRead(
           fetchedRow: const LiveGameUpdate(
@@ -2059,7 +2080,7 @@ void main() {
           expectedCorrectionFen: null,
           boardAppliedPly: 2,
         ),
-        isFalse,
+        isTrue,
       );
       expect(
         shouldApplyBoardGapRead(
@@ -2194,9 +2215,18 @@ void main() {
       expect(onFirstOwn.landedOnTip, isFalse);
 
       // Live variation path (allowMainlineExtension: false): reader on [1, 0, 1].
-      final withVariation = ChessGame.fromPgn(
+      final baseE4E5 = ChessGame.fromPgn(
         'game-1',
-        '[Result "*"]\n\n1. e4 e5 (2. Bc4 Nc6) *',
+        '[Result "*"]\n\n1. e4 e5 *',
+      );
+      final withVariation = baseE4E5.copyWith(
+        mainline: <ChessMove>[
+          baseE4E5.mainline[0],
+          baseE4E5.mainline[1].copyWith(
+            variations: <ChessLine>[withOwnMoves.mainline.sublist(2)],
+            overrideVariations: true,
+          ),
+        ],
       );
       final diffLive = tryAppendDirectMoveToBroadcastGame(
         currentGame: withVariation,
@@ -2268,6 +2298,639 @@ void main() {
       );
       expect(ply0Appended.pointer, [0, 0, 1]);
       expect(ply0Appended.landedOnTip, isFalse);
+    });
+
+    test('gap catch-up replays kept moves after DB row, limits to one read, and handles take-backs', () async {
+      final lineA = _buildLegalLine(44);
+      // Branch at ply 41 (index 40 is move 41) for take-back tests.
+      final pos41 = lineA.positions[41];
+      final alt42Move = _pickAlternativeMove(pos41, avoidUci: lineA.ucis[41]);
+      final pos42Alt = pos41.play(alt42Move);
+      final alt43Move = _pickAlternativeMove(pos42Alt);
+      final pos43Alt = pos42Alt.play(alt43Move);
+
+      String pgnAt(int ply, {List<String>? overrideUcis}) {
+        final ucis = overrideUcis ?? lineA.ucis.sublist(0, ply);
+        Position pos = Chess.initial;
+        final buf = StringBuffer('[Result "*"]\n\n');
+        for (var i = 0; i < ply; i++) {
+          final move = Move.parse(ucis[i])!;
+          final made = pos.makeSan(move);
+          if (i.isEven) buf.write('${(i ~/ 2) + 1}. ');
+          buf.write('${made.$2} ');
+          pos = made.$1;
+        }
+        buf.write('*');
+        return buf.toString();
+      }
+
+      Future<({DirectBroadcastStreamHub hub, _FakeBoardDirectConnection conn})>
+      openHub() async {
+        final transport = _FakeBoardDirectTransport();
+        final hub = DirectBroadcastStreamHub(
+          transport: transport,
+          eligibility: DirectBroadcastEligibility(resolver: (_, __) async => true),
+        );
+        addTearDown(hub.dispose);
+        final sub = hub.subscribeRound(
+          roundId: 'r-gap',
+          boardNrs: {1},
+          gameIds: {'g-gap'},
+          onDelta: (_) {},
+        );
+        addTearDown(sub.cancel);
+        await Future<void>.delayed(Duration.zero);
+        final conn = transport.connections.single;
+        conn.emitHello(roundId: 'r-gap', epoch: 1, version: 1);
+        await Future<void>.delayed(Duration.zero);
+        return (hub: hub, conn: conn);
+      }
+
+      // 0) Ring buffer caps retained moves at maxRetainedMovesPerGame (32).
+      {
+        final (:hub, :conn) = await openHub();
+        for (var ply = 1; ply <= 44; ply++) {
+          conn.emitDelta(
+            version: ply,
+            boards: [
+              {
+                'id': 'g-gap',
+                'n': 1,
+                'ply': ply,
+                'fen': lineA.positions[ply].fen,
+                'lm': lineA.ucis[ply - 1],
+                'st': '*',
+              },
+            ],
+          );
+        }
+        await Future<void>.delayed(Duration.zero);
+        final kept = hub.recentMovesForGame('g-gap');
+        expect(kept, hasLength(DirectBroadcastStreamHub.maxRetainedMovesPerGame));
+        expect(kept.first.ply, 44 - DirectBroadcastStreamHub.maxRetainedMovesPerGame + 1);
+        expect(kept.last.ply, 44);
+      }
+
+      // 1) Board at ply 40, stream at 43:
+      //    - When kept moves cover 41..43, zero gap reads are needed.
+      //    - When 41 is missing from hub, row at 41 arrives -> board completes to 43 with 1 read.
+      {
+        final (:hub, :conn) = await openHub();
+        conn.emitSnapshot(
+          version: 1,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 41,
+              'fen': lineA.positions[41].fen,
+              'lm': lineA.ucis[40],
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 2,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 42,
+              'fen': lineA.positions[42].fen,
+              'lm': lineA.ucis[41],
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 3,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 43,
+              'fen': lineA.positions[43].fen,
+              'lm': lineA.ucis[42],
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+        final board40 = ChessGame.fromPgn('g-gap', pgnAt(40));
+        final directCatchUp = replayDirectMovesOntoBroadcastGame(
+          currentGame: board40,
+          currentCanonicalPly: 40,
+          currentPointer: const <int>[39],
+          recentMoves: hub.recentMovesForGame('g-gap', afterPly: 40),
+        );
+        expect(directCatchUp, isNotNull);
+        expect(directCatchUp!.appliedPly, 43);
+        expect(directCatchUp.game.mainline.last.fen, lineA.positions[43].fen);
+      }
+      {
+        final (:hub, :conn) = await openHub();
+        conn.emitSnapshot(
+          version: 10,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 42,
+              'fen': lineA.positions[42].fen,
+              'lm': lineA.ucis[41],
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 11,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 43,
+              'fen': lineA.positions[43].fen,
+              'lm': lineA.ucis[42],
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final coordinator = BoardDirectGapReadCoordinator();
+        var game = ChessGame.fromPgn('g-gap', pgnAt(40));
+        var pointer = <int>[39];
+        var appliedPly = 40;
+        var askCount = 0;
+        final pending = Completer<LiveGameUpdate>();
+
+        bool askIfNeeded(int ply) => coordinator.request(
+          gameId: 'g-gap',
+          trigger: LiveGameUpdate(
+            gameId: 'g-gap',
+            fen: lineA.positions[ply].fen,
+            lastMove: lineA.ucis[ply - 1],
+            isDirectStream: true,
+            directPly: ply,
+          ),
+          ask: (_, __) {
+            askCount++;
+            return (answer: pending.future, cancel: () {});
+          },
+          isStillActive: () => true,
+          latestStreamPly: () => hub.latestPlyForGame('g-gap'),
+          latestStreamFen: () => hub.streamStateForGame('g-gap')?.fen,
+          isStreamAlive: () => hub.isGameStreamAlive('g-gap'),
+          recentStreamMoves: () => hub.recentMovesForGame('g-gap'),
+          boardAppliedPly: () => appliedPly,
+          onAccepted: (fetched, {required isCorrection}) {
+            game = ChessGame.fromPgn('g-gap', fetched.pgn!);
+            appliedPly = game.mainline.length;
+            pointer = <int>[appliedPly - 1];
+            final replayed = replayDirectMovesOntoBroadcastGame(
+              currentGame: game,
+              currentCanonicalPly: appliedPly,
+              currentPointer: pointer,
+              recentMoves: hub.recentMovesForGame('g-gap', afterPly: appliedPly),
+            );
+            if (replayed != null) {
+              game = replayed.game;
+              pointer = replayed.pointer;
+              appliedPly = replayed.appliedPly;
+            }
+          },
+        );
+
+        expect(askIfNeeded(42), isTrue);
+        expect(askIfNeeded(43), isFalse);
+        expect(askCount, 1);
+
+        pending.complete(
+          LiveGameUpdate(
+            gameId: 'g-gap',
+            pgn: pgnAt(41),
+            fen: lineA.positions[41].fen,
+            lastMove: lineA.ucis[40],
+            isFullRow: true,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(askCount, 1);
+        expect(appliedPly, 43);
+        expect(game.mainline.last.fen, lineA.positions[43].fen);
+        expect(pointer, [42]);
+      }
+
+      // 2) Moves 43 and 44 arrive while the gap read (triggered at 42) is pending.
+      {
+        final (:hub, :conn) = await openHub();
+        conn.emitSnapshot(
+          version: 1,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 42,
+              'fen': lineA.positions[42].fen,
+              'lm': lineA.ucis[41],
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final coordinator = BoardDirectGapReadCoordinator();
+        var game = ChessGame.fromPgn('g-gap', pgnAt(40));
+        var pointer = <int>[39];
+        var appliedPly = 40;
+        var askCount = 0;
+        final pending = Completer<LiveGameUpdate>();
+
+        bool askIfNeeded(LiveGameUpdate trigger) => coordinator.request(
+          gameId: 'g-gap',
+          trigger: trigger,
+          ask: (_, __) {
+            askCount++;
+            return (answer: pending.future, cancel: () {});
+          },
+          isStillActive: () => true,
+          latestStreamPly: () => hub.latestPlyForGame('g-gap'),
+          latestStreamFen: () => hub.streamStateForGame('g-gap')?.fen,
+          isStreamAlive: () => hub.isGameStreamAlive('g-gap'),
+          recentStreamMoves: () => hub.recentMovesForGame('g-gap'),
+          boardAppliedPly: () => appliedPly,
+          onAccepted: (fetched, {required isCorrection}) {
+            game = ChessGame.fromPgn('g-gap', fetched.pgn!);
+            appliedPly = game.mainline.length;
+            pointer = <int>[appliedPly - 1];
+            final replayed = replayDirectMovesOntoBroadcastGame(
+              currentGame: game,
+              currentCanonicalPly: appliedPly,
+              currentPointer: pointer,
+              recentMoves: hub.recentMovesForGame('g-gap', afterPly: appliedPly),
+            );
+            if (replayed != null) {
+              game = replayed.game;
+              pointer = replayed.pointer;
+              appliedPly = replayed.appliedPly;
+            }
+          },
+        );
+
+        expect(
+          askIfNeeded(
+            LiveGameUpdate(
+              gameId: 'g-gap',
+              fen: lineA.positions[42].fen,
+              lastMove: lineA.ucis[41],
+              isDirectStream: true,
+              directPly: 42,
+            ),
+          ),
+          isTrue,
+        );
+        for (final ply in [43, 44]) {
+          conn.emitDelta(
+            version: ply,
+            boards: [
+              {
+                'id': 'g-gap',
+                'n': 1,
+                'ply': ply,
+                'fen': lineA.positions[ply].fen,
+                'lm': lineA.ucis[ply - 1],
+                'st': '*',
+              },
+            ],
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(
+            askIfNeeded(
+              LiveGameUpdate(
+                gameId: 'g-gap',
+                fen: lineA.positions[ply].fen,
+                lastMove: lineA.ucis[ply - 1],
+                isDirectStream: true,
+                directPly: ply,
+              ),
+            ),
+            isFalse,
+          );
+        }
+        expect(askCount, 1);
+
+        pending.complete(
+          LiveGameUpdate(
+            gameId: 'g-gap',
+            pgn: pgnAt(41),
+            fen: lineA.positions[41].fen,
+            lastMove: lineA.ucis[40],
+            isFullRow: true,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(appliedPly, 44);
+        expect(game.mainline.last.fen, lineA.positions[44].fen);
+      }
+
+      // 3a) Take-back in between while gap read is pending: old 42/43 cleared,
+      //     new 42/43 replayed after row at 41 resolves.
+      {
+        final (:hub, :conn) = await openHub();
+        conn.emitSnapshot(
+          version: 1,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 42,
+              'fen': lineA.positions[42].fen,
+              'lm': lineA.ucis[41],
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 2,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 43,
+              'fen': lineA.positions[43].fen,
+              'lm': lineA.ucis[42],
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final coordinator = BoardDirectGapReadCoordinator();
+        var game = ChessGame.fromPgn('g-gap', pgnAt(40));
+        var pointer = <int>[39];
+        var appliedPly = 40;
+        var askCount = 0;
+        final pending = Completer<LiveGameUpdate>();
+
+        coordinator.request(
+          gameId: 'g-gap',
+          trigger: LiveGameUpdate(
+            gameId: 'g-gap',
+            fen: lineA.positions[42].fen,
+            lastMove: lineA.ucis[41],
+            isDirectStream: true,
+            directPly: 42,
+          ),
+          ask: (_, __) {
+            askCount++;
+            return (answer: pending.future, cancel: () {});
+          },
+          isStillActive: () => true,
+          latestStreamPly: () => hub.latestPlyForGame('g-gap'),
+          latestStreamFen: () => hub.streamStateForGame('g-gap')?.fen,
+          isStreamAlive: () => hub.isGameStreamAlive('g-gap'),
+          recentStreamMoves: () => hub.recentMovesForGame('g-gap'),
+          boardAppliedPly: () => appliedPly,
+          onAccepted: (fetched, {required isCorrection}) {
+            game = ChessGame.fromPgn('g-gap', fetched.pgn!);
+            appliedPly = game.mainline.length;
+            pointer = <int>[appliedPly - 1];
+            final replayed = replayDirectMovesOntoBroadcastGame(
+              currentGame: game,
+              currentCanonicalPly: appliedPly,
+              currentPointer: pointer,
+              recentMoves: hub.recentMovesForGame('g-gap', afterPly: appliedPly),
+            );
+            if (replayed != null) {
+              game = replayed.game;
+              pointer = replayed.pointer;
+              appliedPly = replayed.appliedPly;
+            }
+          },
+        );
+
+        // Take-back to 41 clears kept 42_old/43_old; upgrade in-flight read.
+        conn.emitDelta(
+          version: 3,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 41,
+              'fen': lineA.positions[41].fen,
+              'lm': lineA.ucis[40],
+              'corrected': true,
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(hub.recentMovesForGame('g-gap').map((r) => r.ply), [41]);
+        expect(
+          coordinator.request(
+            gameId: 'g-gap',
+            trigger: LiveGameUpdate(
+              gameId: 'g-gap',
+              fen: lineA.positions[41].fen,
+              lastMove: lineA.ucis[40],
+              isDirectStream: true,
+              isDirectCorrection: true,
+              directPly: 41,
+            ),
+            ask: (_, __) {
+              askCount++;
+              return (answer: Completer<LiveGameUpdate>().future, cancel: () {});
+            },
+            isStillActive: () => true,
+            latestStreamPly: () => hub.latestPlyForGame('g-gap'),
+            latestStreamFen: () => hub.streamStateForGame('g-gap')?.fen,
+            isStreamAlive: () => hub.isGameStreamAlive('g-gap'),
+            recentStreamMoves: () => hub.recentMovesForGame('g-gap'),
+            boardAppliedPly: () => appliedPly,
+            onAccepted: (_, {required isCorrection}) {},
+          ),
+          isFalse,
+        );
+        expect(askCount, 1);
+
+        // New line 42_new, 43_new arrive before DB row at 41 resolves.
+        conn.emitDelta(
+          version: 4,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 42,
+              'fen': pos42Alt.fen,
+              'lm': alt42Move.uci,
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 5,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 43,
+              'fen': pos43Alt.fen,
+              'lm': alt43Move.uci,
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        pending.complete(
+          LiveGameUpdate(
+            gameId: 'g-gap',
+            pgn: pgnAt(41),
+            fen: lineA.positions[41].fen,
+            lastMove: lineA.ucis[40],
+            isFullRow: true,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(appliedPly, 43);
+        expect(game.mainline[41].uci, alt42Move.uci);
+        expect(game.mainline[42].uci, alt43Move.uci);
+        expect(game.mainline.last.fen, pos43Alt.fen);
+      }
+
+      // 3b) Board already at 43 on old line; stale pre-takeback DB rows at 43
+      //     and 42 are refused, corrected row at 41 is accepted and replays new 42/43.
+      {
+        final (:hub, :conn) = await openHub();
+        for (final ply in [41, 42, 43]) {
+          conn.emitDelta(
+            version: ply,
+            boards: [
+              {
+                'id': 'g-gap',
+                'n': 1,
+                'ply': ply,
+                'fen': lineA.positions[ply].fen,
+                'lm': lineA.ucis[ply - 1],
+                'st': '*',
+              },
+            ],
+          );
+        }
+        // Take-back to 41 omitting `lm` preserves UCI when FEN matches.
+        conn.emitDelta(
+          version: 44,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 41,
+              'fen': lineA.positions[41].fen,
+              'corrected': true,
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 45,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 42,
+              'fen': pos42Alt.fen,
+              'lm': alt42Move.uci,
+              'st': '*',
+            },
+          ],
+        );
+        conn.emitDelta(
+          version: 46,
+          boards: [
+            {
+              'id': 'g-gap',
+              'n': 1,
+              'ply': 43,
+              'fen': pos43Alt.fen,
+              'lm': alt43Move.uci,
+              'st': '*',
+            },
+          ],
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final recent = hub.recentMovesForGame('g-gap');
+        expect(recent.first.ply, 41);
+        expect(recent.first.uci, lineA.ucis[40]);
+
+        expect(
+          shouldApplyBoardGapRead(
+            fetchedRow: LiveGameUpdate(
+              gameId: 'g-gap',
+              pgn: pgnAt(43),
+              fen: lineA.positions[43].fen,
+              isFullRow: true,
+            ),
+            latestStreamPly: 43,
+            latestStreamFen: pos43Alt.fen,
+            streamAlive: true,
+            isCorrection: true,
+            expectedCorrectionFen: lineA.positions[41].fen,
+            recentStreamMoves: recent,
+            boardAppliedPly: 43,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldApplyBoardGapRead(
+            fetchedRow: LiveGameUpdate(
+              gameId: 'g-gap',
+              pgn: pgnAt(42),
+              fen: lineA.positions[42].fen,
+              isFullRow: true,
+            ),
+            latestStreamPly: 43,
+            latestStreamFen: pos43Alt.fen,
+            streamAlive: true,
+            isCorrection: true,
+            expectedCorrectionFen: lineA.positions[41].fen,
+            recentStreamMoves: recent,
+            boardAppliedPly: 43,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldApplyBoardGapRead(
+            fetchedRow: LiveGameUpdate(
+              gameId: 'g-gap',
+              pgn: pgnAt(41),
+              fen: lineA.positions[41].fen,
+              isFullRow: true,
+            ),
+            latestStreamPly: 43,
+            latestStreamFen: pos43Alt.fen,
+            streamAlive: true,
+            isCorrection: true,
+            expectedCorrectionFen: lineA.positions[41].fen,
+            recentStreamMoves: recent,
+            boardAppliedPly: 43,
+          ),
+          isTrue,
+        );
+
+        final rolledBack = ChessGame.fromPgn('g-gap', pgnAt(41));
+        final replayed = replayDirectMovesOntoBroadcastGame(
+          currentGame: rolledBack,
+          currentCanonicalPly: 41,
+          currentPointer: const <int>[40],
+          recentMoves: hub.recentMovesForGame('g-gap', afterPly: 41),
+        );
+        expect(replayed, isNotNull);
+        expect(replayed!.appliedPly, 43);
+        expect(replayed.game.mainline[41].uci, alt42Move.uci);
+        expect(replayed.game.mainline[42].uci, alt43Move.uci);
+        expect(replayed.game.mainline.last.fen, pos43Alt.fen);
+      }
     });
   });
 }
@@ -2355,4 +3018,127 @@ GamesTourModel _liveGame({
     roundId: 'round-1',
     tourId: 'tour-1',
   );
+}
+
+({List<Position> positions, List<String> ucis}) _buildLegalLine(int plyCount) {
+  final positions = <Position>[Chess.initial];
+  final ucis = <String>[];
+  final seen = <String>{Chess.initial.fen.split(' ').take(4).join(' ')};
+  Position pos = Chess.initial;
+  for (var i = 0; i < plyCount; i++) {
+    final move = _pickAlternativeMove(pos, seenKeys: seen);
+    pos = pos.play(move);
+    positions.add(pos);
+    ucis.add(move.uci);
+    seen.add(pos.fen.split(' ').take(4).join(' '));
+  }
+  return (positions: positions, ucis: ucis);
+}
+
+Move _pickAlternativeMove(
+  Position pos, {
+  String? avoidUci,
+  Set<String>? seenKeys,
+}) {
+  final candidates = <Move>[];
+  for (final entry in pos.legalMoves.entries) {
+    final from = entry.key;
+    for (final to in entry.value.squares) {
+      candidates.add(NormalMove(from: from, to: to));
+    }
+  }
+  candidates.sort((a, b) => a.uci.compareTo(b.uci));
+  for (final move in candidates) {
+    if (move.uci == avoidUci) continue;
+    final next = pos.play(move);
+    if (next.isGameOver) continue;
+    final key = next.fen.split(' ').take(4).join(' ');
+    if (seenKeys != null && seenKeys.contains(key)) continue;
+    return move;
+  }
+  for (final move in candidates) {
+    if (move.uci == avoidUci) continue;
+    return move;
+  }
+  throw StateError('No legal move found from ${pos.fen}');
+}
+
+class _FakeBoardDirectTransport implements DirectBroadcastTransport {
+  final List<_FakeBoardDirectConnection> connections = [];
+
+  @override
+  Future<DirectBroadcastStreamConnection> open(
+    Uri uri, {
+    Duration connectTimeout = const Duration(seconds: 6),
+  }) async {
+    final conn = _FakeBoardDirectConnection();
+    connections.add(conn);
+    return conn;
+  }
+
+  @override
+  Future<bool> postViewport(
+    Uri uri, {
+    required String streamId,
+    required String? boards,
+    Duration timeout = const Duration(seconds: 5),
+  }) async => true;
+}
+
+class _FakeBoardDirectConnection implements DirectBroadcastStreamConnection {
+  final StreamController<String> _lines = StreamController<String>();
+  bool closed = false;
+
+  @override
+  Stream<String> get lines => _lines.stream;
+
+  void emitHello({required String roundId, required int epoch, int version = 0}) {
+    if (!closed && !_lines.isClosed) {
+      _lines.add(
+        jsonEncode(<String, Object?>{
+          't': 'hello',
+          'round': roundId,
+          'v': version,
+          'boards': 1,
+          'heartbeat': 30000,
+          'resumed': false,
+          'streamId': 'stream-$epoch',
+          'epoch': epoch,
+          'viewport': 1,
+          'clamped': false,
+          'missing': 0,
+          'maxViewport': 250,
+        }),
+      );
+    }
+  }
+
+  void emitSnapshot({
+    required int version,
+    required List<Map<String, Object?>> boards,
+  }) {
+    if (!closed && !_lines.isClosed) {
+      _lines.add(
+        jsonEncode(<String, Object?>{'t': 'snapshot', 'v': version, 'b': boards}),
+      );
+    }
+  }
+
+  void emitDelta({
+    required int version,
+    required List<Map<String, Object?>> boards,
+  }) {
+    if (!closed && !_lines.isClosed) {
+      _lines.add(
+        jsonEncode(<String, Object?>{'t': 'd', 'v': version, 'b': boards}),
+      );
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (closed) return;
+    closed = true;
+    await _lines.close();
+  }
 }

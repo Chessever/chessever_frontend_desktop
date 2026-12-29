@@ -571,6 +571,49 @@ class DirectBroadcastEligibility {
   }
 }
 
+/// One retained direct-stream move entry kept per game so an open board can
+/// replay accepted moves immediately after a database load or gap read closes.
+@immutable
+class DirectStreamMoveRecord {
+  const DirectStreamMoveRecord({
+    required this.gameId,
+    required this.ply,
+    required this.epoch,
+    required this.version,
+    this.uci,
+    this.fen,
+    this.clockWhiteSeconds,
+    this.clockBlackSeconds,
+    this.status,
+    this.lastMoveTime,
+  });
+
+  final String gameId;
+  final int ply;
+  final int epoch;
+  final int version;
+  final String? uci;
+  final String? fen;
+  final int? clockWhiteSeconds;
+  final int? clockBlackSeconds;
+  final String? status;
+  final String? lastMoveTime;
+
+  LiveGameUpdate toLiveGameUpdate() => LiveGameUpdate(
+    gameId: gameId,
+    fen: fen,
+    lastMove: uci,
+    lastMoveTime: lastMoveTime,
+    lastClockWhite: clockWhiteSeconds,
+    lastClockBlack: clockBlackSeconds,
+    status: status,
+    isFullRow: false,
+    isDirectStream: true,
+    isDirectCorrection: false,
+    directPly: ply,
+  );
+}
+
 /// Handle returned by [DirectBroadcastStreamHub.subscribeRound].
 class DirectRoundSubscription {
   DirectRoundSubscription._(this._hub, this._session, this._listener);
@@ -654,8 +697,11 @@ class DirectBroadcastStreamHub {
   bool _disposed = false;
   int _activitySeq = 0;
 
+  static const int maxRetainedMovesPerGame = 32;
+
   final Map<String, _RoundSession> _sessions = {};
   final Map<String, DirectStreamGameState> _streamStates = {};
+  final Map<String, List<DirectStreamMoveRecord>> _recentMoves = {};
 
   bool get isStreamingPermitted => !_disposed && _enabled && _lifecycleActive;
 
@@ -663,10 +709,72 @@ class DirectBroadcastStreamHub {
   DirectStreamGameState? streamStateForGame(String gameId) =>
       _streamStates[gameId];
 
+  /// Retained accepted moves for [gameId], ordered ascending by ply and
+  /// optionally filtered to entries with `ply > afterPly`.
+  List<DirectStreamMoveRecord> recentMovesForGame(
+    String gameId, {
+    int afterPly = -1,
+  }) {
+    final list = _recentMoves[gameId];
+    if (list == null || list.isEmpty) return const <DirectStreamMoveRecord>[];
+    if (afterPly < 0) return List<DirectStreamMoveRecord>.unmodifiable(list);
+    return List<DirectStreamMoveRecord>.unmodifiable(
+      list.where((record) => record.ply > afterPly),
+    );
+  }
+
+  void _recordRecentMove({
+    required DirectStreamGameState state,
+    required String? uci,
+    required bool isCorrection,
+  }) {
+    if (state.ply <= 0) {
+      if (isCorrection) _recentMoves.remove(state.gameId);
+      return;
+    }
+    final list = _recentMoves.putIfAbsent(
+      state.gameId,
+      () => <DirectStreamMoveRecord>[],
+    );
+    var effectiveUci = (uci != null && uci.trim().isNotEmpty) ? uci.trim() : null;
+    if (effectiveUci == null && state.fen != null) {
+      final stateKey = directPositionKey(state.fen);
+      if (stateKey != null) {
+        for (final existing in list) {
+          if (existing.ply == state.ply &&
+              existing.uci != null &&
+              directPositionKey(existing.fen) == stateKey) {
+            effectiveUci = existing.uci;
+            break;
+          }
+        }
+      }
+    }
+    list.removeWhere((record) => record.ply >= state.ply);
+    list.add(
+      DirectStreamMoveRecord(
+        gameId: state.gameId,
+        ply: state.ply,
+        epoch: state.epoch,
+        version: state.version,
+        uci: effectiveUci,
+        fen: state.fen,
+        clockWhiteSeconds: state.clockWhiteSeconds,
+        clockBlackSeconds: state.clockBlackSeconds,
+        status: state.status,
+        lastMoveTime: state.lastMoveTime,
+      ),
+    );
+    if (list.length > maxRetainedMovesPerGame) {
+      list.removeRange(0, list.length - maxRetainedMovesPerGame);
+    }
+  }
+
   /// Clears the retained stream state after handing control back to Postgres
   /// or completing a confirmed read.
   void clearStreamStateForGame(String gameId) {
     _streamStates.remove(gameId);
+    _recentMoves.remove(gameId);
   }
 
   /// Latest stream ply seen on an active covered connection for [gameId].
@@ -840,6 +948,7 @@ class DirectBroadcastStreamHub {
     }
     _sessions.clear();
     _streamStates.clear();
+    _recentMoves.clear();
   }
 }
 
@@ -1291,8 +1400,9 @@ class _RoundSession {
         clearLastMove: delta.hasLastMove && delta.lastMove == null,
         clearMoveTime: delta.hasMoveTime && delta.moveTimeMs == null,
       );
+      final previous = hub._streamStates[delta.id];
       final accepted = acceptDirectStreamMessage(
-        current: hub._streamStates[delta.id],
+        current: previous,
         incoming: incoming,
         isSnapshot: isSnapshot,
         awaitingPostReconnectSnapshot: _awaitingPostReconnectSnapshot,
@@ -1300,6 +1410,17 @@ class _RoundSession {
       );
       if (!accepted.accepted) continue;
       hub._streamStates[delta.id] = accepted.state;
+      final recordUci =
+          delta.hasLastMove
+              ? delta.lastMove
+              : (previous != null && accepted.state.ply == previous.ply
+                  ? accepted.state.lastMove
+                  : null);
+      hub._recordRecentMove(
+        state: accepted.state,
+        uci: recordUci,
+        isCorrection: accepted.isCorrection,
+      );
       _coveredGameIds.add(delta.id);
       _lastCoveredEpoch = currentEpoch;
       _lastCoveredGameIds.add(delta.id);
