@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './index.js';
-import { liveRound } from './live_round.js';
 import { publicRedirect } from './public_routes.js';
 import { profileHeader } from './app_shell.js';
 
@@ -359,8 +358,6 @@ test('a round is read once for everybody, and an outage leaves the last answer',
   const env = apexEnv(() => assert.fail('unexpected upstream lookup'));
   env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
   env.CATALOG_ANON_KEY = 'anonymous';
-  // The switch that leaves the live stream's snapshot out.
-  env.LIVE_ROUND_SOURCE = 'supabase';
   const ask = async (id = 'bDNumlhe') => {
     const response = await worker.fetch(new Request('https://chessever.com/api/live-round/' + id), env, ctx);
     return { status: response.status, ...await response.json() };
@@ -387,65 +384,128 @@ test('a round is read once for everybody, and an outage leaves the last answer',
   assert.equal(reads, before);
 });
 
-test('a live round comes from the stream, and the database never sets it back', async (t) => {
-  const fen = (ply) => `8/8/8/8/8/8/8/K1k5 ${ply % 2 ? 'b' : 'w'} - - 0 ${(ply >> 1) + 1}`;
-  const row = (id, ply) => ({ id, board_nr: 1, fen: fen(ply), status: '*' });
-  const clock = t.mock.method(Date, 'now', () => now);
-  const kept = new Map();
-  const waiting = [];
-  let now = 1_798_560_000_000;
-  let stream = () => Response.json({ at: now, source: 'do', games: [{ ...row('a', 30), ply: 30 }, row('b', 11)] });
-  let database = [row('a', 28), row('b', 12)];
-  const reads = { stream: 0, database: 0 };
+// One data center: its cache, its clock, and as many isolates as asked for.
+function liveRoundPlace(t) {
+  const place = {
+    now: 1_798_560_000_000, stream: null, database: [], reads: { stream: 0, database: 0 }, kept: new Map(),
+    writes: Promise.resolve(),
+  };
+  t.mock.method(Date, 'now', () => place.now);
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (String(url).startsWith('https://live.chessever.com/v1/round/r1/snapshot')) {
-      reads.stream++;
-      return stream();
+      place.reads.stream++;
+      if (!place.stream) return new Response(null, { status: 204 });
+      return Response.json({ at: place.now, source: 'do', epoch: 'e1', ...place.stream });
     }
-    assert.match(String(url), /\/rest\/v1\/games\?/);
-    reads.database++;
-    return Response.json(database);
+    assert.match(new URL(url).searchParams.get('select'), /,ply:live_ply_count$/);
+    place.reads.database++;
+    return Response.json(place.database);
   });
   const caches = globalThis.caches;
   globalThis.caches = { default: {
-    match: async (key) => kept.get(key.url)?.clone(),
-    put: async (key, response) => void kept.set(key.url, response),
+    match: async (key) => place.kept.get(key.url)?.clone(),
+    put: async (key, response) => {
+      await place.writes;
+      place.kept.set(key.url, response);
+    },
   } };
   t.after(() => { globalThis.caches = caches; });
-  const env = { CATALOG_SUPABASE_URL: 'https://abc.supabase.co', CATALOG_ANON_KEY: 'key' };
-  const ask = async (extra) => {
-    const response = await liveRound({ ...env, ...extra }, { waitUntil: (work) => waiting.push(work) }, '/api/live-round/r1');
-    await Promise.all(waiting.splice(0));
+  place.isolate = async (name) => (await import('./live_round.js?isolate=' + name)).liveRound;
+  place.ask = async (liveRound, source = 'do') => {
+    const waiting = [];
+    const env = { CATALOG_SUPABASE_URL: 'https://abc.supabase.co', CATALOG_ANON_KEY: 'key', LIVE_ROUND_SOURCE: source };
+    const response = await liveRound(env, { waitUntil: (work) => waiting.push(work) }, '/api/live-round/r1');
+    await Promise.all(waiting);
     assert.equal(response.status, 200);
-    return (await response.json()).games.map((game) => game.fen);
+    return (await response.json()).games.map((game) => game.ply + game.status);
   };
+  return place;
+}
+const liveRow = (id, ply, status = '*', fen = '') => ({ id, board_nr: 1, fen, status, ply });
 
-  assert.deepEqual(await ask(), [fen(30), fen(11)]);
-  now += 900;
-  await ask();
-  assert.deepEqual(reads, { stream: 1, database: 0 });
-  now += 200;
-  await ask();
-  assert.deepEqual(reads, { stream: 2, database: 0 });
+test('a live round comes from the stream, and the database does not set it back', async (t) => {
+  const place = liveRoundPlace(t);
+  const one = await place.isolate('a1'), two = await place.isolate('a2');
+  place.stream = { seq: 5, games: [liveRow('a', 30), liveRow('b', 11, '1-0')] };
+  place.database = [liveRow('a', 28), liveRow('b', 11)];
+  assert.deepEqual(await place.ask(one), ['30*', '111-0']);
+  place.now += 900;
+  await place.ask(one);
+  assert.deepEqual(place.reads, { stream: 1, database: 0 });
+  place.now += 200;
+  await place.ask(one);
+  assert.deepEqual(place.reads, { stream: 2, database: 0 });
 
-  // The stream is gone: game a waits for the database, game b goes on.
-  stream = () => new Response(null, { status: 204 });
-  now += 1100;
-  assert.deepEqual(await ask(), [fen(30), fen(12)]);
-  now += 1900;
-  await ask();
-  assert.deepEqual(reads, { stream: 3, database: 1 });
-  stream = () => { throw new TypeError('unreachable'); };
-  database = [row('a', 31), row('b', 13)];
-  now += 200;
-  assert.deepEqual(await ask(), [fen(31), fen(13)]);
-  // After a minute the database alone decides, also about a move taken back.
-  database = [row('a', 26), row('b', 13)];
-  now += 60_000;
-  assert.deepEqual(await ask(), [fen(26), fen(13)]);
-  const before = reads.stream;
-  now += 3000;
-  await ask({ LIVE_ROUND_SOURCE: 'supabase' });
-  assert.equal(reads.stream, before);
-  assert.ok(clock.mock.callCount() > 0);
+  // Nobody asks for 40 s, then the stream is gone. The minute counts from
+  // here, in every isolate.
+  place.now += 40_000;
+  place.stream = null;
+  assert.deepEqual(await place.ask(one), ['30*', '111-0']);
+  place.now += 21_000;
+  assert.deepEqual(await place.ask(two), ['30*', '111-0']);
+  place.now += 38_000;
+  place.database = [liveRow('a', 31), liveRow('b', 11)];
+  assert.deepEqual(await place.ask(one), ['31*', '111-0']);
+  // Then the database alone decides, also about a move taken back.
+  place.database = [liveRow('a', 26), liveRow('b', 11)];
+  place.now += 2_000;
+  assert.deepEqual(await place.ask(two), ['26*', '11*']);
+  place.now += 30_000;
+  assert.deepEqual(await place.ask(one), ['26*', '11*']);
+});
+
+test('games are held back by their count of moves, and by the newest answer', async (t) => {
+  const place = liveRoundPlace(t);
+  const one = await place.isolate('b1'), two = await place.isolate('b2');
+  // A game from a set-up position: its FEN says move 40.
+  const fen = '8/8/8/8/8/8/8/K1k5 w - - 0 40';
+  place.stream = { seq: 9, games: [liveRow('a', 4, '*', fen)] };
+  await place.ask(one);
+  // An answer overtaken on its way does not replace the newer one.
+  place.now += 1_100;
+  place.stream = { seq: 8, games: [liveRow('a', 3, '*', fen)] };
+  assert.deepEqual(await place.ask(two), ['4*']);
+  place.now += 1_100;
+  place.stream = null;
+  place.database = [liveRow('a', 3, '*', fen)];
+  assert.deepEqual(await place.ask(two), ['4*']);
+  place.now += 2_100;
+  place.database = [liveRow('a', 5, '*', '8/8/8/8/8/8/8/K1k5 b - - 0 1')];
+  assert.deepEqual(await place.ask(one), ['5*']);
+});
+
+test('switched off, no isolate knows anything the stream has said', async (t) => {
+  const place = liveRoundPlace(t);
+  const one = await place.isolate('c1'), two = await place.isolate('c2');
+  place.stream = { seq: 1, games: [liveRow('a', 30, '1-0')] };
+  place.database = [liveRow('a', 20)];
+  assert.deepEqual(await place.ask(one), ['301-0']);
+  place.stream = null;
+  place.now += 1_100;
+  assert.deepEqual(await place.ask(one), ['301-0']);
+  const { stream } = place.reads;
+  for (const source of ['supabase', null, '']) {
+    place.now += 2_100;
+    assert.deepEqual(await place.ask(one, source), ['20*']);
+    assert.deepEqual(await place.ask(two, source), ['20*']);
+  }
+  assert.equal(place.reads.stream, stream);
+});
+
+test('a slow write does not put an older answer over a newer one', async (t) => {
+  const place = liveRoundPlace(t);
+  const one = await place.isolate('d1'), two = await place.isolate('d2');
+  place.stream = { seq: 1, games: [liveRow('a', 1)] };
+  let release;
+  place.writes = new Promise((resolve) => { release = resolve; });
+  const first = place.ask(one);
+  await new Promise(setImmediate);
+  place.now += 1_100;
+  place.stream = { seq: 2, games: [liveRow('a', 2)] };
+  const second = place.ask(one);
+  await new Promise(setImmediate);
+  release();
+  await Promise.all([first, second]);
+  place.now += 100;
+  assert.deepEqual(await place.ask(two), ['2*']);
 });

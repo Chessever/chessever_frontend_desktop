@@ -42,6 +42,11 @@ enum LiveWsMode {
   };
 }
 
+/// The ids the server takes; any other would be refused again and again.
+final _roundId = RegExp(r'^[\w-]{1,64}$');
+
+bool isLiveRoundId(String id) => _roundId.hasMatch(id);
+
 @immutable
 class LiveWsConfig {
   const LiveWsConfig({
@@ -235,6 +240,14 @@ class LiveWsClient implements LiveRoundStream {
   static const Duration _limit = Duration(seconds: 8);
   static const int mostGames = 250;
 
+  /// What fits into the address of a connection; the rest is said over it.
+  static const int mostGamesInAddress = 50;
+  static const int longestGamesInAddress = 2048;
+
+  /// A host that is down is left alone after so many failures in a row.
+  static const int quickRetries = 5;
+  static const Duration longRetry = Duration(seconds: 45);
+
   final Map<String, _RoundSocket> _rounds = {};
   LiveWsConfig? _config;
   int _bucket = 100;
@@ -266,7 +279,9 @@ class LiveWsClient implements LiveRoundStream {
 
   @override
   void Function() watch(String roundId, String gameId) {
-    if (mode == LiveWsMode.off || _disposed) return () {};
+    if (mode == LiveWsMode.off || _disposed || !isLiveRoundId(roundId)) {
+      return () {};
+    }
     final round = _rounds.putIfAbsent(
       roundId,
       () => _RoundSocket(this, roundId),
@@ -403,6 +418,21 @@ class _RoundSocket {
     });
   }
 
+  /// As many of [ids] as fit into an address.
+  static Set<String> _forAddress(Set<String> ids) {
+    final fitting = <String>{};
+    var length = 0;
+    for (final id in ids) {
+      length += Uri.encodeQueryComponent(id).length + 3; // An encoded comma.
+      if (fitting.length == LiveWsClient.mostGamesInAddress ||
+          length > LiveWsClient.longestGamesInAddress) {
+        break;
+      }
+      fitting.add(id);
+    }
+    return fitting;
+  }
+
   void _tellViewport() {
     if (_channel == null || (_viewportTimer?.isActive ?? false)) return;
     _viewportTimer = Timer(LiveWsClient.gather, () {
@@ -434,16 +464,21 @@ class _RoundSocket {
 
   void _open() {
     if (_channel != null || _shown.isEmpty || !_client._allows(id)) return;
-    final ids = _viewport;
+    final all = _viewport;
+    final ids = all == null ? null : _forAddress(all);
+    final isPart = ids?.length != all?.length;
     final asked = _asked;
     // Resuming brings only what changed since, so it is for the games the
     // last connection has kept current.
     final resumes =
+        !isPart &&
         _epoch != null &&
         (asked == null || (ids != null && asked.containsAll(ids)));
     _asked = ids;
     if (!resumes) _seq = -1;
-    final uri = Uri.parse('${_client._config!.wsBase}/v1/round/$id/ws').replace(
+    final uri = Uri.parse(
+      '${_client._config!.wsBase}/v1/round/${Uri.encodeComponent(id)}/ws',
+    ).replace(
       queryParameters: {
         if (resumes) ...{'epoch': _epoch!, 'since': '$_seq'},
         if (ids != null) 'ids': ids.join(','),
@@ -454,7 +489,9 @@ class _RoundSocket {
       _heardAt = _connectedAt = clock.now();
       _client.latency.count('connects');
       // A refused connection also ends the stream below.
-      channel.ready.ignore();
+      channel.ready.then((_) {
+        if (isPart && identical(_channel, channel)) _tellViewport();
+      }).ignore();
       _subscription = channel.stream.listen(
         _hear,
         onError: (_) => _lost(),
@@ -521,16 +558,16 @@ class _RoundSocket {
     if (_shown.isEmpty || !_client._allows(id)) return;
     if (lasted > LiveWsClient.silentAfter) _failures = 0;
     // From 1 up to 8 seconds, never everybody in the same second.
-    final longest = min(8, 2 << min(_failures++, 2));
+    final longest = min(8, 2 << min(_failures, 2));
+    final spread = _client._random.nextDouble();
+    final wait =
+        _failures++ < LiveWsClient.quickRetries
+            ? Duration(
+              milliseconds: 1000 + (spread * (longest - 1) * 1000).round(),
+            )
+            : LiveWsClient.longRetry * (1 + spread / 2);
     _connectTimer?.cancel();
-    _connectTimer = Timer(
-      Duration(
-        milliseconds:
-            1000 +
-            (_client._random.nextDouble() * (longest - 1) * 1000).round(),
-      ),
-      _open,
-    );
+    _connectTimer = Timer(wait, _open);
   }
 
   void _drop() {

@@ -200,7 +200,7 @@ void main() {
                 as List)
             .cast<Json>();
 
-    test('has all 16 cases', () => expect(fixtures, hasLength(16)));
+    test('has all 17 cases', () => expect(fixtures, hasLength(17)));
 
     for (final fixture in fixtures) {
       final cases = (fixture['subcases'] as List?)?.cast<Json>() ?? [fixture];
@@ -254,6 +254,23 @@ void main() {
       state = reduceLiveBoard(state, step).state;
     }
     expect((state.status, state.clockWhite), ('1-0', 40));
+  });
+
+  test('the notation carries the result in its header and at its end', () {
+    const header = '[Event "Test"]\n[Result "*"]\n\n';
+    final before = LiveBoardState.fromPgn('$header${_after(4).pgn}');
+    for (final (plies, result) in [(5, '1-0'), (4, '1/2-1/2')]) {
+      final after = reduceLiveBoard(
+        before,
+        LiveBoardIncoming(
+          source: LiveBoardSource.stream,
+          board: LiveWireBoard.tryParse(_board(plies, st: result))!,
+        ),
+      );
+      expect(after.state.pgn, contains('[Result "$result"]'));
+      expect(after.state.pgn, endsWith(' $result'));
+      expect(LiveBoardState.fromPgn(after.state.pgn!).ply, plies);
+    }
   });
 
   group('who gets the stream', () {
@@ -360,6 +377,66 @@ void main() {
       });
     });
 
+    test('takes no id the server refuses, and names few games by address', () {
+      _run((async) {
+        final server = _Server();
+        final client = server.client();
+        for (final id in ['', 'a b', 'a/b', 'x' * 65]) {
+          client.watch(id, 'g');
+        }
+        async.elapse(const Duration(seconds: 1));
+        expect(server.sockets, isEmpty);
+        final games = {for (var i = 0; i < 120; i++) 'game-$i'};
+        for (final id in games) {
+          client.watch('r', id);
+        }
+        async.elapse(const Duration(seconds: 1));
+        final socket = server.sockets.single;
+        expect(socket.uri.queryParameters.keys, ['ids']);
+        expect(socket.uri.queryParameters['ids']!.split(','), hasLength(50));
+        final said = jsonDecode(socket.sink.sent.single! as String) as Json;
+        expect({...said['ids'] as List}, games);
+        socket.frame('snap', 3, [_board(1)]);
+        async.flushMicrotasks();
+        socket.drop();
+        async.elapse(const Duration(seconds: 3));
+        expect(server.sockets, hasLength(2));
+        expect(server.sockets.last.uri.queryParameters.keys, ['ids']);
+        client.dispose();
+        // Long ids fill the address sooner.
+        final other = server.client();
+        for (var i = 0; i < 40; i++) {
+          other.watch('r', '${'x' * 100}$i');
+        }
+        async.elapse(const Duration(seconds: 1));
+        expect('${server.sockets.last.uri}'.length, lessThan(2200));
+        other.dispose();
+      });
+    });
+
+    test('a host that is down is tried less often after five failures', () {
+      _run((async) {
+        final server = _Server();
+        final client = server.client()..watch('r', 'g');
+        async.elapse(const Duration(milliseconds: 200));
+        final waits = <int>[];
+        for (var i = 0; i < 8; i++) {
+          final before = server.sockets.length;
+          server.sockets.last.drop();
+          async.flushMicrotasks();
+          var waited = 0;
+          while (server.sockets.length == before && waited < 100000) {
+            async.elapse(const Duration(milliseconds: 100));
+            waited += 100;
+          }
+          waits.add(waited);
+        }
+        expect(waits.take(5), everyElement(inInclusiveRange(1000, 8100)));
+        expect(waits.skip(5), everyElement(inInclusiveRange(45000, 67600)));
+        client.dispose();
+      });
+    });
+
     test('shadow measures and shows nothing', () {
       _run((async) {
         final server = _Server();
@@ -418,6 +495,43 @@ void main() {
     });
   });
 
+  test('an open board alone asks for a round only while it is streamed', () {
+    _run((async) {
+      final server = _Server()..config = const LiveWsConfig(enabled: true);
+      var asked = 0;
+      final rows = LiveRoundRows((_) async {
+        asked++;
+        return (at: clock.now(), rows: {'g': _row(3)});
+      }, stream: server.client());
+      final heard = <LiveBoardIncoming>[];
+      final stop = rows.follow('r', 'g', heard.add);
+      async.elapse(const Duration(minutes: 1));
+      expect((asked, server.sockets.length), (0, 0));
+
+      // With the rail beside it, it hears what the rail asks for.
+      final close = rows.watch('r', 'g', (_) {});
+      async.elapse(const Duration(seconds: 1));
+      expect((asked, heard.length), (1, 1));
+      close();
+      async.elapse(const Duration(minutes: 1));
+      expect(asked, 1);
+
+      server.config = const LiveWsConfig(enabled: true, rolloutPct: 100);
+      async.elapse(const Duration(minutes: 1, seconds: 10));
+      server.sockets.single.frame('snap', 1, [_board(4)]);
+      async.elapse(const Duration(seconds: 30));
+      expect(asked, greaterThan(1));
+      stop();
+      async.elapse(const Duration(seconds: 10));
+      asked = 0;
+      async.elapse(const Duration(minutes: 1));
+      expect(asked, 0);
+      expect(server.sockets.single.sink.closed, isTrue);
+      rows.dispose();
+      expect(async.pendingTimers, isEmpty);
+    });
+  });
+
   group('an open board', () {
     late String pgn;
     late String status;
@@ -426,7 +540,10 @@ void main() {
     late LiveGameUpdate table;
     late bool streamed;
 
+    late int ended;
+
     LiveBoardFollower follower() => LiveBoardFollower(
+      onEnd: () => ended++,
       gameId: 'g',
       random: Random(1),
       isStreamed: () => streamed,
@@ -456,6 +573,7 @@ void main() {
       status = '*';
       applied = [];
       reads = 0;
+      ended = 0;
       table = _row(3);
       streamed = true;
     });
@@ -509,6 +627,76 @@ void main() {
         async.elapse(const Duration(seconds: 20));
         expect(reads, before);
         board.dispose();
+      });
+    });
+
+    test('a move that comes during the reading gets its full time', () {
+      _run((async) {
+        final board = follower();
+        board.take(frame(1, _board(5)));
+        // The table stands still for almost as long as one gap is read.
+        async.elapse(const Duration(seconds: 9));
+        final before = reads;
+        board.take(frame(2, _board(7)));
+        async.elapse(const Duration(seconds: 10));
+        expect(reads - before, greaterThan(3));
+        table = _row(7);
+        async.elapse(const Duration(seconds: 12));
+        expect(ply(), 7);
+        board.dispose();
+      });
+    });
+
+    test(
+      'the official row of a move keeps the fresher clocks of the stream',
+      () {
+        final board = follower();
+        board.take(frame(1, {..._board(4), 'cw': 50, 'cb': 40}));
+        final fresh = {..._board(4), 'cw': 48, 'mt': _start + 41000};
+        board.take(frame(2, {...fresh, 'st': '1-0'}));
+        for (final clocks in [(50, 40), (null, null)]) {
+          board.takeRow(
+            LiveGameUpdate(
+              gameId: 'g',
+              pgn: _after(4).pgn,
+              fen: _after(4).fen,
+              lastMove: _after(4).uci,
+              lastMoveTime: _row(4).lastMoveTime,
+              lastClockWhite: clocks.$1,
+              lastClockBlack: clocks.$2,
+              status: '*',
+              players: const ['official'],
+              isFullRow: true,
+            ),
+            LiveBoardSource.realtime,
+            passed: () => fail('judged here'),
+          );
+          final shown = applied.last;
+          expect((shown.lastClockWhite, shown.lastClockBlack), (48, 40));
+          expect(
+            DateTime.parse(shown.lastMoveTime!).millisecondsSinceEpoch,
+            _start + 41000,
+          );
+          expect((shown.status, shown.pgn), ('1-0', _after(4).pgn));
+          expect(shown.players, const ['official']);
+        }
+        board.dispose();
+      },
+    );
+
+    test('a finished game is let go soon, one that goes on is not', () {
+      _run((async) {
+        final board = follower();
+        board.take(frame(1, _board(4, st: '1-0')));
+        async.elapse(const Duration(seconds: 10));
+        board.take(frame(2, _board(5)));
+        async.elapse(const Duration(minutes: 1));
+        expect(ended, 0);
+        board.take(frame(3, _board(5, st: '0-1')));
+        async.elapse(const Duration(seconds: 16));
+        expect(ended, 1);
+        board.dispose();
+        expect(async.pendingTimers, isEmpty);
       });
     });
 

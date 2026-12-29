@@ -582,31 +582,23 @@ Future<void> _desktopBoot({
 
   DesktopFileOpenService.instance.listenForOpenPaths(
     (paths) => unawaited(
-      container
-          .read(desktopAttachmentDeliveryProvider)
-          .deliverFiles(() async {
-            try {
-              if (await windowManager.isMinimized())
-                await windowManager.restore();
-              await windowManager.show();
-              await windowManager.focus();
-            } catch (e, stack) {
-              // The file opens in any case.
-              ErrorReporter.report(
-                e,
-                stackTrace: stack,
-                tag: 'desktop.file_window',
-              );
-            }
-            await _openLocalChessPaths(container, paths, 'Opened local files');
-          })
-          .catchError((Object e, StackTrace stack) {
-            ErrorReporter.report(
-              e,
-              stackTrace: stack,
-              tag: 'desktop.file_open',
-            );
-          }),
+      container.read(desktopAttachmentDeliveryProvider).deliverFiles(() async {
+        try {
+          if (await windowManager.isMinimized()) await windowManager.restore();
+          await windowManager.show();
+          await windowManager.focus();
+        } catch (e, stack) {
+          // The file opens in any case.
+          ErrorReporter.report(
+            e,
+            stackTrace: stack,
+            tag: 'desktop.file_window',
+          );
+        }
+        await _openLocalChessPaths(container, paths, 'Opened local files');
+      }).catchError((Object e, StackTrace stack) {
+        ErrorReporter.report(e, stackTrace: stack, tag: 'desktop.file_open');
+      }),
     ),
     initialPaths: startupOpenPaths,
   );

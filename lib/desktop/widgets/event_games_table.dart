@@ -6723,7 +6723,7 @@ TournamentGameSummary _watchArbitratedEventSummary(
   LiveGamesBatchKey? batchKey,
 ) {
   // A row that does not watch still has what the round brought last.
-  if (batchKey == null) return _eventSummaryWithRoundRow(ref, game, null);
+  if (batchKey == null) return _eventSummaryWithCurrentLiveUpdate(ref, game);
   final live = watchLiveGamePosition(
     ref,
     gamesTourModelFromTournamentSummary(game),

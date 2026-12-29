@@ -21,8 +21,9 @@ enum LiveBoardSource {
 
   final String wireName;
 
-  static LiveBoardSource parse(String name) =>
-      values.firstWhere((source) => source.wireName == name);
+  static LiveBoardSource parse(String name) => values.firstWhere(
+    (source) => source.wireName == name.replaceAll('live_round', 'liveRound'),
+  );
 
   /// Reads of the table, which can be compared with one another by their time.
   bool get isSnapshot => this == liveRound || this == db;
@@ -185,6 +186,10 @@ class LiveBoardState {
   LiveBoardState rebasedOn(String nextPgn) {
     if (nextPgn == pgn) return this;
     final end = _endOf(nextPgn);
+    final result = _resultOf(nextPgn);
+    // The official notation of the last move can come before its result.
+    final keepsResult =
+        result == '*' && end.ply == ply && isSameLivePosition(end.fen, fen);
     return LiveBoardState(
       pgn: nextPgn,
       ply: end.ply,
@@ -193,7 +198,7 @@ class LiveBoardState {
       lastMoveTime: lastMoveTime,
       clockWhite: clockWhite,
       clockBlack: clockBlack,
-      status: _resultOf(nextPgn) ?? status,
+      status: keepsResult ? status : result ?? status,
       epoch: epoch,
       seq: seq,
       lastSource: lastSource,
@@ -304,7 +309,8 @@ LiveBoardDecision _forward(LiveBoardState state, LiveBoardIncoming incoming) {
     _withFacts(
       _agreed(state, incoming),
       incoming.board,
-    ).copyWith(pgn: played.pgn, clearPending: true),
+      // The position as this app writes it, not as the source does.
+    ).copyWith(pgn: played.pgn, fen: played.fen, clearPending: true),
   );
 }
 
@@ -318,11 +324,13 @@ LiveBoardDecision _samePly(LiveBoardState state, LiveBoardIncoming incoming) {
   final isNewer = moved != null && was != null && moved > was;
   final isOlder = moved != null && was != null && moved < was;
   if (_differs(state.fen, board.fen)) {
-    // Another move in place of the last one.
-    if (fromStream || (isNewer && !incoming.streamAlive)) {
-      return _repair(state, incoming);
-    }
-    return isSnapshot && incoming.source == state.lastSource
+    // Another move in place of the last one. The stream knows; without one the
+    // table has to say it twice, and a single Realtime row proves nothing.
+    if (fromStream) return _repair(state, incoming);
+    return isSnapshot &&
+            !incoming.streamAlive &&
+            (incoming.source == state.lastSource ||
+                state.lastSource == LiveBoardSource.stream)
         ? _onSecondRead(state, incoming, _repair)
         : LiveBoardDecision(LiveBoardAction.ignore, state);
   }
@@ -362,7 +370,7 @@ LiveBoardDecision _samePly(LiveBoardState state, LiveBoardIncoming incoming) {
       incoming,
       (confirmed, _) => LiveBoardDecision(
         LiveBoardAction.updateMeta,
-        _agreed(confirmed, incoming).copyWith(status: '*', clearPending: true),
+        _withResult(_agreed(confirmed, incoming), '*'),
       ),
     );
   }
@@ -382,7 +390,16 @@ LiveBoardDecision _samePly(LiveBoardState state, LiveBoardIncoming incoming) {
   }
   return LiveBoardDecision(
     LiveBoardAction.updateMeta,
-    _agreed(next, incoming).copyWith(status: status, clearPending: true),
+    _withResult(_agreed(next, incoming), status),
+  );
+}
+
+LiveBoardState _withResult(LiveBoardState state, String status) {
+  final pgn = state.pgn;
+  return state.copyWith(
+    status: status,
+    pgn: pgn == null ? null : pgnWithResult(pgn, status),
+    clearPending: true,
   );
 }
 
@@ -476,7 +493,10 @@ LiveBoardState _agreed(LiveBoardState state, LiveBoardIncoming incoming) =>
 
 /// The board after one more move, when that move is legal and leads exactly
 /// to the position the source sent. History is never made up.
-({String? pgn})? _playOne(LiveBoardState state, LiveWireBoard board) {
+({String? pgn, String fen})? _playOne(
+  LiveBoardState state,
+  LiveWireBoard board,
+) {
   final fen = state.fen, next = board.fen, uci = board.lastMove?.trim();
   if (board.ply != state.ply + 1 ||
       fen == null ||
@@ -492,7 +512,7 @@ LiveBoardState _agreed(LiveBoardState state, LiveBoardIncoming incoming) =>
     final (after, san) = position.makeSan(move);
     if (_differs(after.fen, next)) return null;
     final pgn = state.pgn;
-    if (pgn == null) return (pgn: null);
+    if (pgn == null) return (pgn: null, fen: after.fen);
     final longer = appendMoveToPgn(
       pgn,
       before: position,
@@ -503,7 +523,7 @@ LiveBoardState _agreed(LiveBoardState state, LiveBoardIncoming incoming) =>
     // Read back: an unusual ending of the notation must not swallow the move.
     final end = _endOf(longer);
     return end.ply == board.ply && !_differs(end.fen, next)
-        ? (pgn: longer)
+        ? (pgn: longer, fen: after.fen)
         : null;
   } catch (_) {
     return null;
@@ -511,6 +531,21 @@ LiveBoardState _agreed(LiveBoardState state, LiveBoardIncoming incoming) =>
 }
 
 final _pgnResult = RegExp(r'(?:^|(?<=\s))(?:1-0|0-1|1/2-1/2|\*)\s*$');
+
+final _resultTag = RegExp(r'^\[Result\s+"[^"]*"\]', multiLine: true);
+
+/// [pgn] ending in [result], in its header as well when it has one there.
+@visibleForTesting
+String pgnWithResult(String pgn, String result) {
+  final played = pgn.trimRight().replaceFirst(_pgnResult, '').trimRight();
+  final gap =
+      played.isEmpty
+          ? ''
+          : played.endsWith(']')
+          ? '\n\n'
+          : ' ';
+  return '$played$gap$result'.replaceFirst(_resultTag, '[Result "$result"]');
+}
 
 @visibleForTesting
 String appendMoveToPgn(
@@ -541,7 +576,7 @@ String appendMoveToPgn(
     time =
         ' { [%clk ${seconds ~/ 3600}:${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}] }';
   }
-  return '$played$gap$number$san$time $result';
+  return pgnWithResult('$played$gap$number$san$time', result);
 }
 
 ({int ply, String fen, String? lastMove}) _endOf(String pgn) {

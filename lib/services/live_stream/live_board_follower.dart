@@ -57,6 +57,7 @@ class LiveBoardFollower {
     required this.apply,
     required this.readExact,
     required this.isStreamed,
+    this.onEnd,
     Random? random,
   }) : _random = random ?? Random();
 
@@ -65,7 +66,13 @@ class LiveBoardFollower {
   final ApplyLiveRow apply;
   final Future<LiveGameUpdate?> Function(String gameId) readExact;
   final bool Function() isStreamed;
+
+  /// The game has been over for [afterEnd]: nothing more to follow.
+  final void Function()? onEnd;
   final Random _random;
+
+  static const Duration afterEnd = Duration(seconds: 15);
+  Timer? _endTimer;
 
   /// The stream is ahead of the database, so the notation can take a moment.
   static const List<Duration> _waits = [
@@ -89,6 +96,7 @@ class LiveBoardFollower {
 
   _Wanted? _wanted;
   bool _repairing = false;
+  int _attempt = 0;
   String? _failedKey;
   DateTime? _failedAt;
   String? _correctedKey;
@@ -131,6 +139,7 @@ class LiveBoardFollower {
       case LiveBoardAction.fetchExactPgn:
         _want(current, incoming.board);
     }
+    checkEnd();
   }
 
   /// Judges a full row: applies it, drops it, or leaves it to the board's own
@@ -188,52 +197,69 @@ class LiveBoardFollower {
     // This is the exact row the reducer asks for.
     if (decision.fetchExactPgn) return apply(row, confirmed: true);
     if (!same) return;
-    // The official notation of the position on the board, with the result the
-    // reducer settled on.
-    apply(_withStatus(row, decision.state.status), confirmed: true);
+    // The official notation of the position on the board, with the result and
+    // the clocks the reducer settled on: this row can be older than they are.
+    apply(_withFactsOf(row, decision.state), confirmed: true);
+    checkEnd();
+  }
+
+  /// A finished game is followed a little longer, for a last correction, and
+  /// then no more.
+  void checkEnd() {
+    if (_disposed) return;
+    if (!(_current()?.isFinished ?? false)) {
+      _endTimer?.cancel();
+      _endTimer = null;
+      return;
+    }
+    _endTimer ??= Timer(afterEnd, () {
+      _endTimer = null;
+      // Still reading the last moves: a little longer.
+      _repairing ? checkEnd() : onEnd?.call();
+    });
   }
 
   LiveGameUpdate _rowOf(LiveBoardState state) {
-    final shared = view()?.game?.lastMoveTime;
-    final movedAt = state.lastMoveTime;
     return LiveGameUpdate(
       gameId: gameId,
       pgn: state.pgn,
       // As the board writes it itself, or it would parse everything anew.
       fen: resolveFinalPositionFromPgn(state.pgn)?.fen ?? state.fen,
       lastMove: state.lastMove,
-      // The table counts microseconds: the same moment must stay the same.
-      lastMoveTime:
-          movedAt == null
-              ? null
-              : (shared?.millisecondsSinceEpoch == movedAt
-                      ? shared!
-                      : DateTime.fromMillisecondsSinceEpoch(
-                        movedAt,
-                        isUtc: true,
-                      ))
-                  .toIso8601String(),
+      lastMoveTime: _timeOf(state.lastMoveTime, view()?.game?.lastMoveTime),
       lastClockWhite: state.clockWhite,
       lastClockBlack: state.clockBlack,
       status: state.status,
     );
   }
 
-  static LiveGameUpdate _withStatus(LiveGameUpdate row, String status) =>
-      canonicalLiveStatus(row.status) == status
-          ? row
-          : LiveGameUpdate(
-            gameId: row.gameId,
-            pgn: row.pgn,
-            fen: row.fen,
-            lastMove: row.lastMove,
-            lastMoveTime: row.lastMoveTime,
-            lastClockWhite: row.lastClockWhite,
-            lastClockBlack: row.lastClockBlack,
-            status: status,
-            players: row.players,
-            isFullRow: row.isFullRow,
-          );
+  static LiveGameUpdate _withFactsOf(
+    LiveGameUpdate row,
+    LiveBoardState state,
+  ) => LiveGameUpdate(
+    gameId: row.gameId,
+    pgn: row.pgn,
+    fen: row.fen,
+    lastMove: row.lastMove,
+    lastMoveTime: _timeOf(
+      state.lastMoveTime,
+      DateTime.tryParse(row.lastMoveTime ?? ''),
+    ),
+    lastClockWhite: state.clockWhite,
+    lastClockBlack: state.clockBlack,
+    status: state.status,
+    players: row.players,
+    isFullRow: row.isFullRow,
+  );
+
+  /// The table counts microseconds: the same moment must stay the same.
+  static String? _timeOf(int? movedAt, DateTime? exact) =>
+      movedAt == null
+          ? null
+          : (exact?.millisecondsSinceEpoch == movedAt
+                  ? exact!
+                  : DateTime.fromMillisecondsSinceEpoch(movedAt, isUtc: true))
+              .toIso8601String();
 
   static String _key(int ply, String? fen) =>
       '$ply ${fen?.trim().split(RegExp(r'\s+')).take(2).join(' ')}';
@@ -248,6 +274,8 @@ class LiveBoardFollower {
         clock.now().difference(failedAt) < _pause) {
       return;
     }
+    // A newer move has not been waited for yet.
+    if (board.ply > (_wanted?.ply ?? -1)) _attempt = 0;
     _wanted = (
       key: key,
       ply: board.ply,
@@ -260,11 +288,12 @@ class LiveBoardFollower {
   Future<void> _repair() async {
     _repairing = true;
     try {
-      for (var attempt = 0; attempt < _waits.length; attempt++) {
+      while (_attempt < _waits.length) {
+        final wait = _waits[_attempt++];
         // Many readers miss the same move: not all in the same instant.
         final spread = Duration(milliseconds: _random.nextInt(150));
         await Future<void>.delayed(
-          _waits[attempt] * (1 + _random.nextDouble() * 0.5) + spread,
+          wait * (1 + _random.nextDouble() * 0.5) + spread,
         );
         if (_disposed || _wanted == null) return;
         LiveGameUpdate? row;
@@ -329,6 +358,7 @@ class LiveBoardFollower {
 
   void dispose() {
     _disposed = true;
+    _endTimer?.cancel();
     _wanted = null;
   }
 }

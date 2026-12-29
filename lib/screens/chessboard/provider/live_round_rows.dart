@@ -33,10 +33,11 @@ class LiveRoundRow {
   final Set<String> takenBack;
 }
 
-/// Names a position by its ply, and once more together with its result.
+/// Names a position by its ply, and once more together with its result. Pieces
+/// and side to move only, as in [isSameLivePosition].
 List<String> liveRoundPositionKeys(String fen, GameStatus status) {
   final position =
-      '${plyFromFen(fen)} ${fen.trim().split(RegExp(r'\s+')).take(4).join(' ')}';
+      '${plyFromFen(fen)} ${fen.trim().split(RegExp(r'\s+')).take(2).join(' ')}';
   return [position, '$position ${status.name}'];
 }
 
@@ -126,14 +127,19 @@ class LiveRoundRows {
   /// Keeps an open board current: [onReport] gets everything a source says
   /// about the game, for the board to judge by its own notation. What is known
   /// already comes first. Returns how to stop.
+  ///
+  /// A board alone asks for no reads unless its round is streamed: it has
+  /// Realtime and a safety read of its own. It takes part in what the cards
+  /// and the rail ask for.
   void Function() follow(
     String roundId,
     String gameId,
     void Function(LiveBoardIncoming) onReport,
   ) {
-    final stop = watch(roundId, gameId, (_) {});
-    final round = _rounds[roundId]!;
+    final round = _open(roundId);
     (round.followers[gameId] ??= {}).add(onReport);
+    final stopStream = _stream?.watch(roundId, gameId);
+    _schedule();
     var stopped = false;
     scheduleMicrotask(() {
       final known = round.states[gameId];
@@ -161,7 +167,8 @@ class LiveRoundRows {
       final followers = round.followers[gameId];
       followers?.remove(onReport);
       if (followers?.isEmpty ?? false) round.followers.remove(gameId);
-      stop();
+      stopStream?.call();
+      _schedule();
     };
   }
 
@@ -199,11 +206,28 @@ class LiveRoundRows {
     final round = _rounds[roundId];
     if (round == null || round.streamAlive == alive) return;
     round.streamAlive = alive;
-    if (alive) return;
+    if (alive) {
+      // The safety net under a stream that only a board follows.
+      if (round.answeredAt == null) round.nextAt ??= clock.now().add(_gather);
+      return _schedule();
+    }
     round.streamed.clear();
     // The cards keep what they show and go on from the table.
     if (round.nextAt != null) round.nextAt = clock.now().add(_gather);
     _schedule();
+  }
+
+  _Round _open(String roundId) {
+    final now = clock.now();
+    _rounds.removeWhere(
+      (id, round) =>
+          id != roundId &&
+          round.watchers.isEmpty &&
+          round.followers.isEmpty &&
+          !round.asking &&
+          now.difference(round.answeredAt ?? now) > offPause,
+    );
+    return _rounds.putIfAbsent(roundId, _Round.new);
   }
 
   /// Keeps [gameId] current while its card is on screen. Returns how to stop.
@@ -213,14 +237,7 @@ class LiveRoundRows {
     void Function(LiveRoundRow?) onRow,
   ) {
     final now = clock.now();
-    _rounds.removeWhere(
-      (id, round) =>
-          id != roundId &&
-          round.watchers.isEmpty &&
-          !round.asking &&
-          now.difference(round.answeredAt ?? now) > offPause,
-    );
-    final round = _rounds.putIfAbsent(roundId, _Round.new);
+    final round = _open(roundId);
     (round.watchers[gameId] ??= {}).add(onRow);
     final answered = round.answeredAt;
     if (answered == null || now.difference(answered) > lookAgain) {
@@ -244,7 +261,7 @@ class LiveRoundRows {
     DateTime? next;
     for (final round in _rounds.values) {
       final at = round.nextAt;
-      if (at == null || round.asking || round.watchers.isEmpty) continue;
+      if (at == null || round.asking || !round.isAskedFor) continue;
       if (next == null || at.isBefore(next)) next = at;
     }
     if (next == null) return;
@@ -253,7 +270,7 @@ class LiveRoundRows {
       final now = clock.now();
       for (final MapEntry(key: id, value: round) in _rounds.entries.toList()) {
         final at = round.nextAt;
-        if (at == null || round.asking || round.watchers.isEmpty) continue;
+        if (at == null || round.asking || !round.isAskedFor) continue;
         if (!at.isAfter(now)) unawaited(_ask(id, round));
       }
       _schedule();
@@ -346,6 +363,9 @@ class _Round {
   bool asking = false;
   bool wasPlayed = false;
   int failures = 0;
+
+  bool get isAskedFor =>
+      watchers.isNotEmpty || (streamAlive && followers.isNotEmpty);
 
   bool isStreamed(String gameId) => streamAlive && streamed.contains(gameId);
 

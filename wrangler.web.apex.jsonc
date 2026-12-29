@@ -11,7 +11,9 @@
     "not_found_handling": "none",
     "run_worker_first": true
   },
-  "vars": { "WEB_APEX_CUTOVER": "1", "OPENINGS_ENABLED": "1" },
+  // LIVE_ROUND_SOURCE "do" lets /api/live-round ask the live stream first
+  // (docs/agents/web.md, "Cards during a round").
+  "vars": { "WEB_APEX_CUTOVER": "1", "OPENINGS_ENABLED": "1", "LIVE_ROUND_SOURCE": "supabase" },
   "durable_objects": {
     "bindings": [{ "name": "RANKINGS_MATCHES", "class_name": "RankingsMatch" }]
   },

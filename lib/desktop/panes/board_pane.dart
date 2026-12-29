@@ -223,6 +223,8 @@ import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever/services/live_stream/live_board_follower.dart';
 import 'package:chessever/services/live_stream/live_board_reducer.dart'
     show LiveBoardSource;
+import 'package:chessever/services/live_stream/live_ws_client.dart'
+    show isLiveRoundId;
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart'
     show selectedBroadcastModelProvider;
@@ -2423,11 +2425,14 @@ class _BoardPaneContent extends HookConsumerWidget {
       final session = ref.read(boardPaneSessionByTabIdProvider)[activeTabId];
       if (session == null) {
         lastAppliedPgn.value = null;
+        lastBroadcastPgn.value = null;
         lastAppliedGameId.value = null;
         lastAppliedInitialFenKey.value = null;
         return null;
       }
       lastAppliedPgn.value = session.lastAppliedPgn;
+      // Together with the game: a live report can come before the microtask.
+      lastBroadcastPgn.value = session.lastBroadcastPgn;
       lastAppliedGameId.value = session.lastAppliedGameId;
       lastAppliedInitialFenKey.value = session.lastAppliedInitialFenKey;
       Future.microtask(() {
@@ -2442,7 +2447,6 @@ class _BoardPaneContent extends HookConsumerWidget {
         hasUnseenMoves.value = session.hasUnseenMoves;
         undoStack.value = List<BoardUndoSnapshot>.of(session.undoStack);
         lastSavedAnalysisPgn.value = session.lastSavedAnalysisPgn;
-        lastBroadcastPgn.value = session.lastBroadcastPgn;
         savedSourceSeedPgn.value = session.savedSourceSeedPgn;
         hasCommittedSave.value = session.hasCommittedSave;
         cutBroadcastGameId.value = session.cutBroadcastGameId;
@@ -3858,7 +3862,10 @@ class _BoardPaneContent extends HookConsumerWidget {
       // autoDispose family vanish mid-read would incorrectly drop a legitimate
       // correction. A listener retains it without rebuilding the Board on
       // high-frequency clock changes.
-      ref.listen<GamesTourModel?>(baseGameProvider(activeGameId), (_, __) {});
+      ref.listen<GamesTourModel?>(
+        baseGameProvider(activeGameId),
+        (_, __) => liveFollower.value?.checkEnd(),
+      );
       ref.listen<AsyncValue<LiveStreamArrival<LiveGameUpdate?>>>(
         liveGameUpdateArrivalStreamProvider(activeGameId),
         (previous, next) {
@@ -3921,13 +3928,23 @@ class _BoardPaneContent extends HookConsumerWidget {
       final game = ref.read(baseGameProvider(gameId)) ?? boardArgs?.sourceGame;
       final roundId =
           followedRoundId.isEmpty ? game?.roundId ?? '' : followedRoundId;
-      if (roundId.isEmpty || (game?.gameStatus.isFinished ?? false)) {
+      if (!isLiveRoundId(roundId) || (game?.gameStatus.isFinished ?? false)) {
         return null;
       }
       final rows = ref.read(liveRoundRowsProvider);
       final exact = ref.read(liveExactRowsProvider);
-      final follower = LiveBoardFollower(
+      VoidCallback? stop;
+      late final LiveBoardFollower follower;
+      void end() {
+        stop?.call();
+        stop = null;
+        follower.dispose();
+        if (identical(liveFollower.value, follower)) liveFollower.value = null;
+      }
+
+      follower = LiveBoardFollower(
         gameId: gameId,
+        onEnd: end,
         view: () => followedView.value?.call(gameId),
         apply:
             (row, {confirmed = false}) =>
@@ -3936,12 +3953,8 @@ class _BoardPaneContent extends HookConsumerWidget {
         isStreamed: () => rows.isStreamed(roundId, gameId),
       );
       liveFollower.value = follower;
-      final stop = rows.follow(roundId, gameId, follower.take);
-      return () {
-        stop();
-        follower.dispose();
-        if (identical(liveFollower.value, follower)) liveFollower.value = null;
-      };
+      stop = rows.follow(roundId, gameId, follower.take);
+      return end;
     }, [activeGameId, followedRoundId, isOnScreenSurface, activeTabId]);
 
     // REST safety net for the focused broadcast game. Realtime is the primary
