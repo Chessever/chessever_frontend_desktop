@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/widgets/notation_ladder_view.dart';
+import 'package:chessever/desktop/widgets/desktop_endgame_board_overlay.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/desktop/events/live_games.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
@@ -109,7 +111,31 @@ void main() {
             _mountVisitorExample(tester, size, const ProfileVisitorPage()),
     'Settings': _mountSettings,
     'Rankings': (tester, size) => _mountRankings(tester, size, '/rankings'),
-    'Live': (tester, size) => _mountSitePage(tester, size, SitePage.live),
+    'Live': (tester, size) async {
+      await _mountSitePage(tester, size, SitePage.live);
+      final board = find.byType(DesktopEndgameBoard);
+      final first = tester.widget<DesktopEndgameBoard>(board).fen;
+      await tester.tap(find.byKey(const ValueKey('second')));
+      await tester.pumpAndSettle();
+      final second = tester.widget<DesktopEndgameBoard>(board).fen;
+      expect(second, isNot(first));
+      final notation = find.byType(NotationLadderView);
+      final toggle = find.byKey(const ValueKey('notation-layout-toggle'));
+      final before =
+          tester
+              .widget<NotationLadderView>(notation)
+              .layoutModeController!
+              .value;
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<NotationLadderView>(notation).layoutModeController!.value,
+        isNot(before),
+      );
+      expect(tester.widget<DesktopEndgameBoard>(board).fen, second);
+    },
     'Watch': (tester, size) => _mountSitePage(tester, size, SitePage.watch),
     'Apps': (tester, size) => _mountSitePage(tester, size, SitePage.apps),
   };
@@ -905,6 +931,12 @@ Future<void> _mountSitePage(
                   'player_white': 'White',
                   'player_black': 'Black',
                   'pgn': '1. e4 e5 *',
+                },
+                {
+                  'id': 'second',
+                  'player_white': 'Adams',
+                  'player_black': 'Jones',
+                  'pgn': '1. d4 Nf6 2. c4 *',
                 },
               ],
             },
