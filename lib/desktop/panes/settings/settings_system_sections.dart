@@ -29,6 +29,7 @@ bool _settingsLinkOpensInApp(String href) =>
     href.startsWith('/') &&
     (kIsWeb ||
         isMacAppStore ||
+        href == SitePage.live.path ||
         SitePage.landingPages.any((page) => page.path == href));
 
 void openSettingsLink(BuildContext context, String href) {
@@ -392,6 +393,7 @@ class SettingsImportantLinks extends StatelessWidget {
         ('Auxiliary News', 'https://chessever.com/auxnews'),
         ('Rankings', '/rankings'),
         ('Events', '/events'),
+        (SitePage.live.label, SitePage.live.path),
         ('Chess.com Events', '/events/chesscom'),
         ('Chess Creators', '/watch/creators'),
         ('Learn', '/learn'),

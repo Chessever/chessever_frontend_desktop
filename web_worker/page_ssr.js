@@ -128,6 +128,10 @@ export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  if (path === '/live') return {
+    path, title: 'Live Chess Games', canonical: SITE + path, source: new URL(path, SITE),
+    description: 'Watch live chess games from current tournaments with live boards, move notation, Stockfish analysis and Toby predictions. See upcoming chess events between rounds.',
+  };
   if (path === contestPath) return contestPageInfo();
   const history = rankingHistoryPage(path, SITE);
   if (history) return history;
