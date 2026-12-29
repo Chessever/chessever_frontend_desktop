@@ -1,3 +1,5 @@
+import 'package:chessever/desktop/state/board_eval.dart';
+import 'package:chessever/desktop/events/live_games.dart';
 import 'package:chessever/desktop/shell/desktop_shell.dart';
 import 'package:chessever/desktop/shell/desktop_tab_bar.dart';
 import 'dart:convert';
@@ -107,6 +109,7 @@ void main() {
             _mountVisitorExample(tester, size, const ProfileVisitorPage()),
     'Settings': _mountSettings,
     'Rankings': (tester, size) => _mountRankings(tester, size, '/rankings'),
+    'Live': (tester, size) => _mountSitePage(tester, size, SitePage.live),
     'Watch': (tester, size) => _mountSitePage(tester, size, SitePage.watch),
     'Apps': (tester, size) => _mountSitePage(tester, size, SitePage.apps),
   };
@@ -878,6 +881,45 @@ Future<void> _mountSitePage(
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
   final app = ProviderScope(
+    overrides: [
+      if (page == SitePage.live) ...[
+        boardEvalProvider.overrideWith(
+          (ref, fen) => BoardEvalNotifier(
+            ref,
+            fen,
+            const BoardEvalConfig(
+              enabled: false,
+              searchTimeIndex: 0,
+              principalVariationIndex: 0,
+            ),
+          ),
+        ),
+        liveGamesFeedProvider.overrideWith(
+          (_) => Stream.value([
+            {
+              'slug': 'open',
+              'title': 'Open',
+              'games': [
+                {
+                  'id': 'first',
+                  'player_white': 'White',
+                  'player_black': 'Black',
+                  'pgn': '1. e4 e5 *',
+                },
+              ],
+            },
+          ]),
+        ),
+        boardSettingsProviderNew.overrideWith(
+          () => RecordingBoardSettings(const BoardSettingsNew()),
+        ),
+        engineSettingsProviderNew.overrideWith(
+          () => RecordingEngineSettings(
+            const EngineSettings(showEngineGauge: false),
+          ),
+        ),
+      ],
+    ],
     child: MaterialApp(
       theme: ThemeData.dark().copyWith(
         textTheme: ThemeData.dark().textTheme.apply(

@@ -18,6 +18,7 @@ import { escape } from './app_shell.js';
 import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { contestMarkup, pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
+import { liveDocument, liveFeed } from './live.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
 import { cachedEventHead, cachedPageHead, isAppEventsHeadPath, isWatchHeadPath } from './metadata_cache.js';
 
@@ -175,6 +176,7 @@ async function serveApex(request, url, env, ctx) {
   // The website owns the event API. Its shared public reads are kept here
   // too, served stale while one read refreshes them (event_api_cache.js).
   // Skip the static asset lookup so a slow asset read cannot block them.
+  if (path === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
     let upstream;
@@ -233,6 +235,7 @@ async function serveApex(request, url, env, ctx) {
 }
 
 async function route(request, url, env, ctx) {
+  if (url.pathname === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
   if (url.pathname.startsWith('/api/billing/')) return billingRead(request, env);
   // The apex already forwards these APIs to the website. On the legacy
   // and UAT hosts use their own website binding instead of the SPA fallback.
@@ -338,7 +341,8 @@ async function serveAppDocument(request, url, env, ctx) {
   const crawler = isCrawlerRequest(request);
 
   // Country standings also stream a live table to browsers below.
-  const renderPreview = crawler || Boolean(page?.watchEmbed || page?.authorId);
+  const live = page?.path === '/live';
+  const renderPreview = crawler || live || Boolean(page?.watchEmbed || page?.authorId);
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true,
       // Keep the player list and coverage pages distinct from Games and Standings.
@@ -417,7 +421,8 @@ async function serveAppDocument(request, url, env, ctx) {
   // header from the edge too; a cold one gets the name from the address.
   const playerHead = player && !crawler && globalThis.caches?.default
     ? { head: playerFallbackHead(player), markup: '' } : undefined;
-  const document = page?.authorId ? loadAuthorDocument(env, page)
+  const document = live ? liveDocument(env, ctx, page)
+    : page?.authorId ? loadAuthorDocument(env, page)
     : page?.history || page?.local ? loadPageDocument(null, publicPage)
     : country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
@@ -462,8 +467,9 @@ async function serveAppDocument(request, url, env, ctx) {
     }
     // A complete article is already readable. Flutter would replace it with
     // a viewport-sized canvas before a crawler can capture the full page.
-    if (crawler && result.newsDocument) {
-      shell = shell.replace('<body>', '<body data-news-document>')
+    if (live) shell = preparePreview(shell);
+    if (crawler && (result.newsDocument || live)) {
+      shell = shell.replace(/<body(?: data-public-preview)?>/, '<body data-news-document>')
         .replace(/<script id="flutter-bootstrap">[\s\S]*?<\/script>/, '');
     }
     let { canonical: target, robots } = result;

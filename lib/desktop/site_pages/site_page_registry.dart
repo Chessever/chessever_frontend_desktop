@@ -26,6 +26,13 @@ SitePageDocument sitePageDocument(SitePage page) {
 
 /// Every carried website page's copy.
 SitePageDocument _websitePage(SitePage page) => switch (page) {
+  SitePage.live => const SitePageDocument(
+    page: SitePage.live,
+    title: 'Live Chess Games',
+    description:
+        'Follow live tournament boards with engine analysis and notation.',
+    blocks: [],
+  ),
   SitePage.about => kAboutPage,
   SitePage.faq => kFaqPage,
   SitePage.privacy => kPrivacyPage,

@@ -3,7 +3,7 @@
 const SITE_PAGES = new Set([
   '/about', '/faq', '/privacy-policy', '/terms-of-use', '/apps',
   '/followchess-alternative', '/chessbase-alternative', '/watch',
-  '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
+  '/live', '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
   '/gift', '/desktop', '/mobile', '/download', '/download/app',
   '/fide-chess-player-profiles', '/use-cases/chess-opening-training',
   '/use-cases/game-analysis', '/mcp/setup', '/tui',

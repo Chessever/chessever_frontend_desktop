@@ -25,7 +25,7 @@
       "/_img", "/_broadcast/*", "/_rankings/*", "/api/billing/*", "/api/pricing", "/api/lifetime-seats", "/api/stripe-checkout", "/api/gift/checkout", "/api/signin-preview/*",
       "/main.dart.*", "/assets/*", "/sqflite_sw.js", "/webapp", "/webapp/*",
       "/", "/home", "/home/", "/discovery", "/about*", "/faq*", "/privacy-policy*", "/terms-of-use*",
-      "/apps", "/apps/", "/desktop*", "/mobile*", "/download*", "/learn*", "/tui*", "/mcp/setup*",
+      "/apps", "/apps/", "/desktop*", "/mobile*", "/download*", "/live*", "/api/live", "/learn*", "/tui*", "/mcp/setup*",
       "/followchess-alternative*", "/chessbase-alternative*", "/use-cases/*", "/fide-chess-player-profiles*",
       "/pricing", "/pricing/", "/premium", "/premium/", "/gift", "/gift/",
       "/watch", "/watch/*", "/watch-live-chess", "/watch-live-chess/",

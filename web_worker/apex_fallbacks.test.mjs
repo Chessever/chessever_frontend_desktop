@@ -267,3 +267,74 @@ test('the opening library is opt-in on the public apex and replaces the old expl
   env.OPENINGS = 'off';
   assert.equal(await (await get('/openings')).text(), 'legacy site');
 });
+
+test('live document carries one current board per event, notation, links and search metadata', async t => {
+  const cards = ['north', 'south'].map(slug => ({ slug, title: slug + ' Open', state: 'live', groupIds: [slug] }));
+  const env = apexEnv(() => Response.json({ groups: [{ cards }] }));
+  env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  env.CATALOG_ANON_KEY = 'anonymous';
+  env.ASSETS.fetch = () => new Response('<head><title>ChessEver</title></head><body><script id="flutter-bootstrap"></script><div id="public-page-preview"></div></body>',
+    { headers: { 'Content-Type': 'text/html' } });
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.pathname.endsWith('/tours')) {
+      assert.equal(url.searchParams.get('games.status'), 'eq.*');
+      return Response.json(cards.map(({ slug }) => ({
+        group_broadcast_id: slug, games: [1, 2].map(board_nr => ({
+          id: slug + board_nr, board_nr, round_id: 'round', last_move_time: new Date().toISOString(),
+          player_white: 'A & B', player_black: 'C',
+        })),
+      })));
+    }
+    assert.equal(url.searchParams.get('id'), 'in.(north1,south1)');
+    return Response.json(cards.map(({ slug }) => ({
+      id: slug + '1', status: '*', fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1', pgn: '[White "A"]\n\n1. e4 {[%clk 1:00]} c5 *',
+    })));
+  });
+  for (const agent of ['Mozilla/5.0', 'Googlebot']) {
+    const response = await worker.fetch(new Request('https://chessever.com/live', {
+      headers: { Accept: 'text/html', 'User-Agent': agent },
+    }), env, ctx);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /<title>Live Chess Games<\/title>/);
+    assert.match(html, /name="description" content="Watch live chess games/);
+    assert.match(html, /rel="canonical" href="https:\/\/chessever.com\/live"/);
+    assert.equal(html.match(/class="chessboard"/g)?.length, 2);
+    assert.match(html, /games\/north1/);
+    assert.match(html, /events\/south\/games/);
+    assert.match(html, /1\. e4 c5/);
+    assert.equal(html.includes('flutter-bootstrap'), agent !== 'Googlebot');
+  }
+});
+
+test('between rounds the live feed returns only the next four events', async () => {
+  const env = apexEnv(request => {
+    const upcoming = new URL(request.url).searchParams.get('status') === 'upcoming';
+    return Response.json({ groups: [{ cards: Array.from({ length: 6 }, (_, i) => ({
+      state: upcoming ? 'upcoming' : 'current', slug: 'open-' + i, title: 'Open ' + i,
+    })) }] });
+  });
+  const response = await worker.fetch(new Request('https://chessever.com/api/live'), env, ctx);
+  assert.deepEqual((await response.json()).events.map(e => e.slug), ['open-0','open-1','open-2','open-3']);
+});
+
+test('a first board finishing during the PGN read hands off to the next live board', async t => {
+  const env = apexEnv(() => Response.json({ groups: [{ cards: [
+    { slug: 'open', title: 'Open', state: 'live', groupIds: ['group'] },
+  ] }] }));
+  env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  env.CATALOG_ANON_KEY = 'anonymous';
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.pathname.endsWith('/tours')) {
+      return Response.json([{ group_broadcast_id: 'group', games: [
+        { id: 'old', round_id: 'previous', last_move_time: '2026-01-01T11:00:00Z' },
+        { id: 'first', round_id: 'latest', last_move_time: '2026-01-01T11:15:00Z' },
+        { id: 'second', round_id: 'latest', last_move_time: '2026-01-01T11:16:00Z' },
+      ] }]);
+    }
+    if (url.searchParams.get('id') === 'in.(first)') return Response.json([{ id: 'first', status: '1-0' }]);
+    return Response.json([{ id: 'second', status: '*', fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' }]);
+  });
+  const response = await worker.fetch(new Request('https://chessever.com/api/live'), env, ctx);
+  assert.deepEqual((await response.json()).events[0].games.map(g => g.id), ['second']);
+});
