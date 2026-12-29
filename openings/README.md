@@ -32,6 +32,7 @@ The single HTML file embeds the guides, search index, complete games, 311 traps,
 
 - Search openings, games or attached videos. Opening search accepts aliases, ECO, SAN, coordinate moves, four-field EPD or a full FEN, and trap names. Whole questions work too, such as `how to beat the london` or `best opening for black` (`src/questions.mjs`). That file also holds the "Good first openings" of the main page: each one is a guide whose own level starts at beginner or all levels, and `tools/audit.mjs` checks it. Game search accepts a pairing such as `So vs Carlsen` in either color order.
 - Click or drag pieces, promote, castle, flip the board, change colors, copy a FEN, download a PGN or save an opening in this browser. A flipped board stays flipped on the next guide in the same browser tab. Press `?` for shortcuts. Hold the right mouse button and drag for an arrow, or right-click a square for a circle. Share a marked position or export its PGN.
+- Keep the moves they play. Going back and trying something else adds a row under the first line, and a click on a move in the guide leaves these rows alone (`src/own-lines.mjs`). They are kept per opening in this browser and go into the PGN. "Delete this move" and "Clear my moves" are in the menu under the board.
 - Choose a move row to explore. Its result bar shows wins for White, draws and wins for Black. Select the total for absolute counts, draw-adjusted scores and the source date. The engine receives the played moves and shows scores from White’s perspective. The board distinguishes claimable draws by repetition or the 50-move rule from automatic draws by fivefold repetition or the 75-move rule.
 - The **Guide** opens first, with the article, section menu and citations. Every guide has a short diagram explaining its starting position. The board checks the actual position before drawing, including castling rights. Inline moves play a checked line. Square links highlight a square where a move would be ambiguous.
 - **Lines** shows the main lines with a board for each. **Games** under a line opens the list at that exact position, including transpositions.
@@ -70,7 +71,11 @@ python3 tools/import_book.py /path/to/chessever-openings-handoff /path/to/deskto
 npm test
 ```
 
-The importer reads editorial JSON, verified game excerpts, original ECO mappings and the shipped Dart ECO catalog. It checks stable EPD-based identifiers with legal en passant, preserves alternate move orders and keeps only playable prose links. The canonical route is independent of the game’s move order. It also resolves duplicated source game IDs using the opening, source ID and annotation. The study figures in `data/*.mjs` contain explicit moves and diagram marks. The build validates their legality or board geometry.
+The importer reads editorial JSON, verified game excerpts, original ECO mappings and the shipped Dart ECO catalog. It checks stable EPD-based identifiers with legal en passant, preserves alternate move orders and keeps only playable prose links. The canonical route is independent of the game’s move order. It also resolves duplicated source game IDs using the opening, source ID and annotation. 
+
+The moves in the text were checked again after the import, against Stockfish and 258,000 master games: a move in a sentence often belongs to an earlier position than the move before it ("Answer Bg5 and Bc4 with ...e6" means move six). `data/book.json.gz` holds the corrected links, so a new import would bring the old ones back. A move that names a plan and no line has a square instead of a line and shows as an arrow. After changing a text run `python3 tools/check_links.py path/to/stockfish`: it prints every clickable move that loses a pawn or more, with its sentence.
+
+The study figures in `data/*.mjs` contain explicit moves and diagram marks. The build validates their legality or board geometry.
 
 
 ### Free and Premium
