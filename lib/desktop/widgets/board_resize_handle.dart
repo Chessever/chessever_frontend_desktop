@@ -59,6 +59,7 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
   Offset? _dragStart;
   double? _sizeStart;
   bool _active = false;
+  bool _hovered = false;
 
   void _begin(DragStartDetails details) {
     _dragStart = details.globalPosition;
@@ -86,8 +87,12 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
 
   @override
   Widget build(BuildContext context) {
+    final lit = _active || _hovered;
+    final accent = context.chessColors.accent;
     final handle = MouseRegion(
       cursor: SystemMouseCursors.resizeUpLeftDownRight,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanStart: _begin,
@@ -102,14 +107,8 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
           width: kDesktopBoardResizeHandleSize,
           height: kDesktopBoardResizeHandleSize,
           decoration: BoxDecoration(
-            color:
-                _active
-                    ? context.chessColors.accent.withValues(alpha: 0.94)
-                    : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: _active ? context.chessColors.accent : Colors.transparent,
-            ),
+            color: lit ? accent.withValues(alpha: 0.94) : Colors.transparent,
+            borderRadius: BorderRadius.circular(4),
             boxShadow:
                 _active
                     ? [
@@ -125,18 +124,15 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
           // instead of snapping dark on the first frame of a 120 ms fade.
           child: TweenAnimationBuilder<Color?>(
             tween: ColorTween(
-              end:
-                  _active
-                      ? context.chessColors.background
-                      : context.chessColors.secondary,
+              // The bottom-right square of a board is always a light one,
+              // whichever side it is seen from, so the ink is dark.
+              end: lit ? context.chessColors.background : _gripInk,
             ),
             duration: _kGrabFade,
             curve: Curves.easeOutCubic,
             builder:
                 (context, color, _) => CustomPaint(
-                  painter: _ResizeGripPainter(
-                    color: color ?? context.chessColors.secondary,
-                  ),
+                  painter: _ResizeGripPainter(color: color ?? _gripInk),
                 ),
           ),
         ),
@@ -150,6 +146,7 @@ class _BoardResizeHandleState extends State<BoardResizeHandle> {
 }
 
 const Duration _kGrabFade = Duration(milliseconds: 120);
+const Color _gripInk = Color(0xCC1B1F24);
 
 class _ResizeGripPainter extends CustomPainter {
   const _ResizeGripPainter({required this.color});
@@ -160,13 +157,13 @@ class _ResizeGripPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint =
         Paint()
-          ..color = color.withValues(alpha: 0.82)
-          ..strokeWidth = 1.4
+          ..color = color
+          ..strokeWidth = 1.6
           ..strokeCap = StrokeCap.round;
-    for (final inset in <double>[7, 11, 15]) {
+    for (final inset in <double>[6, 9.5, 13]) {
       canvas.drawLine(
-        Offset(size.width - inset, size.height - 4),
-        Offset(size.width - 4, size.height - inset),
+        Offset(size.width - inset, size.height - 2.5),
+        Offset(size.width - 2.5, size.height - inset),
         paint,
       );
     }

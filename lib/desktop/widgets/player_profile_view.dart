@@ -1033,8 +1033,8 @@ class _Header extends StatelessWidget {
           onPress: isBuildingTree ? null : onOpenPlayerWorkspace,
           tooltip:
               hasPlayerWorkspace
-                  ? 'Open this player in Prepare'
-                  : 'Create this FIDE player in Prepare',
+                  ? 'Open this player in Prep'
+                  : 'Create this FIDE player in Prep',
           accented: hasPlayerWorkspace,
           loading: isBuildingProfile,
         ),

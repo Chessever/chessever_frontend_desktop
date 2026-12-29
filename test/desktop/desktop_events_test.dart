@@ -705,7 +705,7 @@ void main() {
     expect(container.read(desktopPageTitleProvider), 'Winter Open Schedule');
 
     tabs.open(TabKind.players);
-    expect(container.read(desktopPageTitleProvider), 'Prepare');
+    expect(container.read(desktopPageTitleProvider), 'Prep');
     tabs.activate(directory);
     expect(container.read(desktopPageTitleProvider), 'Chess Events');
     tabs.showHome();

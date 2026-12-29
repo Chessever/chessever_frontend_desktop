@@ -14,7 +14,7 @@ class _PhonePrepHome extends HookWidget {
     final players = [...home.players]
       ..sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
     return PhoneDiscoveryPage(
-      title: 'Prepare',
+      title: 'Prep',
       tabs: const ['Profiles', 'Players'],
       selected: tab.value,
       onSelected: (next) {

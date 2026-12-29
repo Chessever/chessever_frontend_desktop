@@ -183,7 +183,7 @@ class WebSignInPreviewLocation {
       'private',
     ),
     TabKind.players => const WebSignInPreviewLocation(
-      'Prepare',
+      'Prep',
       DesktopPane.players,
       'players',
     ),
@@ -293,7 +293,7 @@ class WebSignInPreviewLocation {
     }
     if (first == 'player' || first == 'players' || app == 'prepare') {
       return const WebSignInPreviewLocation(
-        'Prepare',
+        'Prep',
         DesktopPane.players,
         'players',
       );
