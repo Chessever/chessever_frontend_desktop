@@ -156,4 +156,4 @@ Review the output and copy the approved mapping to `data/game-links.json` before
 
 ## Source and license notes
 
-[SOURCES.md](SOURCES.md) lists every outside source, what its license asks for and how the pages use it. Readers see the same credits on [Sources and licenses](http://localhost:3000/openings/credits), linked at the bottom of every page. Keep that link: the license of the chess pieces asks for a credit.
+[SOURCES.md](SOURCES.md) lists every outside source, what its license asks for and how the pages use it. Readers see the same credits on [Sources and licenses](http://localhost:3000/openings/credits), linked in the menu under the board (the three dots). Keep that link: the license of the chess pieces asks for a credit. The pages have no footer. The sources behind the history in the guides stay in the articles (`source_ids`) and are listed on the same page.

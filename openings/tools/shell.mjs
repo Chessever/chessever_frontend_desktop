@@ -72,11 +72,6 @@ function header() {
         <button type="button" data-menu class="icon-button mobile-menu" aria-label="Open navigation">${icon('menu', 22)}</button>
       </div></div></header>`;
 }
-export const footer = `<footer class="site-footer"><a href="/openings">ChessEver Openings</a>
-  <span>·</span><a href="/openings/credits">Sources &amp; licenses</a>
-  <span>·</span><a href="${host}/privacy-policy">Privacy</a>
-  <button class="link-button" data-shortcuts>${icon('keyboard', 16)} Shortcuts</button></footer>`;
-
 export function shell({
   title,
   description,
@@ -286,7 +281,6 @@ export function home(book, opts) {
       <details class="directory" id="directory"><summary>A to Z ${icon('chevron-down')}</summary>
       <div class="letter-grid">${all}</div></details>
     </section>
-    ${footer}
     </main>`;
   const canonical = '/openings';
   const schema = [

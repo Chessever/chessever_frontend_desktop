@@ -314,7 +314,6 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 .unbroken { white-space: nowrap; }
 .inline-move.inline-square { border: 0; }
 .inline-move:hover, .inline-move.active { color: var(--heading); }
-.guide-reading .references p, .guide-reading .references li { font-size: 13px; }
 
 /* Lines, traps */
 .chapter-list { gap: 0; }
@@ -508,7 +507,7 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 
 /* With three panes a game shows its moves where the guide was, as in
    ChessEver's game view. The list stays beside it. */
-.three-panes.game-open :is(.intro, .sticky-study, .study > .panels, .study > .site-footer) { display: none; }
+.three-panes.game-open :is(.intro, .sticky-study, .study > .panels) { display: none; }
 .three-panes.game-open .study { grid-row: 1 / span 2; padding-top: 0; }
 .study > #game-view { padding-bottom: 20px; }
 @media (min-width: 861px) and (max-width: 1179px) {
@@ -790,11 +789,8 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 .keep-going small { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; }
 /* Small links keep their look and get a finger's worth of room. */
 @media (pointer: coarse) {
-  :is(.text-link, .link-button, .pane-title button, .here-count, .citation, .site-footer a, .unbroken > .citation) { position: relative; }
-  :is(.text-link, .link-button, .pane-title button, .here-count, .site-footer a)::after { content: ''; position: absolute; inset: -12px -5px; }
-  /* Two of them can stand side by side. */
-  .citation { padding-inline: 4px; }
-  .citation::after { content: ''; position: absolute; inset: -14px 0; }
+  :is(.text-link, .link-button, .pane-title button, .here-count) { position: relative; }
+  :is(.text-link, .link-button, .pane-title button, .here-count)::after { content: ''; position: absolute; inset: -12px -5px; }
 }
 #opening-sections:empty { min-height: 70vh; }
 .starters h2 { margin: 4px 0 8px; font-size: 18px; letter-spacing: -0.015em; }
@@ -862,3 +858,5 @@ img.mark { width: 14px; height: 14px; margin-left: 4px; vertical-align: -2px; fl
 .first-openings .mini-board { width: 104px; }
 @container (max-width: 1179px) { .shelf .first-openings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 640px) { .shelf .first-openings { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+/* The list of keys is for people who have them. */
+@media (max-width: 860px) { .only-keys { display: none; } }

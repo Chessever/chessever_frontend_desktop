@@ -213,7 +213,9 @@ export function boardTools(board) {
             `<button class="menu-link" data-tool="${i}">${icon(ico, 17)}${text}<span></span></button>`,
         )
         .join('') +
-        `<a class="menu-link" href="${boardLink(board.u)}" target="_blank" rel="noopener">${icon('compass', 17)} Open on the analysis board ${icon('arrow-up-right', 16)}</a><div class="fen-block">${h(board.fen)}</div>`,
+        `<a class="menu-link" href="${boardLink(board.u)}" target="_blank" rel="noopener">${icon('compass', 17)} Open on the analysis board ${icon('arrow-up-right', 16)}</a>
+        <button type="button" class="menu-link only-keys" data-shortcuts>${icon('keyboard', 17)} Keyboard shortcuts <span></span></button>
+        <a class="menu-link" href="/openings/credits">${icon('info', 17)} Sources &amp; licenses <span></span></a><div class="fen-block">${h(board.fen)}</div>`,
     );
     for (const b of $$('[data-tool]', body))
       b.onclick = () => {
