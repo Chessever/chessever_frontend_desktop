@@ -635,6 +635,17 @@ kbd + kbd {
 .empty .text-link {
   margin-top: 14px;
 }
+/* The symbol of a button stands beside its words, also here. */
+.empty :is(button, a) .icon {
+  margin: 0;
+  color: inherit;
+}
+.empty > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 26px;
+}
 .relative-link {
   display: flex;
   min-height: 44px;

@@ -90,6 +90,12 @@ export class Board {
     }).observe(this.stage);
     dock();
     this.setFlip(turned());
+    // Moves played on this opening in another tab.
+    window.addEventListener('storage', (e) => {
+      if (e.key && e.key !== 'chess.openings.own-lines') return;
+      this.own.refresh();
+      this.paintSymbols();
+    });
     document.fonts.ready.then(() => this.syncPly());
   }
   get fen() {
@@ -634,7 +640,11 @@ export class Board {
       this.setMarks();
     }
     const piece = cell.classList.contains('friendly') && !this.targets.has(from) && !mark;
-    if (piece || mark) e.preventDefault();
+    // A mouse leaves no focus behind, on a square or on a button used before, so
+    // the arrow keys go through the moves again.
+    if (piece || mark || e.pointerType === 'mouse') e.preventDefault();
+    if (e.pointerType === 'mouse' && document.activeElement !== document.body)
+      document.activeElement?.blur();
     this.root.setPointerCapture(e.pointerId);
     this.pointer = {
       id: e.pointerId,
@@ -799,7 +809,8 @@ export class Board {
       }[e.key];
       if (!key) return;
       e.preventDefault();
-      this.action(key);
+      // Held down, the arrows go on. The others would switch back and forth.
+      if (!e.repeat || ['prev', 'next'].includes(key)) this.action(key);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.stop();

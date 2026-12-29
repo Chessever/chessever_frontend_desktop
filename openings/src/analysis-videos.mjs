@@ -1,4 +1,4 @@
-import { $, $$, on, modal, close, dialog, page, catalog, toast, empty } from './ui.mjs';
+import { $, $$, on, modal, close, dialog, page, catalog, toast, empty, failed } from './ui.mjs';
 import { icon, ib, escape as h, fileMode, moveText } from './format.mjs';
 import { videoSource, videoFile, videoId, mergeVideos } from './video-links.mjs';
 import { videoList, destinations, saveVideo, importVideos } from './video-store.mjs';
@@ -142,7 +142,13 @@ function openingOptions() {
   return [...targets.values()];
 }
 
-function editor(targets, prior, back = close) {
+function editor(options, prior, back = close) {
+  const targets = options.filter(Boolean);
+  // Before the first move there is nothing on the board to add a video to.
+  if (!targets.length) {
+    chooseOpening(back);
+    return;
+  }
   stop();
   board?.stop();
   editVideo({
@@ -294,7 +300,7 @@ async function chooseOpening(back) {
     };
     update();
   } catch {
-    results.textContent = 'The opening list could not load. Try again.';
+    failed(results, 'The opening list couldn’t load.', () => chooseOpening(back));
   }
 }
 
@@ -423,7 +429,7 @@ function renderOpening() {
   const c = choices[0];
   if (!rows.length) {
     root.innerHTML = `<div class="first-video compact"><span class="video-emblem">${icon('video', 21)}</span>
-      <div><h3>No videos attached yet</h3><p>Add a link to ${h(c.name)} or choose one of its lines. Your links stay in this browser.</p></div></div>`;
+      <div><h3>No videos attached yet</h3><p>${c ? `Add a link to ${h(c.name)} or choose one of its lines.` : 'Play a move or choose an opening to add a link.'} Your links stay in this browser.</p></div></div>`;
     return;
   }
   renderRows(root, rows, {

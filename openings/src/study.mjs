@@ -299,6 +299,7 @@ export class Study {
         this.sync();
       } catch {
         toast('This variation couldn’t be loaded.');
+        window.addEventListener('online', () => location.hash === '#' + fragment && this.route(), { once: true });
       }
     } else if (type === 'line' && token && token.length < 3200) {
       this.board.stage.classList.remove('compact');

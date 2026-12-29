@@ -1,6 +1,6 @@
 import { themes, themeOf, applyTheme } from './theme.mjs';
 import { host, escape as h, icon, fileMode } from './format.mjs';
-import { $, $$, on, page, save, modal, dialog, selector, copy, toast } from './ui.mjs';
+import { $, $$, on, page, read, save, modal, dialog, selector, copy, toast } from './ui.mjs';
 import { branches, treePgn } from './own-lines.mjs';
 
 // A position on ChessEver's own board, its explorer panel open.
@@ -81,6 +81,17 @@ export function boardTools(board) {
     if (![550, 1050, 1550, 2200].includes(prefs.speed)) prefs.speed = 1050;
   }
   apply();
+  const repaint = () => {
+    apply();
+    board.draw();
+    board.paintSymbols();
+  };
+  // Changed in another tab. Saving here must not bring the old ones back.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'chess.openings.board') return;
+    Object.assign(prefs, read('board', {}));
+    repaint();
+  });
   on('[data-settings]', () => {
     const inner = `<h3>Board color</h3><div class="theme-options">${Object.entries(themes)
       .map(
@@ -104,9 +115,7 @@ export function boardTools(board) {
       <div class="dialog-actions"><button data-close class="primary">Done</button></div>`;
     const body = $('.dialog-body', modal('Board settings', inner));
     const update = () => {
-      apply();
-      board.draw();
-      board.paintSymbols();
+      repaint();
       save('board', prefs);
     };
     on(

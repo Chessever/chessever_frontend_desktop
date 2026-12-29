@@ -1,4 +1,4 @@
-import { escape as h, icon, ib, fileMode } from './format.mjs';
+import { escape as h, icon, ib, host, moveText, words, fileMode } from './format.mjs';
 import {
   searchIndex,
   codeResult,
@@ -33,6 +33,7 @@ import {
   positions,
   choices,
   empty,
+  failed,
   activeGroup,
   label,
   isTyping,
@@ -110,6 +111,7 @@ async function showSaved() {
   const content = $('#saved-list');
   try {
     const data = await catalog();
+    if (!content.isConnected) return;
     content.classList.remove('loading');
     drawSaved(content, data);
     on(
@@ -122,7 +124,8 @@ async function showSaved() {
       content,
     );
   } catch {
-    content.innerHTML = empty('Couldn’t load the library. Please try again.');
+    content.classList.remove('loading');
+    failed(content, 'Your openings are still saved, but the list couldn’t load.', showSaved);
   }
 }
 function toggleSaved(id) {
@@ -139,7 +142,7 @@ function finder(value = '', scope = 'openings') {
     '',
     `<div class="finder-field">${icon('search', 22)}
     <label class="sr-only" id="modal-label" for="finder-input">Search openings</label>
-    <input id="finder-input" type="text" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" placeholder="Name, ECO, moves or FEN" value="${h(value)}" aria-controls="results">
+    <input id="finder-input" type="text" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20000" placeholder="Name, ECO, moves or FEN" value="${h(value)}" aria-controls="results">
     ${ib('x', 'Close search', 'data-close', 19)}</div>
     <div class="search-scopes" role="group" aria-label="Search in">
       ${Object.entries(scopes)
@@ -153,6 +156,7 @@ function finder(value = '', scope = 'openings') {
   const results = $('#results'),
     input = $('#finder-input');
   let data,
+    entered = false,
     generation = 0,
     limit = 30,
     selected = 0;
@@ -168,7 +172,10 @@ function finder(value = '', scope = 'openings') {
     selected = 0;
     if (!append) limit = 30;
     if (!data) return;
-    const query = input.value.trim();
+    // A whole game can be pasted. Nobody types a name this long.
+    const pasted = input.value.trim();
+    const query = pasted.slice(0, 512);
+    const played = parseMoves(pasted);
     if (scope !== 'openings') {
       const y = append ? results.scrollTop : 0;
       try {
@@ -183,20 +190,19 @@ function finder(value = '', scope = 'openings') {
         }
       } catch {
         if (ticket === generation)
-          results.innerHTML = empty(
-            'The search list couldn’t load.',
-            '<button type="button" class="text-link" data-retry-search>Try again</button>',
-          );
+          failed(results, 'The search list couldn’t load.', () => display());
       }
       return;
     }
     const fen = /^[prnbqk1-8]+\/[prnbqk1-8/]+/i.test(query);
     const key = fen ? asKey(query) : '';
     // "How to beat the London" and "best opening for black" are questions.
-    const asked = fen || parseMoves(query) ? null : answer(data, lookup, query, 30);
-    let list = fen ? [] : asked?.list || findMatches(data, lookup, query, 30);
+    const asked = fen || played ? null : answer(data, lookup, query, 30);
+    // "???" has no letter to look for.
+    const blank = query && !played && !/[\p{L}\p{N}]/u.test(query);
+    let list = fen || blank ? [] : asked?.list || findMatches(data, lookup, query, 30);
     // A slip of the keyboard, "sicilain", still finds what was meant.
-    const meant = !fen && !list.length && !parseMoves(query) ? correction(lookup, query) : '';
+    const meant = !fen && !blank && !list.length && !played ? correction(lookup, query) : '';
     if (meant) list = findMatches(data, lookup, meant, 30);
     if (fen) {
       if (!key) {
@@ -219,18 +225,18 @@ function finder(value = '', scope = 'openings') {
         }
       } catch {
         if (ticket !== generation) return;
-        results.innerHTML = empty(
-          'The position index is unavailable. Search by name or moves instead.',
-        );
+        failed(results, 'The position index couldn’t load. You can search by name or moves.', () => display());
         return;
       }
     } else {
-      const line = parseMoves(query);
-      if (line && list[0]?.lines[0].u !== line.u) {
-        const hit = searchPosition(data, line.k, line);
+      if (played && list[0]?.lines[0].u !== played.u) {
+        const hit = searchPosition(data, played.k, played);
         const duplicate = list.findIndex((o) => o.id === hit.id);
         if (duplicate >= 0) list.splice(duplicate, 1);
         list.unshift(hit);
+        // Past the last name: the opening that the game came from goes first.
+        const known = !hit.id && played.path.findLast((p) => data.boards.has(p.k));
+        if (known) list.unshift(searchPosition(data, known.k, known));
       }
     }
     selected = 0;
@@ -250,10 +256,12 @@ function finder(value = '', scope = 'openings') {
         list.map((o, i) => resultLink(o, i, i === 0 ? 'on' : '')).join('')
       : empty(
           'No openings found. Try “Sicilian”, “B90” or “1.e4 c5”.',
-          `<button class="text-link" data-find="games">Search games for “${h(query.slice(0, 45))}” ${icon('arrow-right', 16)}</button>`,
+          `<a class="text-link" href="${host}/search">Search players and games on ChessEver ${icon('arrow-right', 16)}</a>`,
           'search',
         );
     results.scrollTop = 0;
+    // Enter was quicker than the list.
+    if (entered) $('[data-result].on', results)?.click();
   };
   function select(index, scroll = false) {
     const nodes = $$('[data-result]', results);
@@ -270,7 +278,6 @@ function finder(value = '', scope = 'openings') {
     display();
   };
   on('[data-find]', (b) => switchTo(b.dataset.find), 'click', $('.search-scopes'));
-  on('[data-find]', (b) => switchTo(b.dataset.find), 'click', results);
   on(
     '[data-more-hits]',
     () => {
@@ -280,7 +287,6 @@ function finder(value = '', scope = 'openings') {
     'click',
     results,
   );
-  on('[data-retry-search]', () => display(), 'click', results);
   on(
     '[data-empty-query]',
     () => {
@@ -291,9 +297,19 @@ function finder(value = '', scope = 'openings') {
     'click',
     results,
   );
+  // A game from a file: only its moves go into the field.
+  input.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    const game = /[\n[{(;]/.test(text) && parseMoves(text);
+    if (!game) return;
+    e.preventDefault();
+    input.value = moveText(words(game.s));
+    display();
+  });
   input.addEventListener('input', () => display());
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
+    entered = e.key === 'Enter' && !data;
     if (e.key === 'Enter') {
       e.preventDefault();
       $('[data-result].on', results)?.click();
@@ -302,18 +318,16 @@ function finder(value = '', scope = 'openings') {
       select(selected + (e.key === 'ArrowDown' ? 1 : -1), true);
     }
   });
-  catalog()
-    .then((book) => {
-      data = book;
-      if (!lookup) lookup = searchIndex(data);
-      display();
-    })
-    .catch(() => {
-      results.innerHTML = empty(
-        'Search is unavailable. Use the alphabetical directory below.',
-        '<a class="text-link" href="/openings#directory">Browse A to Z</a>',
-      );
-    });
+  const load = () =>
+    catalog()
+      .then((book) => {
+        if (!results.isConnected) return;
+        data = book;
+        if (!lookup) lookup = searchIndex(data);
+        return display();
+      })
+      .catch(() => failed(results, 'The search couldn’t load.', load));
+  load();
 }
 function shortcuts() {
   const list = [
@@ -429,6 +443,8 @@ export function navigation() {
 export function library() {
   const sort = $('#sort-by');
   let params;
+  // Anything else in the address comes from a newsletter or an advert.
+  const own = ['show', 'move', 'sort', 'level', 'style', 'wins', 'group', 'traps', 'videos'];
   const param = (q, values, def = '') => (values.includes(params.get(q)) ? params.get(q) : def);
   const state = {};
   // Popular shows a few picks. The other choices show the full list.
@@ -440,7 +456,7 @@ export function library() {
     showing =
       params.get('show') === 'traps'
         ? 'traps'
-        : params.size || location.hash === '#directory'
+        : own.some((key) => params.has(key)) || location.hash === '#directory'
           ? 'all'
           : 'popular';
     Object.assign(state, {
@@ -564,11 +580,14 @@ export function library() {
       $('#lib-total').textContent = byOpening
         ? resultCount(list.length)
         : Math.min(limit, list.length) + ' of ' + resultCount(list.length);
+      $('.more-guides').hidden = false;
       $('.more-guides').classList.toggle('sr-only', byOpening || !list.length);
       chips.hidden = !found.length;
       $('[data-more-guides]').hidden = byOpening || limit >= list.length;
     } catch {
-      toast('Couldn’t load the library. Try the A to Z directory below.');
+      sections.hidden = false;
+      grid.hidden = $('.more-guides').hidden = true;
+      failed(sections, 'The openings couldn’t load. The A to Z list below still works.', () => paint(false));
     }
   }
   function filters() {
@@ -703,7 +722,7 @@ export function library() {
   );
   function open() {
     const place = Number(history.state?.y) || 0;
-    const ready = params.size || limit > 24 ? paint(false) : paintShowing();
+    const ready = own.some((key) => params.has(key)) || limit > 24 ? paint(false) : paintShowing();
     Promise.resolve(ready).then(() => {
       if (!place) return;
       scrollTo({ top: place, behavior: 'instant' });
