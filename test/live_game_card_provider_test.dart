@@ -2119,6 +2119,75 @@ void main() {
       }, initialTime: movedAt(4));
     });
 
+    test('pairings without a position are a round that has yet to begin', () {
+      fakeAsync((async) {
+        var asked = 0;
+        var table = const LiveGameUpdate(gameId: 'g', status: '*');
+        final rows = LiveRoundRows((_) async {
+          asked++;
+          return {'g': table};
+        });
+        LiveRoundRow? held;
+        rows.watch('r', 'g', (row) => held = row);
+        async.elapse(const Duration(minutes: 2));
+        expect(asked, inInclusiveRange(10, 15));
+        table = row(1);
+        async.elapse(const Duration(seconds: 12));
+        expect(held!.row, table);
+        rows.dispose();
+      }, initialTime: start);
+    });
+
+    testWidgets('the end stays on a card the list has called finished', (
+      tester,
+    ) async {
+      var table = row(4);
+      final rows = LiveRoundRows((_) async => {'g': table});
+      var listFinished = false;
+      late StateSetter rebuild;
+      late GamesTourModel shown;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [liveRoundRowsProvider.overrideWithValue(rows)],
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return Consumer(
+                builder: (_, ref, _) {
+                  shown = withLiveRoundRow(
+                    ref,
+                    fed(2),
+                    batchKey: LiveGamesBatchKey(
+                      scopeId: 's',
+                      gameIds: const ['g'],
+                    ),
+                    streamEnabled: !listFinished,
+                    active: true,
+                  );
+                  return const SizedBox.shrink();
+                },
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(shown.fen, after(4).fen);
+      rebuild(() => listFinished = true);
+      await tester.pump();
+      expect(shown.fen, after(4).fen);
+      table = row(6, status: '0-1');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      expect((shown.fen, shown.gameStatus), (
+        after(6).fen,
+        GameStatus.blackWins,
+      ));
+      await tester.pumpWidget(const SizedBox.shrink());
+      rows.dispose();
+    });
+
     test('a round that cannot be read is asked less and less', () {
       fakeAsync((async) {
         var asked = 0;
