@@ -858,6 +858,7 @@ String _projectionKey(LocalRawPgnCatalogPageQuery query) {
     filter?.playerOutcome.name ?? '',
     filter?.opponentName ?? '',
     filter?.timeControlCategory ?? '',
+    filter?.recentDays?.toString() ?? '',
     f?.result.name ?? '',
     f?.finish.name ?? '',
     f?.color.name ?? '',
