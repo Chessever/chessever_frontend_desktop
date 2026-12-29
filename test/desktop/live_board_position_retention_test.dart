@@ -9,6 +9,7 @@ import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessground/chessground.dart' as cg;
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -445,6 +446,8 @@ void main() {
 
       var reads = 0;
       Future<void> takeBack(LiveGameUpdate update, String fen) async {
+        // The same game is asked about again after a pause.
+        await tester.pump(LiveRowCheck.gamePause);
         repository.confirmed['a'] = update;
         repository.controller.add({'a': update});
         painted.clear();

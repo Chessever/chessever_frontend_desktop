@@ -4,10 +4,10 @@ import 'package:chessever/utils/awarded_points.dart';
 
 import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart' show Chess, PgnGame;
-import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -177,90 +177,15 @@ class LiveGameRegressionConfirmationKey {
 
 /// Deduplicated exact-row confirmation shared by cards and the focused Board.
 /// It runs only for a snapshot that would otherwise move a known position
-/// backwards, so ordinary live moves never add REST traffic.
+/// backwards, so ordinary live moves never add REST traffic. [LiveRowCheck]
+/// asks for all of them together and keeps the questions apart.
 final liveGameRegressionConfirmationProvider = FutureProvider.autoDispose
-    .family<LiveGameUpdate?, LiveGameRegressionConfirmationKey>((
-      ref,
-      key,
-    ) async {
-      var disposed = false;
-      var lifecycleActive = ref.read(liveGameStreamingLifecycleProvider);
-      Completer<void>? retryWaiter;
-      Timer? retryTimer;
-      void wakeRetryWaiter() {
-        retryTimer?.cancel();
-        retryTimer = null;
-        final waiter = retryWaiter;
-        retryWaiter = null;
-        if (waiter != null && !waiter.isCompleted) waiter.complete();
-      }
-
-      void signalLifecycleChange() {
-        wakeRetryWaiter();
-      }
-
-      Future<void> waitForRetrySignal({Duration? timeout}) {
-        assert(retryWaiter == null && retryTimer == null);
-        final waiter = Completer<void>();
-        retryWaiter = waiter;
-        if (timeout != null) {
-          retryTimer = Timer(timeout, wakeRetryWaiter);
-        }
-        return waiter.future;
-      }
-
-      ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
-        lifecycleActive = next;
-        signalLifecycleChange();
-      });
-      ref.onDispose(() {
-        disposed = true;
-        signalLifecycleChange();
-      });
-      final repository = ref.read(gameStreamRepositoryProvider);
-      const retryDelays = <Duration>[
-        Duration(milliseconds: 200),
-        Duration(milliseconds: 600),
-        Duration(seconds: 2),
-        Duration(seconds: 5),
-        Duration(seconds: 15),
-      ];
-      var attempt = 0;
-      while (!disposed) {
-        if (!lifecycleActive) {
-          if (!disposed) {
-            final resumedOrDisposed = waitForRetrySignal();
-            // Lifecycle/disposal can change between the state check above and
-            // installing the waiter. Re-check after installation so that an
-            // already-delivered signal cannot strand this provider.
-            if (disposed || lifecycleActive) wakeRetryWaiter();
-            await resumedOrDisposed;
-          }
-          continue;
-        }
-        try {
-          final current = await repository.fetchCurrentLiveGameUpdate(
-            key.gameId,
-          );
-          if (current != null) return current;
-        } catch (_) {
-          // A transient exact-read failure must not permanently discard an
-          // intentional takeback. Retry below with one shared, capped backoff
-          // while the affected visible surface still retains this provider.
-        }
-        if (disposed) return null;
-        final delayIndex =
-            attempt < retryDelays.length ? attempt : retryDelays.length - 1;
-        final delay = retryDelays[delayIndex];
-        attempt++;
-        final retryOrLifecycleChange = waitForRetrySignal(timeout: delay);
-        // As above, close the check-to-listen gap. Pausing cancels the retry
-        // delay immediately; resuming will start a fresh attempt from the top
-        // of the loop without leaving a timer behind.
-        if (disposed || !lifecycleActive) wakeRetryWaiter();
-        await retryOrLifecycleChange;
-      }
-      return null;
+    .family<LiveGameUpdate?, LiveGameRegressionConfirmationKey>((ref, key) {
+      final question = ref
+          .read(liveRowCheckProvider)
+          .ask(key.gameId, key.rejectedUpdate);
+      ref.onDispose(question.cancel);
+      return question.answer;
     });
 
 final scopedLiveGameCardProvider =
