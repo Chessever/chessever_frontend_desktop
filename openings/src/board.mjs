@@ -16,6 +16,7 @@ import {
   sideInks,
 } from './format.mjs';
 import { Line } from './chess.mjs';
+import { OwnLines, moveTree, branches, treeHtml } from './own-lines.mjs';
 import {
   $$,
   $,
@@ -24,6 +25,7 @@ import {
   modal,
   page,
   read,
+  save,
   isTyping,
   isInteractive,
   label,
@@ -51,6 +53,7 @@ export class Board {
     this.stage = $('.stage');
     this.line = new Line(page.line.u);
     this.seed = page.line.u;
+    this.own = new OwnLines(page.id, { read, save });
     this.flip = false;
     this.prefs = {
       theme: 'Slate',
@@ -141,7 +144,30 @@ export class Board {
       return;
     }
     this.mine = true;
+    if (this.keeps && !(this.seed + ' ').startsWith(this.u + ' ')) this.own.add(this.u);
     this.changed();
+  }
+  // A game or a trap has its own list of moves.
+  get keeps() {
+    return !this.elsewhere?.();
+  }
+  // A move in the notation that is not on the line on the board.
+  visit(u) {
+    const line = [this.line.moves.join(' '), ...this.own.lines].find((l) => (l + ' ').startsWith(u + ' '));
+    this.load(line || u, uciArray(u).length, '', true);
+  }
+  // The opening, the moves someone played and the line on the board, as one tree.
+  get tree() {
+    return moveTree([this.seed, ...this.own.lines, this.line.moves.join(' ')]);
+  }
+  removeMove() {
+    const { u } = this;
+    this.own.remove(u, this.seed);
+    this.load(uciArray(u).slice(0, -1), Infinity, '', true);
+  }
+  clearOwn() {
+    this.own.clear();
+    this.load(this.seed);
   }
   changed(marks = '') {
     this.note();
@@ -241,10 +267,19 @@ export class Board {
   paintSymbols() {
     const { line } = this;
     const codes = line.moves.map((_, i) => this.verdictAt(i + 1));
-    const sequence = line.san.map((s, i) => s + codes[i]).join(' ');
+    const kept = this.keeps && this.own.lines.length;
+    const sequence =
+      line.moves.map((m, i) => m + codes[i]).join(' ') + (kept ? '|' + this.seed + this.own.lines : '');
+    // Symbols of the other lines come and go with this one.
     if (this.shown !== sequence) {
       this.shown = sequence;
-      $('#notation').innerHTML = notation(line.san, line.ply, (ply) => codes[ply - 1]);
+      const strip = $('#notation');
+      const root = kept && this.tree;
+      strip.classList.toggle('tree', !!root && branches(root));
+      strip.innerHTML = root
+        ? treeHtml(root, line.moves.join(' '), (u) => (this.symbols && this.verdicts.get(u)) || '')
+        : notation(line.san, line.ply, (ply) => codes[ply - 1]);
+      this.fit();
       this.syncPly();
       this.navigation();
       this.onSymbols?.();
@@ -376,6 +411,17 @@ export class Board {
     this.navigation();
     this.draw();
   }
+  // Lines next to each other need rows. The board gives them up to three, two on
+  // a phone, and after that they scroll.
+  fit() {
+    const strip = $('#notation');
+    const root = document.documentElement.style;
+    const most = matchMedia('(max-width: 860px)').matches ? 2 : 3;
+    let rows = 1;
+    root.setProperty('--rows', rows);
+    if (!strip.classList.contains('tree')) return;
+    while (rows < most && strip.scrollHeight > strip.clientHeight + 6) root.setProperty('--rows', ++rows);
+  }
   fadeNotation() {
     const strip = $('#notation');
     strip.classList.toggle('has-before', strip.scrollLeft > 1);
@@ -396,6 +442,19 @@ export class Board {
     active.setAttribute('aria-current', 'step');
     const outer = strip.getBoundingClientRect(),
       inner = active.getBoundingClientRect();
+    if (strip.classList.contains('tree')) {
+      // Whole rows. The first line stays where it is when there is room for it.
+      const row = parseFloat(getComputedStyle(strip).lineHeight);
+      const first = strip.firstElementChild;
+      const held = first.offsetHeight + row <= strip.clientHeight + 1 ? first.offsetHeight : 0;
+      strip.classList.toggle('held', !!held);
+      if (held && first.contains(active)) return;
+      if (inner.top < outer.top + held || inner.bottom > outer.bottom) {
+        const at = Math.floor((inner.top - outer.top + strip.scrollTop) / row);
+        strip.scrollTop = (at + 1) * row - strip.clientHeight;
+      }
+      return;
+    }
     if (inner.left < outer.left + 14 || inner.right > outer.right - 14) {
       strip.scrollLeft += inner.left - outer.left - outer.width * 0.55;
     }
@@ -695,8 +754,9 @@ export class Board {
     );
     on('[data-action]', (b) => this.action(b.dataset.action));
     on('[data-ply]', (b) => this.go(Number(b.dataset.ply)));
+    on('[data-node]:not([data-ply])', (b) => this.visit(b.dataset.node));
     on(
-      '[data-action],[data-ply]',
+      '[data-action],[data-ply],[data-node]',
       (b, e) => {
         if (e.pointerType === 'mouse') e.preventDefault();
       },

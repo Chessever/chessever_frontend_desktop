@@ -9,7 +9,7 @@
   --gutter: 9px;
   --gap: clamp(26px, 3.45vw, 66px);
   --controls: 138px;
-  --side: min(51.4%, max(430px, 100svh - var(--nav) - var(--top) - var(--controls) + var(--bar)));
+  --side: min(51.4%, max(430px, 100svh - var(--nav) - var(--top) - var(--controls) - var(--more) + var(--bar)));
   display: grid;
   grid-template-columns: var(--side) minmax(0, 1fr);
   grid-template-areas: 'board intro' 'board study';
@@ -330,6 +330,73 @@
   padding: 2px 0;
   scroll-padding-inline: 16px;
 }
+/* The moves someone played. Every other try has a row below the first line. */
+:root {
+  --rows: 1;
+  --more: calc((var(--rows) - 1) * 26px);
+}
+.moves-shell:has(.tree) {
+  height: calc(var(--rows) * 26px + 16px);
+  align-items: stretch;
+  padding-block: 8px;
+}
+.notation.tree {
+  display: block;
+  width: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0;
+  line-height: 26px;
+  mask-image: none;
+}
+.tree.held > :first-child {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--bg);
+}
+.tree > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.tree .pair {
+  height: 26px;
+}
+.tree .pair > span {
+  margin: 0 0 0 5px;
+}
+.tree .pair button {
+  min-height: 0;
+  padding: 2px 4px 2px 3px;
+}
+.tree .try {
+  margin-left: 7px;
+  padding-left: 6px;
+  box-shadow: inset 2px 0 var(--line);
+}
+.tree .try button {
+  color: var(--muted);
+  font-weight: 540;
+}
+.tree .try:has([aria-current]) {
+  box-shadow: inset 2px 0 var(--brand);
+}
+.tree .try:has([aria-current]) [data-ply] {
+  color: #e3e6ec;
+}
+.tree .aside {
+  display: contents;
+  color: var(--faint);
+}
+.tree .aside i {
+  margin: 0 -4px 0 5px;
+  font-style: normal;
+}
+.tree .aside i:last-child {
+  margin: 0 5px 0 -3px;
+}
 .notation::-webkit-scrollbar,
 .lib-switch::-webkit-scrollbar {
   display: none;
@@ -507,7 +574,7 @@
   }
   .workspace {
     --gap: 24px;
-    --side: min(48.3%, max(385px, 100svh - var(--nav) - var(--top) - var(--controls) + var(--bar)));
+    --side: min(48.3%, max(385px, 100svh - var(--nav) - var(--top) - var(--controls) - var(--more) + var(--bar)));
     --bar: 13px;
     --gutter: 7px;
   }

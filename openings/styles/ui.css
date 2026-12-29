@@ -82,7 +82,7 @@ body:not(.three-panes) .tab-tools button { min-width: 40px; justify-content: fle
 @media (min-width: 861px) {
   .workspace { --bar: 22px; --gutter: 10px; --controls: 246px; width: 100%; margin: 0; column-gap: 0; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); min-height: calc(100svh - var(--nav)); }
   .stage { position: sticky; top: var(--nav); height: calc(100svh - var(--nav)); padding: 12px 18px 0; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; }
-  .stage > * { width: min(100%, 100svh - var(--nav) - var(--controls) + var(--bar) + var(--gutter)); }
+  .stage > * { width: min(100%, 100svh - var(--nav) - var(--controls) - var(--more) + var(--bar) + var(--gutter)); }
   .stage > :is(.player-plate, .moves-shell, .toolbar, .engine, #session) { padding-left: calc(var(--bar) + var(--gutter)); margin-left: 0; }
   .intro, .study { background: var(--surface); border-left: 1px solid var(--line); padding-inline: 20px; max-width: none; margin: 0; }
   .intro { padding-top: 16px; }
