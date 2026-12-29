@@ -37,8 +37,7 @@ typedef OpenableSection =
     ({String id, String slug, List<DateTime> dates, int avgElo, bool isMirror});
 
 /// The section a new opening of an event shows, from its [sections], oldest
-/// first: the one being played now. The oldest one stays the choice while it
-/// is played itself, and when nothing else is.
+/// first. Prefer live play, then the latest stage under way or completed.
 ///
 /// [playing] names sections known to have boards in play. It may be empty:
 /// the dates alone tell a finished Rapid from the Blitz that follows it.
@@ -84,15 +83,28 @@ OpenableSection? sectionToOpen(
           : live.contains(section) || besideLive(section))
         section,
   ];
-  if (current.contains(oldest) || live.isEmpty && oldest.dates.isEmpty) {
-    return oldest;
-  }
-  // A mirror repeats the games of the real sections.
-  final real = current.where((section) => !section.isMirror);
-  final choice = real.isEmpty ? current : real;
-  return choice.isEmpty
-      ? oldest
-      : choice.reduce((a, b) => b.avgElo > a.avgElo ? b : a);
+  // In a break between stages or after the event, keep the latest stage
+  // that has started. Never jump ahead to a future section.
+  final candidates =
+      current.isNotEmpty
+          ? current
+          : [
+            for (final section in sections)
+              if (section.dates.isNotEmpty &&
+                  !now.isBefore(section.dates.first))
+                section,
+          ];
+  if (candidates.isEmpty) return oldest;
+  final real = candidates.where((section) => !section.isMirror);
+  final choice = real.isEmpty ? candidates : real;
+  return choice.reduce((a, b) {
+    if (a.dates.isNotEmpty && b.dates.isNotEmpty) {
+      final order = day(b.dates.first).compareTo(day(a.dates.first));
+      if (order != 0) return order > 0 ? b : a;
+    }
+    if (a == oldest) return a;
+    return b.avgElo > a.avgElo ? b : a;
+  });
 }
 
 Tour selectDefaultTour({

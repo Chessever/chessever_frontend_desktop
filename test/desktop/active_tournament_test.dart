@@ -38,6 +38,57 @@ import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provid
 import 'package:chessever/widgets/persistent_tab_state.dart';
 
 void main() {
+  test(
+    'a bare Games link follows play to Blitz and a Rapid link stays there',
+    () async {
+      const path = '/events/fide-world-rapid-blitz-2026/games';
+      final client = MockClient((request) async {
+        final tour = request.url.queryParameters['tour'] ?? 'rapid';
+        return http.Response(
+          jsonEncode({
+            'card': {
+              'slug': 'fide-world-rapid-blitz-2026',
+              'title': 'World Rapid & Blitz',
+              'state': 'live',
+            },
+            'sections': ['games'],
+            'initialSection': 'games',
+            'tours': [
+              {'id': 'rapid'},
+              {'id': 'blitz'},
+            ],
+            'tour': tour,
+            'rounds': [
+              {'id': '$tour-1'},
+            ],
+          }),
+          200,
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          groupBroadcastRepositoryProvider.overrideWithValue(_RapidThenBlitz()),
+          desktopEventsReaderProvider.overrideWithValue(
+            DesktopEventsReader(client),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      Future<EventDetails?> open(String suffix) {
+        final location = parseEventLocation(Uri.parse('$path$suffix'))!;
+        return container.read(
+          eventDetailsProvider(detailsForEvent(location)).future,
+        );
+      }
+
+      final games = await open('');
+      expect(games?.tour, 'blitz');
+      expect(games?.rounds.single['id'], 'blitz-1');
+      expect((await open('?tour=rapid'))?.tour, 'rapid');
+      expect((await open('?round=rapid-1'))?.tour, 'rapid');
+    },
+  );
+
   testWidgets(
     'Home shows an event and its address immediately, then replaces it with the canonical path',
     (tester) async {
@@ -695,6 +746,8 @@ void main() {
         more: [liveTourIdProvider.overrideWith((ref) => live.stream)],
       );
       container.listen(liveTourIdProvider, (_, _) {});
+      live.add(['rapid']);
+      await tester.pump();
       warmup().request(_event(id: 'a'), () => true);
       await tester.pump();
       answer('rapid');
@@ -1209,6 +1262,10 @@ class _OwnPrimaryTour extends _PrimaryTour {
 
 /// Two sections that both play today, on different days otherwise.
 class _RapidThenBlitz extends _PrimaryTour {
+  @override
+  Future<List<OpenableSection>> getEventSections(List<String> ids) =>
+      getOpenableSections('world');
+
   @override
   Future<List<OpenableSection>> getOpenableSections(String groupId) async {
     final now = DateTime.now();

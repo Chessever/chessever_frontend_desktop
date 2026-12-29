@@ -670,17 +670,23 @@ class GroupBroadcastRepository extends BaseRepository {
 
   /// The sections of an event, oldest first, with what
   /// `sectionToOpen` needs to find the one being played.
-  Future<List<OpenableSection>> getOpenableSections(
-    String groupBroadcastId,
-  ) async {
+  Future<List<OpenableSection>> getOpenableSections(String groupBroadcastId) =>
+      _readSections(_sections.eq('group_broadcast_id', groupBroadcastId));
+
+  // An event catalog can span groups, or list only part of one group.
+  Future<List<OpenableSection>> getEventSections(List<String> ids) =>
+      _readSections(_sections.inFilter('id', ids));
+
+  PostgrestFilterBuilder<PostgrestList> get _sections =>
+      supabase.from('tours').select('id, slug, dates, avg_elo, is_mirror');
+
+  Future<List<OpenableSection>> _readSections(
+    PostgrestFilterBuilder<PostgrestList> query,
+  ) {
     return handleApiCall(() async {
-      final dynamic response = await supabase
-          .from('tours')
-          .select('id, slug, dates, avg_elo, is_mirror')
-          .eq('group_broadcast_id', groupBroadcastId)
-          .order('created_at', ascending: true);
+      final response = await query.order('created_at', ascending: true);
       return [
-        for (final row in response as List)
+        for (final row in response)
           if (row case {
             'id': final String id,
             'slug': final String slug,

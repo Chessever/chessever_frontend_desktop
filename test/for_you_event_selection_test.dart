@@ -139,18 +139,21 @@ void main() {
       expect(open('2026-12-29T12:00Z', {'rapid'}), 'blitz');
     });
 
-    test('keeps the oldest section while it is played, or nothing is', () {
-      expect(open('2026-12-20T12:00Z'), 'rapid');
-      expect(open('2027-01-05T12:00Z'), 'rapid');
-      final groups = [
-        section('b', '2026-12-26T10:00Z', '2026-12-30T10:00Z', 2300),
-        section('a', '2026-12-26T10:00Z', '2026-12-30T10:00Z', 2600),
-      ];
-      final now = DateTime.parse('2026-12-28T12:00Z');
-      expect(sectionToOpen(groups, now: now)?.id, 'b');
-      expect(sectionToOpen(groups, now: now, playing: {'a'})?.id, 'b');
-      expect(sectionToOpen(const [], now: now), isNull);
-    });
+    test(
+      'keeps the latest stage after play and the original order for parallel groups',
+      () {
+        expect(open('2026-12-20T12:00Z'), 'rapid');
+        expect(open('2027-01-05T12:00Z'), 'blitz');
+        final groups = [
+          section('b', '2026-12-26T10:00Z', '2026-12-30T10:00Z', 2300),
+          section('a', '2026-12-26T10:00Z', '2026-12-30T10:00Z', 2600),
+        ];
+        final now = DateTime.parse('2026-12-28T12:00Z');
+        expect(sectionToOpen(groups, now: now)?.id, 'b');
+        expect(sectionToOpen(groups, now: now, playing: {'a'})?.id, 'b');
+        expect(sectionToOpen(const [], now: now), isNull);
+      },
+    );
 
     test('a live side section wins over a resting one, a mirror never', () {
       final festival = [
