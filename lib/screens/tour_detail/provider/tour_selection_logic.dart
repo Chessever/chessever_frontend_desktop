@@ -33,6 +33,68 @@ Tour? findTourById(List<TourModel> tourModels, String? tourId) {
   return null;
 }
 
+typedef OpenableSection =
+    ({String id, String slug, List<DateTime> dates, int avgElo, bool isMirror});
+
+/// The section a new opening of an event shows, from its [sections], oldest
+/// first: the one being played now. The oldest one stays the choice while it
+/// is played itself, and when nothing else is.
+///
+/// [playing] names sections known to have boards in play. It may be empty:
+/// the dates alone tell a finished Rapid from the Blitz that follows it.
+OpenableSection? sectionToOpen(
+  List<OpenableSection> sections, {
+  required DateTime now,
+  Set<String> playing = const {},
+}) {
+  final oldest = sections.firstOrNull;
+  if (oldest == null) return null;
+
+  DateTime day(DateTime date) {
+    final utc = date.toUtc();
+    return DateTime.utc(utc.year, utc.month, utc.day);
+  }
+
+  // The last date is the start of the last round, so its whole day counts.
+  bool over(OpenableSection section) =>
+      section.dates.isNotEmpty && day(now).isAfter(day(section.dates.last));
+  bool underWay(OpenableSection section) =>
+      section.dates.isNotEmpty &&
+      !now.isBefore(section.dates.first) &&
+      !over(section);
+
+  final live = [
+    for (final section in sections)
+      if (playing.contains(section.id) && !over(section)) section,
+  ];
+  // Open and Women play the same days, but pause at different minutes: a
+  // pause in one does not hand the opening to the other.
+  bool besideLive(OpenableSection section) =>
+      underWay(section) &&
+      live.any(
+        (other) =>
+            other.dates.isNotEmpty &&
+            day(other.dates.first) == day(section.dates.first) &&
+            day(other.dates.last) == day(section.dates.last),
+      );
+  final current = [
+    for (final section in sections)
+      if (live.isEmpty
+          ? underWay(section)
+          : live.contains(section) || besideLive(section))
+        section,
+  ];
+  if (current.contains(oldest) || live.isEmpty && oldest.dates.isEmpty) {
+    return oldest;
+  }
+  // A mirror repeats the games of the real sections.
+  final real = current.where((section) => !section.isMirror);
+  final choice = real.isEmpty ? current : real;
+  return choice.isEmpty
+      ? oldest
+      : choice.reduce((a, b) => b.avgElo > a.avgElo ? b : a);
+}
+
 Tour selectDefaultTour({
   required List<TourModel> tourModels,
   required List<String> liveTourIds,

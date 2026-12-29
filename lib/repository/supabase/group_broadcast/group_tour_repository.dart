@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
 import 'package:chessever/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:chessever/utils/country_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -664,6 +665,38 @@ class GroupBroadcastRepository extends BaseRepository {
         return null;
       }
       return (id: id, slug: slug);
+    });
+  }
+
+  /// The sections of an event, oldest first, with what
+  /// `sectionToOpen` needs to find the one being played.
+  Future<List<OpenableSection>> getOpenableSections(
+    String groupBroadcastId,
+  ) async {
+    return handleApiCall(() async {
+      final dynamic response = await supabase
+          .from('tours')
+          .select('id, slug, dates, avg_elo, is_mirror')
+          .eq('group_broadcast_id', groupBroadcastId)
+          .order('created_at', ascending: true);
+      return [
+        for (final row in response as List)
+          if (row case {
+            'id': final String id,
+            'slug': final String slug,
+          } when id.isNotEmpty && slug.isNotEmpty)
+            (
+              id: id,
+              slug: slug,
+              dates: [
+                if (row['dates'] case final List dates)
+                  for (final date in dates)
+                    if (DateTime.tryParse('$date') case final parsed?) parsed,
+              ],
+              avgElo: (row['avg_elo'] as num?)?.toInt() ?? 0,
+              isMirror: row['is_mirror'] == true,
+            ),
+      ];
     });
   }
 
