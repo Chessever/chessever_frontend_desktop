@@ -37,7 +37,8 @@ import {
 } from '../src/library.mjs';
 import { analysisLine } from '../src/evaluation.mjs';
 import { asKey, parseMoves } from '../src/position-search.mjs';
-import { requestFor, normalize, FREE_PLIES } from '../server/gamebase.mjs';
+import { requestFor, normalize, FREE_PLIES, PLIES } from '../server/gamebase.mjs';
+import { readSession, sessionCookie, sessionCookies } from '../server/account.mjs';
 import { answer, starters, sideOf } from '../src/questions.mjs';
 import { openings, isBookPath } from '../server/worker.mjs';
 import { localAssets } from '../serve.mjs';
@@ -575,7 +576,10 @@ const free = Array(FREE_PLIES / 4)
   .fill('g1f3.g8f6.f3g1.f6g8')
   .join('.');
 assert.equal(request('moves', 'line=' + free).moves.length, 20);
-assert.equal(request('moves', 'line=' + free + '.e2e4'), null);
+const shuffled = (n) => Array(n / 4).fill('g1f3.g8f6.f3g1.f6g8').join('.');
+assert.equal(request('moves', 'line=' + free + '.e2e4').moves.length, 21);
+assert.equal(request('moves', 'line=' + shuffled(PLIES)).moves.length, PLIES);
+assert.equal(request('moves', 'line=' + shuffled(PLIES) + '.e2e4'), null);
 assert.equal(positionKey(request('moves', '').fen), initial);
 for (const bad of [
   'line=e2e6',
@@ -752,8 +756,8 @@ assert.deepEqual([sheet.round, sheet.result, sheet.event], ['3.1', 'B', 'Test Op
 assert.equal(sheet.b.elo, 2500);
 assert.equal((await get('/openings/api/game?id=11111111-0123-4567-89ab-0123456789ab')).status, 503);
 assert.equal((await get('/openings/api/game?id=x')).status, 400);
-// Any other game of the database is Premium and opens in the app.
-assert.equal((await get('/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 403);
+// Any other game of the database is Premium.
+assert.equal((await get('/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 401);
 const cast = (await (await get('/openings/api/game?id=1IAn5ryb')).json()).game;
 assert.equal(cast.u, 'e2e4 e7e5 e1e2');
 assert.deepEqual(
@@ -780,6 +784,112 @@ assert.equal((await get('/openings/not-a-real-opening')).status, 404);
 for (const [id, to] of Object.entries(redirects).filter((_, i) => i % 99 === 0)) {
   assert.equal((await get(guidePath(id))).headers.get('Location'), to);
 }
+// The reader's account, from the sign-in the app keeps in its cookies.
+const token = (id, seconds) =>
+  ['{"alg":"none"}', JSON.stringify({ sub: id, exp: Math.floor(Date.now() / 1000) + seconds })]
+    .map((part) => Buffer.from(part).toString('base64url'))
+    .concat('sign')
+    .join('.');
+const session = (id, seconds = 3000, user = {}) => ({
+  access_token: token(id, seconds),
+  refresh_token: 'refresh-' + id,
+  token_type: 'bearer',
+  expires_in: 3600,
+  user: { id, email: id + '@example.com', user_metadata: { full_name: 'Żuk Łukasz ' + 'x'.repeat(9), ...user } },
+});
+const jar = async (value, before, name = 'chessever.com') =>
+  (await sessionCookies(value, before, name)).map((line) => line.split(';')[0]).join('; ');
+// More than one cookie, and there and back.
+const large = session('large', 3000, { note: [...Array(9000)].map((_, i) => ((i * 7919) % 9973).toString(36)).join('') });
+const largeJar = await jar(large);
+assert(+largeJar.match(/session=(\d)/)[1] > 2);
+assert.deepEqual(await readSession(sessionCookie('theme=dark; ' + largeJar)), large);
+const lines = await sessionCookies(session('free'), sessionCookie(largeJar), 'chessever.com');
+assert(lines.some((line) => line.startsWith('chessever-app-session.1=; Max-Age=0')));
+assert(lines.every((line) => line.endsWith('; Domain=chessever.com; Path=/; Secure; SameSite=Lax')));
+assert.equal(sessionCookie(''), null);
+assert.equal(sessionCookie('chessever-app-session=0'), '');
+assert.equal(sessionCookie('chessever-app-session=2; chessever-app-session.0=abc'), null);
+assert.equal(await readSession('damaged'), null);
+const asked = [];
+const accounts = async (endpoint, options) => {
+  const path = new URL(endpoint).pathname;
+  asked.push(path);
+  assert.equal(options.redirect, 'manual');
+  const bearer = options.headers.Authorization?.slice(7) || '';
+  const id = bearer === 'local-test' ? '' : bearer && JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url')).sub;
+  if (path === '/functions/v1/entitlement') {
+    if (id === 'down') return Response.json({}, { status: 500 });
+    if (id === 'revoked') return Response.json({ error: 'unauthorized' }, { status: 401 });
+    return Response.json({ is_premium: id === 'member' || id === 'late' });
+  }
+  if (path === '/rest/v1/user_play_profiles')
+    return Response.json(id === 'member' ? [{ display_name: ' Magnus ' }] : []);
+  if (path === '/auth/v1/token') {
+    const old = JSON.parse(options.body).refresh_token;
+    if (old === 'refresh-gone') return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    return Response.json({ ...session(old.slice(8)), refresh_token: 'next' });
+  }
+  const body = JSON.parse(options.body);
+  assert.equal(bearer, 'local-test');
+  assert(body.moves.length > FREE_PLIES);
+  return path.endsWith('aggregates/query')
+    ? Response.json({ data: { moves: [{ ...m, uci: 'd7d5' }] } })
+    : Response.json({ data: [], metadata: { hasMore: false } });
+};
+const as = (cookie, path, options = {}) =>
+  openings(
+    new Request(host + path, { ...options, headers: { ...(cookie ? { Cookie: cookie } : {}), ...options.headers } }),
+    { ...env, BOOK_FETCH: accounts },
+    ctx,
+  );
+const accountOf = async (cookie, options) => {
+  const answer = await as(cookie, '/openings/api/account', options);
+  assert.equal(answer.headers.get('Cache-Control'), 'private, no-store');
+  return { status: answer.status, cookies: answer.headers.getSetCookie(), ...(await answer.json()) };
+};
+assert.equal((await accountOf('')).signedIn, false);
+assert.equal((await accountOf('chessever-app-session=0')).signedIn, false);
+assert.equal((await accountOf('chessever-app-session=1; chessever-app-session.0=damaged')).signedIn, false);
+assert.equal((await accountOf(await jar({ ...session('guest'), user: { id: 'guest', is_anonymous: true } }))).signedIn, false);
+assert.equal(asked.length, 0);
+const member = await jar(session('member', 3000, { avatar_url: 'https://lh3.googleusercontent.com/a/b=s96-c' }));
+const memberNow = await accountOf(member);
+assert.deepEqual(
+  [memberNow.name, memberNow.premium, memberNow.avatar, memberNow.cookies.length, memberNow.session],
+  ['Magnus', true, 'https://lh3.googleusercontent.com/a/b=s96-c', 0, undefined],
+);
+const freeJar = await jar(session('free', 3000, { avatar_url: 'https://elsewhere.example/a.png' }));
+const freeNow = await accountOf(freeJar);
+assert.deepEqual([freeNow.name, freeNow.premium, freeNow.avatar], ['Żuk Łukasz xxxxxxxxx', false, '']);
+// An hour is over: a new token, and cookies for it that open pages follow.
+const lateNow = await accountOf(await jar(session('late', -60)));
+assert.deepEqual([lateNow.premium, lateNow.session.refresh_token], [true, 'next']);
+assert.equal((await readSession(sessionCookie(lateNow.cookies.map((c) => c.split(';')[0]).join('; ')))).refresh_token, 'next');
+const gone = await accountOf(await jar(session('gone', -60)));
+assert.deepEqual([gone.signedIn, gone.cookies.length], [false, 0]);
+// Nothing is known when the lookup fails, and nobody is signed out for it.
+assert.deepEqual([(await accountOf(await jar(session('down')))).status, asked.at(-1)], [503, '/rest/v1/user_play_profiles']);
+assert.equal((await accountOf(await jar(session('revoked')))).signedIn, false);
+// The app's own copy brings lost cookies back, for this site only.
+const copied = { method: 'POST', body: JSON.stringify(session('member')) };
+assert.equal((await accountOf('', { ...copied, headers: { Origin: host } })).cookies.length, 2);
+assert.equal((await accountOf('', { ...copied, headers: { Origin: 'https://elsewhere.example' } })).status, 403);
+assert.equal((await accountOf('chessever-app-session=0', { ...copied, headers: { Origin: host } })).signedIn, false);
+assert.equal((await accountOf(member, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+// Past move 10 the lists are for members, also when the cache has them.
+for (const kind of ['moves', 'games']) {
+  const deepLine = `/openings/api/${kind}?line=${shuffled(FREE_PLIES)}.g1f3`;
+  const status = async (cookie) => (await as(cookie, deepLine)).status;
+  assert.deepEqual([await status(''), await status(freeJar), await status(await jar(session('late', -60)))], [401, 403, 401]);
+  const list = await as(member, deepLine);
+  assert.equal(list.status, 200);
+  assert.match(list.headers.get('Cache-Control'), /^private/);
+  assert.equal(records.size > 0 && (await as(member, deepLine)).status, 200);
+  assert.deepEqual([await status(''), await status(freeJar), await status(await jar(session('down')))], [401, 403, 503]);
+}
+assert.equal((await as(member, '/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 503);
+assert.equal((await as(freeJar, '/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 403);
 console.log(
-  'Verified ECO search, PGN round trips, analysis signs, UTF-8, guest limits, caching and public routes.',
+  'Verified accounts, Premium, ECO search, PGN round trips, analysis signs, UTF-8, guest limits, caching and public routes.',
 );

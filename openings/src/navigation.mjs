@@ -350,23 +350,26 @@ export function navigation() {
     document.documentElement.classList.toggle('rail-wide', expanded);
     rail.setAttribute('aria-expanded', String(expanded));
     label(rail, narrow ? 'Open site navigation' : expanded ? 'Collapse sidebar' : 'Expand sidebar');
-    rail.innerHTML = icon(expanded ? 'panel-left-close' : 'menu', 20);
+    rail.innerHTML = icon(expanded ? 'menu-open' : 'menu', 19);
   }
   function siteMenu(mobile) {
-    const items = $$(mobile ? '.site-link[aria-current]' : '.site-link')
-      .map(
-        (a) =>
-          `<a href="${a.getAttribute('href')}" class="menu-link">${a.innerHTML} ${icon('chevron-right', 17)}</a>`,
-      )
-      .join('');
-    const rest = mobile
-      ? `<a href="/openings/explore" class="menu-link">${icon('board', 19)}<span>Start from move one</span> ${icon('chevron-right', 17)}</a>
+    const row = (a) =>
+      `<a href="${a.getAttribute('href')}" class="menu-link">${a.innerHTML} ${icon('chevron-right', 17)}</a>`;
+    const account = $('[data-account]');
+    const links = $$('.site-link').filter((a) => a !== account);
+    const here = links.find((a) => a.hasAttribute('aria-current'));
+    modal(
+      'ChessEver',
+      row(account) +
+        (mobile
+          ? `${row(here)}<a href="/openings/explore" class="menu-link">${icon('board', 19)}<span>Start from move one</span> ${icon('chevron-right', 17)}</a>
       <button class="menu-link" data-saved>${icon('heart', 19)}<span>Saved openings</span> ${icon('chevron-right', 17)}</button>
-      <div class="menu-site">${$$('.site-link:not([aria-current])')
+      <div class="menu-site">${links
+        .filter((a) => a !== here)
         .map((a) => a.outerHTML)
         .join('')}</div>`
-      : '';
-    modal('ChessEver', items + rest);
+          : links.map(row).join('')),
+    );
   }
   function toggleRail() {
     if (!room.matches) return siteMenu(false);

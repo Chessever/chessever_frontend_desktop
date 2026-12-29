@@ -24,6 +24,9 @@ export const safeJSON = (value) =>
     .replaceAll('&', '\\u0026');
 export const brand = `<a class="brand" href="${host}/" aria-label="ChessEver home"><img alt="" width="30" height="30" src="${assets}mark.png">ChessEver</a>`;
 
+// The sidebar ends with the release, as in the app. The build fills it in.
+export const frame = { release: '' };
+
 // The frame of chessever.com: icons on the left, one tab for the open page.
 const destinations = [
   ['Search', 'search', '/search'],
@@ -37,23 +40,22 @@ const destinations = [
   ['Board', 'board', '/analysis'],
   ['Play', 'gamepad-2', '/play'],
 ];
-function siteLinks(rows) {
-  return rows
-    .map(([title, ico, path]) => {
-      const here = path === '/openings';
-      return `<a class="site-link" href="${here ? path : host + path}" title="${title}" aria-label="${title}" ${here ? 'aria-current="true"' : ''}>${icon(ico, 20)}<span>${title}</span></a>`;
-    })
-    .join('');
-}
-const rail = `<aside class="site-rail" id="site-rail" aria-label="ChessEver sidebar">
-   <div class="rail-head"><a class="rail-brand" href="${host}/" aria-label="ChessEver home"><img alt="" width="25" height="25" src="${assets}mark.png"><span>ChessEver</span></a>
-   ${ib('menu', 'Expand sidebar', 'data-rail aria-expanded="false" aria-controls="site-nav"', 20)}</div>
-   <nav id="site-nav" aria-label="ChessEver">${siteLinks(destinations)}</nav>
-   <div class="rail-end">${siteLinks([
-     ['Get Premium', 'award', '/premium'],
-     ['Download app', 'install', '/apps'],
-     ['Settings', 'settings', '/app/settings'],
-   ])}</div>
+const siteLink = ([title, ico, path], cls = '', attributes = '') => {
+  const here = path === '/openings';
+  return `<a class="site-link ${cls}" ${attributes} href="${here ? path : host + path}" title="${title}" aria-label="${title}" ${here ? 'aria-current="true"' : ''}>${icon(ico, 18)}<span>${title}</span></a>`;
+};
+// src/account.mjs fills this row in. As it is sent, nobody is known yet.
+const accountRow = `<a class="site-link account-row visitor asking" data-account href="${host}/app/profile" title="Sign in" aria-label="Sign in">${icon('log-in', 18)}<span>Sign in</span></a>`;
+// The same column as the app's own sidebar (lib/desktop/shell/desktop_sidebar.dart).
+const rail = () => `<aside class="site-rail" id="site-rail" aria-label="ChessEver sidebar">
+   <div class="rail-head">${ib('menu', 'Expand sidebar', 'data-rail aria-expanded="false" aria-controls="site-nav"', 19)}</div>
+   ${accountRow}
+   <nav id="site-nav" aria-label="ChessEver">${destinations.map((row) => siteLink(row)).join('')}</nav>
+   <div class="rail-end">${siteLink(['Get Premium', 'award', '/premium'], 'site-offer asking', 'data-premium')}
+     ${siteLink(['Download app', 'install', '/apps'], 'site-offer')}
+     ${siteLink(['Settings', 'settings', '/app/settings'], 'rail-settings')}
+     <div class="rail-foot"><a class="icon-button" href="${host}/how-to-use" title="How to use" aria-label="How to use ChessEver">${icon('help', 16)}</a>${frame.release ? `<small>v${frame.release}</small>` : ''}</div>
+   </div>
 </aside>`;
 export const savedButton = `<button type="button" data-saved class="saved-trigger" aria-label="Saved openings" title="Saved openings">${icon('heart', 18)}<span>Saved</span><b hidden></b></button>`;
 export const searchField = (text = 'Search openings') =>
@@ -61,7 +63,7 @@ export const searchField = (text = 'Search openings') =>
 
 function header() {
   return `<a class="skip" href="#content">Skip to content</a>
-    ${rail}<header class="mast"><div class="nav-shell">
+    ${rail()}<header class="mast"><div class="nav-shell">
       ${brand}<div class="site-tab"><a href="/openings" aria-current="page">${icon('compass', 18)}<span>Openings</span></a>
         <a class="tab-close" href="${host}/" aria-label="Close and go to ChessEver" title="Close">${icon('x', 16)}</a></div>
       <div class="top-actions">

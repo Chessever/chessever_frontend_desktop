@@ -1,6 +1,6 @@
 
 /* The look of chessever.com, on top of the component styles. */
-:root { --bg: #141416; --surface: #1a1a1c; --raised: #212124; --hover: #26262a; --line: #28282c; --edge: #34343a; --heading: #fff; --text: #d8d8dc; --muted: #a2a2aa; --faint: #83838c; --sky: #38b9e6; --hi: #6fd3f5; --accent: #29b2df; --on: #18272d; --on-line: #1f4857; --win: #38b9e6; --loss: #e5534f; --white-plan: #f2ab4e; --black-plan: #6ea8f7; --radius: 8px; }
+:root { --bg: #141416; --surface: #1a1a1c; --raised: #212124; --hover: #26262a; --line: #28282c; --edge: #34343a; --heading: #fff; --text: #d8d8dc; --muted: #a2a2aa; --faint: #83838c; --sky: #38b9e6; --hi: #6fd3f5; --accent: #29b2df; --brand: #0fb4e5; --on: #18272d; --on-line: #1f4857; --win: #38b9e6; --loss: #e5534f; --white-plan: #f2ab4e; --black-plan: #6ea8f7; --radius: 8px; }
 h1, h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 strong, b { font-weight: 650; }
 .text-link, .link-button { font-weight: 600; font-size: 13.5px; }
@@ -27,29 +27,16 @@ button[data-save][aria-pressed='true'] .icon, .saved-trigger.filled .icon { colo
 .saved-trigger { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
 .saved-trigger b { color: var(--muted); font-weight: 600; }
 @media (min-width: 861px) {
-  :root { --nav: 42px; --rail: 66px; --pad: 22px; }
-  :root.rail-wide { --rail: 208px; }
+  :root { --nav: 46px; --rail: 72px; --pad: 22px; }
   .mast { height: var(--nav); background: var(--surface); }
   .mast .brand, .mast .top-actions { display: none; }
   .nav-shell { margin: 0; padding: 0 0 0 9px; align-items: flex-end; }
-  .site-tab { display: flex; align-items: center; height: 37px; min-width: 194px; padding: 0 8px 0 18px; background: var(--bg); border-radius: 9px 9px 0 0; position: relative; margin-bottom: -1px; border: 1px solid var(--line); border-bottom: 0; }
+  .site-tab { display: flex; align-items: center; height: 41px; min-width: 194px; padding: 0 8px 0 18px; background: var(--bg); border-radius: 9px 9px 0 0; position: relative; margin-bottom: -1px; border: 1px solid var(--line); border-bottom: 0; }
   .site-tab:before { content: ''; position: absolute; left: 11px; right: 11px; top: -1px; height: 2px; background: var(--accent); }
   .site-tab a { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 650; color: var(--heading); }
   .site-tab a:first-child { flex: 1; justify-content: center; }
   .site-tab .tab-close { width: 26px; height: 26px; justify-content: center; color: var(--muted); border-radius: 5px; }
   .site-tab .tab-close:hover { background: var(--hover); color: var(--heading); }
-  .site-rail { background: var(--surface); }
-  .rail-head { height: var(--nav); }
-  .site-rail nav { padding: 12px 10px; display: grid; gap: 4px; }
-  .site-rail .site-link { margin: 0 !important; min-height: 40px; border: 1px solid transparent; border-radius: 8px; color: #a9a9b1; font-size: 13.5px; font-weight: 600; }
-  .site-rail .site-link:first-child { margin-bottom: 4px !important; }
-  .site-rail nav .site-link:nth-child(5) { margin-bottom: 9px !important; position: relative; }
-  .site-rail nav .site-link:nth-child(5):after { content: ''; position: absolute; inset: auto 6px -8px; border-top: 1px solid var(--line); }
-  .site-rail .site-link[aria-current] { background: var(--on); border-color: var(--on-line); color: var(--sky); }
-  .rail-end { padding: 10px; display: grid; gap: 7px; }
-  .rail-end .site-link:nth-child(-n + 2) { background: var(--accent); color: #0b1a20; border: 0; margin: 0; min-height: 40px; }
-  .rail-end .site-link:nth-child(-n + 2):hover { background: #4cc4ec; }
-  .rail-end .site-link:last-child { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin-top: 4px !important; padding-top: 6px; }
 }
 .site-rail, .site-rail * { scrollbar-width: none; }
 @media (max-width: 860px) {

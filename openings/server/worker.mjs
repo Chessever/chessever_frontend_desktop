@@ -1,4 +1,5 @@
-import { readGamebase, requestFor } from './gamebase.mjs';
+import { account, requirePremium, AVATARS } from './account.mjs';
+import { readGamebase, requestFor, FREE_PLIES, PLIES } from './gamebase.mjs';
 import { createGuard, isFiltered } from './guard.mjs';
 import { reached } from './reached.mjs';
 
@@ -71,7 +72,7 @@ function pageResponse(asset, head, status = 200) {
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src https://www.youtube-nocookie.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'",
+    `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src https://www.youtube-nocookie.com; img-src 'self' data: ${AVATARS.join(' ')}; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'`,
   );
   if (head) asset.body?.cancel();
   return new Response(head ? null : asset.body, { status, headers });
@@ -94,24 +95,56 @@ async function freeGames(env, url) {
   return games;
 }
 
+// Local preview supplies the two public settings directly. The release bundles
+// its existing public web client settings in the internal assets.
+async function settings(env, url) {
+  if (env.SUPABASE_URL && env.SUPABASE_ANON_KEY) return { url: env.SUPABASE_URL, anon: env.SUPABASE_ANON_KEY };
+  const client = await getAsset(env, url, INTERNAL + 'guest.json');
+  if (client.ok) return client.json();
+  await client.body?.cancel();
+  return null;
+}
 const guarded = createGuard();
+// Only the browser of the member may keep these.
+function forMember(response) {
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'private, max-age=60');
+  headers.set('Vary', 'Cookie');
+  return new Response(response.body, { status: response.status, headers });
+}
 
 async function api(request, url, env, ctx) {
   const kind = url.pathname.slice('/openings/api/'.length);
-  if (url.search.length > 350) return unavailable(400);
+  if (url.search.length > 350 + PLIES * 6) return unavailable(400);
   if (env.OPENINGS_LIMITER) {
     const { success } = await env.OPENINGS_LIMITER.limit({
       key: request.headers.get('CF-Connecting-IP') || 'unknown',
     });
     if (!success) return unavailable(429, '60');
   }
+  if (kind === 'account') {
+    const config = await settings(env, url);
+    return config ? account(request, url, config, env.BOOK_FETCH) : unavailable();
+  }
   const body = requestFor(kind, url.searchParams);
   if (!body) return unavailable(400);
   // The game of a guide or a trap can be read by everyone. Any other game of
-  // the big database is Premium, so it opens in the app.
-  if (kind === 'game' && !(await freeGames(env, url))?.has(body.id)) {
-    return Response.json({ error: 'This game opens on ChessEver' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  // the big database is Premium, and so is a position past move 10.
+  const premium = kind === 'game' ? !(await freeGames(env, url))?.has(body.id) : body.moves.length > FREE_PLIES;
+  if (premium) {
+    try {
+      const config = await settings(env, url);
+      if (!config) return unavailable();
+      await requirePremium(request, config, env.BOOK_FETCH);
+    } catch (error) {
+      if (error.code !== 401 && error.code !== 403) return unavailable();
+      return Response.json(
+        { error: error.code === 401 ? 'Sign in to ChessEver' : 'This is part of ChessEver Premium' },
+        { status: error.code, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
   }
+  const out = premium ? forMember : (response) => response;
   const store = env.BOOK_CACHE || globalThis.caches?.default;
   const clean = new URL(url);
   clean.searchParams.sort();
@@ -121,22 +154,13 @@ async function api(request, url, env, ctx) {
   const key = new Request(clean.toString());
   try {
     const hit = await store?.match(key);
-    if (hit) return hit;
+    if (hit) return out(hit);
   } catch {
     /* Book reads still work without an edge cache. */
   }
   try {
-    // Local preview supplies the two public settings directly. The release
-    // bundles its existing public web client settings in the internal assets.
-    let config = { url: env.SUPABASE_URL, anon: env.SUPABASE_ANON_KEY };
-    if (!config.anon || !config.url) {
-      const client = await getAsset(env, url, INTERNAL + 'guest.json');
-      if (!client.ok) {
-        await client.body?.cancel();
-        return unavailable();
-      }
-      config = await client.json();
-    }
+    const config = await settings(env, url);
+    if (!config) return unavailable();
     const answer = (data) =>
       Response.json(data, {
         headers: {
@@ -158,9 +182,9 @@ async function api(request, url, env, ctx) {
       if (store) ctx.waitUntil(store.put(key, answer(data)).catch(() => {}));
       return data;
     };
-    if (kind === 'game') return answer(await ask());
-    return answer(
-      await guarded(
+    if (kind === 'game') return out(answer(await ask()));
+    return out(
+      answer(await guarded(
         clean.toString(),
         {
           filtered: isFiltered(url.searchParams),
@@ -174,7 +198,7 @@ async function api(request, url, env, ctx) {
             ).success,
         },
         ask,
-      ),
+      )),
     );
   } catch (error) {
     if (error.code === 429) return unavailable(429, error.retry || '60');
@@ -232,7 +256,7 @@ export async function openings(request, env, ctx) {
   const path = url.pathname;
   const head = request.method === 'HEAD';
   if (!isBookPath(path) || path.startsWith(INTERNAL)) return new Response(null, { status: 404 });
-  if (request.method !== 'GET' && !head)
+  if (request.method !== 'GET' && !head && !(request.method === 'POST' && path === '/openings/api/account'))
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   if (path.startsWith(STATIC)) {
     const file = path.slice(STATIC.length);
