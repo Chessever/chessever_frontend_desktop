@@ -2,6 +2,7 @@ import { escape as h, icon, num, moveText, host, assets, longDate, words, fileMo
 import { $, $$, on, page, hash, stack, readJSON, empty } from './ui.mjs';
 import { Line } from './chess.mjs';
 import { profile } from './player.mjs';
+import { me, readMember } from './account.mjs';
 import { players, playerLine, gameLine } from './game-row.mjs';
 
 export const results = { W: '1-0', B: '0-1', D: '1/2-1/2' };
@@ -50,13 +51,21 @@ export function modelsFor(u) {
 // Rows on this page, by ID. Their names and results are checked by hand, so
 // they also count when the game itself is open.
 const rows = new Map();
+// Games from the lists of the big database. A game alone has shorter names.
+const listed = new Map();
 const checked = (game) => {
   const g = rows.get(game?.id) || page.models?.find((m) => m.id === game?.id);
+  const row = !g && listed.get(game?.id);
+  if (row) {
+    const named = (s) => ({ ...game[s], name: row[s].name || game[s].name });
+    return { ...game, event: row.event || game.event, w: named('w'), b: named('b') };
+  }
   return g ? { ...game, date: g.d, event: g.e, w: side(g.w), b: side(g.b), result: g.r } : game;
 };
-// Model games are part of the guide and open here. Any other game of the big
-// database opens on ChessEver's board, which checks the membership.
-export const opensHere = (id) => rows.has(id) || !!page.models?.some((m) => m.id === id);
+// Model games are part of the guide and open here for everyone, any other game
+// of the big database for members. For the others it opens on ChessEver's own
+// board, which says what Premium is.
+export const opensHere = (id) => me.premium || rows.has(id) || !!page.models?.some((m) => m.id === id);
 export const onBoard = (id) => site(id) + (site(id).includes('?') ? '&from=openings' : '');
 export function modelRow(g) {
   rows.set(g.id, g);
@@ -76,7 +85,9 @@ export async function listGames(line, { sort, offset, params }, signal) {
     const query = new URLSearchParams(params);
     query.set('page', offset);
     query.set('sort', sort);
-    return readJSON('/openings/api/games?' + query, { signal });
+    const data = await readMember('/openings/api/games?' + query, { signal });
+    for (const g of data.games) listed.set(g.id, g);
+    return data;
   }
   const rating = (g) => (g.w.elo || 0) + (g.b.elo || 0);
   const found = (await savedGames())
@@ -98,7 +109,7 @@ export async function played(u) {
 }
 async function fullGame(id) {
   if (fileMode) return (await savedGames()).find((g) => g.id === id);
-  return (await readJSON('/openings/api/game?id=' + id)).game;
+  return (await readMember('/openings/api/game?id=' + id)).game;
 }
 
 // The notes a master wrote about a game, from old books and magazines:

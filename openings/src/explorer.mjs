@@ -29,11 +29,13 @@ import {
 import { knownPosition, nextPositions } from './chess.mjs';
 import { gameTable, ghostRows, waiting, locked } from './game-list.mjs';
 import { listGames, modelsFor, modelRow } from './games.mjs';
+import { me, access, onAccount, readMember } from './account.mjs';
 
 const speeds = { CLASSICAL: 'Classical', RAPID: 'Rapid', BLITZ: 'Blitz' };
 const ratingOptions = [1800, 2000, 2200, 2400, 2500, 2600, 2700];
-// The app's free limit, in half-moves.
+// The app's free limit, in half-moves. Past it the lists are Premium.
 const free = 20;
+const door = (seq) => (words(seq).length > free ? access() : 'open');
 const countLabel = (n) => fmtInt(n) + ' game' + (n === 1 ? '' : 's');
 const memo = new Map();
 // A move that ten games or more have played is theory, as in the app. So are
@@ -54,7 +56,7 @@ export async function isTheory(line) {
 async function read(path, signal) {
   const cached = memo.get(path);
   if (cached && cached.expires > Date.now()) return cached.data;
-  const data = await readJSON(path, { signal });
+  const data = await readMember(path, { signal });
   if (memo.size > 70) memo.delete(memo.keys().next().value);
   memo.set(path, { data, expires: Date.now() + 90000 });
   return data;
@@ -144,6 +146,23 @@ export class Explorer {
       }
       this.refresh();
     });
+    // Signed in or out, or bought Premium: only what that changes is read again.
+    const now = () => access() + me.signedIn;
+    let state = now(),
+      member = me.premium;
+    onAccount(() => {
+      const [before, was] = [state, member];
+      [state, member] = [now(), me.premium];
+      if ([board.u, this.seen || ''].some((u) => words(u).length > free)) {
+        if (before !== state) this.refresh();
+      } else if (was !== member) {
+        // The games of the database open here for members.
+        this.listed = '';
+        if (this.tab === 'games') this.refresh();
+        else if (this.tab === 'explorer' && this.request && !document.body.classList.contains('game-open'))
+          this.preview(board.u, this.request.signal);
+      }
+    });
   }
   get narrowed() {
     return Object.values(this.filters).some(Boolean);
@@ -185,11 +204,11 @@ export class Explorer {
       this.timer = setTimeout(() => this.warm(), 600);
       return;
     }
-    const deep = words(seq).length > free;
-    $('.games-tools').hidden = deep;
-    if (deep) {
+    const state = door(seq);
+    $('.games-tools').hidden = state !== 'open';
+    if (state !== 'open') {
       this.listed = '';
-      this.full.innerHTML = locked('games', seq);
+      this.full.innerHTML = state === 'asking' ? waiting(5) : locked('games');
       return;
     }
     // Coming back from a game: the list is still there, with its place.
@@ -218,7 +237,7 @@ export class Explorer {
   // Asks for the first page of all games before someone opens it.
   warm() {
     const seq = this.seen ?? this.board.u;
-    if (fileMode || this.list !== 'model' || this.board.playing || words(seq).length > free) return;
+    if (fileMode || this.list !== 'model' || this.board.playing || door(seq) !== 'open') return;
     const key = JSON.stringify([seq, this.gameSort, this.filters]);
     if (this.early?.key === key) return;
     this.early?.stop.abort();
@@ -257,8 +276,9 @@ export class Explorer {
       this.recent.innerHTML = models.slice(0, 4).map(modelRow).join('');
       return;
     }
-    if (this.board.line.ply > free) {
-      this.recent.innerHTML = ghostRows('games', 3);
+    const state = door(seq);
+    if (state !== 'open') {
+      this.recent.innerHTML = state === 'asking' ? waiting(3) : ghostRows('games', 3);
       return;
     }
     const wait = () => {
@@ -408,8 +428,9 @@ export class Explorer {
         this.rows.innerHTML = rowsHtml(rows.slice(0, 8), board.line.ply, this.names);
         this.message(note || (rows.length ? '' : 'No named move from here. The engine lines are under the board.'));
       });
-    if (board.line.ply > free) {
-      book(locked('moves', seq));
+    const state = door(seq);
+    if (state !== 'open') {
+      if (state === 'locked') book(locked('moves'));
       return;
     }
     if (fileMode) {

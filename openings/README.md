@@ -75,7 +75,19 @@ The importer reads editorial JSON, verified game excerpts, original ECO mappings
 
 ### Free and Premium
 
-The pages follow the app's rules. Guides, lines, traps, the engine and the model games are free. So are the numbers and the game lists up to move 10. After that the rows are blurred shapes behind a notice (`locked` in `src/game-list.mjs`); no data is sent for them. A game of the big database opens on the app's board: its link carries `from=openings`, so the board asks for a membership where a shared link would show the game. `/openings/api/game` answers for the games of guides and traps only (`_book/free-games.json`).
+The pages follow the app's rules. Guides, lines, traps, the engine and the model games are free. So are the numbers and the game lists up to move 10. After that the rows are blurred shapes behind a notice (`locked` in `src/game-list.mjs`); no data is sent for them. A game of the big database opens on the app's board: its link carries `from=openings`, so the board asks for a membership where a shared link would show the game. `/openings/api/game` answers everyone for the games of guides and traps only (`_book/free-games.json`).
+
+Members see the numbers and the lists to the end of a line (`PLIES` in `server/gamebase.mjs`), and every game opens on the page. The Worker checks each of these requests (`requirePremium` in `server/account.mjs`): 401 without a valid sign-in, 403 without Premium. What the page itself believes only decides what it draws.
+
+### The reader's account
+
+The app keeps its sign-in in cookies for chessever.com (`lib/web/shared_auth_session.dart` in this repository), so the pages have no sign-in of their own. `GET /openings/api/account` reads them and answers with the name, the photo and whether the account has Premium, which it asks the same `entitlement` function as the app. Answers about Premium are kept for five minutes per Worker, a "no" for 20 seconds.
+
+- A session lasts an hour. When it is over, the Worker renews it and writes the cookies back exactly as the app does. An open app tab follows the cookie, so nobody is signed out. Keep the format in `sessionCookies` the same as in `SharedAuthCookieCodec`.
+- Safari drops the cookies after a week. The app's own copy in localStorage then goes to the Worker once (`POST`, same origin only) and the cookies come back.
+- `src/account.mjs` remembers the last answer for the first paint and asks again when another tab signs in or out. A failed lookup changes nothing on the page.
+
+The sidebar follows the app's (`lib/desktop/shell/desktop_sidebar.dart`): sizes, order, account row, and Premium as a plain row for members. Its version number comes from `pubspec.yaml` when the folder is inside the site's repository.
 
 Where no model game reached the position, the Games tab shows the whole database by itself, and goes back to the model games with the board.
 

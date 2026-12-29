@@ -21,7 +21,7 @@ import { videoTargets } from '../src/video-targets.mjs';
 import { study } from './article.mjs';
 import { Line } from '../src/chess.mjs';
 import { MOST_MOVES, reached } from '../server/reached.mjs';
-import { home, shell, footer, crumbs } from './shell.mjs';
+import { home, shell, footer, crumbs, frame } from './shell.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const output = 'dist/',
@@ -157,6 +157,12 @@ const redirects = {};
 for (const o of book.items) if (!o.article) redirects[o.id] = refPath(o);
 save(pageDir + 'links.json', JSON.stringify(redirects));
 
+// Inside the site's repository the pages say which release they belong to.
+try {
+  frame.release = read('../pubspec.yaml', 'utf8').match(/^version:\s*([\d.]+)/m)?.[1] || '';
+} catch {
+  /* A copy of this folder alone. */
+}
 cpSync('static', bundle, { recursive: true });
 const sourceIcons = json('node_modules/lucide-static/icon-nodes.json');
 // The icons used on chessever.com. Anything missing here falls back to Lucide.
@@ -172,7 +178,7 @@ const icons =
   chess-bishop chess-queen chess-rook award check-check zap expand shrink shield-check rotate-cw keyboard-music
   mouse-pointer-click mouse-pointer-2 scan-line book-marked pencil ruler hand scan-eye dot square-arrow-out-up-right
   house calendar-days tv-minimal-play users-round library-big user-round-search grid-3x3 gamepad-2 panel-left-close panel-left-open
-  board log-in install help feedback sync sync-off
+  board log-in install help feedback menu-open sync sync-off
   video step-back arrow-up-down rewind circle-play
   rows-3 clipboard clipboard-check filter fast-forward move-horizontal infinity circle-dot alarm-clock file-text corner-up-left`);
 const sprite = icons

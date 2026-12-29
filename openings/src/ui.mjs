@@ -113,7 +113,7 @@ export function positions() {
 export async function readJSON(path, options) {
   if (fileMode) return window.localBook.json(path);
   const res = await fetch(path, options);
-  if (!res.ok) throw new Error('Lookup failed (' + res.status + ')');
+  if (!res.ok) throw Object.assign(new Error('Lookup failed (' + res.status + ')'), { status: res.status });
   return res.json();
 }
 export function catalog() {

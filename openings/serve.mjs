@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { publicSettings } from './tools/config.mjs';
 import { openings } from './server/worker.mjs';
@@ -84,7 +85,7 @@ async function responseFor(req) {
     });
   if (p === '/sitemap.xml')
     return openings(new Request(url.origin + '/openings/sitemap.xml', req), env, ctx);
-  if (p.startsWith('/openings/api/') && req.method === 'GET') {
+  if (p.startsWith('/openings/api/') && req.method === 'GET' && !req.headers.has('cookie')) {
     if (!inflight.has(req.url)) {
       inflight.set(
         req.url,
@@ -101,9 +102,12 @@ export function start() {
       const request = new Request('http://localhost:' + port + req.url, {
         headers: req.headers,
         method: req.method,
+        ...(req.method === 'POST' ? { body: Readable.toWeb(req), duplex: 'half' } : {}),
       });
       const answer = await responseFor(request);
       const headers = Object.fromEntries(answer.headers);
+      const cookies = answer.headers.getSetCookie();
+      if (cookies.length) headers['set-cookie'] = cookies;
       let buffer = Buffer.from(await answer.arrayBuffer());
       if (
         buffer.length > 800 &&
