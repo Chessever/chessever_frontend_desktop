@@ -23,6 +23,7 @@ import 'package:chessever/desktop/services/local_chess_pgn_fingerprint.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'package:chessever/desktop/services/local_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
+import 'package:chessever/desktop/services/pgn_played_online.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
@@ -2579,32 +2580,8 @@ List<Object?> _compactPgnGameRow({
   ];
 }
 
-bool _compactPgnIsOnline(Map<String, String> metadata, String path) {
-  final haystack =
-      <String>[
-        for (final key in const <String>[
-          'Site',
-          'Event',
-          'Source',
-          'ChessEverSource',
-          'Annotator',
-          'WhiteTeam',
-          'BlackTeam',
-        ])
-          metadata[key] ?? '',
-        metadata['TimeControl'] ?? '',
-        path,
-      ].join(' ').toLowerCase();
-  return haystack.contains('lichess') ||
-      haystack.contains('chess.com') ||
-      haystack.contains('chess24') ||
-      haystack.contains('playchess') ||
-      haystack.contains('fics') ||
-      haystack.contains('internet chess club') ||
-      haystack.contains('chessclub.com') ||
-      haystack.contains('tornelo') ||
-      haystack.contains('online');
-}
+bool _compactPgnIsOnline(Map<String, String> metadata, String path) =>
+    pgnPlayedOnline(metadata, context: [metadata['TimeControl'] ?? '', path]);
 
 String _compactPgnDatabaseId(String path) {
   final normalized = p.normalize(path.trim());

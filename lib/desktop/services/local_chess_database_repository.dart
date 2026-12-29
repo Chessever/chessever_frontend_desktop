@@ -24,6 +24,7 @@ import 'package:chessever/desktop/services/local_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/local_pgn_atomic_write.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
+import 'package:chessever/desktop/services/pgn_played_online.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/player_identity_name.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
@@ -9735,35 +9736,10 @@ bool _inferLocalGameIsOnline({
   String? fileName,
 }) {
   final data = metadata ?? _jsonMap(headersJson);
-  final haystack =
-      <String>[
-        for (final key in const <String>[
-          'Site',
-          'Event',
-          'Source',
-          'ChessEverSource',
-          'Annotator',
-          'WhiteTeam',
-          'BlackTeam',
-        ])
-          data[key]?.toString() ?? '',
-        timeControl?.toString() ?? '',
-        sourcePath ?? '',
-        fileName ?? '',
-      ].join(' ').toLowerCase();
-
-  if (haystack.contains('lichess') ||
-      haystack.contains('chess.com') ||
-      haystack.contains('chess24') ||
-      haystack.contains('playchess') ||
-      haystack.contains('fics') ||
-      haystack.contains('internet chess club') ||
-      haystack.contains('chessclub.com') ||
-      haystack.contains('tornelo') ||
-      haystack.contains('online')) {
-    return true;
-  }
-  return false;
+  return pgnPlayedOnline(
+    data,
+    context: [timeControl?.toString() ?? '', sourcePath ?? '', fileName ?? ''],
+  );
 }
 
 String _extensionForPath(String path) {

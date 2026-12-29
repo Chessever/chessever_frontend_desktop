@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
+import 'package:chessever/desktop/services/pgn_played_online.dart';
 import 'package:chessever/desktop/services/player_identity_name.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/screens/gamebase/models/models.dart';
@@ -1734,26 +1735,18 @@ bool? _readBool(Object? value) {
   return null;
 }
 
-bool _inferOnlineFromRow(Map<String, dynamic> row, ChessGame game) {
-  final haystack =
-      <String>[
-        row['site']?.toString() ?? '',
-        row['event']?.toString() ?? '',
+bool _inferOnlineFromRow(Map<String, dynamic> row, ChessGame game) =>
+    pgnPlayedOnline(
+      {
+        ...game.metadata,
+        'Site': '${row['site'] ?? ''} ${game.metadata['Site'] ?? ''}',
+        'Event': '${row['event'] ?? ''} ${game.metadata['Event'] ?? ''}',
+      },
+      context: [
         row['sourcePath']?.toString() ?? '',
         row['fileName']?.toString() ?? '',
-        game.metadata['Site']?.toString() ?? '',
-        game.metadata['Event']?.toString() ?? '',
-      ].join(' ').toLowerCase();
-  return haystack.contains('lichess') ||
-      haystack.contains('chess.com') ||
-      haystack.contains('chess24') ||
-      haystack.contains('playchess') ||
-      haystack.contains('fics') ||
-      haystack.contains('internet chess club') ||
-      haystack.contains('chessclub.com') ||
-      haystack.contains('tornelo') ||
-      haystack.contains('online');
-}
+      ],
+    );
 
 String? _playerColorForCriteria(
   Map<String, dynamic> row,

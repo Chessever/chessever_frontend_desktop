@@ -37,6 +37,7 @@ import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
+import 'package:chessever/desktop/widgets/player_games_quick_filters.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
 import 'package:chessever/desktop/widgets/desktop_context_menu.dart';
 import 'package:chessever/desktop/widgets/desktop_dialog_button.dart';
@@ -59,6 +60,7 @@ import 'package:chessever/desktop/widgets/spring_scroll_physics.dart';
 import 'package:chessever/desktop/widgets/table_display_value.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/theme/app_theme.dart';
+import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever/utils/local_pgn_metadata.dart';
 import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -97,6 +99,7 @@ class LocalChessFilesView extends ConsumerWidget {
     this.onFilterChanged,
     this.playerFideId,
     this.playerAliases = const <String>[],
+    this.unclassifiedTimeControl,
     this.showCountMeta = true,
     this.showLatestGamesFirst = false,
     this.showDatabaseHeader = true,
@@ -146,6 +149,10 @@ class LocalChessFilesView extends ConsumerWidget {
   /// When set, colour / player-outcome filters resolve relative to this player.
   final String? playerFideId;
   final List<String> playerAliases;
+
+  /// The time control of a game whose headers name none, when the player's
+  /// source has one. The Overview counts such games the same way.
+  final String? unclassifiedTimeControl;
 
   /// A refreshed tree index supplied by an embedded owner whose source is not
   /// the global local-library selection.
@@ -386,6 +393,7 @@ class LocalChessFilesView extends ConsumerWidget {
                 gameFilter.value,
                 playerFideId: playerFideId,
                 playerAliases: playerAliases,
+                unclassifiedTimeControl: unclassifiedTimeControl,
               );
             }).toList();
         _sortLocalGames(base, sort.value);
@@ -398,6 +406,7 @@ class LocalChessFilesView extends ConsumerWidget {
         gameFilter.value,
         playerFideId,
         Object.hashAll(playerAliases),
+        unclassifiedTimeControl,
         phonePrep?.event,
       ],
     );
@@ -846,16 +855,37 @@ class LocalChessFilesView extends ConsumerWidget {
       );
     }
 
+    // Colour is the player's: a database of nobody in particular has none.
+    final hasPlayer =
+        playerFideId?.trim().isNotEmpty == true || playerAliases.isNotEmpty;
+
+    void setFilter(LocalChessGameFilter next) {
+      gameFilter.value = next;
+      onFilterChanged?.call(next);
+    }
+
     Future<void> openFilterDialog() async {
       final next = await showDesktopGameFilterDialog(
         context: context,
-        currentFilter: gameFilter.value.base,
+        currentFilter:
+            hasPlayer
+                ? gameFilter.value.base.copyWith(
+                  color: GameColorFilter.all,
+                  timeControl: GameTimeControlFilter.all,
+                )
+                : gameFilter.value.base,
         showFormatFilter: true,
+        sections: {...DesktopGameFilterSection.values}..removeAll([
+          DesktopGameFilterSection.color,
+          if (hasPlayer) DesktopGameFilterSection.timeControl,
+        ]),
       );
       if (next == null || !context.mounted) return;
-      final merged = gameFilter.value.applyingDialog(next);
-      gameFilter.value = merged;
-      onFilterChanged?.call(merged);
+      setFilter(
+        hasPlayer
+            ? gameFilter.value.applyingMoreFilters(next)
+            : gameFilter.value.applyingDialog(next),
+      );
     }
 
     // The database header and its search row fold away while the table
@@ -926,7 +956,11 @@ class LocalChessFilesView extends ConsumerWidget {
                 filter: gameFilter.value.base,
                 // Include player-outcome (Overview W/D/L handoff)
                 // so the badge reflects filters not stored on base.
-                activeCountOverride: gameFilter.value.activeFilterCount,
+                activeCountOverride:
+                    hasPlayer
+                        ? gameFilter.value.moreFilterCount
+                        : gameFilter.value.activeFilterCount,
+                label: hasPlayer ? 'More filters' : 'Filters',
                 onPress: () => unawaited(openFilterDialog()),
               ),
               if (gameFilter.value.hasActiveFilters) ...[
@@ -935,11 +969,7 @@ class LocalChessFilesView extends ConsumerWidget {
                   key: const ValueKey<String>(
                     'local-chess-files-clear-filters',
                   ),
-                  onPress: () {
-                    final cleared = LocalChessGameFilter();
-                    gameFilter.value = cleared;
-                    onFilterChanged?.call(cleared);
-                  },
+                  onPress: () => setFilter(LocalChessGameFilter()),
                 ),
               ],
               const SizedBox(width: 8),
@@ -957,6 +987,19 @@ class LocalChessFilesView extends ConsumerWidget {
                 ),
               ],
             ],
+          ),
+        ),
+      if (!isBrowsingFolder && hasPlayer)
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            PageInset.of(context),
+            0,
+            PageInset.of(context),
+            PageGrid.space3,
+          ),
+          child: PlayerGamesQuickFilters(
+            filter: gameFilter.value,
+            onChanged: setFilter,
           ),
         ),
     ];
@@ -990,10 +1033,16 @@ class LocalChessFilesView extends ConsumerWidget {
                 : filtered.isEmpty
                 ? _LocalEmpty(
                   icon: Icons.search_off_rounded,
-                  title: 'No local entries match "$query"',
-                  message: 'Try another player, event, opening, or file.',
-                  onOpenFolder: pickFolder,
-                  onOpenFiles: pickFiles,
+                  title:
+                      query.value.trim().isEmpty
+                          ? 'No games match these filters'
+                          : 'No games match "${query.value.trim()}"',
+                  message:
+                      gameFilter.value.hasActiveFilters
+                          ? 'Change or clear the filters above.'
+                          : 'Try another player, event or opening.',
+                  onOpenFolder: hasPlayer ? null : pickFolder,
+                  onOpenFiles: hasPlayer ? null : pickFiles,
                 )
                 : _LocalGamesTable(
                   databaseTitle: databaseTitle,

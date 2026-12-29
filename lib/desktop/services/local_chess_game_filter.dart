@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
+import 'package:chessever/desktop/services/pgn_played_online.dart';
 import 'package:chessever/desktop/services/player_identity_name.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
@@ -19,6 +20,7 @@ class LocalChessGameFilter {
     this.playerOutcome = LocalPlayerOutcomeFilter.all,
     this.opponentName,
     this.timeControlCategory,
+    this.recentDays,
   }) : base = base ?? GameFilter.defaultFilter();
 
   final GameFilter base;
@@ -31,13 +33,17 @@ class LocalChessGameFilter {
   /// When set, overrides [GameFilter.timeControl] for the SQL path.
   final String? timeControlCategory;
 
+  /// Only games of the last this many days; null for all time.
+  final int? recentDays;
+
   static LocalChessGameFilter get empty => LocalChessGameFilter();
 
   bool get hasActiveFilters =>
       base.hasActiveFilters ||
       playerOutcome != LocalPlayerOutcomeFilter.all ||
       (opponentName != null && opponentName!.trim().isNotEmpty) ||
-      (timeControlCategory != null && timeControlCategory!.trim().isNotEmpty);
+      (timeControlCategory != null && timeControlCategory!.trim().isNotEmpty) ||
+      recentDays != null;
 
   int get activeFilterCount {
     var count = base.activeFilterCount;
@@ -47,16 +53,46 @@ class LocalChessGameFilter {
     if (timeControlCategory != null && timeControlCategory!.trim().isNotEmpty) {
       if (base.timeControl == GameTimeControlFilter.all) count++;
     }
+    if (recentDays != null) count++;
     return count;
   }
+
+  /// The selected time control as an exact category, or null for all.
+  String? get selectedTimeControl {
+    final exact = timeControlCategory?.trim().toLowerCase() ?? '';
+    if (exact.isNotEmpty) return exact;
+    return base.timeControl == GameTimeControlFilter.all
+        ? null
+        : base.timeControl.name;
+  }
+
+  LocalChessGameFilter withTimeControl(String? category) => copyWith(
+    base: base.copyWith(timeControl: _timeControlFromCategory(category)),
+    timeControlCategory: category,
+    clearTimeControlCategory: category == null,
+  );
+
+  LocalChessGameFilter withRecentDays(int? days) =>
+      copyWith(recentDays: days, clearRecentDays: days == null);
+
+  /// Filters set outside the quick row (colour, time control, date, online):
+  /// what the row's "More filters" button counts.
+  int get moreFilterCount =>
+      activeFilterCount -
+      (base.color != GameColorFilter.all ? 1 : 0) -
+      (selectedTimeControl != null ? 1 : 0) -
+      (recentDays != null ? 1 : 0) -
+      (base.online == GameOnlineFilter.otb ? 1 : 0);
 
   LocalChessGameFilter copyWith({
     GameFilter? base,
     LocalPlayerOutcomeFilter? playerOutcome,
     String? opponentName,
     String? timeControlCategory,
+    int? recentDays,
     bool clearOpponentName = false,
     bool clearTimeControlCategory = false,
+    bool clearRecentDays = false,
   }) {
     return LocalChessGameFilter(
       base: base ?? this.base,
@@ -67,6 +103,7 @@ class LocalChessGameFilter {
           clearTimeControlCategory
               ? null
               : (timeControlCategory ?? this.timeControlCategory),
+      recentDays: clearRecentDays ? null : (recentDays ?? this.recentDays),
     );
   }
 
@@ -79,6 +116,15 @@ class LocalChessGameFilter {
     return copyWith(base: dialogResult, clearTimeControlCategory: true);
   }
 
+  /// Applies a result of the "More filters" dialog, which leaves out what the
+  /// quick row holds: colour and time control stay as they are.
+  LocalChessGameFilter applyingMoreFilters(GameFilter dialogResult) => copyWith(
+    base: dialogResult.copyWith(
+      color: base.color,
+      timeControl: base.timeControl,
+    ),
+  );
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
@@ -86,12 +132,18 @@ class LocalChessGameFilter {
         other.base == base &&
         other.playerOutcome == playerOutcome &&
         other.opponentName == opponentName &&
-        other.timeControlCategory == timeControlCategory;
+        other.timeControlCategory == timeControlCategory &&
+        other.recentDays == recentDays;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(base, playerOutcome, opponentName, timeControlCategory);
+  int get hashCode => Object.hash(
+    base,
+    playerOutcome,
+    opponentName,
+    timeControlCategory,
+    recentDays,
+  );
 }
 
 /// Facet kind for Overview stat taps.
@@ -179,11 +231,15 @@ LocalChessGameFilter localChessGameFilterFromOverview(
 /// Applies the same filters as [appendLocalChessGameFilter] to a header-only
 /// PGN catalog row. Player Games uses this path so browsing and filtering do
 /// not require a full SQLite import.
+///
+/// [unclassifiedTimeControl] is the category of a game whose headers name
+/// none, when the source has one (ChessEver's own games are classical).
 bool localChessGameMatchesFilter(
   LocalChessGame game,
   LocalChessGameFilter filter, {
   String? playerFideId,
   List<String> playerAliases = const <String>[],
+  String? unclassifiedTimeControl,
 }) {
   if (!filter.hasActiveFilters) return true;
   final metadata = game.game.metadata;
@@ -235,7 +291,8 @@ bool localChessGameMatchesFilter(
   }
 
   final exactTimeControl = filter.timeControlCategory?.trim().toLowerCase();
-  final classified = _localCatalogTimeControl(metadata);
+  final classified =
+      _localCatalogTimeControl(metadata) ?? unclassifiedTimeControl;
   if (exactTimeControl != null && exactTimeControl.isNotEmpty) {
     final expected = _canonicalLocalTimeControl(exactTimeControl);
     if (classified != expected) return false;
@@ -259,7 +316,7 @@ bool localChessGameMatchesFilter(
     }
   }
 
-  final isOnline = _localCatalogIsOnline(metadata);
+  final isOnline = pgnPlayedOnline(metadata);
   switch (base.online) {
     case GameOnlineFilter.all:
       break;
@@ -280,6 +337,9 @@ bool localChessGameMatchesFilter(
       return false;
     }
   }
+
+  final since = _recentDateFloor(filter.recentDays);
+  if (since != null && !_isOnOrAfter(header('Date'), since)) return false;
 
   if (base.minRating != GameFilter.defaultMinRating ||
       base.maxRating != GameFilter.absoluteMaxRating) {
@@ -390,15 +450,21 @@ String? _canonicalLocalTimeControl(String? raw) {
   }
 }
 
-bool _localCatalogIsOnline(Map<String, dynamic> metadata) {
-  final value =
-      '${metadata['Site'] ?? ''} ${metadata['ChessEverSource'] ?? ''}'
-          .toLowerCase();
-  return value.contains('lichess') ||
-      value.contains('chess.com') ||
-      value.contains('chesscom') ||
-      value.contains('chess24');
+/// The first day of the last [days] days as a PGN date (`2026.12.29`).
+String? _recentDateFloor(int? days) {
+  if (days == null) return null;
+  final now = DateTime.now();
+  final day = DateTime(now.year, now.month, now.day - days);
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${day.year}.${two(day.month)}.${two(day.day)}';
 }
+
+/// PGN dates sort as text. An unknown month or day (`2026.??.??`) sorts last,
+/// so a game that may belong to the period stays in; an unknown year does not.
+bool _isOnOrAfter(String date, String floor) =>
+    _leadingYear.hasMatch(date) && date.compareTo(floor) >= 0;
+
+final _leadingYear = RegExp(r'^\d{4}');
 
 bool _isLocalDrawResult(String result) =>
     result == '1/2-1/2' ||
@@ -610,6 +676,12 @@ void appendLocalChessGameFilter(
     parameters
       ..add(base.minYear)
       ..add(base.maxYear);
+  }
+
+  final since = _recentDateFloor(filter.recentDays);
+  if (since != null) {
+    where.write(" AND g.date GLOB '[0-9][0-9][0-9][0-9]*' AND g.date >= ?");
+    parameters.add(since);
   }
 
   // Average of available side Elos within range.

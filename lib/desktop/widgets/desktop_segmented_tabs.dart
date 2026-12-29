@@ -167,6 +167,32 @@ class DesktopSegmentedTabs<T> extends StatelessWidget {
   }
 }
 
+/// Names a row of choices for screen readers; on screen the choices say what
+/// they are. A row wider than the pane scrolls sideways instead of clipping.
+class DesktopFilterGroup extends StatelessWidget {
+  const DesktopFilterGroup({
+    super.key,
+    required this.label,
+    required this.child,
+  });
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: label,
+    child: FocusTraversalGroup(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: child,
+      ),
+    ),
+  );
+}
+
 /// The well every segmented control sits in: the strip of
 /// [DesktopSegmentedTabs] and a single [DesktopSegmentButton] share it, so
 /// a toolbar's toggles, links and tab strips read as one kind of control.
