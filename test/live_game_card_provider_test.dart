@@ -5,6 +5,7 @@ import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
@@ -13,6 +14,30 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// The server for [LiveRowCheck]: row [now] of every game, after a second.
+class _RowServer extends GameStreamRepository {
+  int now = 100;
+  bool down = false;
+  final asked = <({DateTime at, List<String> ids})>[];
+  int _open = 0;
+  bool overlapped = false;
+
+  @override
+  Future<Map<String, LiveGameUpdate>> fetchCurrentLiveGameUpdates(
+    List<String> gameIds,
+  ) async {
+    asked.add((at: clock.now(), ids: gameIds));
+    overlapped |= ++_open > 1;
+    await Future<void>.delayed(const Duration(seconds: 1));
+    _open--;
+    if (down) throw Exception('statement timeout');
+    return {for (final id in gameIds) id: _row(id, now)};
+  }
+}
+
+LiveGameUpdate _row(String id, int move) =>
+    LiveGameUpdate(gameId: id, lastMove: 'move $move', isFullRow: true);
 
 class _FakeGameStreamRepository extends GameStreamRepository {
   _FakeGameStreamRepository(
@@ -653,6 +678,99 @@ void main() {
         expect(shown('game-0').status, '1/2-1/2');
         expect(feed.asked, {'game-0'}, reason: 'game-9 is off screen.');
       }, visible: ['game-0', 'game-1']);
+    });
+  });
+
+  group('A row older than the card shows', () {
+    // World Blitz, 2026-12-29: the live feed ran a minute late, and one reader
+    // sent 3,712 questions for 98 games in three minutes.
+    test('costs one shared question at a time, however late the feed is', () {
+      fakeAsync((async) {
+        final server = _RowServer();
+        final check = LiveRowCheck(() => server);
+        final ids = [for (var i = 0; i < 98; i++) 'game-$i'];
+        final cancel = <String, void Function()>{};
+        final answers = <String, int>{};
+        for (var second = 0; second < 180; second += 2) {
+          server.now++;
+          for (final id in ids) {
+            // Each late row replaces the question about the one before.
+            cancel[id]?.call();
+            final question = check.ask(id, _row(id, second));
+            cancel[id] = question.cancel;
+            question.answer.then(
+              (_) => answers[id] = (answers[id] ?? 0) + 1,
+            );
+          }
+          async.elapse(const Duration(seconds: 2));
+        }
+
+        // It was more than 20 a second.
+        expect(server.asked.length, lessThanOrEqualTo(90));
+        expect(server.overlapped, isFalse);
+        expect(
+          server.asked.map((question) => question.ids.length).reduce(max),
+          LiveRowCheck.mostGames,
+        );
+        final last = <String, DateTime>{};
+        for (final (:at, ids: some) in server.asked) {
+          for (final id in some) {
+            final before = last[id];
+            if (before != null) {
+              expect(
+                at.difference(before),
+                greaterThanOrEqualTo(LiveRowCheck.gamePause),
+              );
+            }
+            last[id] = at;
+          }
+        }
+        // And no card is left alone: each is brought up to date all the time.
+        expect(answers.keys, unorderedEquals(ids));
+        expect(answers.values.reduce(min), greaterThanOrEqualTo(8));
+        check.dispose();
+      });
+    });
+
+    test('is asked about at once, also after an outage, never while hidden', () {
+      fakeAsync((async) {
+        final server = _RowServer()..down = true;
+        final check = LiveRowCheck(() => server);
+        final answers = <LiveGameUpdate>[];
+        void ask(LiveGameUpdate row) =>
+            unawaited(check.ask('a', row).answer.then(answers.add));
+
+        // A move taken back: the server has just the row the feed brought.
+        server.now = 7;
+        ask(_row('a', 7));
+        async.elapse(const Duration(minutes: 1));
+        expect(answers, isEmpty);
+        expect(server.asked.length, inInclusiveRange(4, 6));
+        server.down = false;
+        async.elapse(LiveRowCheck.longestGap);
+        expect(answers, [_row('a', 7)]);
+
+        async.elapse(const Duration(minutes: 5));
+        check.active = false;
+        ask(_row('a', 6));
+        server.asked.clear();
+        async.elapse(const Duration(minutes: 5));
+        expect(server.asked, isEmpty);
+        check.active = true;
+        async.elapse(const Duration(seconds: 2));
+        expect(answers, hasLength(2));
+
+        // Known to be late now: asked again only when it stays for a minute.
+        server.asked.clear();
+        ask(_row('a', 6));
+        async.elapse(const Duration(seconds: 50));
+        expect(server.asked, isEmpty);
+        async.elapse(const Duration(seconds: 20));
+        expect(server.asked, hasLength(1));
+        async.elapse(const Duration(minutes: 5));
+        expect(server.asked, hasLength(1));
+        check.dispose();
+      });
     });
   });
 
