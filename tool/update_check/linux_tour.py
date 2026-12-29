@@ -20,7 +20,7 @@ def move(fx, fy): sh('xdotool', 'mousemove', *map(str, spot(fx, fy)))
 def at(fx, fy, wait=4): move(fx, fy); time.sleep(.2); sh('xdotool', 'click', '1'); time.sleep(wait)
 def on_home():
     """Home is marked in the side bar as long as no tab stands in front."""
-    im = grab('/tmp/look.png'); return sum(abs(a - b) for a, b in zip(im.getpixel(spot(.020, .256)), im.getpixel(spot(.020, .45)))) > 25
+    im = grab('/tmp/look.png'); x, y, _, _ = window(); home, empty = im.getpixel((x + 22, y + 182)), im.getpixel((x + 22, y + 600)); return sum(abs(a - b) for a, b in zip(home, empty)) > 25
 def engine():
     """CPU seconds of all Stockfish processes, and how many there are."""
     total, count = 0, 0
