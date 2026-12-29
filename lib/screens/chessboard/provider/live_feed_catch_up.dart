@@ -26,12 +26,14 @@ class LiveFeedCatchUp {
     this.isDirectStreamAlive,
     this.streamStateForGame,
     this.clearStreamStateForGame,
+    this.advanceStreamState,
   }) : _spread = (random ?? Random()).nextDouble();
 
   final GameStreamRepository Function() _repository;
   final bool Function(String gameId)? isDirectStreamAlive;
   final DirectStreamGameState? Function(String gameId)? streamStateForGame;
   final void Function(String gameId)? clearStreamStateForGame;
+  final void Function(DirectStreamGameState state)? advanceStreamState;
 
   /// From 0 to 1. Hundreds of readers watch the same games: each waits up to
   /// twice the time given here, so they do not ask in the same second.
@@ -300,6 +302,8 @@ class _Watched {
         case DirectReconcileAction.useStreamView:
           if (!reconciled.dbMatchedStreamPosition) return;
           next = reconciled.row!;
+        case DirectReconcileAction.databaseAhead:
+          _owner.advanceStreamState?.call(reconciled.advancedState!);
         case DirectReconcileAction.handBackToDatabase:
           _owner.clearStreamStateForGame?.call(next.gameId);
         case DirectReconcileAction.needsConfirmedRead:
@@ -333,6 +337,8 @@ class _Watched {
       case DirectReconcileAction.useStreamView:
         if (!reconciled.dbMatchedStreamPosition) return false;
         next = reconciled.row!;
+      case DirectReconcileAction.databaseAhead:
+        _owner.advanceStreamState?.call(reconciled.advancedState!);
       case DirectReconcileAction.handBackToDatabase:
       case DirectReconcileAction.needsConfirmedRead:
         // `repair` already comes from an exact server read: clear stream state.
@@ -459,6 +465,10 @@ final liveFeedCatchUpProvider = Provider<LiveFeedCatchUp>((ref) {
         (id) => ref
             .read(directBroadcastStreamHubProvider)
             .clearStreamStateForGame(id),
+    advanceStreamState:
+        (state) => ref
+            .read(directBroadcastStreamHubProvider)
+            .advanceStreamStateForGame(state),
   );
   ref.onDispose(catchUp.dispose);
   return catchUp;

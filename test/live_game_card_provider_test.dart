@@ -17,6 +17,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:clock/clock.dart';
+import 'package:dartchess/dartchess.dart' show Chess, Position;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
@@ -45,6 +46,56 @@ class _RowServer extends GameStreamRepository {
 
 LiveGameUpdate _row(String id, int move) =>
     LiveGameUpdate(gameId: id, lastMove: 'move $move', isFullRow: true);
+
+/// A direct line that can be cut.
+class _CutLine implements DirectBroadcastTransport {
+  bool up = true;
+  StreamController<String>? lines;
+
+  @override
+  Future<DirectBroadcastStreamConnection> open(
+    Uri uri, {
+    Duration connectTimeout = Duration.zero,
+  }) async {
+    if (!up) throw const DirectBroadcastHttpException(502);
+    return _CutConnection(lines = StreamController<String>());
+  }
+
+  @override
+  Future<bool> postViewport(
+    Uri uri, {
+    required String streamId,
+    required String? boards,
+    Duration timeout = Duration.zero,
+  }) async => true;
+}
+
+class _CutConnection implements DirectBroadcastStreamConnection {
+  _CutConnection(this._lines);
+  final StreamController<String> _lines;
+  @override
+  Stream<String> get lines => _lines.stream;
+  @override
+  Future<void> close() async {}
+}
+
+/// The live feed and the table behind it, for one game.
+class _FeedAndTable extends GameStreamRepository {
+  final feed = StreamController<Map<String, LiveGameUpdate>>.broadcast();
+  LiveGameUpdate? table;
+  int reads = 0;
+
+  @override
+  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesBatch(
+    List<String> gameIds,
+  ) => feed.stream;
+
+  @override
+  Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
+    reads++;
+    return table;
+  }
+}
 
 class _FakeGameStreamRepository extends GameStreamRepository {
   _FakeGameStreamRepository(
@@ -3357,6 +3408,220 @@ void main() {
     });
   });
 
+  // 2026-12-29, World Blitz round 6: the line was cut, and for a minute nine of
+  // ten cards stood still although the database went on.
+  group('A database row ahead of the stream', () {
+    final san = [
+      ...'Nf3 Nf6 Nc3 Nc6 e3 e6 Be2 Be7 O-O O-O'.split(' '),
+      for (var i = 0; i < 30; i++) ...i.isEven ? ['Ne1', 'Ne8'] : ['Nf3', 'Nf6'],
+    ];
+    ({String fen, String uci, String pgn}) after(List<String> moves) {
+      Position position = Chess.initial;
+      var uci = '';
+      for (final move in moves) {
+        final parsed = position.parseSan(move)!;
+        uci = parsed.uci;
+        position = position.playUnchecked(parsed);
+      }
+      return (fen: position.fen, uci: uci, pgn: '${moves.join(' ')} *');
+    }
+
+    final start = DateTime.utc(2026, 12, 29, 13);
+    LiveGameUpdate row(List<String> moves, {String status = '*'}) {
+      final at = after(moves);
+      return LiveGameUpdate(
+        gameId: 'g',
+        pgn: at.pgn,
+        fen: at.fen,
+        lastMove: at.uci,
+        lastMoveTime:
+            start.add(Duration(seconds: 5 * moves.length)).toIso8601String(),
+        lastClockWhite: 100,
+        lastClockBlack: 100,
+        status: status,
+        isFullRow: true,
+      );
+    }
+
+    DirectStreamGameState? state;
+    var version = 0;
+    final sent = <int, String>{};
+    void stream(List<String> moves, {String status = '*'}) {
+      final at = after(moves);
+      final result = acceptDirectStreamMessage(
+        current: state,
+        incoming: DirectStreamGameState(
+          gameId: 'g',
+          epoch: 1,
+          version: ++version,
+          ply: moves.length,
+          fen: at.fen,
+          lastMove: at.uci,
+          status: status,
+          receivedAt: start,
+        ),
+        isSnapshot: false,
+        awaitingPostReconnectSnapshot: false,
+        corrected: false,
+        playedPositions: () => {...sent},
+      );
+      state = result.state;
+      sent
+        ..removeWhere((ply, _) => ply >= moves.length)
+        ..[moves.length] = directPositionKey(at.fen)!;
+    }
+
+    DirectReconcileAction ask(
+      LiveGameUpdate dbRow, {
+      bool alive = true,
+      int seconds = 5,
+    }) {
+      final result = reconcileDirectLiveGame(
+        streamState: state,
+        dbRow: dbRow,
+        streamAlive: alive,
+        now: start.add(Duration(seconds: seconds)),
+      );
+      state = result.advancedState ?? state;
+      return result.action;
+    }
+
+    setUp(() {
+      state = null;
+      version = 0;
+      sent.clear();
+    });
+    final line = san.sublist(0, 14);
+
+    test('wins at once when it continues the game, never when it is behind', () {
+      for (final alive in [true, false]) {
+        state = null;
+        stream(line.sublist(0, 10));
+        expect(ask(row(line.sublist(0, 9)), alive: alive), DirectReconcileAction.useStreamView);
+        expect(ask(row(line.sublist(0, 12)), alive: alive), DirectReconcileAction.databaseAhead);
+        expect(state!.ply, 12);
+        expect(ask(row(line.sublist(0, 11)), alive: alive), DirectReconcileAction.useStreamView);
+        expect(ask(row(line, status: '1-0'), alive: alive), DirectReconcileAction.databaseAhead);
+        expect(state!.status, '1-0');
+      }
+    });
+
+    test('does not go back when the stream catches up', () {
+      stream(line.sublist(0, 10));
+      ask(row(line.sublist(0, 13)));
+      stream(line.sublist(0, 11));
+      stream(line.sublist(0, 12));
+      expect(state!.ply, 13);
+      stream(line);
+      expect(state!.ply, 14);
+      // A real step back below what the stream had reached still counts.
+      stream(line.sublist(0, 12));
+      expect(state!.ply, 12);
+    });
+
+    test('is old when it holds a move that was taken back', () {
+      stream(line.sublist(0, 10));
+      stream(line.sublist(0, 11));
+      stream(line.sublist(0, 12));
+      stream(line.sublist(0, 10));
+      for (final alive in [true, false]) {
+        expect(ask(row(line.sublist(0, 11)), alive: alive), DirectReconcileAction.useStreamView);
+        expect(ask(row(line), alive: alive), DirectReconcileAction.useStreamView);
+      }
+      // The players repeat the move while the line is gone: a confirmed read.
+      expect(
+        ask(row(line.sublist(0, 11)), alive: false, seconds: 61),
+        DirectReconcileAction.needsConfirmedRead,
+      );
+      // Another move, and the database goes on from there.
+      final other = [...line.sublist(0, 10), 'Rb1'];
+      stream(other);
+      expect(ask(row(line)), DirectReconcileAction.useStreamView);
+      expect(ask(row([...other, 'Rb8'])), DirectReconcileAction.databaseAhead);
+      // The same move again on the stream makes it valid again.
+      stream(line.sublist(0, 10));
+      stream(line.sublist(0, 11));
+      expect(ask(row(line)), DirectReconcileAction.useStreamView);
+      stream(line.sublist(0, 12));
+      expect(ask(row(line)), DirectReconcileAction.databaseAhead);
+    });
+
+    test('brings a result for the same position only when the line is gone', () {
+      stream(line);
+      expect(ask(row(line, status: '1-0')), DirectReconcileAction.useStreamView);
+      expect(
+        ask(row(line, status: '1-0'), alive: false),
+        DirectReconcileAction.databaseAhead,
+      );
+      expect(state!.status, '1-0');
+    });
+
+    test('keeps the cards moving after the line was cut', () {
+      fakeAsync((async) {
+        final net = _CutLine();
+        final repository = _FeedAndTable();
+        final feed = repository.feed;
+        final container = ProviderContainer(
+          overrides: [
+            gameStreamRepositoryProvider.overrideWithValue(repository),
+            directBroadcastTransportProvider.overrideWithValue(net),
+            directBroadcastEligibilityProvider.overrideWithValue(
+              DirectBroadcastEligibility(resolver: (_, _) async => true),
+            ),
+            directBroadcastStreamEnabledProvider.overrideWith((_) => true),
+            shouldStreamProvider.overrideWith((_) => true),
+          ],
+        );
+        container.read(baseGameProvider('g').notifier).state = _game(
+          id: 'g',
+          status: GameStatus.ongoing,
+          fen: after(line.sublist(0, 10)).fen,
+          pgn: after(line.sublist(0, 10)).pgn,
+          lastMove: after(line.sublist(0, 10)).uci,
+          lastMoveTime: start.add(const Duration(seconds: 50)),
+        ).copyWith(roundId: 'r', boardNr: 1);
+        final card = container.listen(
+          scopedLiveGameCardProvider(
+            LiveGameWatchParams(
+              gameId: 'g',
+              batchKey: LiveGamesBatchKey(scopeId: 's', gameIds: const ['g']),
+            ),
+          ),
+          (_, _) {},
+          fireImmediately: true,
+        );
+        void bring(int ply) {
+          repository.table = row(san.sublist(0, ply));
+          feed.add({'g': repository.table!});
+        }
+
+        async.elapse(const Duration(seconds: 1));
+        bring(10);
+        async.elapse(const Duration(seconds: 1));
+        final at = after(san.sublist(0, 10));
+        net.lines!
+          ..add('{"t":"hello","round":"r","v":1,"boards":1,"streamId":"x","epoch":1}')
+          ..add(
+            '{"t":"snapshot","v":1,"b":[{"id":"g","n":1,"ply":10,"fen":"${at.fen}","lm":"${at.uci}","st":"*","cw":100,"cb":100,"mt":${start.add(const Duration(seconds: 50)).millisecondsSinceEpoch}}]}',
+          );
+        async.elapse(const Duration(seconds: 1));
+        net
+          ..up = false
+          ..lines!.close();
+        for (var ply = 11; ply <= 40; ply++) {
+          async.elapse(const Duration(seconds: 5));
+          bring(ply);
+          async.elapse(const Duration(milliseconds: 200));
+          expect(card.read()!.fen, after(san.sublist(0, ply)).fen);
+        }
+        // One confirmed read hands the game back after the protection.
+        expect(repository.reads, lessThanOrEqualTo(1));
+        card.close();
+        container.dispose();
+      }, initialTime: start);
+    });
+  });
+
   group('direct broadcast reconciler table', () {
     const f1 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
     const f2 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
@@ -3393,8 +3658,10 @@ void main() {
       int? cb = 115,
       String? status = '*',
       DateTime? receivedAt,
+      bool justTakenBack = false,
     }) => DirectStreamGameState(
       gameId: 'g1',
+      justTakenBack: justTakenBack,
       epoch: epoch,
       version: v,
       ply: ply,
@@ -3560,6 +3827,7 @@ void main() {
           lastMove: 'e7e5',
           lastMoveTime: null,
           clearMoveTime: true,
+          justTakenBack: true,
         ),
         dbRow: LiveGameUpdate(
           gameId: 'g1',
@@ -3801,7 +4069,7 @@ void main() {
       ),
       (
         name:
-            'protection ended (61 s), DB ahead on different position -> needsConfirmedRead',
+            'the DB continues the game after the protection -> databaseAhead',
         streamState: stream(ply: 3, fen: f3Nf3, lastMoveTime: tMove),
         dbRow: const LiveGameUpdate(
           gameId: 'g1',
@@ -3815,16 +4083,16 @@ void main() {
         elapsed: const Duration(seconds: 61),
         retainedPgn: pgn4Old,
         isCorrection: false,
-        action: DirectReconcileAction.needsConfirmedRead,
-        fen: f3Nf3,
+        action: DirectReconcileAction.databaseAhead,
+        fen: f4Old,
         status: '*',
-        pgn: null,
-        lastMoveTime: tMove,
-        cw: 120,
-        cb: 115,
+        pgn: pgn4Old,
+        lastMoveTime: null,
+        cw: null,
+        cb: null,
         players: null,
         clearStream: false,
-        dropPgn: true,
+        dropPgn: false,
       ),
       (
         name:

@@ -770,6 +770,13 @@ class DirectBroadcastStreamHub {
     }
   }
 
+  /// Takes over [state] from a database row that is ahead of the stream.
+  void advanceStreamStateForGame(DirectStreamGameState state) {
+    if (_streamStates.containsKey(state.gameId)) {
+      _streamStates[state.gameId] = state;
+    }
+  }
+
   /// Clears the retained stream state after handing control back to Postgres
   /// or completing a confirmed read.
   void clearStreamStateForGame(String gameId) {
@@ -1407,8 +1414,24 @@ class _RoundSession {
         isSnapshot: isSnapshot,
         awaitingPostReconnectSnapshot: _awaitingPostReconnectSnapshot,
         corrected: delta.corrected,
+        playedPositions:
+            () => {
+              for (final move
+                  in hub._recentMoves[delta.id] ??
+                      const <DirectStreamMoveRecord>[])
+                if (directPositionKey(move.fen) case final key?) move.ply: key,
+            },
       );
-      if (!accepted.accepted) continue;
+      if (!accepted.accepted) {
+        // The database is ahead: nothing to show, but the game is covered.
+        if (!identical(accepted.state, previous)) {
+          hub._streamStates[delta.id] = accepted.state;
+          _coveredGameIds.add(delta.id);
+          _lastCoveredEpoch = currentEpoch;
+          _lastCoveredGameIds.add(delta.id);
+        }
+        continue;
+      }
       hub._streamStates[delta.id] = accepted.state;
       final recordUci =
           delta.hasLastMove

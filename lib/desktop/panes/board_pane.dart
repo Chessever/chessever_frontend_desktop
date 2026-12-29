@@ -4504,7 +4504,15 @@ class _BoardPaneContent extends HookConsumerWidget {
           now: now,
           retainedPgn: lastAppliedPgn.value,
         );
-        if (reconciled.action == DirectReconcileAction.handBackToDatabase) {
+        if (reconciled.action == DirectReconcileAction.databaseAhead) {
+          hub.advanceStreamStateForGame(reconciled.advancedState!);
+        } else if (reconciled.action == DirectReconcileAction.useStreamView &&
+            !reconciled.dbMatchedStreamPosition &&
+            (liveUpdateKnownPly(update) ?? 0) > streamState.ply) {
+          // More moves than the stream, but not its game: taken back since.
+          return;
+        } else if (reconciled.action ==
+            DirectReconcileAction.handBackToDatabase) {
           hub.clearStreamStateForGame(gameId);
         } else if (reconciled.action ==
             DirectReconcileAction.needsConfirmedRead) {

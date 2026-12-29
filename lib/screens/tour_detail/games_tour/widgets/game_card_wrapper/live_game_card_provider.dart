@@ -319,6 +319,8 @@ GamesTourModel? _watchMergedLiveGame({
       case DirectReconcileAction.useStreamView:
         if (!reconciled.dbMatchedStreamPosition) return baseGame;
         effectiveUpdate = reconciled.row!;
+      case DirectReconcileAction.databaseAhead:
+        hub.advanceStreamStateForGame(reconciled.advancedState!);
       case DirectReconcileAction.handBackToDatabase:
         hub.clearStreamStateForGame(params.gameId);
         handedBackFromExpiredStream = true;

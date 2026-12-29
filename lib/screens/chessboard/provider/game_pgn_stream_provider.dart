@@ -349,6 +349,7 @@ LiveGameUpdate mergeDbRowWithDirectUpdate({
     isSnapshot: current.isDirectSnapshot,
     clearLastMove: current.clearLastMove,
     clearMoveTime: current.clearMoveTime,
+    justTakenBack: current.isDirectCorrection,
   );
   final result = reconcileDirectLiveGame(
     streamState: state,
@@ -554,6 +555,9 @@ final gameUpdatesBatchArrivalStreamProvider = AutoDisposeStreamProvider.family<
                     next = dbRow;
                   case DirectReconcileAction.useStreamView:
                     next = reconciled.row!;
+                  case DirectReconcileAction.databaseAhead:
+                    hub.advanceStreamStateForGame(reconciled.advancedState!);
+                    next = dbRow;
                   case DirectReconcileAction.handBackToDatabase:
                     hub.clearStreamStateForGame(id);
                     next = dbRow;

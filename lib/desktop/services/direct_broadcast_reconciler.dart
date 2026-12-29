@@ -2,6 +2,7 @@ import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:dartchess/dartchess.dart' show PgnGame;
 import 'package:flutter/foundation.dart';
 
 /// Returns the canonical 4-field position key (piece placement, side to move,
@@ -12,6 +13,35 @@ String? directPositionKey(String? fen) {
   final parts = raw.split(RegExp(r'\s+'));
   if (parts.length < 4) return null;
   return parts.take(4).join(' ');
+}
+
+final Map<String, List<String>?> _pgnPathCache = {};
+
+/// The position after every ply of [pgn]'s main line, the start first; null
+/// when there are no moves to read.
+List<String>? directPositionPath(String? pgn) {
+  final raw = pgn?.trim();
+  if (raw == null || raw.isEmpty) return null;
+  if (_pgnPathCache.containsKey(raw)) return _pgnPathCache[raw];
+  List<String>? path;
+  try {
+    final game = PgnGame.parsePgn(raw);
+    var position = PgnGame.startingPosition(game.headers);
+    final keys = <String>[directPositionKey(position.fen) ?? ''];
+    for (final node in game.moves.mainline()) {
+      final move = position.parseSan(node.san);
+      if (move == null) break;
+      position = position.playUnchecked(move);
+      keys.add(directPositionKey(position.fen) ?? '');
+    }
+    if (keys.length > 1) path = List<String>.unmodifiable(keys);
+  } catch (_) {
+    path = null;
+  }
+  if (_pgnPathCache.length >= 64) {
+    _pgnPathCache.remove(_pgnPathCache.keys.first);
+  }
+  return _pgnPathCache[raw] = path;
 }
 
 /// Removes any `'clock'` centisecond field from a `players` payload so database
@@ -50,6 +80,10 @@ class DirectStreamGameState {
     this.isSnapshot = false,
     this.clearLastMove = false,
     this.clearMoveTime = false,
+    this.takenBack = const {},
+    this.justTakenBack = false,
+    this.databasePath,
+    this.streamPly,
   });
 
   final String gameId;
@@ -68,7 +102,65 @@ class DirectStreamGameState {
   final bool clearLastMove;
   final bool clearMoveTime;
 
+  /// Positions the stream has withdrawn, by ply, until it plays them again.
+  final Map<int, Set<String>> takenBack;
+
+  /// The last thing the stream said about the moves was to take some back.
+  final bool justTakenBack;
+
+  /// Set while a database row is ahead of the stream: the positions of that
+  /// row, and the ply the stream itself has reached.
+  final List<String>? databasePath;
+  final int? streamPly;
+
   String? get positionKey => directPositionKey(fen);
+
+  DirectStreamGameState _withMoves({
+    required Map<int, Set<String>> takenBack,
+    required bool justTakenBack,
+  }) => DirectStreamGameState(
+    gameId: gameId,
+    epoch: epoch,
+    version: version,
+    ply: ply,
+    fen: fen,
+    lastMove: lastMove,
+    lastMoveTime: lastMoveTime,
+    clockWhiteSeconds: clockWhiteSeconds,
+    clockBlackSeconds: clockBlackSeconds,
+    status: status,
+    players: players,
+    receivedAt: receivedAt,
+    isSnapshot: isSnapshot,
+    clearLastMove: clearLastMove,
+    clearMoveTime: clearMoveTime,
+    takenBack: takenBack,
+    justTakenBack: justTakenBack,
+  );
+
+  /// The stream has only now reached [other], which the database had already.
+  DirectStreamGameState _streamReached(DirectStreamGameState other) =>
+      DirectStreamGameState(
+        gameId: gameId,
+        epoch: other.epoch,
+        version: other.version,
+        ply: ply,
+        fen: fen,
+        lastMove: lastMove,
+        lastMoveTime: lastMoveTime,
+        clockWhiteSeconds: clockWhiteSeconds,
+        clockBlackSeconds: clockBlackSeconds,
+        status: status,
+        players: players,
+        receivedAt: other.receivedAt,
+        isSnapshot: isSnapshot,
+        clearLastMove: clearLastMove,
+        clearMoveTime: clearMoveTime,
+        takenBack: takenBack,
+        justTakenBack: justTakenBack,
+        databasePath: databasePath,
+        streamPly: other.ply,
+      );
 
   /// True while the direct stream is connected and covering the game, or while
   /// less than [protectionWindow] has elapsed since [receivedAt].
@@ -117,6 +209,9 @@ class DirectStreamGameState {
 /// is rejected. This handles takebacks with `mt: null` (Fault B), continuations
 /// after a takeback (Fault C), mistaken terminal results cleared by `'*'` at a
 /// higher `v` (Fault D), and late results with `mt: null`.
+///
+/// [playedPositions] are the positions the stream has sent before, by ply. Only
+/// asked for when moves are taken back.
 ({DirectStreamGameState state, bool accepted, bool isCorrection})
 acceptDirectStreamMessage({
   required DirectStreamGameState? current,
@@ -124,6 +219,7 @@ acceptDirectStreamMessage({
   required bool isSnapshot,
   required bool awaitingPostReconnectSnapshot,
   required bool corrected,
+  Map<int, String> Function()? playedPositions,
 }) {
   if (current == null) {
     return (state: incoming, accepted: true, isCorrection: corrected);
@@ -131,6 +227,76 @@ acceptDirectStreamMessage({
   if (incoming.epoch < current.epoch) {
     return (state: current, accepted: false, isCorrection: false);
   }
+  // A database row was ahead, and the stream only now sends the moves between.
+  final path = current.databasePath;
+  if (path != null &&
+      !corrected &&
+      incoming.ply < current.ply &&
+      incoming.ply > (current.streamPly ?? current.ply) &&
+      incoming.ply < path.length &&
+      incoming.positionKey == path[incoming.ply] &&
+      (incoming.epoch > current.epoch || incoming.version >= current.version)) {
+    return (
+      state: current._streamReached(incoming),
+      accepted: false,
+      isCorrection: false,
+    );
+  }
+  final result = _acceptInOrder(
+    current: current,
+    incoming: incoming,
+    isSnapshot: isSnapshot,
+    awaitingPostReconnectSnapshot: awaitingPostReconnectSnapshot,
+    corrected: corrected,
+  );
+  if (!result.accepted) return result;
+
+  final next = result.state;
+  final key = next.positionKey;
+  final currentKey = current.positionKey;
+  final stepsBack =
+      next.ply < current.ply ||
+      (next.ply == current.ply &&
+          key != null &&
+          currentKey != null &&
+          key != currentKey);
+  final takenBack = <int, Set<String>>{
+    for (final MapEntry(key: ply, value: keys) in current.takenBack.entries)
+      ply: {...keys},
+  };
+  if (stepsBack) {
+    void remove(int ply, String? position) {
+      if (position == null || position.isEmpty || ply < next.ply) return;
+      if (ply == next.ply && position == key) return;
+      (takenBack[ply] ??= {}).add(position);
+    }
+
+    remove(current.ply, currentKey);
+    playedPositions?.call().forEach(remove);
+    for (var ply = next.ply; path != null && ply < path.length; ply++) {
+      remove(ply, path[ply]);
+    }
+  }
+  takenBack[next.ply]?.remove(key);
+  return (
+    state: next._withMoves(
+      takenBack: takenBack,
+      justTakenBack:
+          stepsBack || (current.justTakenBack && next.ply <= current.ply),
+    ),
+    accepted: true,
+    isCorrection: result.isCorrection,
+  );
+}
+
+({DirectStreamGameState state, bool accepted, bool isCorrection})
+_acceptInOrder({
+  required DirectStreamGameState current,
+  required DirectStreamGameState incoming,
+  required bool isSnapshot,
+  required bool awaitingPostReconnectSnapshot,
+  required bool corrected,
+}) {
   if (incoming.epoch > current.epoch) {
     if (!isSnapshot && awaitingPostReconnectSnapshot && !corrected) {
       return (state: current, accepted: false, isCorrection: false);
@@ -248,6 +414,11 @@ enum DirectReconcileAction {
   /// optionally enriched with matching DB PGN and clock-stripped DB players.
   useStreamView,
 
+  /// The DB row continues the stream's game: show it and keep the result's
+  /// `advancedState` as the new stream state. A dropped line or a stream that
+  /// missed something never holds a game back.
+  databaseAhead,
+
   /// Protection expired and the DB row reached the stream's position with a
   /// compatible status: clear stream state and hand control back to Postgres.
   handBackToDatabase,
@@ -266,6 +437,7 @@ class DirectReconcileResult {
     required this.dbMatchedStreamPosition,
     required this.shouldClearStreamState,
     required this.shouldDropPgn,
+    this.advancedState,
   });
 
   final DirectReconcileAction action;
@@ -273,15 +445,84 @@ class DirectReconcileResult {
   final bool dbMatchedStreamPosition;
   final bool shouldClearStreamState;
   final bool shouldDropPgn;
+
+  /// Only with [DirectReconcileAction.databaseAhead].
+  final DirectStreamGameState? advancedState;
 }
+
+/// The state after [dbRow] when it continues [state]'s game, else null.
+///
+/// It continues the game when it has more moves and passes through the
+/// stream's position at the stream's ply. Right after a move was taken back an
+/// old row does that too, so nothing is ahead then until the stream moves on;
+/// and a row through a position that was taken back is old for good.
+/// Without a line, a result for the same position counts as well.
+DirectStreamGameState? _advanceByDatabaseRow(
+  DirectStreamGameState state,
+  LiveGameUpdate dbRow, {
+  required bool streamAlive,
+  required bool positionMatches,
+}) {
+  final fen = dbRow.fen;
+  final fenPly = plyFromFen(fen);
+  final key = state.positionKey;
+  if (key == null) return null;
+  List<String>? path;
+  if (positionMatches) {
+    if (streamAlive ||
+        !GameStatus.fromString(dbRow.status).isFinished ||
+        GameStatus.fromString(state.status).isFinished) {
+      return null;
+    }
+  } else {
+    if (state.justTakenBack || (fenPly != null && fenPly <= state.ply)) {
+      return null;
+    }
+    path = directPositionPath(dbRow.pgn);
+    if (path == null ||
+        path.length <= state.ply + 1 ||
+        path[state.ply] != key) {
+      return null;
+    }
+    for (final MapEntry(key: ply, value: keys) in state.takenBack.entries) {
+      if (ply < path.length && keys.contains(path[ply])) return null;
+    }
+    // The position can be written a move before the PGN.
+    final rowKey = directPositionKey(fen);
+    if (rowKey != null && rowKey != path.last && fenPly == path.length) {
+      path = [...path, rowKey];
+    }
+  }
+  return DirectStreamGameState(
+    gameId: state.gameId,
+    epoch: state.epoch,
+    version: state.version,
+    ply: path == null ? state.ply : path.length - 1,
+    fen: fen ?? state.fen,
+    lastMove: dbRow.lastMove,
+    lastMoveTime: dbRow.lastMoveTime,
+    clockWhiteSeconds: dbRow.lastClockWhite?.round(),
+    clockBlackSeconds: dbRow.lastClockBlack?.round(),
+    status: dbRow.status,
+    players: stripClockFromPlayers(dbRow.players) ?? state.players,
+    receivedAt: state.receivedAt,
+    takenBack: state.takenBack,
+    justTakenBack: state.justTakenBack,
+    databasePath: path ?? state.databasePath,
+    streamPly: state.streamPly ?? state.ply,
+  );
+}
+
 
 /// The single pure reconciliation function shared by cards, catch-up, the open
 /// board, and safety reads.
 ///
 /// Rules:
 /// - No [streamState] -> exact existing database path (`useDatabaseLegacyPath`).
+/// - A [dbRow] that continues the stream's game wins at once
+///   (`databaseAhead`), line alive or not.
 /// - While protected (stream alive, or gone for less than [protectionWindow]),
-///   [dbRow] may only ADD its PGN and clock-stripped players, and only when its
+///   any other [dbRow] may only ADD its PGN and clock-stripped players, and only when its
 ///   final position matches [streamState]'s position. It never alters position,
 ///   last move, move time, clocks, or status.
 /// - Once protection ends, a [dbRow] that reached [streamState]'s position with
@@ -315,6 +556,25 @@ DirectReconcileResult reconcileDirectLiveGame({
       dbRow == null
           ? (positionMatches: false, pgnMatches: false)
           : matchDbRowToStreamPosition(dbRow: dbRow, streamState: streamState);
+  final advanced =
+      dbRow == null
+          ? null
+          : _advanceByDatabaseRow(
+            streamState,
+            dbRow,
+            streamAlive: streamAlive,
+            positionMatches: match.positionMatches,
+          );
+  if (advanced != null && (protected || !match.positionMatches)) {
+    return DirectReconcileResult(
+      action: DirectReconcileAction.databaseAhead,
+      row: dbRow,
+      dbMatchedStreamPosition: match.positionMatches,
+      shouldClearStreamState: false,
+      shouldDropPgn: false,
+      advancedState: advanced,
+    );
+  }
   final dropPgn =
       !match.pgnMatches &&
       shouldDropRetainedPgnForStreamPosition(
