@@ -33,6 +33,12 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - **Switch it off** without a build, on the website and in installed desktop apps, within about a minute: `printf off | npx wrangler@4 secret put EVENTS_GLOBE -c wrangler.web.apex.jsonc`. The Worker then says `"globe": false` in the Events list the apps read anyway, and the button goes. Back on: `npx wrangler@4 secret delete EVENTS_GLOBE -c wrangler.web.apex.jsonc`.
 - Places come from the events' free text by rules that prefer no place to a wrong one. Only towns become dots: an event whose town nobody names, such as a league played all over a country, stands under "Without a city" in the legend. A new text is matched in the reader's browser; a wrong one is corrected in `events-globe/known.json`.
 
+## The direct live stream
+
+Games of rounds our own broadcast server writes come straight from it (`lib/desktop/services/direct_broadcast_stream.dart`); Supabase stays subscribed and takes over when the line is gone. `direct_broadcast_reconciler.dart` alone decides which of the two a game shows.
+
+- **Switch it off** without a build: `printf off | npx wrangler@4 secret put DIRECT_STREAM -c wrangler.web.apex.jsonc`. New pages have it at once, open tabs and desktop apps within about 5 minutes (they read `/api/direct-stream`). Back on: `npx wrangler@4 secret delete DIRECT_STREAM -c wrangler.web.apex.jsonc`; a tab that was loaded while it was off needs a reload.
+
 ## The limit for ShapBot
 
 One crawler, ShapBot, gets 10 pages or API answers a minute on chessever.com, then a 429 with `Retry-After: 60` (`web_worker/shapbot_limit.js`). It is known by its user agent and its network together; no other bot and no reader is counted. Cloudflare counts per location and roughly.

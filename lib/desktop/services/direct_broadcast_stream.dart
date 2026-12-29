@@ -10,9 +10,11 @@ import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.da
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart'
     show GameStatus;
 import 'package:chessever/web/direct_stream_switch.dart';
+import 'package:chessever/web/web_mount.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Origin for direct broadcast NDJSON round streams (`chessever_direct` only).
@@ -21,8 +23,8 @@ const String directBroadcastStreamBaseUrl =
 
 /// Effective on/off state for direct broadcast streaming. Combines the build
 /// flag, the HTML meta tag injected by `web_worker/index.js`, and the JSON
-/// `directStream: false` switch carried by `/api/events/directory` and
-/// `/api/live`.
+/// `directStream: false` switch carried by `/api/events/directory`,
+/// `/api/live` and `/api/direct-stream`.
 final directBroadcastStreamEnabledProvider = StateProvider<bool>(
   (ref) => directStreamSwitchDefault(),
 );
@@ -57,6 +59,21 @@ final directBroadcastStreamHubProvider = Provider<DirectBroadcastStreamHub>((
     eligibility: ref.read(directBroadcastEligibilityProvider),
     enabled: ref.read(directBroadcastStreamEnabledProvider),
     lifecycleActive: ref.read(liveGameStreamingLifecycleProvider),
+    readSwitch: () async {
+      const path = '/api/direct-stream';
+      final response = await http
+          .get(
+            kIsWeb
+                ? webOwnUrl(Uri.base, path, webMountPath)
+                : Uri.https(chesseverComHost, path),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return;
+      final answer = jsonDecode(response.body);
+      if (answer case {'directStream': final bool enabled}) {
+        syncDirectBroadcastRemoteSwitch(ref, enabled: enabled);
+      }
+    },
   );
   ref.listen<bool>(
     directBroadcastStreamEnabledProvider,
@@ -672,6 +689,7 @@ class DirectBroadcastStreamHub {
     this.postHelloSnapshotGrace = const Duration(milliseconds: 500),
     this.directProtectionWindow = const Duration(seconds: 60),
     this.stableConnectionWindow = const Duration(seconds: 30),
+    this.readSwitch,
   }) : _enabled = enabled,
        _lifecycleActive = lifecycleActive,
        _random = random ?? Random();
@@ -698,6 +716,30 @@ class DirectBroadcastStreamHub {
   int _activitySeq = 0;
 
   static const int maxRetainedMovesPerGame = 32;
+
+  /// Asks the site whether the stream is still wanted. An open tab hears of
+  /// the off switch this way: every [switchEvery] while it shows live games,
+  /// and when a line opens again.
+  final Future<void> Function()? readSwitch;
+  static const Duration switchEvery = Duration(minutes: 5);
+  static const Duration _switchGap = Duration(minutes: 1);
+  DateTime _switchReadAt = clock.now();
+  Timer? _switchTimer;
+
+  void _readSwitch() {
+    final read = readSwitch;
+    final now = clock.now();
+    if (read == null ||
+        _disposed ||
+        !_lifecycleActive ||
+        !_sessions.values.any((session) => session.eligible == true) ||
+        now.difference(_switchReadAt).abs() < _switchGap) {
+      return;
+    }
+    _switchReadAt = now;
+    // Without an answer everything stays as it is.
+    unawaited(read().catchError((_) {}));
+  }
 
   final Map<String, _RoundSession> _sessions = {};
   final Map<String, DirectStreamGameState> _streamStates = {};
@@ -839,6 +881,9 @@ class DirectBroadcastStreamHub {
       onDelta: onDelta,
     );
     session.listeners.add(listener);
+    if (readSwitch != null) {
+      _switchTimer ??= Timer.periodic(switchEvery, (_) => _readSwitch());
+    }
     session.activitySeq = ++_activitySeq;
     _ensureEligibilityAndReconcile(session);
     session.syncViewport();
@@ -950,6 +995,7 @@ class DirectBroadcastStreamHub {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _switchTimer?.cancel();
     for (final session in _sessions.values.toList(growable: false)) {
       session.dispose();
     }
@@ -1176,6 +1222,7 @@ class _RoundSession {
     if (!active || disposed || unsupported || !hub.isStreamingPermitted) return;
     final boards = encodeDirectBoardRanges(_mergedBoardNrs);
     if (boards == null) return;
+    hub._readSwitch();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _uncoveredRetryTimer?.cancel();

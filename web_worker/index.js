@@ -177,6 +177,7 @@ async function serveApex(request, url, env, ctx) {
   // too, served stale while one read refreshes them (event_api_cache.js).
   // Skip the static asset lookup so a slow asset read cannot block them.
   if (path === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
+  if (path === '/api/direct-stream' && request.method === 'GET') return directStreamSwitch(env);
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
     let upstream;
@@ -242,6 +243,7 @@ async function serveApex(request, url, env, ctx) {
 
 async function route(request, url, env, ctx) {
   if (url.pathname === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
+  if (url.pathname === '/api/direct-stream' && request.method === 'GET') return directStreamSwitch(env);
   if (url.pathname.startsWith('/api/billing/')) return billingRead(request, env);
   // The apex already forwards these APIs to the website. On the legacy
   // and UAT hosts use their own website binding instead of the SPA fallback.
@@ -599,6 +601,13 @@ function missingBuildAsset() {
 }
 
 const DIRECT_STREAM_META = '<meta name="chessever-direct-stream" content="off">';
+
+// Read by open tabs every few minutes, so the off switch reaches them too.
+function directStreamSwitch(env) {
+  return Response.json({ directStream: env.DIRECT_STREAM !== 'off' }, {
+    headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' },
+  });
+}
 
 function injectDirectStreamMeta(html, env) {
   if (env.DIRECT_STREAM !== 'off') return html;

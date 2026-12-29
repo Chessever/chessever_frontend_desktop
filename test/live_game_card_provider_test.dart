@@ -3556,6 +3556,57 @@ void main() {
       expect(state!.status, '1-0');
     });
 
+    test('an open tab hears of the off switch, at next to no cost', () {
+      fakeAsync((async) {
+        final net = _CutLine();
+        var asked = 0;
+        late final DirectBroadcastStreamHub hub;
+        var wanted = true;
+        hub = DirectBroadcastStreamHub(
+          transport: net,
+          eligibility: DirectBroadcastEligibility(
+            resolver: (_, _) async => true,
+          ),
+          readSwitch: () async {
+            asked++;
+            hub.setEnabled(wanted);
+          },
+        );
+        hub.subscribeRound(
+          roundId: 'r',
+          boardNrs: {1},
+          gameIds: {'g'},
+          onDelta: (_) {},
+        );
+        void beat(int minutes) {
+          for (var i = 0; i < minutes * 2; i++) {
+            if (!(net.lines?.isClosed ?? true)) {
+              net.lines!.add('{"t":"ping","v":1,"at":1}');
+            }
+            async.elapse(const Duration(seconds: 30));
+          }
+        }
+
+        beat(4);
+        expect(asked, 0);
+        beat(7);
+        expect(asked, 2);
+        expect(hub.isStreamingPermitted, isTrue);
+        wanted = false;
+        beat(5);
+        expect(hub.isStreamingPermitted, isFalse);
+        // And back on, without a reload.
+        wanted = true;
+        beat(5);
+        expect(hub.isStreamingPermitted, isTrue);
+        hub.setLifecycleActive(false);
+        final before = asked;
+        beat(30);
+        expect(asked, before);
+        hub.dispose();
+      }, initialTime: start);
+    });
+
     test('keeps the cards moving after the line was cut', () {
       fakeAsync((async) {
         final net = _CutLine();

@@ -347,6 +347,11 @@ test('DIRECT_STREAM=off switches off directory, live feed, and HTML documents wi
     await (await worker.fetch(new Request(list), env, ctx)).json(),
     { directStream: false, view: 'timeline', groups: [] },
   );
+  const flag = () => worker.fetch(new Request('https://chessever.com/api/direct-stream'), env, ctx);
+  assert.deepEqual(await (await flag()).json(), { directStream: false });
+  env.DIRECT_STREAM = undefined;
+  assert.deepEqual(await (await flag()).json(), { directStream: true });
+  env.DIRECT_STREAM = 'off';
   env.EVENTS_GLOBE = 'off';
   assert.deepEqual(
     await (await worker.fetch(new Request(list), env, ctx)).json(),
