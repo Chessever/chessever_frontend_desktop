@@ -12,6 +12,7 @@ class GroupBroadcast {
   final String? timeControl;
   final String broadcastWriter;
   final DateTime? pinnedAt;
+  final String? location;
 
   GroupBroadcast({
     required this.id,
@@ -24,6 +25,7 @@ class GroupBroadcast {
     this.timeControl,
     String? broadcastWriter,
     this.pinnedAt,
+    this.location,
   }) : broadcastWriter = normalizeBroadcastWriter(broadcastWriter);
 
   factory GroupBroadcast.fromJson(Map<String, dynamic> json) => GroupBroadcast(
@@ -43,6 +45,7 @@ class GroupBroadcast {
     timeControl: json['time_control'] as String?,
     broadcastWriter: json['broadcast_writer']?.toString(),
     pinnedAt: DateTime.tryParse(json['pinned_at']?.toString() ?? ''),
+    location: _parseLocation(json),
   );
 
   static String normalizeBroadcastWriter(Object? value) =>
@@ -66,6 +69,7 @@ class GroupBroadcast {
     'time_control': timeControl,
     'broadcast_writer': broadcastWriter,
     'pinned_at': pinnedAt?.toUtc().toIso8601String(),
+    if (location != null) 'location': location,
   };
 
   @override
@@ -86,4 +90,34 @@ List<String> _parseStringList(dynamic value) {
     return value.map((item) => item.toString()).toList();
   }
   return <String>[];
+}
+
+String? _parseLocation(Map<String, dynamic> json) {
+  final direct = json['location'];
+  if (direct is String) {
+    final trimmed = direct.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+  }
+
+  final tours = json['tours'];
+  if (tours is List) {
+    for (final tour in tours) {
+      if (tour is! Map) continue;
+      final tourLocation = tour['location'];
+      if (tourLocation is String) {
+        final trimmed = tourLocation.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+      final info = tour['info'];
+      if (info is Map) {
+        final infoLocation = info['location'];
+        if (infoLocation is String) {
+          final trimmed = infoLocation.trim();
+          if (trimmed.isNotEmpty) return trimmed;
+        }
+      }
+    }
+  }
+
+  return null;
 }
