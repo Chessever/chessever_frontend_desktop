@@ -7,6 +7,7 @@ import 'package:dartchess/dartchess.dart' show Chess, PgnGame;
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
+import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -321,6 +322,10 @@ GamesTourModel? _watchMergedLiveGame({
   late final GamesTourModel displayedGame;
   if (canUseWholeRow) {
     displayedGame = mergedGame;
+  } else if (ref.read(liveRoundRowsProvider).covers(params.gameId)) {
+    // Only a late row of the feed: what the database has is on the card
+    // already ([withLiveRoundRow]), so there is nothing to ask.
+    displayedGame = baseGame;
   } else {
     // `SupabaseQueryBuilder.stream()` publishes full query snapshots and does
     // not expose whether an emission is a row mutation or an initial/reconnect
@@ -1044,6 +1049,87 @@ Object? liveGameCardContentKey(GamesTourModel? g) {
     g.boardNr,
     g.roundId,
   ]);
+}
+
+/// [live] as the database has it by now, when that is further than the feed.
+///
+/// For display only. What opens a board stays [live]: this has no moves for
+/// the new position.
+GamesTourModel withLiveRoundRow(
+  WidgetRef ref,
+  GamesTourModel live, {
+  required LiveGamesBatchKey? batchKey,
+  bool streamEnabled = true,
+}) {
+  if (!streamEnabled ||
+      !_canRepresentLiveGame(live) ||
+      live.roundId.isEmpty ||
+      !(batchKey?.contains(live.gameId) ?? false) ||
+      !ref.watch(shouldStreamProvider)) {
+    return live;
+  }
+  final row = ref.watch(
+    liveRoundRowProvider((roundId: live.roundId, gameId: live.gameId)),
+  );
+  return row == null ? live : mergeLiveRoundRow(live, row);
+}
+
+@visibleForTesting
+GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
+  final row = roundRow.row;
+  final fen = row.fen;
+  if (!isValidGameFen(fen)) return live;
+  final status = _parseGameStatus(row.status, live.gameStatus);
+  final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
+  final shownFen = resolveFreshestGameFen(
+    fen: live.fen,
+    pgn: live.pgn,
+    lastMove: live.lastMove,
+  );
+  final shownPly = _knownPly(live) ?? 0;
+  final ply = plyFromFen(fen) ?? 0;
+  final samePosition =
+      isValidGameFen(shownFen) &&
+      _fenPositionKey(shownFen!) == _fenPositionKey(fen!);
+
+  final withdrawn =
+      isValidGameFen(shownFen) &&
+      liveRoundPositionKeys(
+        shownFen!,
+        live.gameStatus,
+      ).any(roundRow.takenBack.contains);
+  if (!withdrawn) {
+    if (ply < shownPly) return live;
+    final shownAt = live.lastMoveTime;
+    if (ply == shownPly &&
+        movedAt != null &&
+        shownAt != null &&
+        movedAt.isBefore(shownAt)) {
+      return live;
+    }
+    if (samePosition && live.gameStatus.isFinished && !status.isFinished) {
+      return live;
+    }
+  }
+
+  final white = row.lastClockWhite?.round();
+  final black = row.lastClockBlack?.round();
+  // Notation that goes on after the position would be drawn instead of it.
+  final keepsPgn =
+      (resolveFinalPositionFromPgn(live.pgn)?.moveCount ?? 0) <= ply;
+  return live.copyWith(
+    fen: fen,
+    clearPgn: !keepsPgn,
+    lastMove: row.lastMove,
+    clearLastMove: row.lastMove == null,
+    lastMoveTime: movedAt,
+    clearLastMoveTime: movedAt == null && !samePosition,
+    whiteClockSeconds: white,
+    whiteClockCentiseconds: white == null ? null : white * 100,
+    blackClockSeconds: black,
+    blackClockCentiseconds: black == null ? null : black * 100,
+    gameStatus: status,
+  );
 }
 
 GamesTourModel watchLiveGamePosition(
