@@ -253,6 +253,31 @@ void main() {
     expect(youtube.read({'playerState': 2}), isNull);
   });
 
+  test('the remembered volume never takes back what the viewer sets', () {
+    final player = StreamVolumeMemory(60);
+    expect(player.read(null), (restore: null, remember: null));
+    expect(player.read(100), (restore: 60, remember: null));
+    expect(player.read(100), (restore: 60, remember: null));
+    expect(player.read(60), (restore: null, remember: 60));
+    expect(player.read(20), (restore: null, remember: 20));
+    expect(player.read(0), (restore: null, remember: null));
+    // Also not back to the volume it started with.
+    expect(player.read(100), (restore: null, remember: 100));
+
+    // It has the volume already, or was never given one.
+    for (final player in [StreamVolumeMemory(100), StreamVolumeMemory()]) {
+      expect(player.read(100).restore, isNull);
+      expect(player.read(20), (restore: null, remember: 20));
+    }
+
+    // One that ignores it is not asked for ever.
+    final deaf = StreamVolumeMemory(60);
+    expect(
+      [for (var i = 0; i < 5; i++) deaf.read(100).restore],
+      [60, 60, 60, null, null],
+    );
+  });
+
   test('hover borrows sound only from a playing audible stream', () {
     final reader = StreamSoundReader();
     StreamPreviewPlayback preview(Map<String, Object> report) =>
