@@ -2051,6 +2051,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
         if (page == null && !kIsWeb) return null;
         return _PreviewPlayer(
           key: ValueKey((this, page, stream.sourceId)),
+          provider: stream.provider,
           start: () => _startPreview(stream, page, onFrameHover),
           stop: _endPreview,
         );
@@ -2237,6 +2238,18 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
             (constraints.maxWidth * 9 / 16)
                 .clamp(minHeight, maxHeight)
                 .toDouble();
+        // The player is mounted once and never taken out.
+        final player =
+            _fullscreenEntry == null && (!_waits || _controller != null)
+                ? _ensureController()
+                : null;
+        if (provider != null) {
+          fitBrowserBroadcastVideoFrame(
+            player,
+            provider: provider,
+            width: constraints.maxWidth,
+          );
+        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2252,10 +2265,7 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // The player is mounted once and never taken out.
-                      if (_fullscreenEntry == null &&
-                          (!_waits || _controller != null))
-                        _playerView(_ensureController()),
+                      if (player != null) _playerView(player),
                       if (_loadingLabel ??
                               (_waits && _controller == null
                                   ? stream?.label
@@ -2288,10 +2298,12 @@ class _BroadcastVideoPanelState extends ConsumerState<BroadcastVideoPanel> {
 class _PreviewPlayer extends StatefulWidget {
   const _PreviewPlayer({
     required super.key,
+    required this.provider,
     required this.start,
     required this.stop,
   });
 
+  final BroadcastVideoProvider provider;
   final WebViewController Function() start;
   final ValueChanged<WebViewController> stop;
 
@@ -2303,7 +2315,19 @@ class _PreviewPlayerState extends State<_PreviewPlayer> {
   late final WebViewController _controller = widget.start();
 
   @override
-  Widget build(BuildContext context) => WebViewWidget(controller: _controller);
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        fitBrowserBroadcastVideoFrame(
+          controller,
+          provider: widget.provider,
+          width: constraints.maxWidth,
+        );
+        return WebViewWidget(controller: controller);
+      },
+    );
+  }
 
   @override
   void dispose() {

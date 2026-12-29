@@ -47,6 +47,34 @@ void setBrowserBroadcastVideoFrameInteractive(
   _frameOf(controller)?.style.pointerEvents = interactive ? 'auto' : 'none';
 }
 
+/// YouTube's volume slider has one length, whatever the player's size. In a
+/// player narrower than this it hangs down over the timeline and the YouTube
+/// logo, where a slip rewinds the stream or leaves for YouTube.
+const double _youtubeLayoutWidth = 640;
+
+/// Lets YouTube lay its player out at [_youtubeLayoutWidth] in a narrower
+/// slot, scaled down to fit, so its slider ends well above the timeline. A
+/// touch screen keeps the player's full-size buttons: it has no such slider.
+void fitBrowserBroadcastVideoFrame(
+  WebViewController? controller, {
+  required BroadcastVideoProvider provider,
+  required double width,
+}) {
+  final frame = _frameOf(controller);
+  if (frame == null || width <= 0) return;
+  final fits =
+      provider != BroadcastVideoProvider.youtube ||
+      width >= _youtubeLayoutWidth ||
+      !web.window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  final scale = fits ? 1.0 : width / _youtubeLayoutWidth;
+  final size = '${100 / scale}%';
+  frame.style
+    ..width = size
+    ..height = size
+    ..transformOrigin = '0 0'
+    ..transform = fits ? '' : 'scale($scale)';
+}
+
 web.HTMLIFrameElement? _frameOf(WebViewController? controller) {
   final platform = controller?.platform;
   if (platform is! WebWebViewController) return null;
@@ -156,7 +184,7 @@ void releaseBrowserBroadcastVideo(WebViewController controller) {
 const _soundKey = 'ce-video-sound.v1';
 const _volumeKey = 'ce-video-volume.v1';
 
-/// How often a player is asked to take the remembered sound.
+/// How often a player is asked to turn its sound on.
 const _soundAttempts = 3;
 
 class _ProviderPlayer {
@@ -179,10 +207,8 @@ class _ProviderPlayer {
   bool _resume = false;
 
   bool _wantsSound = false;
-  int? _wantsVolume;
+  StreamVolumeMemory _volume = StreamVolumeMemory();
   bool _sawSound = false;
-  int? _startupVolume;
-  int _volumeTries = 0;
   int _unmuteTries = 0;
   bool _recovered = false;
 
@@ -252,8 +278,9 @@ class _ProviderPlayer {
     _onShown = onShown;
     _wantsSound = sound ?? _read(_soundKey) == 'on';
     final volume = double.tryParse(_read(_volumeKey) ?? '');
-    _wantsVolume =
-        volume != null && volume > 0 && volume <= 100 ? volume.round() : null;
+    _volume = StreamVolumeMemory(
+      volume != null && volume > 0 && volume <= 100 ? volume.round() : null,
+    );
     web.window.addEventListener('message', _listener);
     _frame.addEventListener('load', _loadListener);
     _listening = true;
@@ -307,8 +334,7 @@ class _ProviderPlayer {
     _src = null;
     _onShown = null;
     _ready = _resume = _sawSound = _recovered = _quieted = false;
-    _startupVolume = null;
-    _volumeTries = _unmuteTries = 0;
+    _unmuteTries = 0;
   }
 
   static Uri _url(
@@ -378,7 +404,6 @@ class _ProviderPlayer {
       _ => null,
     };
     if (state is! Map) return;
-    final first = !_ready;
     _ready = true;
     _handshake?.cancel();
     _shown();
@@ -403,7 +428,6 @@ class _ProviderPlayer {
       _syncYoutube(
         muted is bool ? muted : null,
         volume is num && volume >= 0 && volume <= 100 ? volume.round() : null,
-        first: first,
       );
     }
   }
@@ -434,24 +458,16 @@ class _ProviderPlayer {
     _rememberSound(muted, playing: playing);
   }
 
-  void _syncYoutube(bool? muted, int? volume, {required bool first}) {
-    if (first) _startupVolume = volume;
-    if (_wantsVolume case final wanted?
-        when volume != null &&
-            volume != wanted &&
-            _volumeTries < _soundAttempts) {
-      _volumeTries++;
-      _youtube('setVolume', [wanted]);
-    }
+  void _syncYoutube(bool? muted, int? volume) {
+    final (:restore, :remember) = _volume.read(volume);
+    if (restore != null) _youtube('setVolume', [restore]);
+    if (remember != null) _write(_volumeKey, '$remember');
     if (_wantsSound &&
         muted == true &&
         !_sawSound &&
         _unmuteTries < _soundAttempts) {
       _unmuteTries++;
       _youtube('unMute', const []);
-    }
-    if (!first && volume != null && volume > 0 && volume != _startupVolume) {
-      _write(_volumeKey, '$volume');
     }
     _rememberSound(muted, playing: null);
   }
