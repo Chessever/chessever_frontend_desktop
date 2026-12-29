@@ -90,6 +90,7 @@ jobs:
         run: |
           sudo apt-get update -q >/dev/null; sudo apt-get install -y -q imagemagick xvfb dbus-x11 libgtk-3-bin xdotool openbox >/dev/null
           if [ "${NATIVE_PROBE:-}" = 1 ]; then docker run --rm -v "$PWD/tool/update_check:/p:ro" dart:stable sh -c 'cp /p/native_probe.dart /tmp/ && dart run /tmp/native_probe.dart bDNumlhe dvLnnFvO'; exit; fi
+          if [ "${LINUX_LIVE:-}" = 1 ]; then xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session python tool/update_check/linux_live.py new/new.deb out; exit; fi
           if [ "${LINUX_TOUR:-}" = 1 ]; then pip install -q pillow; xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session python tool/update_check/linux_tour.py new/new.deb out; exit; fi
           xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session python tool/update_check/linux_check.py old/Chessever.deb new/new.deb out
       - name: Keep pictures and logs
