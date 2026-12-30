@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import worker from '../../web_worker/index.js';
 import { playerDocument } from '../../web_worker/player_ssr.js';
+import { profileHeader } from '../../web_worker/app_shell.js';
 
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const siteProfile = 'https://chessever.com/player/magnus-carlsen/1503014';
@@ -78,6 +79,18 @@ test('renders the website profile graph and public summary on the Flutter overvi
   const structured = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
   assert.deepEqual(structured['@graph'], [publisher, person, page, breadcrumb]);
   assert.ok(html.indexOf('{{flutter_bootstrap_js}}') < html.indexOf('<h1>GM Magnus'));
+});
+
+// Fischer's page asked for a FIDE photo that does not exist (December 2026).
+test('a legend shows the memorial picture with its credit, never a missing FIDE photo', () => {
+  const legend = { name: 'Robert James Fischer', deathDate: '2008-01-17', image: {
+    '@type': 'ImageObject', url: 'https://chessever.com/images/memorial/players/robert-james-fischer.webp', creditText: 'Ulrich Kohls',
+    copyrightNotice: 'CC BY-SA 3.0', license: 'https://creativecommons.org/licenses/by-sa/3.0', acquireLicensePage: 'https://commons.wikimedia.org/wiki/File:Bobby.jpg',
+  } };
+  const header = person => profileHeader(person, new URL('https://chessever.com/player/robert-james-fischer/2000016'), 'about', new Set());
+  assert.match(header(legend), /src="https:\/\/chessever\.com\/images\/memorial\/players\/robert-james-fischer\.webp".*Photo: Ulrich Kohls · <a href="https:\/\/creativecommons/s);
+  assert.doesNotMatch(header(legend) + header({ ...legend, image: undefined }), /player-photos/);
+  assert.match(header({ ...legend, image: { url: 'https://example.org/x.webp' }, deathDate: undefined }), /player-photos\/fide\/2000016/);
 });
 
 const browserHeaders = { 'User-Agent': 'Mozilla/5.0 Chrome/130.0', Accept: 'text/html' };

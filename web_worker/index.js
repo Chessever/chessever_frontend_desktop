@@ -488,14 +488,14 @@ async function serveAppDocument(request, url, env, ctx) {
               ? publicPage.source : new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
             : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page, env) : null;
-  const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx) : null;
+  const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx, env) : null;
   let summary = '';
   if (publicPage || player || page?.authorId) {
     let result = await document;
     // A 200 response with only a robots tag can be a failed metadata
     // render. Trust a confirmed catalog page, never override a 404 or 410.
     if (event && result.missing && !result.status) {
-      const preview = await (eventMarkup || loadEventDocument(site, event, document, ctx));
+      const preview = await (eventMarkup || loadEventDocument(site, event, document, ctx, env));
       if (preview.markup) {
         result = { head: fallbackHead({ ...publicPage, title: preview.seo?.name || publicPage.title }) };
       }

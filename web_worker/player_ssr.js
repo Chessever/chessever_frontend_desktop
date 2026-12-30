@@ -142,6 +142,14 @@ export async function loadPlayerDocument(site, profile, metadataOnly) {
       }
       return result;
     }
+    // A legend's profile opens on the biography, for readers as well.
+    const about = content.blocks.findIndex(([, copy]) => copy === 'Player biography') + 1;
+    if (about) {
+      return { ...content.seo, schema: schema['@graph'], markup: appShell(canonical.pathname, name,
+        profileHeader(person, canonical, 'about', content.links) + (description ? `<p>${escape(description)}</p>` : '') +
+        '<section class="panel"><h2>Player biography</h2>' +
+        publicContent({ blocks: content.blocks.slice(about), sources: content.sources }) + '</section>') };
+    }
     const header = profileHeader(person, canonical, 'overview', content.links);
     const history = await chart;
     const stats = performance(content, description);
