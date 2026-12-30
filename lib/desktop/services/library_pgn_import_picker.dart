@@ -47,6 +47,21 @@ Future<List<String>?> pickLibraryPgnDatabasePathsWithRecovery(
   }
 }
 
+/// Lets the user pick PGN files whose games go into a cloud database.
+Future<List<String>?> pickPgnPathsForCloud() async {
+  const title = 'Import PGN files';
+  if (kIsWeb) return pickWebChessFilesIntoAppStorage(dialogTitle: title);
+  final files = await FilePicker.pickFiles(
+    dialogTitle: title,
+    type: FileType.custom,
+    allowedExtensions: const ['pgn'],
+    windowsOptions: const WindowsOptions(lockParentWindow: true),
+    linuxOptions: const LinuxOptions(lockParentWindow: true),
+  );
+  final paths = libraryPgnImportPathsFromResult(files);
+  return paths.isEmpty ? null : paths;
+}
+
 Future<List<String>?> pickLibraryPgnDatabasePaths() async {
   const title = 'Import chess files';
   final extensions = [

@@ -3,6 +3,7 @@ import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -100,6 +101,375 @@ Games _makeGame({
 }
 
 void main() {
+  // The phone's cases (chessever-frontend, the test of the same name).
+  group('sectionToOpen', () {
+    OpenableSection section(
+      String id, {
+      String? name,
+      List<String> dates = const [],
+      int elo = 0,
+      bool mirror = false,
+    }) => (
+      id: id,
+      slug: id,
+      name: name ?? id,
+      dates: dates.map(DateTime.parse).toList(),
+      avgElo: elo,
+      isMirror: mirror,
+      speed: null,
+    );
+
+    group('World Rapid & Blitz 2026 opens', () {
+      const rapidDays = ['2026-12-26T11:05:00Z', '2026-12-28T15:05:00Z'];
+      final event = [
+        section(
+          'blitz-w',
+          name: 'World Rapid & Blitz | Blitz | Women',
+          dates: ['2026-12-29T11:02:00Z', '2026-12-30T13:02:00Z'],
+        ),
+        section(
+          'blitz',
+          name: 'World Rapid & Blitz | Blitz | Open',
+          dates: ['2026-12-29T11:02:00Z', '2026-12-30T13:32:00Z'],
+        ),
+        section(
+          'rapid-w',
+          name: 'World Rapid & Blitz | Rapid | Women',
+          dates: ['2026-12-26T11:05:00Z', '2026-12-28T13:45:00Z'],
+        ),
+        section(
+          'rapid',
+          name: 'World Rapid & Blitz | Rapid | Open',
+          dates: rapidDays,
+        ),
+      ];
+      String? opens(String now, {List<String> live = const []}) =>
+          sectionToOpen(event, now: DateTime.parse(now), liveTourIds: live)?.id;
+
+      test('on the section played next, then on the one played last', () {
+        for (final (now, expected) in [
+          ('2026-12-24T18:00:00Z', 'rapid'),
+          ('2026-12-27T08:00:00Z', 'rapid'),
+          ('2026-12-28T14:30:00Z', 'rapid'),
+          ('2026-12-28T20:00:00Z', 'blitz'),
+          ('2026-12-30T08:00:00Z', 'blitz'),
+          ('2026-12-31T08:00:00Z', 'blitz'),
+        ]) {
+          expect(opens(now), expected, reason: now);
+        }
+      });
+
+      test('on the live one, also after its last round has started', () {
+        expect(opens('2026-12-28T15:30:00Z', live: ['rapid']), 'rapid');
+        expect(opens('2026-12-27T12:00:00Z', live: ['rapid-w']), 'rapid-w');
+        expect(
+          opens('2026-12-29T11:04:00Z', live: ['blitz-w', 'blitz']),
+          'blitz',
+        );
+      });
+    });
+
+    test('several live sections: the strongest one', () {
+      expect(
+        sectionToOpen(
+          [
+            section(
+              'lower-elo-later',
+              dates: ['2026-05-10T10:00:00Z', '2026-05-10T16:00:00Z'],
+              elo: 2550,
+            ),
+            section(
+              'higher-elo-earlier',
+              dates: ['2026-05-10T09:00:00Z', '2026-05-10T15:00:00Z'],
+              elo: 2750,
+            ),
+          ],
+          now: DateTime.utc(2026, 5, 10, 12),
+          liveTourIds: const ['lower-elo-later', 'higher-elo-earlier'],
+        )?.id,
+        'higher-elo-earlier',
+      );
+    });
+
+    test('league divisions of one season open the strongest', () {
+      expect(
+        sectionToOpen(
+          [
+            for (final (id, elo) in [
+              ('div-27', 649),
+              ('div-7', 0),
+              ('div-1', 2519),
+            ])
+              section(
+                id,
+                dates: ['2026-04-01T00:00:00Z', '2026-05-20T00:00:00Z'],
+                elo: elo,
+              ),
+          ],
+          now: DateTime.utc(2026, 5, 10),
+          liveTourIds: const [],
+        )?.id,
+        'div-1',
+      );
+    });
+
+    test('a mirror of the other sections never opens by itself', () {
+      const dates = ['2026-12-26T00:00:00Z', '2026-12-28T00:00:00Z'];
+      final sections = [
+        section('all', dates: dates, elo: 2700, mirror: true),
+        section('own', dates: dates),
+      ];
+      for (final live in [
+        <String>[],
+        ['all', 'own'],
+      ]) {
+        expect(
+          sectionToOpen(
+            sections,
+            now: DateTime.utc(2026, 12, 25),
+            liveTourIds: live,
+          )?.id,
+          'own',
+        );
+      }
+    });
+
+    test('sections without dates open the first one', () {
+      expect(
+        sectionToOpen(
+          [section('a'), section('b')],
+          now: DateTime.utc(2026),
+          liveTourIds: const [],
+        )?.id,
+        'a',
+      );
+      expect(
+        sectionToOpen(const [], now: DateTime.utc(2026), liveTourIds: const []),
+        isNull,
+      );
+    });
+  });
+
+  // The table both apps share. Times are UTC, Dec 2026 unless said otherwise.
+  group('a pick and what is played now', () {
+    OpenableSection section(
+      String id,
+      String first,
+      String last,
+      int elo, {
+      bool mirror = false,
+    }) => (
+      id: id,
+      slug: id,
+      name: id,
+      dates: [DateTime.parse('${first}Z'), DateTime.parse('${last}Z')],
+      avgElo: elo,
+      isMirror: mirror,
+      speed: null,
+    );
+    final world = [
+      section('Rapid Open', '2026-12-26T11:05', '2026-12-28T15:05', 2699),
+      section('Rapid Women', '2026-12-26T11:05', '2026-12-28T13:45', 2426),
+      section('Blitz Open', '2026-12-29T11:02', '2026-12-30T13:32', 2730),
+      section('Blitz Women', '2026-12-29T11:02', '2026-12-30T13:02', 2411),
+    ];
+    final finals = [
+      ...world,
+      section('Finals Open', '2026-12-30T16:00', '2026-12-30T18:00', 2780),
+      section('Finals Women', '2026-12-30T16:00', '2026-12-30T18:00', 2500),
+    ];
+    final sideBySide = [
+      section('Open', '2026-12-10T12:00', '2026-12-18T12:00', 2600),
+      section('Women', '2026-12-10T12:00', '2026-12-18T12:00', 2300),
+      section(
+        'Combined',
+        '2026-12-10T12:00',
+        '2026-12-18T12:00',
+        2700,
+        mirror: true,
+      ),
+    ];
+    final festival = [
+      section('Main event', '2026-12-10T12:00', '2026-12-18T12:00', 2500),
+      section('Side Blitz', '2026-12-14T17:00', '2026-12-14T19:00', 2650),
+    ];
+    final thursday = [
+      section('Early', '2026-12-17T16:00', '2026-12-17T18:00', 2650),
+      section('Late', '2026-12-18T00:00', '2026-12-18T02:00', 2600),
+    ];
+    final league = [
+      section('1st division', '2026-10-01T12:00', '2027-04-20T12:00', 2500),
+      section('2nd division', '2026-10-01T12:00', '2027-04-20T12:00', 2300),
+    ];
+    const blitz = ['Blitz Open', 'Blitz Women'];
+    for (final (name, sections, now, live, picked, at, opens) in [
+      (
+        'picked the Rapid yesterday, the Blitz is live',
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        'Rapid Open',
+        '2026-12-28T14:30',
+        'Blitz Open',
+      ),
+      (
+        "picked the Women's Rapid yesterday, the Blitz is live",
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        'Rapid Women',
+        '2026-12-28T14:30',
+        'Blitz Women',
+      ),
+      (
+        'picked the Rapid 5 minutes ago while the Blitz is live',
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        'Rapid Open',
+        '2026-12-29T13:59',
+        'Rapid Open',
+      ),
+      (
+        'picked the Women on day 1, day 2 before its first round',
+        world,
+        '2026-12-30T09:00',
+        <String>[],
+        'Blitz Women',
+        '2026-12-29T12:00',
+        'Blitz Women',
+      ),
+      (
+        'no pick, the Blitz is live',
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        null,
+        null,
+        'Blitz Open',
+      ),
+      (
+        "picked the Women's Blitz, the finals are live",
+        finals,
+        '2026-12-30T16:30',
+        ['Finals Open', 'Finals Women'],
+        'Blitz Women',
+        '2026-12-29T12:00',
+        'Finals Women',
+      ),
+      (
+        'the evening after the Rapid, picked 3 hours ago, nothing is on',
+        world,
+        '2026-12-28T20:00',
+        <String>[],
+        'Rapid Open',
+        '2026-12-28T17:00',
+        'Rapid Open',
+      ),
+      (
+        'half an hour before the Blitz, picked the Rapid this morning',
+        world,
+        '2026-12-29T10:32',
+        <String>[],
+        'Rapid Open',
+        '2026-12-29T08:00',
+        'Blitz Open',
+      ),
+      (
+        'picked the Women, only the Open is in the live list',
+        sideBySide,
+        '2026-12-14T15:00',
+        ['Open', 'Combined'],
+        'Women',
+        '2026-12-12T12:00',
+        'Women',
+      ),
+      (
+        'picked the main event, a side Blitz is live',
+        festival,
+        '2026-12-14T17:30',
+        ['Side Blitz'],
+        'Main event',
+        '2026-12-11T12:00',
+        'Main event',
+      ),
+      (
+        'picked Early, it is over and Late is live',
+        thursday,
+        '2026-12-18T00:30',
+        ['Late'],
+        'Early',
+        '2026-12-17T16:10',
+        'Late',
+      ),
+      (
+        'picked the 2nd division three weeks ago, still running',
+        league,
+        '2026-12-20T12:00',
+        <String>[],
+        '2nd division',
+        '2026-11-29T12:00',
+        '2nd division',
+      ),
+      (
+        'everything is over, picked the Women 2 hours ago',
+        world,
+        '2027-01-02T12:00',
+        <String>[],
+        'Rapid Women',
+        '2027-01-02T10:00',
+        'Rapid Women',
+      ),
+      (
+        'everything is over, picked 2 days ago',
+        world,
+        '2027-01-02T12:00',
+        <String>[],
+        'Rapid Women',
+        '2026-12-31T12:00',
+        'Blitz Open',
+      ),
+      (
+        'a picked mirror is kept, though it never opens by itself',
+        sideBySide,
+        '2026-12-14T15:00',
+        ['Open', 'Women', 'Combined'],
+        'Combined',
+        '2026-12-12T12:00',
+        'Combined',
+      ),
+    ]) {
+      test(name, () {
+        expect(
+          sectionToOpen(
+            sections,
+            now: DateTime.parse('${now}Z'),
+            liveTourIds: live,
+            pick:
+                picked == null
+                    ? null
+                    : (id: picked, at: DateTime.parse('${at}Z')),
+          )?.id,
+          opens,
+        );
+      });
+    }
+  });
+
+  test('picks are kept for a season, the latest one of an event counts', () {
+    var now = DateTime.utc(2026, 10, 1, 12);
+    final picks = SectionPicks(now: () => now, store: null);
+    picks.save('2nd division');
+    now = now.add(const Duration(days: 90));
+    picks.save('rapid');
+    now = now.add(const Duration(hours: 1));
+    picks.save('rapid-w');
+    expect(picks.among(['rapid', 'rapid-w', 'blitz'])?.id, 'rapid-w');
+    expect(picks.among(['rapid', 'blitz'])?.id, 'rapid');
+    expect(picks.among(['2nd division'])?.at, DateTime.utc(2026, 10, 1, 12));
+    expect(picks.among(['other']), isNull);
+  });
+
   group('selectDefaultTour', () {
     test('a live mirror tour with the top avg_elo is never the default', () {
       final now = DateTime.now();

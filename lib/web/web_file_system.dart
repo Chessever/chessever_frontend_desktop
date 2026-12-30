@@ -102,14 +102,8 @@ class WebFileSystem {
 
   static const String _writerLock = 'chessever-local-files';
 
-  /// Whether this tab is the one that saves files to IndexedDB.
-  ///
-  /// Every tab keeps its own copy of the files in memory and writes changed
-  /// chunks behind. Two tabs doing that to one store leave a database file
-  /// made of chunks from both, which SQLite reads as corrupt. The first tab
-  /// holds a Web Lock for as long as it lives; a later one loads what is
-  /// stored and saves nothing.
-  static bool _isPageReload() {
+  /// Whether the reader reloaded the page, rather than opened it.
+  static bool isPageReload() {
     try {
       final entries =
           web.window.performance.getEntriesByType('navigation').toDart;
@@ -120,13 +114,20 @@ class WebFileSystem {
     }
   }
 
+  /// Whether this tab is the one that saves files to IndexedDB.
+  ///
+  /// Every tab keeps its own copy of the files in memory and writes changed
+  /// chunks behind. Two tabs doing that to one store leave a database file
+  /// made of chunks from both, which SQLite reads as corrupt. The first tab
+  /// holds a Web Lock for as long as it lives; a later one loads what is
+  /// stored and saves nothing.
   static Future<bool> _becomeWriter() async {
     final navigator = web.window.navigator;
     if (!(navigator as JSObject).has('locks')) return true;
     // A reloading tab can ask before the page it replaces has let go. A fresh
     // second tab should not stall boot for over a second on a lock held by an
     // open tab.
-    final reload = _isPageReload();
+    final reload = isPageReload();
     final attempts = reload ? 4 : 2;
     final retryDelay = Duration(milliseconds: reload ? 50 : 35);
     for (var attempt = 0; attempt < attempts; attempt++) {
@@ -698,9 +699,26 @@ final class WebFileHandle {
     // Not `setRange`: [buffer] is a view of SQLite's Wasm memory, and
     // copying into one from a Dart list walks the source from its start to
     // [offset] first. That made each page read cost time in proportion to
-    // its place in the file (58 ms a page 2 MB in, against 0.04 ms here).
+    // its place in the file (58 ms a page 2 MB in, against 0.02 ms here).
+    // Every store crosses from this module into JavaScript, so four bytes at
+    // a time is more than twice as fast as one; SQLite's pages allow it.
     final source = _node._buffer;
-    for (var i = 0; i < count; i++) {
+    var done = 0;
+    if (count >= 4 &&
+        (buffer.offsetInBytes | (source.offsetInBytes + offset)) & 3 == 0) {
+      final words = count >> 2;
+      final to = Uint32List.sublistView(buffer, 0, words << 2);
+      final from = Uint32List.sublistView(
+        source,
+        offset,
+        offset + (words << 2),
+      );
+      for (var i = 0; i < words; i++) {
+        to[i] = from[i];
+      }
+      done = words << 2;
+    }
+    for (var i = done; i < count; i++) {
       buffer[i] = source[offset + i];
     }
     return count;

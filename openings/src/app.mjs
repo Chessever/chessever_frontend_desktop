@@ -1,5 +1,6 @@
 import { $, page } from './ui.mjs';
 import { navigation, library } from './navigation.mjs';
+import { startAccount } from './account.mjs';
 import { Board } from './board.mjs';
 import { engine } from './engine.mjs';
 import { Study } from './study.mjs';
@@ -8,6 +9,7 @@ import { applyTheme } from './theme.mjs';
 import { setupVideoLinks } from './analysis-videos.mjs';
 
 applyTheme();
+startAccount();
 navigation();
 if (page.view === 'library') library();
 if ($('#board')) {

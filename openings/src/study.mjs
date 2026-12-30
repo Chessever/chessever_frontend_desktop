@@ -1,4 +1,14 @@
-import { icon, escape as h, words, refPath, positionKey, fileMode, splitTitle } from './format.mjs';
+import {
+  icon,
+  escape as h,
+  words,
+  refPath,
+  guidePath,
+  positionKey,
+  fileMode,
+  splitTitle,
+  lastName,
+} from './format.mjs';
 import { refreshSaved } from './navigation.mjs';
 import { $$, $, on, page, catalog, hash, toast, modal, close } from './ui.mjs';
 import { Explorer } from './explorer.mjs';
@@ -6,7 +16,8 @@ import { GameView, played } from './games.mjs';
 import { TrapView } from './traps.mjs';
 import { Reading } from './reading.mjs';
 import { lineBoards } from './line-boards.mjs';
-import { Line } from './chess.mjs';
+import { starterCard } from './library.mjs';
+import { Line, knownPosition, planned } from './chess.mjs';
 
 // Wide screens show three panes, like a game on chessever.com: moves and
 // games on the left, the board, and the guide on the right. Narrower screens
@@ -70,8 +81,11 @@ export class Study {
     });
     this.explorer.onPageTop = (name = 'explorer') => this.showTop(false, name);
     // At the end of a line, forward goes on with the guide's main line.
+    board.elsewhere = () => !!this.games.origin || !!this.traps.active;
     board.onAhead = (u) => {
-      if (this.games.origin || this.traps.active) return '';
+      if (board.elsewhere()) return '';
+      const own = board.own.next(u);
+      if (own) return own;
       const main = page.main || [];
       const exact = main.find((l) => l.u.startsWith(u ? u + ' ' : '') && l.u !== u);
       if (exact || !u) return exact?.u || '';
@@ -134,6 +148,7 @@ export class Study {
     }
     const tools = $('.tab-tools');
     if (tools) tools.hidden = this.tab !== 'guide';
+    this.paintMine();
   }
   keepInView(element) {
     reveal(element);
@@ -178,20 +193,26 @@ export class Study {
     const item = this.shows('explorer') ? this.reference : null;
     if (!item && !this.refHeader) return;
     const heading = $('.intro-heading');
-    const deck = $('.intro-deck');
+    const deck = $('.intro-deck'),
+      facts = $('.intro .suits'),
+      badge = facts && $('.eco', facts);
     if (item) {
       this.refHeader ??= {
         original: heading.innerHTML,
+        code: badge?.textContent,
         title: document.title,
       };
       const name = splitTitle(item.title);
       const code = item.lines[0].e || item.eco;
-      heading.innerHTML = `<h1 class="${name.length > 30 ? 'long' : ''}" title="${h(item.title)}">${h(name)}</h1>
-        <span class="code" title="ECO ${h(code)}">${h(code)}</span>`;
+      heading.innerHTML = `<h1 class="${name.length > 30 ? 'long' : ''}" title="${h(item.title)}">${h(name)}</h1>`;
+      if (badge) badge.textContent = code;
+      facts?.classList.add('of-line');
       document.title = item.title + ' | ChessEver' + (fileMode ? ' · Offline' : '');
       deck.hidden = true;
     } else {
       heading.innerHTML = this.refHeader.original;
+      if (badge) badge.textContent = this.refHeader.code;
+      facts?.classList.remove('of-line');
       document.title = this.refHeader.title;
       deck.hidden = false;
       this.refHeader = null;
@@ -212,7 +233,7 @@ export class Study {
     if ((aside ? this.side : this.tab) !== name) {
       this.board.stop();
       if (this.tab === 'guide') {
-        this.reading?.release(true);
+        this.reading?.release(!this.board.mine);
       }
     }
     if (aside) this.side = name;
@@ -261,7 +282,7 @@ export class Study {
     } else if (type === 'game' && token) {
       await this.games.route(token);
     } else if (type === 'games' && token && token.length < 3200) {
-      this.board.load(token === 'start' ? '' : token.split('.'));
+      this.board.load(token === 'start' ? '' : token.split('.'), Infinity, '', true);
     } else if (type === 'ref' && token) {
       try {
         const item =
@@ -278,11 +299,12 @@ export class Study {
         this.sync();
       } catch {
         toast('This variation couldn’t be loaded.');
+        window.addEventListener('online', () => location.hash === '#' + fragment && this.route(), { once: true });
       }
     } else if (type === 'line' && token && token.length < 3200) {
       this.board.stage.classList.remove('compact');
-      this.board.load(token.split('.'));
-    } else if (type === 'start') this.board.load('');
+      this.board.load(token.split('.'), Infinity, '', true);
+    } else if (type === 'start') this.board.load('', 0, '', true);
     else if (section) this.openSection(section);
     if (['explorer', 'guide', 'lines', 'traps', 'games', 'videos'].includes(type)) {
       requestAnimationFrame(() => {
@@ -358,10 +380,80 @@ export class Study {
       session.replaceChildren();
     }
   }
+  // The guide of the opening that the moves on the board reached, when it is
+  // another one than this page.
+  reachedGuide() {
+    const { line } = this.board;
+    for (let ply = line.ply; ply > 0; ply--) {
+      const hit = knownPosition(this.book, line.states[ply], line.moves.slice(0, ply).join(' '));
+      if (!hit) continue;
+      const { item } = hit;
+      const guide = this.book.byId.get(item.article ? item.id : item.covered || item.guide);
+      return guide?.article && guide.id !== page.id ? guide : null;
+    }
+    return null;
+  }
+  // A bar under the tabs when someone's own moves reached another opening, with
+  // its guide and the way back. While the board follows the guide it also says
+  // that these moves stay.
+  paintMine() {
+    const box = $('#own-moves');
+    const mine = !!this.board.mine && !this.games.origin && !this.traps.active;
+    if (mine && !this.book)
+      catalog()
+        .then((book) => {
+          this.book = book;
+          this.paintMine();
+        })
+        .catch(() => {});
+    const guide = mine && this.book && this.reachedGuide();
+    box.hidden =
+      !mine || ['lines', 'traps'].includes(this.tab) || (!guide && !(page.id && this.reading?.on));
+    if (box.hidden) {
+      box.replaceChildren();
+      return;
+    }
+    box.innerHTML =
+      (guide
+        ? `<a class="primary" href="${guidePath(guide.id)}">${icon('book-open', 16)}Open the <span>${h(lastName(guide.title).replace(/ Variation$/, ''))}</span> guide</a>`
+        : '<span>Your moves stay on the board</span>') +
+      (page.id
+        ? `<button type="button" class="link-button" data-action="reset">${icon('rotate-ccw', 15)}Reset board</button>`
+        : '');
+  }
+  // From move one: the openings that the moves on the board can still become.
+  async paintStarters() {
+    const box = $('#starters');
+    if (!box) return;
+    const { board } = this;
+    this.popular ??= box.innerHTML;
+    if (!board.u) {
+      box.innerHTML = this.popular;
+      return;
+    }
+    const { u, fen } = board;
+    let book;
+    try {
+      book = await catalog();
+    } catch {
+      return;
+    }
+    if (board.u !== u) return;
+    // Another move order of a known position counts as that position.
+    const paths = [u, knownPosition(book, fen, u)?.line.u].filter(Boolean);
+    const list = book.items
+      .filter((o) => o.article && o.lines.some((l) => paths.some((p) => (l.u + ' ').startsWith(p + ' '))))
+      .sort((a, b) => (b.pop || 0) - (a.pop || 0))
+      .slice(0, 20);
+    // Past the last guide the list stays with the openings on the way here.
+    if (list.length) box.innerHTML = `<h2>Openings from here</h2>` + list.map(starterCard).join('');
+  }
   bind() {
     const board = this.board;
     board.watch(() => {
       this.sync();
+      this.paintMine();
+      this.paintStarters();
       // Reading moves the board too. Only a move someone made is a link.
       if (this.reading?.busy) return;
       if (
@@ -396,7 +488,7 @@ export class Study {
       const u = await played(words(page.main[link.dataset.lineGames].u).slice(0, 20).join(' '));
       this.explorer.showKind('all');
       this.select('games');
-      board.load(u);
+      board.load(u, Infinity, '', true);
       this.showTop(true, 'games');
     });
     on('[data-jump]', (link, e) => {
@@ -413,16 +505,21 @@ export class Study {
       e.preventDefault();
       if (this.shows(link.dataset.tab)) {
         if (link.dataset.tab === 'games' && this.games.origin && !this.split) {
-          this.games.close(true);
-          this.explorer.refresh();
+          this.games.back();
           return;
         }
         if (link.dataset.tab === 'traps' && this.traps.active) {
-          this.traps.close(true);
+          this.traps.back();
           return;
         }
       }
       this.select(link.dataset.tab);
+    });
+    // "Keep going" at the end of a guide.
+    on('[data-next]', (b) => {
+      if (b.dataset.next === 'games') this.explorer.showKind('model');
+      this.select(b.dataset.next);
+      this.showTop(true);
     });
     on('[data-all-games]', (b) => {
       this.explorer.showKind(b.dataset.kind);
@@ -433,17 +530,6 @@ export class Study {
       this.setReference();
       board.reset();
       this.writeTab();
-    });
-    on('[data-citation]', (link, e) => {
-      e.preventDefault();
-      const item = document.getElementById('source-' + link.dataset.citation);
-      if (item) {
-        item.closest('details').open = true;
-        item.classList.add('cited');
-        reveal(item, true);
-        $('a', item)?.focus({ preventScroll: true });
-        setTimeout(() => item.classList.remove('cited'), 2400);
-      }
     });
     on('[data-line]', (b) => {
       this.games.leave();
@@ -463,9 +549,11 @@ export class Study {
       if (b.classList.contains('inline-move')) board.setMarks(board.line.last.slice(0, 4));
       if (b.closest('.starter-choice')) this.select('explorer');
     });
+    // A plan is an arrow on the position in view. A square is a circle.
+    const markOf = (b) => (b.dataset.plan && planned(board.fen, b.dataset.plan)) || b.dataset.square;
     on('[data-square]', (b) => {
       board.stage.classList.remove('compact');
-      board.setMarks(b.dataset.square);
+      board.setMarks(markOf(b));
       for (const el of $$('.inline-square.active')) el.classList.remove('active');
       b.classList.add('active');
     });
@@ -474,7 +562,7 @@ export class Study {
       (b, e) => {
         if (e.pointerType === 'touch') return;
         if (b.dataset.square) {
-          board.preview(b.dataset.square);
+          board.preview(markOf(b));
           return;
         }
         const path = words(b.dataset.line);
@@ -495,6 +583,13 @@ export class Study {
       }
       board.replay(b.dataset.replay, Number(b.dataset.from) || 0);
     });
-    window.addEventListener('hashchange', () => this.route());
+    window.addEventListener('hashchange', () => {
+      // Back to the place where a game or a trap was opened.
+      const { hash } = location;
+      if (this.games.origin && this.games.below === hash) this.games.return();
+      else if (this.traps.active && !this.games.origin && this.traps.below === hash)
+        this.traps.close(true);
+      else this.route();
+    });
   }
 }

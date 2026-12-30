@@ -95,11 +95,13 @@ void sortEventsForSearch(
     final end = dayOf(event.dateEnd);
 
     final named = name.startsWith(wanted);
+    final locationMatched = matchesEventLocation(event.location, query);
     if (named && start != null && !start.isBefore(currentSince)) return 1;
     if (start != null &&
         end != null &&
         !start.isAfter(today) &&
         !end.isBefore(today)) {
+      if (locationMatched) return 2;
       final words = _eventWords(name).toList();
       if (wantedWords.every(
         (wanted) => words.any((word) => word.startsWith(wanted)),
@@ -108,7 +110,7 @@ void sortEventsForSearch(
       }
     }
     if (named) return 3;
-    return name.contains(wanted) ? 4 : 5;
+    return (name.contains(wanted) || locationMatched) ? 4 : 5;
   }
 
   final groups = {for (final event in events) event.id: groupOf(event)};

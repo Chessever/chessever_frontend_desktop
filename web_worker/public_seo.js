@@ -2,6 +2,8 @@ import { escape } from './app_shell.js';
 import { NEWS_STORY } from './news_ssr.js';
 
 const SITE = 'https://chessever.com';
+export const filteredPlayerGames = source =>
+  /^\/player\/.+\/games$/.test(source.pathname) && !!source.search;
 export const publicAppPage = path =>
   /^\/app\/(collections|events|rankings|learn|board|reports|likes|openings|smart-events)(?:\/|$)/.test(path);
 
@@ -105,15 +107,20 @@ export function collectPublicHead(rewriter, collect, decode, source, shareUrl) {
       canonical ||= SITE + source.pathname;
     }
     if (/^Game Not Found(?: -| \||$)/i.test(title) && source.pathname.startsWith('/games/')) return missingPage();
-    // Some public routes use noindex in Next (notably shared books,
-    // player game filters and game search). On the website, consolidate
-    // variants via their canonical URL while keeping valid pages indexable.
-    const indexable = !source.pathname.startsWith('/app/') || publicAppPage(source.pathname);
+    // Some public routes use noindex in Next (notably shared books and
+    // game search), and a failed render sends one too. On the website, keep
+    // valid pages indexable. Two kinds of player page stay out of search
+    // engines: filtered game lists, and profiles the backend marks as empty
+    // (no game, rating, title or biography).
+    const hidden = filteredPlayerGames(source) ||
+      (source.pathname.startsWith('/player/') && get('profile:search') === 'empty');
+    const indexable = !hidden && (!source.pathname.startsWith('/app/') || publicAppPage(source.pathname));
+    if (hidden) robots ||= 'noindex, follow';
     if (robots && /not found|unavailable|^404\b|^ChessEver$|could not be found/i.test(title)) return missingPage();
     if (indexable) robots = undefined;
     // Next inherits the root canonical and brand card on pages with only
     // a title and description. Preserve intentional aliases and custom cards.
-    if (canonical === SITE + '/' && !robots && source.pathname !== '/') canonical = SITE + source.pathname;
+    if (canonical === SITE + '/' && (hidden || !robots) && source.pathname !== '/') canonical = SITE + source.pathname;
     canonical = shareUrl || publicCanonical(source, fallbackCanonical,
       canonical || fallbackCanonical || SITE + source.pathname);
     const description = get('description') || decode(content.description || '');
@@ -181,10 +188,9 @@ function previewImage(source) {
   if (path === '/analysis') return SITE + '/api/og/analysis' + source.search;
   const player = /^\/player\/(?:[^/]+\/)?(\d+)(?:\/|$)/.exec(path);
   if (player) return SITE + '/api/og/player-profile?fideId=' + player[1];
-  const news = /^\/(news|auxnews)\/(?:partners\/(rookreview)\/)?(\d+)(?:\/|$)/.exec(path);
+  const news = /^\/news\/(?:partners\/(rookreview)\/)?(\d+)(?:\/|$)/.exec(path);
   if (news) {
-    const publisher = news[2] || (news[1] === 'auxnews' ? 'auxnews' : '');
-    return SITE + '/api/og/news?id=' + news[3] + (publisher ? '&source=' + publisher : '');
+    return SITE + '/api/og/news?id=' + news[2] + (news[1] ? '&source=' + news[1] : '');
   }
   if (/^\/(?:watch|events|broadcast)(?:\/|$)/.test(path)) return SITE + '/api/og/card?kind=broadcasts';
   return brand;

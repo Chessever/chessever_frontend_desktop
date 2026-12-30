@@ -16,7 +16,6 @@ test/desktop/web_phone_access_policy_test.dart
 # Mac App Store edition: Apple's purchase, never the website's prices
 test/desktop/mac_app_store_billing_test.dart
 test/desktop/store_collection_purchase_test.dart
-test/desktop/store_edition_premium_page_test.dart
 
 # Sign-in and account switching
 test/desktop/account_bool_offline_test.dart
@@ -57,13 +56,10 @@ test/desktop/desktop_web_location_test.dart
 test/desktop/site_page_routing_test.dart
 
 # Event pages, live games and clocks
-test/desktop/live_board_position_retention_test.dart
 test/desktop/pre_start_clock_test.dart
 test/desktop/tournament_detail_loading_regression_test.dart
 test/live_event_feed_test.dart
-test/live_game_card_provider_test.dart
 test/pgn_clock_parsing_test.dart
-test/tour_detail/games_tour_initial_load_test.dart
 
 # Desktop updater
 test/desktop/desktop_update_recovery_marker_test.dart

@@ -48,6 +48,7 @@ class _PhonePrepGames extends HookConsumerWidget {
       onFilterChanged: tab.onFilterChanged,
       playerFideId: tab.player.fideId,
       playerAliases: _statsAliases(tab.player),
+      unclassifiedTimeControl: source.unclassifiedTimeControlCategory,
       controller: save,
       phonePrep: PhonePrepToolbar(
         label: source.label,

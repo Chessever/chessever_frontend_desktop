@@ -1,7 +1,8 @@
-import { boundedJson } from './app_shell.js';
+import { board, broadcastRows, notation } from './board_ssr.js';
+import { boundedJson, escape } from './app_shell.js';
 
 const SITE = 'https://chessever.com';
-export const NEWS_STORY = /^\/(news|auxnews)\/(partners\/rookreview\/)?([1-9]\d{0,15})(?:\/[^/]+)?$/;
+export const NEWS_STORY = /^\/news\/(partners\/rookreview\/)?([1-9]\d{0,15})(?:\/[^/]+)?$/;
 const eventRoot = path => typeof path === 'string' && path !== '/events/chesscom' &&
   /^\/events\/[\w~-]{1,200}$/.test(path);
 
@@ -9,8 +10,8 @@ const eventRoot = path => typeof path === 'string' && path !== '/events/chesscom
 // A failed lookup must never hide a published story.
 export async function newsEvents(site, path) {
   const match = NEWS_STORY.exec(path);
-  if (!match || match[1] !== 'news' || match[2]) return [];
-  const response = await site.fetch(new Request(SITE + '/api/news/' + match[3] + '/events', {
+  if (!match || match[1]) return [];
+  const response = await site.fetch(new Request(SITE + '/api/news/' + match[2] + '/events', {
     headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(2000),
   }));
   if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/json')) {
@@ -57,4 +58,31 @@ export function completeNewsArticle(content, events) {
     names.add(name);
   }
   if (topics.length) story.about = topics;
+}
+
+// One anonymous read per story. The stored FEN is the game's latest
+// position, which may differ from the move or variation linked in the text.
+export async function newsBoards(env, moveLinks) {
+  const rows = await broadcastRows(env, 'games', {
+    select: 'id,player_white,player_black,fen,pgn',
+    id: 'in.(' + [...moveLinks.keys()].join(',') + ')',
+  }, 2000, 512000);
+  const figures = new Map();
+  for (const [id, index] of moveLinks) {
+    const game = rows.find(row => row?.id === id);
+    if (typeof game?.pgn !== 'string') continue;
+    // Broadcast PGNs include numeric annotation glyphs such as $247.
+    // Keep familiar move assessments and omit engine-specific codes.
+    const marks = ['', '!', '?', '!!', '??', '!?', '?!'];
+    const moves = notation(game.pgn).replace(/ ?\$(\d+)/g, (_, n) => marks[Number(n)] ?? '').trim();
+    if (!moves) continue;
+    const position = board(game.fen ?? '');
+    const players = escape(game.player_white || 'White') + ' vs ' + escape(game.player_black || 'Black');
+    const figure = '<figure class="news-game">' + position +
+      `<figcaption><a href="games/${id}">${players}</a>` +
+      (position ? ' · Latest position' : '') +
+      `<p><strong>Notation</strong> ${escape(moves)}</p></figcaption></figure>`;
+    figures.set(index, (figures.get(index) || '') + figure);
+  }
+  return figures;
 }

@@ -241,12 +241,16 @@ bool officialResultMatchesPlayer(
   OfficialRoundResult result, {
   required String playerName,
   Object? playerFideId,
+  bool opponent = false,
 }) {
-  final left = _positiveFideId(result.playerFideId);
+  final left = _positiveFideId(
+    opponent ? result.opponentFideId : result.playerFideId,
+  );
   final right = _positiveFideId(playerFideId);
   if (left != null && right != null) return left == right;
   final key = _nameKey(playerName);
-  return key.isNotEmpty && key == _nameKey(result.playerName);
+  return key.isNotEmpty &&
+      key == _nameKey(opponent ? result.opponentName : result.playerName);
 }
 
 String? _positiveFideId(Object? value) {
@@ -332,6 +336,78 @@ String? chessResultsEventKey(Object? value) {
   ).firstMatch(uri.path)?.group(1);
 }
 
+// A roster can say "Perets, Dmytro" while the pairing says "Dmytro Perets".
+// The same key covers all ways to exchange two intact parts, preserving
+// the order within multi-word surnames and given names.
+final _word = RegExp(r'[\p{L}\p{N}\p{M}]+', unicode: true);
+String _nameRotationKey(String name) {
+  final words = _word.allMatches(name.toLowerCase()).map((m) => m[0]!).toList();
+  var key = words.join(' ');
+  for (var i = 1; i < words.length; i++) {
+    final rotation = [...words.skip(i), ...words.take(i)].join(' ');
+    if (rotation.compareTo(key) < 0) key = rotation;
+  }
+  return key;
+}
+
+bool _isBye(Map? black) => const {
+  'bye',
+  'notpaired',
+  'notpairedbye',
+}.contains(_nameKey(black?['name']));
+
+/// Late entries can be reseeded after the pairing sheets were published.
+/// Accept different numbers only for a complete permutation of the roster.
+/// A single missing or ambiguous identity leaves the strict checks in place.
+Map<Map, Map>? _renumberedRound(List<Map> roster, List entries) {
+  if (entries.length * 2 < roster.length || entries.length > roster.length) {
+    return null;
+  }
+  final byName = <String, Map>{};
+  final numbers = <int>{};
+  final ids = <String>{};
+  for (final player in roster) {
+    final name = _nameRotationKey(_text(player['name']) ?? '');
+    final number = _positiveRank(player['startNumber']);
+    final id = _positiveFideId(player['fideId']);
+    if (name.isEmpty ||
+        byName.containsKey(name) ||
+        number == null ||
+        !numbers.add(number) ||
+        id == null ||
+        !ids.add(id)) {
+      return null;
+    }
+    byName[name] = player;
+  }
+  final matched = Map<Map, Map>.identity();
+  var changed = false;
+  for (final entry in entries) {
+    final pairing = _record(entry);
+    final white = _record(pairing?['white']);
+    final black = _record(pairing?['black']);
+    if (white == null || black == null) return null;
+    for (final side in [white, if (!_isBye(black)) black]) {
+      final number = _positiveRank(side['no']);
+      final player = byName.remove(_nameRotationKey(_text(side['name']) ?? ''));
+      final rating = _finiteNumber(side['rating']);
+      if (player == null ||
+          number == null ||
+          !numbers.remove(number) ||
+          rating == null ||
+          rating <= 0 ||
+          rating != player['rating'] ||
+          (side['fideId'] != null &&
+              side['fideId'].toString() != player['fideId'].toString())) {
+        return null;
+      }
+      if (number != player['startNumber']) changed = true;
+      matched[side] = player;
+    }
+  }
+  return changed && byName.isEmpty && numbers.isEmpty ? matched : null;
+}
+
 List<OfficialRoundResults> normalizeOfficialRoundResults(
   Object? rawTour,
   List<Object?> rawRoundRows,
@@ -345,21 +421,28 @@ List<OfficialRoundResults> normalizeOfficialRoundResults(
     final p = _record(value);
     final name = _nameKey(p?['name']);
     if (p == null || name.isEmpty) return null;
+    final number = num.tryParse('${p['no']}');
     final matches =
-        roster
-            .where(
-              (r) =>
-                  _nameKey(r['name']) == name &&
-                  (p['no'] == null ||
-                      r['startNumber'] == null ||
-                      (num.tryParse('${p['no']}') != null &&
-                          num.tryParse('${p['no']}') ==
-                              num.tryParse('${r['startNumber']}'))) &&
-                  (p['fideId'] == null ||
-                      r['fideId'] == null ||
-                      '${p['fideId']}' == '${r['fideId']}'),
-            )
-            .toList();
+        roster.where((r) {
+          final numbered = p['no'] != null && r['startNumber'] != null;
+          if (numbered &&
+              (number == null ||
+                  number != num.tryParse('${r['startNumber']}'))) {
+            return false;
+          }
+          if (p['fideId'] != null &&
+              r['fideId'] != null &&
+              '${p['fideId']}' != '${r['fideId']}') {
+            return false;
+          }
+          final rosterName = _text(r['name']);
+          return _nameKey(rosterName) == name ||
+              (numbered &&
+                  _positiveRank(number) != null &&
+                  rosterName != null &&
+                  _nameRotationKey(rosterName) ==
+                      _nameRotationKey(p['name'] as String));
+        }).toList();
     return matches.length == 1 ? matches.single : null;
   }
 
@@ -400,17 +483,15 @@ List<OfficialRoundResults> normalizeOfficialRoundResults(
     final results = <OfficialRoundResult>[];
     final seen = <String>{};
     var valid = true;
-    for (final entry in table['pairings'] as List) {
+    final entries = table['pairings'] as List;
+    final renumbered = _renumberedRound(roster, entries);
+    for (final entry in entries) {
       final pairing = _record(entry);
       final white = _record(pairing?['white']);
       final black = _record(pairing?['black']);
-      final bye = const {
-        'bye',
-        'notpaired',
-        'notpairedbye',
-      }.contains(_nameKey(black?['name']));
-      final w = identify(white);
-      final b = bye ? null : identify(black);
+      final bye = _isBye(black);
+      final w = renumbered?[white] ?? identify(white);
+      final b = bye ? null : renumbered?[black] ?? identify(black);
       if (white == null ||
           black == null ||
           w == null ||

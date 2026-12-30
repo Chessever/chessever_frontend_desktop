@@ -209,6 +209,38 @@ void main() {
       expect(merged['TimeControl'], '90+30');
     });
 
+    test('changing one field leaves the others as they were written', () {
+      const original = <String, dynamic>{
+        'White': 'Durarbayli,Vasif',
+        'Black': 'So',
+        'Event': 'Cup',
+        'Round': '3',
+        'Result': '1-0',
+        'Date': '2026-02-24',
+      };
+      final white = splitPlayerName(original['White'] as String);
+      final date = splitPgnDate(original['Date']);
+      final merged = buildEditedMetadata(
+        original: original,
+        whiteSurname: white.surname,
+        whiteFirstName: white.firstName,
+        blackSurname: 'So',
+        blackFirstName: '',
+        event: 'Titled Tuesday',
+        eco: '',
+        whiteElo: '',
+        blackElo: '',
+        round: '3',
+        subround: '',
+        result: '1-0',
+        year: date.year,
+        month: date.month,
+        day: date.day,
+      );
+      expect(date, (year: '2026', month: '02', day: '24'));
+      expect(merged, {...original, 'Event': 'Titled Tuesday'});
+    });
+
     test('clamps unsupported result codes back to "*"', () {
       final merged = buildEditedMetadata(
         original: const {},

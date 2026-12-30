@@ -4,9 +4,11 @@ import 'package:chessever/utils/awarded_points.dart';
 
 import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart' show Chess, PgnGame;
-import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
+import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -176,90 +178,15 @@ class LiveGameRegressionConfirmationKey {
 
 /// Deduplicated exact-row confirmation shared by cards and the focused Board.
 /// It runs only for a snapshot that would otherwise move a known position
-/// backwards, so ordinary live moves never add REST traffic.
+/// backwards, so ordinary live moves never add REST traffic. [LiveRowCheck]
+/// asks for all of them together and keeps the questions apart.
 final liveGameRegressionConfirmationProvider = FutureProvider.autoDispose
-    .family<LiveGameUpdate?, LiveGameRegressionConfirmationKey>((
-      ref,
-      key,
-    ) async {
-      var disposed = false;
-      var lifecycleActive = ref.read(liveGameStreamingLifecycleProvider);
-      Completer<void>? retryWaiter;
-      Timer? retryTimer;
-      void wakeRetryWaiter() {
-        retryTimer?.cancel();
-        retryTimer = null;
-        final waiter = retryWaiter;
-        retryWaiter = null;
-        if (waiter != null && !waiter.isCompleted) waiter.complete();
-      }
-
-      void signalLifecycleChange() {
-        wakeRetryWaiter();
-      }
-
-      Future<void> waitForRetrySignal({Duration? timeout}) {
-        assert(retryWaiter == null && retryTimer == null);
-        final waiter = Completer<void>();
-        retryWaiter = waiter;
-        if (timeout != null) {
-          retryTimer = Timer(timeout, wakeRetryWaiter);
-        }
-        return waiter.future;
-      }
-
-      ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
-        lifecycleActive = next;
-        signalLifecycleChange();
-      });
-      ref.onDispose(() {
-        disposed = true;
-        signalLifecycleChange();
-      });
-      final repository = ref.read(gameStreamRepositoryProvider);
-      const retryDelays = <Duration>[
-        Duration(milliseconds: 200),
-        Duration(milliseconds: 600),
-        Duration(seconds: 2),
-        Duration(seconds: 5),
-        Duration(seconds: 15),
-      ];
-      var attempt = 0;
-      while (!disposed) {
-        if (!lifecycleActive) {
-          if (!disposed) {
-            final resumedOrDisposed = waitForRetrySignal();
-            // Lifecycle/disposal can change between the state check above and
-            // installing the waiter. Re-check after installation so that an
-            // already-delivered signal cannot strand this provider.
-            if (disposed || lifecycleActive) wakeRetryWaiter();
-            await resumedOrDisposed;
-          }
-          continue;
-        }
-        try {
-          final current = await repository.fetchCurrentLiveGameUpdate(
-            key.gameId,
-          );
-          if (current != null) return current;
-        } catch (_) {
-          // A transient exact-read failure must not permanently discard an
-          // intentional takeback. Retry below with one shared, capped backoff
-          // while the affected visible surface still retains this provider.
-        }
-        if (disposed) return null;
-        final delayIndex =
-            attempt < retryDelays.length ? attempt : retryDelays.length - 1;
-        final delay = retryDelays[delayIndex];
-        attempt++;
-        final retryOrLifecycleChange = waitForRetrySignal(timeout: delay);
-        // As above, close the check-to-listen gap. Pausing cancels the retry
-        // delay immediately; resuming will start a fresh attempt from the top
-        // of the loop without leaving a timer behind.
-        if (disposed || !lifecycleActive) wakeRetryWaiter();
-        await retryOrLifecycleChange;
-      }
-      return null;
+    .family<LiveGameUpdate?, LiveGameRegressionConfirmationKey>((ref, key) {
+      final question = ref
+          .read(liveRowCheckProvider)
+          .ask(key.gameId, key.rejectedUpdate);
+      ref.onDispose(question.cancel);
+      return question.answer;
     });
 
 final scopedLiveGameCardProvider =
@@ -367,8 +294,8 @@ GamesTourModel? _watchMergedLiveGame({
 }) {
   final baseGame = _watchBaseGame(ref, params.gameId, mode);
   if (baseGame == null) return null;
-  // Keeps the confirmed-reset record alive for seeding while a card watches.
-  ref.watch(_confirmedResetSupersededProvider(params.gameId));
+  // Keeps the record of steps back alive for seeding while a card watches.
+  ref.watch(_confirmedStepsBackProvider(params.gameId));
   final arrival = _watchLiveUpdate(ref, _resolveLiveWatchParams(params), mode);
   if (arrival == null) return baseGame;
 
@@ -395,6 +322,10 @@ GamesTourModel? _watchMergedLiveGame({
   late final GamesTourModel displayedGame;
   if (canUseWholeRow) {
     displayedGame = mergedGame;
+  } else if (ref.read(liveRoundRowsProvider).covers(params.gameId)) {
+    // Only a late row of the feed: what the database has is on the card
+    // already ([withLiveRoundRow]), so there is nothing to ask.
+    displayedGame = baseGame;
   } else {
     // `SupabaseQueryBuilder.stream()` publishes full query snapshots and does
     // not expose whether an emission is a row mutation or an initial/reconnect
@@ -465,6 +396,7 @@ _LiveUpdateArrival? _watchLiveUpdate(
   final batchKey = params.batchKey;
   if (batchKey != null) {
     if (!batchKey.contains(params.gameId)) return null;
+    ref.watch(liveGameOnScreenProvider(params.gameId));
     final projectedArrivalAsync = ref.watch(
       gameUpdatesBatchArrivalStreamProvider(batchKey).select(
         (async) => async.whenData((arrival) {
@@ -1075,7 +1007,7 @@ GamesTourModel watchLiveGame(
   // parent row immediately instead of flashing the retained starting board,
   // unless the server already confirmed that this position was reset.
   return _canRecoverFinishedPosition(liveGame, game) &&
-          !_isSupersededByConfirmedReset(ref, game)
+          !_isSupersededByStepBack(ref, game)
       ? game
       : liveGame ?? game;
 }
@@ -1117,6 +1049,96 @@ Object? liveGameCardContentKey(GamesTourModel? g) {
     g.boardNr,
     g.roundId,
   ]);
+}
+
+/// [live] as the database has it by now, when that is further than the feed.
+///
+/// For display only. What opens a board stays [live]: this has no moves for
+/// the new position.
+///
+/// [active] while the card's pane is on screen. A card whose game the event
+/// list calls finished no longer streams ([streamEnabled]), but [live] can
+/// still be a minute behind then, so it goes on until it has the end as well.
+/// A card that does not ask keeps the last row there is and never falls back
+/// to the older position.
+GamesTourModel withLiveRoundRow(
+  WidgetRef ref,
+  GamesTourModel live, {
+  required LiveGamesBatchKey? batchKey,
+  bool streamEnabled = true,
+  bool? active,
+}) {
+  if (!_canRepresentLiveGame(live) || live.roundId.isEmpty) return live;
+  final asks =
+      (active ?? streamEnabled) &&
+      (streamEnabled || !live.gameStatus.isFinished) &&
+      (batchKey?.contains(live.gameId) ?? false) &&
+      ref.watch(shouldStreamProvider);
+  final row =
+      asks
+          ? ref.watch(
+            liveRoundRowProvider((roundId: live.roundId, gameId: live.gameId)),
+          )
+          : ref.read(liveRoundRowsProvider).rowOf(live.roundId, live.gameId);
+  return row == null ? live : mergeLiveRoundRow(live, row);
+}
+
+@visibleForTesting
+GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
+  final row = roundRow.row;
+  final fen = row.fen;
+  if (!isValidGameFen(fen)) return live;
+  final status = _parseGameStatus(row.status, live.gameStatus);
+  final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
+  final shownFen = resolveFreshestGameFen(
+    fen: live.fen,
+    pgn: live.pgn,
+    lastMove: live.lastMove,
+  );
+  final shownPly = _knownPly(live) ?? 0;
+  final ply = plyFromFen(fen) ?? 0;
+  final samePosition =
+      isValidGameFen(shownFen) &&
+      _fenPositionKey(shownFen!) == _fenPositionKey(fen!);
+
+  final withdrawn =
+      isValidGameFen(shownFen) &&
+      liveRoundPositionKeys(
+        shownFen!,
+        live.gameStatus,
+      ).any(roundRow.takenBack.contains);
+  if (!withdrawn) {
+    if (ply < shownPly) return live;
+    final shownAt = live.lastMoveTime;
+    if (ply == shownPly &&
+        movedAt != null &&
+        shownAt != null &&
+        movedAt.isBefore(shownAt)) {
+      return live;
+    }
+    if (samePosition && live.gameStatus.isFinished && !status.isFinished) {
+      return live;
+    }
+  }
+
+  final white = row.lastClockWhite?.round();
+  final black = row.lastClockBlack?.round();
+  // Notation that goes on after the position would be drawn instead of it.
+  final keepsPgn =
+      (resolveFinalPositionFromPgn(live.pgn)?.moveCount ?? 0) <= ply;
+  return live.copyWith(
+    fen: fen,
+    clearPgn: !keepsPgn,
+    lastMove: row.lastMove,
+    clearLastMove: row.lastMove == null,
+    lastMoveTime: movedAt,
+    clearLastMoveTime: movedAt == null && !samePosition,
+    whiteClockSeconds: white,
+    whiteClockCentiseconds: white == null ? null : white * 100,
+    blackClockSeconds: black,
+    blackClockCentiseconds: black == null ? null : black * 100,
+    gameStatus: status,
+  );
 }
 
 GamesTourModel watchLiveGamePosition(
@@ -1196,7 +1218,14 @@ void _ensureBaseGame(WidgetRef ref, GamesTourModel game) {
         game,
         allowEqualFreshnessUpdate: false,
       ) ||
-      _isSupersededByConfirmedReset(ref, game)) {
+      _isSupersededByStepBack(ref, game)) {
+    // The list knows another result, but its row is refused: the position is
+    // older, or only the result differs. The live row can bring both.
+    if (game.gameStatus.isFinished &&
+        current != null &&
+        current.gameStatus != game.gameStatus) {
+      ref.read(liveFeedCatchUpProvider).expectResult(game.gameId);
+    }
     return;
   }
   Future.microtask(() {
@@ -1207,7 +1236,7 @@ void _ensureBaseGame(WidgetRef ref, GamesTourModel game) {
             game,
             allowEqualFreshnessUpdate: false,
           ) &&
-          !_isSupersededByConfirmedReset(ref, game)) {
+          !_isSupersededByStepBack(ref, game)) {
         controller.state = game;
       }
     } on StateError {
@@ -1216,21 +1245,29 @@ void _ensureBaseGame(WidgetRef ref, GamesTourModel game) {
   });
 }
 
-/// The played game an exact server read confirmed was reset, per game id.
+/// What an exact server read confirmed was taken back, per game id: a
+/// position with its result, and the move time it had.
 ///
-/// A list row fetched before the reset still carries that position, and it
-/// looks fresher than a reset without a move time. Seeding it would undo the
-/// confirmed reset, and the still-current reset packet would then ask for
-/// another exact read, so seeding skips exactly that position. Live card
-/// providers keep the record alive while they observe the game.
-final _confirmedResetSupersededProvider = StateProvider.autoDispose
-    .family<GamesTourModel?, String>((ref, gameId) => null);
+/// A list row fetched before that still carries it, and looks fresher than the
+/// corrected game. Seeding it would undo the confirmed step back, and the
+/// still-current packet would then ask for another exact read, over and over.
+/// So seeding skips it, unless the game was really there again later. Live
+/// card providers keep the record alive while they observe the game.
+final _confirmedStepsBackProvider = StateProvider.autoDispose
+    .family<Map<String, DateTime?>, String>((ref, gameId) => const {});
 
-bool _isSupersededByConfirmedReset(WidgetRef ref, GamesTourModel game) {
-  final superseded = ref.read(_confirmedResetSupersededProvider(game.gameId));
-  if (superseded == null) return false;
-  final supersededKey = _resolvedPositionKey(superseded);
-  return supersededKey != null && supersededKey == _resolvedPositionKey(game);
+bool _isSupersededByStepBack(WidgetRef ref, GamesTourModel game) {
+  final superseded = ref.read(_confirmedStepsBackProvider(game.gameId));
+  if (superseded.isEmpty) return false;
+  final key = _stepBackKey(game);
+  if (key == null || !superseded.containsKey(key)) return false;
+  final was = superseded[key], now = game.lastMoveTime;
+  return was == null || now == null || !now.isAfter(was);
+}
+
+String? _stepBackKey(GamesTourModel game) {
+  final position = _resolvedPositionKey(game);
+  return position == null ? null : '$position ${game.gameStatus.name}';
 }
 
 String? _resolvedPositionKey(GamesTourModel game) {
@@ -1259,12 +1296,7 @@ void _storeLatestBaseGame(
   // late-confirmation guard.
   final baseGameController = ref.read(baseGameProvider(gameId).notifier);
   final baseline = confirmedRegressionBaseline;
-  final supersededController =
-      confirmedRegressionKey != null &&
-          baseline != null &&
-          _isIncompletePositionReset(baseline, game.pgn, game.fen)
-      ? ref.read(_confirmedResetSupersededProvider(gameId).notifier)
-      : null;
+  final stepsBack = ref.read(_confirmedStepsBackProvider(gameId).notifier);
   Future.microtask(() {
     try {
       final current = baseGameController.state;
@@ -1279,10 +1311,16 @@ void _storeLatestBaseGame(
                 game,
                 allowEqualFreshnessUpdate: true,
               ))) {
-        // Record the cleared position before publishing the reset, so the
-        // card rebuild that follows cannot seed it straight back.
-        if (confirmedRegressionStillCurrent) {
-          supersededController?.state = baseline;
+        // Record the old state before publishing the step back, so the card
+        // rebuild that follows cannot seed it straight back. Live moves that
+        // reach it again lift the record.
+        if (confirmedRegressionStillCurrent && baseline != null) {
+          final key = _stepBackKey(baseline);
+          if (key != null) {
+            stepsBack.state = {...stepsBack.state, key: baseline.lastMoveTime};
+          }
+        } else if (stepsBack.state.isNotEmpty) {
+          stepsBack.state = {...stepsBack.state}..remove(_stepBackKey(game));
         }
         baseGameController.state = game;
       }

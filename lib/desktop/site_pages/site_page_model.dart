@@ -11,6 +11,7 @@ import 'package:chessever/desktop/services/broadcast_watch.dart';
 /// Keep the copy identical to the website's; when a page changes there,
 /// change it here too.
 enum SitePage {
+  live('/live', 'Live Chess Games'),
   about('/about', 'About'),
   faq('/faq', 'FAQ'),
   privacy('/privacy-policy', 'Privacy policy'),

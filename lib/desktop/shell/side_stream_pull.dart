@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,6 +11,7 @@ import 'package:chessever/desktop/shell/side_boards.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_frame_cover.dart';
 import 'package:chessever/desktop/widgets/broadcast_video_toolbar.dart';
 import 'package:chessever/desktop/widgets/deferred_pointer_state.dart';
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/theme/app_theme.dart';
 
 /// What the viewer chose for the stream beside several boards: its size, as
@@ -70,48 +70,6 @@ final sideStreamChoiceProvider =
     NotifierProvider<SideStreamChoices, SideStreamChoice>(
       SideStreamChoices.new,
     );
-
-/// Escape while something is dragged gives up the drag and nothing else. The
-/// focus tree must not see the key: in the desktop apps Escape closes the tab,
-/// and a [HardwareKeyboard] handler cannot keep it from getting there.
-class DragEscape {
-  DragEscape(this._giveUp);
-
-  final VoidCallback _giveUp;
-  bool _dragging = false;
-  bool _held = false;
-
-  void start() {
-    if (!_dragging && !_held) {
-      FocusManager.instance.addEarlyKeyEventHandler(_onKey);
-    }
-    _dragging = true;
-  }
-
-  /// A key still held keeps repeating: it is let through again once released.
-  void stop() {
-    _dragging = false;
-    if (!_held) FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
-  }
-
-  KeyEventResult _onKey(KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.escape) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyDownEvent) {
-      _held = _dragging;
-      if (!_dragging) {
-        stop();
-        return KeyEventResult.ignored;
-      }
-      _giveUp();
-    } else if (event is KeyUpEvent) {
-      _held = false;
-      if (!_dragging) stop();
-    }
-    return KeyEventResult.handled;
-  }
-}
 
 /// Follows a pull on [SideStreamGrip], and a drag of the stream by its bar
 /// into another corner, and lays its area out for them. Only rectangles are

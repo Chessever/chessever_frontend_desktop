@@ -15,24 +15,14 @@ class MemorialPlayerAboutView extends ConsumerWidget {
     super.key,
     required this.sourceIdentity,
     required this.playerName,
-    required this.playerKey,
   });
 
   final String sourceIdentity;
   final String playerName;
-  final PlayerProfileKey playerKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final overview = ref.watch(memorialPlayerOverviewProvider(sourceIdentity));
-    final analytics = ref.watch(
-      twicPlayerStatsProvider(
-        TwicPlayerStatsRequest(
-          playerKey: playerKey,
-          scope: TwicStatsScope.allGames,
-        ),
-      ),
-    );
     return overview.when(
       data:
           (data) =>
@@ -43,8 +33,6 @@ class MemorialPlayerAboutView extends ConsumerWidget {
                   : _MemorialAboutContent(
                     overview: data,
                     fallbackName: playerName,
-                    analytics: analytics.valueOrNull,
-                    analyticsLoading: analytics.isLoading,
                   ),
       loading:
           () => const _MemorialAboutStatus(
@@ -63,14 +51,10 @@ class _MemorialAboutContent extends StatelessWidget {
   const _MemorialAboutContent({
     required this.overview,
     required this.fallbackName,
-    required this.analytics,
-    required this.analyticsLoading,
   });
 
   final MemorialPlayerOverview overview;
   final String fallbackName;
-  final PlayerAnalytics? analytics;
-  final bool analyticsLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +75,6 @@ class _MemorialAboutContent extends StatelessWidget {
             ];
     final achievements = about?.achievements ?? const [];
     final sources = about?.sources ?? const [];
-    final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
     final highlights = achievements
         .where((item) => !_isPeakRatingAchievement(item.label))
         .toList(growable: false);
@@ -108,10 +91,6 @@ class _MemorialAboutContent extends StatelessWidget {
         ],
         footer: sources.isEmpty ? null : BiographySources(sources),
       ),
-      record:
-          hasGames || (analytics == null && analyticsLoading)
-              ? PlayerAboutRecord(analytics: analytics)
-              : null,
     );
   }
 }

@@ -33,6 +33,13 @@ There is one public website, https://chessever.com; the retired `app.chessever.c
 - **Switch it off** without a build, on the website and in installed desktop apps, within about a minute: `printf off | npx wrangler@4 secret put EVENTS_GLOBE -c wrangler.web.apex.jsonc`. The Worker then says `"globe": false` in the Events list the apps read anyway, and the button goes. Back on: `npx wrangler@4 secret delete EVENTS_GLOBE -c wrangler.web.apex.jsonc`.
 - Places come from the events' free text by rules that prefer no place to a wrong one. Only towns become dots: an event whose town nobody names, such as a league played all over a country, stands under "Without a city" in the legend. A new text is matched in the reader's browser; a wrong one is corrected in `events-globe/known.json`.
 
+## Cards during a round (`/api/live-round/<round id>`)
+
+The live feed (Supabase Realtime) runs a minute and more late when thousands watch one round; the rows themselves are current. So the cards and the games rail also read their round from the apex Worker (`web_worker/live_round.js`): position, clocks and result of each game, no moves. `LiveRoundRows` asks once per round and page every 3 s while a game is played, not while hidden or when the round is over, and a data center reads the database about once in 2 s however many people watch.
+
+- **For display only.** The rows are laid over the card (`withLiveRoundRow`) and never go into the shared base game: they have no moves, and an open board would take its own next row for a step back.
+- **Switch it off** without a build: `printf off | npx wrangler@4 secret put LIVE_ROUND -c wrangler.web.apex.jsonc`. Open pages hear of it with their next question, live on the feed alone and ask again after 5 minutes. Back on: `npx wrangler@4 secret delete LIVE_ROUND -c wrangler.web.apex.jsonc`.
+
 ## The limit for ShapBot
 
 One crawler, ShapBot, gets 10 pages or API answers a minute on chessever.com, then a 429 with `Retry-After: 60` (`web_worker/shapbot_limit.js`). It is known by its user agent and its network together; no other bot and no reader is counted. Cloudflare counts per location and roughly.
@@ -47,6 +54,15 @@ One crawler, ShapBot, gets 10 pages or API answers a minute on chessever.com, th
 - `/opening` forwards to `/openings`, and so does the bare `/explorer`: the standalone Explorer screen is gone. The Explorer is a panel of the board.
 - A game's ECO code and opening name link to `/openings/<ECO>?moves=<uci.uci...>` (`lib/desktop/services/opening_page_link.dart`). The Worker sends the reader to the last named opening the game reached. The store edition shows them as plain text, since it opens no website page.
 - `web_worker/discovery.js` lists the guides in the sitemap instead of the 500 plain ECO addresses.
+
+## The first screen on phones
+
+A phone downloads about 7 MB before the app can draw, 10-15 s on an ordinary connection. So `web_worker/phone_screen.js` puts the top of the page in its document as plain HTML, laid out like the app's own phone screen: home, the events list, an event, a player, a player in an event, a country, rankings, news, a story and a game. The app replaces it when it has drawn (`chessever-arrival-ready`). Crawlers and computers do not get it.
+
+- **Switch it off** without a build, live within about a minute: `printf off | npx wrangler@4 secret put PHONE_SCREEN -c wrangler.web.apex.jsonc`. Back on: `npx wrangler@4 secret delete PHONE_SCREEN -c wrangler.web.apex.jsonc`.
+- Public data only: the anonymous database key (`broadcastRows` in `board_ssr.js`), the event API and the country's rows. No cookies, nothing of the visitor. A read that fails, or takes over 4 s, leaves the spinner.
+- What the edge holds goes out with the document, compressed. Anything else follows the loader in the stream, so the app's download never waits for it.
+- When a phone screen of the app changes its top, change it here too. Look at both: they should lie on top of each other.
 
 ## Shader preparation
 

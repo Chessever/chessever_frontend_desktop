@@ -30,11 +30,11 @@
   --green: #68d8b0;
   --amber: #ffbf72;
   --error: #ff998e;
-  --pale: #e0e8ed;
-  --deep: #889fac;
-  --hl1: #85d6e3;
-  --hl2: #52b4cb;
-  --selected: #f0d480;
+  --pale: #dee3e6;
+  --deep: #8ca2ad;
+  --hl1: #9fe2ef;
+  --hl2: #65bfd3;
+  --selected: #0fb4e5;
   --ink: #0e151a;
   --border: 1px solid var(--line);
   --radius: 9px;
@@ -55,6 +55,15 @@
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+/* A phone starts with the grey board, as in the app (phone_board_settings.dart). */
+@media (max-width: 699.98px) {
+  :root {
+    --pale: #a8a8a8;
+    --deep: #888888;
+    --hl1: #adb9cf;
+    --hl2: #9daac2;
+  }
 }
 * {
   box-sizing: border-box;
@@ -406,8 +415,7 @@ kbd {
   flex: none;
   color: #69737f;
 }
-.crumbs a:hover,
-.site-footer a:hover {
+.crumbs a:hover {
   color: var(--sky);
 }
 .code {
@@ -426,24 +434,11 @@ kbd {
   white-space: nowrap;
   letter-spacing: 0.01em;
 }
-.site-footer {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  flex-wrap: wrap;
-  color: var(--faint);
-  font-size: 12px;
-  border-top: var(--border);
-  margin-top: 30px;
-  padding: 20px 0 26px;
-}
-.site-footer .link-button {
-  font-size: 12px;
-  color: inherit;
-  margin-left: auto;
-}
-.site-footer .link-button:hover {
-  color: white;
+/* Room under the last line of a page. */
+.study,
+.library,
+.simple-page {
+  padding-bottom: 40px;
 }
 .simple-page {
   max-width: 760px;
@@ -639,6 +634,17 @@ kbd + kbd {
 .empty .secondary,
 .empty .text-link {
   margin-top: 14px;
+}
+/* The symbol of a button stands beside its words, also here. */
+.empty :is(button, a) .icon {
+  margin: 0;
+  color: inherit;
+}
+.empty > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 26px;
 }
 .relative-link {
   display: flex;

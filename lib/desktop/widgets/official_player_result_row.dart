@@ -6,6 +6,32 @@ import 'package:chessever/widgets/backfilled_federation_flag.dart';
 import 'desktop_tooltip.dart';
 import 'player_name_link.dart';
 
+/// Shared by official results with and without a corresponding relay row.
+class ScoreCardResultLabel extends StatelessWidget {
+  const ScoreCardResultLabel({
+    super.key,
+    required this.compact,
+    this.nonPlayed = false,
+  });
+
+  static String explanation(bool nonPlayed) =>
+      nonPlayed
+          ? 'Not played. It scores in the event and is not rated.'
+          : 'Moves were not broadcast. The result counts as a played game.';
+  final bool compact;
+  final bool nonPlayed;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    nonPlayed ? 'NP' : (compact ? 'NB' : 'Not broadcast'),
+    style: TextStyle(
+      color: context.chessColors.muted,
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+}
+
 /// A verified outcome, not a playable game. Opponent activation is independent.
 class OfficialPlayerResultRow extends StatefulWidget {
   const OfficialPlayerResultRow({
@@ -28,7 +54,7 @@ class OfficialPlayerResultRow extends StatefulWidget {
 }
 
 class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
-  static const _hint = 'Only the result is available.';
+  String get _hint => ScoreCardResultLabel.explanation(widget.result.nonPlayed);
   final _focus = FocusNode();
   bool _expanded = false;
   @override
@@ -202,6 +228,10 @@ class _OfficialPlayerResultRowState extends State<OfficialPlayerResultRow> {
                             ),
                           ),
                         ),
+                      ],
+                      if (!result.nonPlayed) ...[
+                        const SizedBox(width: 6),
+                        ScoreCardResultLabel(compact: compact),
                       ],
                     ],
                   ),

@@ -46,6 +46,106 @@ Map<String, dynamic> roundFixture({String result = '1-0'}) => {
   },
 };
 void main() {
+  group('a tournament renumbers the field after publishing pairings', () {
+    late Map<String, dynamic> tour;
+    late Map<String, dynamic> round;
+    late List players;
+    late Map pairing;
+    setUp(() {
+      tour = tourFixture();
+      players = tour['players'];
+      players.first.addAll({'startNumber': 2, 'rating': 2100});
+      players.last.addAll({'startNumber': 1, 'rating': 2200});
+      round = roundFixture();
+      pairing = round['pairings']['pairings'].single;
+      pairing['white'] = {'name': 'Example Alice', 'no': 1, 'rating': 2100};
+      pairing['black'] = {'name': 'Béla Example', 'no': 2, 'rating': 2200};
+    });
+
+    test('the complete roster keeps the result with its original player', () {
+      final rows = normalizeOfficialRoundResults(tour, [round]).single.results;
+      expect(rows.map((row) => row.playerFideId), ['1001', '1002']);
+      expect(rows.first.opponentRating, 2200);
+      expect(rows.first.points, 1);
+      expect(rows.last.points, 0);
+      expect(rows.last.opponentFideId, '1001');
+      expect(players.first['startNumber'], 2);
+    });
+
+    test('any conflicting identity, number or rating blocks reassignment', () {
+      for (final change in [
+        {'no': 3},
+        {'no': 2},
+        {'no': 0},
+        {'no': null},
+        {'fideId': 1002},
+        {'rating': 2101},
+        {'rating': null},
+        {'name': 'Example Alice Jr'},
+      ]) {
+        final original = pairing['white'];
+        pairing['white'] = {...original, ...change};
+        expect(
+          normalizeOfficialRoundResults(tour, [round]),
+          isEmpty,
+          reason: '$change',
+        );
+        pairing['white'] = original;
+      }
+      players.last['fideId'] = 1001;
+      expect(normalizeOfficialRoundResults(tour, [round]), isEmpty);
+    });
+
+    test('a partial roster cannot establish a number change', () {
+      players.add({
+        'name': 'Third Player',
+        'no': 3,
+        'startNumber': 3,
+        'rating': 1900,
+        'fideId': 1003,
+      });
+      expect(normalizeOfficialRoundResults(tour, [round]), isEmpty);
+    });
+
+    test('a bye is included in the roster check and stays unrated', () {
+      players.add({
+        'name': 'Third Player',
+        'startNumber': 3,
+        'rating': 1900,
+        'fideId': 1003,
+      });
+      round['pairings']['pairings'].add(<String, dynamic>{
+        'white': {'name': 'Third Player', 'no': 3, 'rating': 1900},
+        'black': {'name': 'not paired'},
+        'result': '0',
+      });
+      final rows = normalizeOfficialRoundResults(tour, [round]).single.results;
+      expect(rows.last.playerFideId, '1003');
+      expect(rows.last.nonPlayed, isTrue);
+      expect(rows.last.color, isNull);
+    });
+  });
+
+  test('exchanging name parts needs a matching positive start number', () {
+    final tour = tourFixture();
+    (tour['players'] as List).first['name'] = 'Amit Doshi Moksh';
+    final round = roundFixture();
+    final pairing = (round['pairings']['pairings'] as List).single;
+    pairing['white'] = {'no': 1, 'name': 'Moksh Amit Doshi'};
+    final parsed = normalizeOfficialRoundResults(tour, [round]);
+    expect(parsed.single.results.first.playerFideId, '1001');
+    for (final bad in [
+      {'name': 'Moksh Amit Doshi'},
+      {'no': 2, 'name': 'Moksh Amit Doshi'},
+      {'no': 1, 'name': 'Moksh Amit Doshi', 'fideId': 9999},
+      {'no': 1, 'name': 'Amit Moksh Doshi'},
+      {'no': 1, 'name': 'Moksh Doshi'},
+    ]) {
+      pairing['white'] = bad;
+      expect(normalizeOfficialRoundResults(tour, [round]), isEmpty);
+    }
+  });
+
   test(
     'round boundaries and optional numeric identity metadata fail closed',
     () {

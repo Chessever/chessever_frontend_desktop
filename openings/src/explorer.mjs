@@ -27,13 +27,15 @@ import {
   relativeTime,
 } from './ui.mjs';
 import { knownPosition, nextPositions } from './chess.mjs';
-import { gameTable, ghostRows, locked } from './game-list.mjs';
+import { gameTable, ghostRows, waiting, locked } from './game-list.mjs';
 import { listGames, modelsFor, modelRow } from './games.mjs';
+import { me, access, onAccount, readMember } from './account.mjs';
 
 const speeds = { CLASSICAL: 'Classical', RAPID: 'Rapid', BLITZ: 'Blitz' };
 const ratingOptions = [1800, 2000, 2200, 2400, 2500, 2600, 2700];
-// The app's free limit, in half-moves.
+// The app's free limit, in half-moves. Past it the lists are Premium.
 const free = 20;
+const door = (seq) => (words(seq).length > free ? access() : 'open');
 const countLabel = (n) => fmtInt(n) + ' game' + (n === 1 ? '' : 's');
 const memo = new Map();
 // A move that ten games or more have played is theory, as in the app. So are
@@ -54,7 +56,7 @@ export async function isTheory(line) {
 async function read(path, signal) {
   const cached = memo.get(path);
   if (cached && cached.expires > Date.now()) return cached.data;
-  const data = await readJSON(path, { signal });
+  const data = await readMember(path, { signal });
   if (memo.size > 70) memo.delete(memo.keys().next().value);
   memo.set(path, { data, expires: Date.now() + 90000 });
   return data;
@@ -98,9 +100,7 @@ function nextBook(board, data) {
   return children;
 }
 function positionName(board, book) {
-  const back = $('#here-back');
-  back.hidden = board.u === page.line.u;
-  if (back.hidden) {
+  if (board.u === page.line.u) {
     $('#here').innerHTML = $('#here').dataset.own ??= $('#here').innerHTML;
     return;
   }
@@ -117,7 +117,7 @@ function positionName(board, book) {
   $('#here').innerHTML =
     (code ? `<span class="code">${h(code)}</span>` : '') +
     (title && !ref && item.id !== page.id
-      ? `<a href="${refPath(item)}">${text}${icon('arrow-up-right', 14)}</a>`
+      ? `<a href="${refPath(item)}" title="Open this guide">${text}${icon('arrow-up-right', 14)}</a>`
       : text);
 }
 
@@ -133,6 +133,7 @@ export class Explorer {
     this.kind = page.models ? 'model' : 'all';
     this.total = $('#total-games');
     this.rows = $('#stats-rows');
+    this.pane = this.rows.parentElement;
     this.all = $('#all-moves');
     this.recent = $('#recent-games');
     this.full = $('#db-games');
@@ -145,6 +146,23 @@ export class Explorer {
       }
       this.refresh();
     });
+    // Signed in or out, or bought Premium: only what that changes is read again.
+    const now = () => access() + me.signedIn;
+    let state = now(),
+      member = me.premium;
+    onAccount(() => {
+      const [before, was] = [state, member];
+      [state, member] = [now(), me.premium];
+      if ([board.u, this.seen || ''].some((u) => words(u).length > free)) {
+        if (before !== state) this.refresh();
+      } else if (was !== member) {
+        // The games of the database open here for members.
+        this.listed = '';
+        if (this.tab === 'games') this.refresh();
+        else if (this.tab === 'explorer' && this.request && !document.body.classList.contains('game-open'))
+          this.preview(board.u, this.request.signal);
+      }
+    });
   }
   get narrowed() {
     return Object.values(this.filters).some(Boolean);
@@ -156,6 +174,9 @@ export class Explorer {
   cancel() {
     clearTimeout(this.timer);
     clearTimeout(this.slowQuery);
+    clearTimeout(this.slowGames);
+    clearTimeout(this.blankRows);
+    clearTimeout(this.blankGames);
     this.request?.abort();
     this.retryMoves = null;
   }
@@ -179,20 +200,22 @@ export class Explorer {
     this.paintKind();
     if (this.list === 'model') {
       this.paintModels(seq);
+      // The list behind "All games" can take a while, so it starts now.
+      this.timer = setTimeout(() => this.warm(), 600);
       return;
     }
-    const deep = words(seq).length > free;
-    $('.games-tools').hidden = deep;
-    if (deep) {
+    const state = door(seq);
+    $('.games-tools').hidden = state !== 'open';
+    if (state !== 'open') {
       this.listed = '';
-      this.full.innerHTML = locked('games', seq);
+      this.full.innerHTML = state === 'asking' ? waiting(5) : locked('games');
       return;
     }
     // Coming back from a game: the list is still there, with its place.
     const list = JSON.stringify([seq, this.gameSort, this.offset, this.filters]);
     if (this.listed === list) return;
     this.listed = '';
-    this.full.innerHTML = '<div class="loading" role="status">Looking up this position…</div>';
+    this.looking(seq);
     this.wait(() =>
       this.showGames(this.full, seq, { sort: this.gameSort, offset: this.offset }, signal).then(
         (ok) => {
@@ -200,6 +223,30 @@ export class Explorer {
         },
       ),
     );
+  }
+  // Rows in the shape of games while the database looks, and how much it looks
+  // through. A position nobody asked about today can take it several seconds.
+  looking(seq) {
+    const n = this.known(seq);
+    this.full.innerHTML = `<p class="looking" role="status">${n ? `Looking through ${fmtInt(n)} games…` : 'Looking up this position…'}</p>${waiting(5)}`;
+    this.slowGames = setTimeout(() => {
+      const text = $('.looking', this.full);
+      if (text) text.textContent = 'Still looking. The first time can take up to 15 seconds.';
+    }, 5000);
+  }
+  // Asks for the first page of all games before someone opens it.
+  warm() {
+    const seq = this.seen ?? this.board.u;
+    if (fileMode || this.list !== 'model' || this.board.playing || door(seq) !== 'open') return;
+    const key = JSON.stringify([seq, this.gameSort, this.filters]);
+    if (this.early?.key === key) return;
+    this.early?.stop.abort();
+    const stop = new AbortController();
+    const data = this.games(seq, this.gameSort, 0, stop.signal);
+    data.catch(() => {
+      if (this.early?.key === key) this.early = null;
+    });
+    this.early = { key, data, stop };
   }
   // Stepping through a line should not ask about every position on the way.
   wait(ask) {
@@ -218,24 +265,36 @@ export class Explorer {
   preview(seq, signal) {
     const box = $('#recent');
     const models = modelsFor(seq);
-    $('h2', box).textContent = models.length ? 'Model games' : 'Top games';
+    const title = $('h2', box);
+    title.textContent = models.length ? 'Model games' : this.known(seq) >= common ? 'Recent games' : 'Top games';
     const link = $('[data-all-games]', box);
     link.dataset.kind = models.length ? 'model' : 'all';
     link.textContent = models.length > 4 ? 'All ' + models.length : 'View all';
     box.hidden = false;
+    this.recent.classList.remove('stale');
     if (models.length) {
       this.recent.innerHTML = models.slice(0, 4).map(modelRow).join('');
       return;
     }
-    if (this.board.line.ply > free) {
-      this.recent.innerHTML = ghostRows('games', 3);
+    const state = door(seq);
+    if (state !== 'open') {
+      this.recent.innerHTML = state === 'asking' ? waiting(3) : ghostRows('games', 3);
       return;
     }
-    this.recent.innerHTML = '';
+    const wait = () => {
+      this.recent.classList.remove('stale');
+      this.recent.innerHTML = waiting(3);
+    };
+    if ($('.game-line', this.recent)) {
+      this.recent.classList.add('stale');
+      this.blankGames = setTimeout(wait, 700);
+    } else wait();
     this.wait(() =>
       this.showGames(this.recent, seq, { sort: 'top', offset: 0, few: true }, signal).then(
-        (ok) => {
-          if (ok) box.hidden = !this.recent.querySelector('.game-line');
+        (data) => {
+          if (!data) return;
+          title.textContent = data.recent ? 'Recent games' : 'Top games';
+          box.hidden = !this.recent.querySelector('.game-line');
         },
       ),
     );
@@ -277,10 +336,15 @@ export class Explorer {
     if (!rare.has(list)) {
       const recent = params.yearFrom || (await this.size(seq, signal)) >= common;
       const top = await ask(recent ? 'recent' : 'top');
-      if (offset || top.games.length >= 10) return top;
+      if (offset || top.games.length >= 10) return { ...top, recent: !!recent };
       rare.add(list);
     }
     return ask(this.narrowed ? 'date' : 'avgElo');
+  }
+  // The number of games from a position as far as this page knows it.
+  known(seq) {
+    const rows = replies.get(seq) || (seq === page.line.u && page.snapshot?.rows) || [];
+    return rows.reduce((n, r) => n + r.n, 0);
   }
   // The number of games from a position, without filters.
   async size(seq, signal) {
@@ -290,13 +354,19 @@ export class Explorer {
   }
   async showGames(box, seq, { sort, offset, few }, signal) {
     try {
-      const data = await this.games(seq, sort, offset, signal);
+      const early = !few && !offset && this.early?.key === JSON.stringify([seq, sort, this.filters]);
+      const data = await (early ? this.early.data : this.games(seq, sort, offset, signal));
       if (signal.aborted) return false;
+      if (few) clearTimeout(this.blankGames);
+      box.classList.remove('stale');
       box.innerHTML = gameTable(data, !few, offset, this.narrowed);
+      if (!few && sort === 'top') this.nameSort(data.recent);
       this.onList?.();
-      return true;
+      return data;
     } catch {
       if (signal.aborted) return false;
+      if (few) clearTimeout(this.blankGames);
+      box.classList.remove('stale');
       box.innerHTML = empty(
         'The games could not be loaded.',
         `<button class="text-link" data-retry>${icon('refresh-cw', 15)} Try again</button>`,
@@ -304,6 +374,12 @@ export class Explorer {
       );
       return false;
     }
+  }
+  // In the most common positions "Top games" are the newest ones.
+  nameSort(recent) {
+    const option = $('#game-sort option[value="top"]');
+    option.textContent = recent ? 'Recent top games' : 'Top games';
+    if (this.gameSort === 'top') $('#game-sort-name').textContent = option.textContent;
   }
   // ---------- Moves
   moves(seq, signal) {
@@ -315,9 +391,19 @@ export class Explorer {
     this.live = false;
     this.message();
     positionName(board);
-    this.count(0);
-    this.rows.innerHTML = loading;
+    // The moves of the last position stay, dimmed, until the new ones are here.
+    // Only a slow answer empties the list, so stepping through does not flicker.
+    const blank = () => {
+      this.fresh();
+      this.count(0);
+      this.rows.innerHTML = loading;
+      this.all.hidden = true;
+    };
     if (saved) this.display(saved);
+    else if ($('.reply', this.rows)) {
+      this.pane.classList.add('stale');
+      this.blankRows = setTimeout(blank, 700);
+    } else blank();
     const named = catalog()
       .then((data) => {
         if (signal.aborted) return;
@@ -335,13 +421,16 @@ export class Explorer {
     const book = (note) =>
       Promise.all([named, sample]).then(() => {
         if (signal.aborted || this.table.length) return;
+        this.fresh();
+        this.count(0);
         this.all.hidden = true;
         const rows = Object.values(this.book).sort((a, b) => b.weight - a.weight);
         this.rows.innerHTML = rowsHtml(rows.slice(0, 8), board.line.ply, this.names);
         this.message(note || (rows.length ? '' : 'No named move from here. The engine lines are under the board.'));
       });
-    if (board.line.ply > free) {
-      book(locked('moves', seq));
+    const state = door(seq);
+    if (state !== 'open') {
+      if (state === 'locked') book(locked('moves'));
       return;
     }
     if (fileMode) {
@@ -403,7 +492,12 @@ export class Explorer {
     this.total.textContent = n ? countLabel(n) : '';
     this.total.disabled = !n;
   }
+  fresh() {
+    clearTimeout(this.blankRows);
+    this.pane.classList.remove('stale');
+  }
   display(data) {
+    if (data.rows.length) this.fresh();
     this.asOf = data.asOf;
     this.table = data.rows;
     if (!this.narrowed) replies.set(this.board.u, data.rows);
@@ -479,6 +573,8 @@ export class Explorer {
       this.showKind(b.dataset.games);
       this.refresh(true);
     });
+    for (const type of ['pointerover', 'pointerdown', 'focusin'])
+      on('[data-games="all"]', () => this.warm(), type);
     on('#all-moves', () => {
       this.expanded = !this.expanded;
       this.paintTable();

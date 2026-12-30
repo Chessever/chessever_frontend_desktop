@@ -1,5 +1,6 @@
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever/utils/event_time_control.dart';
 
 RoundStatus calculateTourRoundStatus({
   required String tourId,
@@ -31,6 +32,128 @@ Tour? findTourById(List<TourModel> tourModels, String? tourId) {
   }
 
   return null;
+}
+
+typedef OpenableSection =
+    ({
+      String id,
+      String slug,
+      String name,
+      List<DateTime> dates,
+      int avgElo,
+      bool isMirror,
+      TimeControlBucket? speed,
+    });
+
+final RegExp _women = RegExp(
+  r'\b(?:women|womens|woman|girls|ladies|female)\b',
+  caseSensitive: false,
+);
+
+/// The stronger section first, Open before Women, then a stable order.
+int _bySectionStrength(OpenableSection a, OpenableSection b) {
+  int women(OpenableSection section) => _women.hasMatch(section.name) ? 1 : 0;
+  for (final order in [
+    b.avgElo.compareTo(a.avgElo),
+    women(a).compareTo(women(b)),
+  ]) {
+    if (order != 0) return order;
+  }
+  return a.id.compareTo(b.id);
+}
+
+/// A section the reader chose from an event's Section list, and when.
+typedef SectionPick = ({String id, DateTime at});
+
+/// How long a pick counts although another section is on: long enough to go
+/// back to where one was, not to miss the Blitz after a day of Rapid.
+const pickBesidePlay = Duration(minutes: 30);
+
+/// How long a pick counts while nothing is on.
+const pickWithoutPlay = Duration(hours: 12);
+
+/// Whether a section is being played: live, or between its first and last
+/// round with an hour on both sides. Its last date is the start of its last
+/// round.
+bool _isOn(
+  OpenableSection section,
+  DateTime now,
+  Iterable<String> liveTourIds,
+) =>
+    liveTourIds.contains(section.id) ||
+    section.dates.isNotEmpty &&
+        !now.isBefore(section.dates.first.subtract(const Duration(hours: 1))) &&
+        !now.isAfter(section.dates.last.add(const Duration(hours: 1)));
+
+/// The section a new opening of an event shows.
+///
+/// A [pick] counts as long as its section is on, however old it is. Beside
+/// other play it counts for [pickBesidePlay]; then the section of the same
+/// kind that is on opens (Women's Rapid, Women's Blitz). While nothing is on
+/// it counts for [pickWithoutPlay]. Without a pick that counts: the strongest
+/// live section, then [defaultSection].
+///
+/// The phone app has the same rule and the same table of cases; change both
+/// together. A link names its section itself and never comes here.
+OpenableSection? sectionToOpen(
+  List<OpenableSection> sections, {
+  required DateTime now,
+  required Iterable<String> liveTourIds,
+  SectionPick? pick,
+}) {
+  final own = sections.where((section) => !section.isMirror).toList();
+  final choice = own.isEmpty ? sections : own;
+  // By the live list first: while a last round is played, its section already
+  // reads as over by its dates.
+  OpenableSection? unpicked(List<OpenableSection> from) {
+    final live =
+        from.where((section) => liveTourIds.contains(section.id)).toList()
+          ..sort(_bySectionStrength);
+    return live.firstOrNull ?? defaultSection(from, now) ?? from.firstOrNull;
+  }
+
+  final picked = sections.where((section) => section.id == pick?.id);
+  if (pick == null || picked.isEmpty) return unpicked(choice);
+  if (_isOn(picked.first, now, liveTourIds)) return picked.first;
+
+  final age = now.difference(pick.at);
+  final on =
+      choice.where((section) => _isOn(section, now, liveTourIds)).toList();
+  if (age <= (on.isEmpty ? pickWithoutPlay : pickBesidePlay)) {
+    return picked.first;
+  }
+  final women = _women.hasMatch(picked.first.name);
+  final sameKind =
+      on.where((section) => _women.hasMatch(section.name) == women).toList();
+  return unpicked(sameKind.isEmpty ? choice : sameKind);
+}
+
+/// The section an event opens on while none is live: the one played next, or,
+/// when all are over, the one played last. A section between its first and
+/// last round counts as next. Null when none has dates.
+OpenableSection? defaultSection(List<OpenableSection> sections, DateTime now) {
+  final own = sections.where((section) => !section.isMirror);
+  final dated =
+      (own.isEmpty ? sections : own)
+          .where((section) => section.dates.isNotEmpty)
+          .toList();
+  if (dated.isEmpty) return null;
+  final ahead =
+      dated.where((section) => !section.dates.last.isBefore(now)).toList();
+  if (ahead.isEmpty) {
+    dated.sort((a, b) {
+      final byEnd = b.dates.last.compareTo(a.dates.last);
+      return byEnd != 0 ? byEnd : _bySectionStrength(a, b);
+    });
+    return dated.first;
+  }
+  DateTime next(OpenableSection section) =>
+      section.dates.first.isBefore(now) ? now : section.dates.first;
+  ahead.sort((a, b) {
+    final byNext = next(a).compareTo(next(b));
+    return byNext != 0 ? byNext : _bySectionStrength(a, b);
+  });
+  return ahead.first;
 }
 
 Tour selectDefaultTour({

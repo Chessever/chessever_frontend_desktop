@@ -1,4 +1,5 @@
 import { storiesFor } from '../src/stories.mjs';
+import { starterCard } from '../src/library.mjs';
 import {
   icon,
   ib,
@@ -14,10 +15,11 @@ import {
   moveText,
   miniBoard,
 } from '../src/format.mjs';
-import { shell, stage, crumbs, breadSchema, footer } from './shell.mjs';
+import { shell, stage, crumbs, breadSchema } from './shell.mjs';
 import { videoPanel, videoBar } from './videos.mjs';
 import {
   annotated,
+  suits,
   scoreline,
   guideContent,
   linePanel,
@@ -47,12 +49,7 @@ function starterPanel(data) {
     ...starters.map(([, , id]) => data.entries[id]),
     ...data.items.filter((o) => o.article).slice(0, 16),
   ];
-  return `<section class="starters"><h2 class="sr-only">Popular openings</h2>${list
-    .map(
-      (o) =>
-        `<a class="starter" href="${refPath(o)}">${miniBoard(o.lines[0].k, o.lines[0].u)}<span><strong>${h(o.title.replace(/ \(.*\)$/, ''))}</strong><small>${h(moveText(o.lines[0].s))}</small></span></a>`,
-    )
-    .join('')}</section>`;
+  return `<section class="starters" id="starters"><h2>Popular openings</h2>${list.map(starterCard).join('')}</section>`;
 }
 
 export function study(book, opts, params = {}) {
@@ -85,7 +82,7 @@ export function study(book, opts, params = {}) {
     let anchor = headline(parent.title);
     if (contextTitle && !named && !title.toLowerCase().startsWith(anchor.toLowerCase()))
       anchor = contextTitle;
-    path.push({ name: anchor, url: refPath(parent) });
+    path.push({ name: anchor.replace(/ \([^)]*\)$/, ''), url: refPath(parent) });
   }
   const canonical = guidePath(entry?.id || 'explore');
   const actionLink = `<a href="${guidePath(entry?.id)}">${h(entry?.title)}</a>`;
@@ -126,8 +123,7 @@ export function study(book, opts, params = {}) {
     )
     .join('')}${
     article
-      ? `<span class="tab-tools"><button type="button" role="switch" aria-checked="true" class="icon-button follow" data-follow aria-label="Board follows the text" title="Board follows the text">${icon('sync', 19)}</button>
-      <button type="button" class="icon-button" data-contents aria-label="Guide contents" title="Guide contents" aria-haspopup="dialog">${icon('list', 19)}</button></span>`
+      ? `<span class="tab-tools"><button type="button" data-contents aria-label="Guide contents" title="Guide contents" aria-haspopup="dialog">${icon('list', 18)}<span>Contents</span></button></span>`
       : ''
   }</nav>`;
   const main = article?.main.map((l) => ({ u: l.u, label: l.label }));
@@ -147,7 +143,11 @@ export function study(book, opts, params = {}) {
       (alternative
         ? `<div class="extra-order"><div><strong>${h(altTitle)}</strong>${altAction}</div>${scoreline(alternative)}</div>`
         : ''),
-    guide: article ? guideContent(article, entry, book, isRef) : '',
+    guide: article ? guideContent(article, entry, book, isRef, isRef ? entry.eco : badge, {
+      lines: article.main.length,
+      traps: stories?.filter((t) => t.own).length,
+      games: models?.length,
+    }) : '',
     lines: article ? linePanel(article, entry, linked, book, route) : starterPanel(book),
     traps: stories?.length ? storyPanel(stories, book.traps.all.length) : '',
     games: gamePanel(models),
@@ -173,17 +173,16 @@ export function study(book, opts, params = {}) {
       </div>
       <div class="intro-heading">
         <h1 class="${heading.length > 30 ? 'long' : ''}">${contextTitle && !named ? `<span class="sr-only">${h(contextTitle)}: </span>` : ''}${h(heading)}${named ? `<span class="sr-only">: ${h(shortTitle(title))}</span>` : ''}</h1>
-        ${badge ? `<span class="code" title="ECO ${h(badge)}">${h(badge)}</span>` : ''}
       </div>
+      ${badge ? suits(isRef ? null : article, badge) : ''}
       <p class="intro-deck">${sub}</p>
     </div>
     <div class="study">
-      <div class="sticky-study">${tabBar}</div>
+      <div class="sticky-study">${tabBar}<div class="own-moves" id="own-moves" hidden></div></div>
       <div class="panels">${tabs
         .filter((t) => !beside.includes(t))
         .map(section)
         .join('')}</div>
-      ${footer}
     </div></main>`;
   const schema = [breadSchema([...path, { name: title, url: canonical }])];
   if (article && !codeOnly)

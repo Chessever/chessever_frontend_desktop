@@ -744,7 +744,7 @@ class _SectionBar extends ConsumerWidget {
           ),
           if (linkedId != null)
             _QuietButton(
-              label: 'Use another prep profile',
+              label: 'Use another player',
               icon: Icons.swap_horiz_rounded,
               onTap:
                   () => unawaited(
@@ -789,8 +789,8 @@ class _SectionLinks extends StatelessWidget {
             ),
             DesktopSegmentedTab(
               value: _ProfileSection.prep,
-              label: 'Prep',
-              icon: Icons.person_search_outlined,
+              label: 'Career',
+              icon: Icons.badge_outlined,
             ),
             DesktopSegmentedTab(
               value: _ProfileSection.inbox,

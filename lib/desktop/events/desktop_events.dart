@@ -12,7 +12,11 @@ import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/desktop_web_location.dart'
     show desktopWebPushNextLocationProvider;
 import 'package:chessever/desktop/state/desktop_tabs.dart';
+import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/utils/event_liveness.dart';
 import 'package:chessever/widgets/event_card/event_next_round_provider.dart'
@@ -1176,6 +1180,48 @@ final eventDirectoryPageProvider = FutureProvider.autoDispose
       return ref.watch(desktopEventsReaderProvider).directory(selection);
     });
 
+Future<EventDetails> _openingGamesDetails(
+  Ref ref,
+  EventDetailsRequest request,
+  EventDetails data,
+  Completer<void> cancelled,
+) async {
+  // Bare Games links can resolve to the first section even after
+  // play has moved on. Keep the rounds and coverage with their tour.
+  try {
+    final ids = data.tours.map((tour) => tour['id'] as String).toList();
+    final sections = await ref
+        .read(groupBroadcastRepositoryProvider)
+        .getEventSections(ids)
+        .timeout(const Duration(milliseconds: 2500));
+    if (cancelled.isCompleted || sections.length != ids.length) return data;
+    final selected = sectionToOpen(
+      sections,
+      now: DateTime.now(),
+      liveTourIds:
+          (ref.exists(liveTourIdProvider)
+              ? ref.read(liveTourIdProvider).valueOrNull
+              : null) ??
+          ref.read(knownLiveTourIdsProvider),
+      pick: ref.read(sectionPicksProvider).among(ids),
+    );
+    if (selected != null && selected.id != data.tour) {
+      final updated = await ref.read(desktopEventsReaderProvider).details((
+        slug: request.slug,
+        edition: data.edition ?? request.edition,
+        section: EventSection.games,
+        tour: selected.id,
+        round: null,
+        coverage: null,
+      ), cancelled: cancelled.future);
+      if (updated != null && updated.tour == selected.id) return updated;
+    }
+  } catch (_) {
+    // The original catalog is usable if the schedule is unavailable.
+  }
+  return data;
+}
+
 final eventDetailsProvider = FutureProvider.autoDispose
     .family<EventDetails?, EventDetailsRequest>((ref, request) async {
       // Keep an in-progress swipe's read through the handoff to the
@@ -1197,9 +1243,21 @@ final eventDetailsProvider = FutureProvider.autoDispose
         cancelled.complete();
       });
       try {
+        // The stored picks load while the website answers.
+        ref.read(sectionPicksProvider);
         final data = await ref
             .watch(desktopEventsReaderProvider)
             .details(request, cancelled: cancelled.future);
+        if (!cancelled.isCompleted &&
+            data != null &&
+            data.tour != null &&
+            data.tours.length > 1 &&
+            request.tour == null &&
+            request.round == null &&
+            request.coverage == null &&
+            (request.section ?? data.initialSection) == EventSection.games) {
+          return await _openingGamesDetails(ref, request, data, cancelled);
+        }
         // Reuse only the exact public information page. A manual refresh
         // still invalidates it. Never hold a live board, roster or standings.
         if (!cancelled.isCompleted &&

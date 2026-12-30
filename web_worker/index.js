@@ -18,7 +18,10 @@ import { escape } from './app_shell.js';
 import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanonical, tabVerdict } from './events_ssr.js';
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { contestMarkup, pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
+import { liveDocument, liveFeed } from './live.js';
+import { LIVE_ROUND_PREFIX, liveRound } from './live_round.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
+import { isPhone, phoneScreen } from './phone_screen.js';
 import { cachedEventHead, cachedPageHead, isAppEventsHeadPath, isWatchHeadPath } from './metadata_cache.js';
 
 // app.chessever.com: the Flutter web build is served straight from static
@@ -90,6 +93,10 @@ const ASSET_HEADERS = {
 const BUILD_PATH = /^\/(?:main\.dart\.[^/]+|assets\/.+)$/;
 const HASHED_NAME = /\.[0-9a-f]{8}(?:\.[A-Za-z0-9]+)?$/;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+// The shared database worker, which every start waits for. Its name must not
+// change (scripts/build_web.sh, 5b), so it is asked for once a day.
+const DATABASE_WORKER = '/sqflite_sw.js';
+const DATABASE_WORKER_CACHE = 'public, max-age=86400';
 
 export default {
   async fetch(request, env, ctx) {
@@ -171,6 +178,8 @@ async function serveApex(request, url, env, ctx) {
   // The website owns the event API. Its shared public reads are kept here
   // too, served stale while one read refreshes them (event_api_cache.js).
   // Skip the static asset lookup so a slow asset read cannot block them.
+  if (path === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
+  if (path.startsWith(LIVE_ROUND_PREFIX) && request.method === 'GET') return liveRound(env, ctx, path);
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
     let upstream;
@@ -229,6 +238,8 @@ async function serveApex(request, url, env, ctx) {
 }
 
 async function route(request, url, env, ctx) {
+  if (url.pathname === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
+  if (url.pathname.startsWith(LIVE_ROUND_PREFIX) && request.method === 'GET') return liveRound(env, ctx, url.pathname);
   if (url.pathname.startsWith('/api/billing/')) return billingRead(request, env);
   // The apex already forwards these APIs to the website. On the legacy
   // and UAT hosts use their own website binding instead of the SPA fallback.
@@ -305,6 +316,33 @@ function playerFallbackHead(player) {
   return fallbackHead({ source, title: `${name} - Chess Player Profile`, canonical: player.canonical });
 }
 
+const SCREEN_WAIT_MS = 60;
+
+// A first screen the edge holds goes out with the document, whole, so it is
+// compressed. One that must be read first follows the loader in the stream,
+// as a country's table does: the app's download never waits for it.
+async function screenDocument(shell, marker, screen, asset, path, summary = '') {
+  const slot = shell.indexOf(marker) + marker.length;
+  const [start, end] = [shell.slice(0, slot), shell.slice(slot)];
+  const drawn = await Promise.race([screen, new Promise(resolve => setTimeout(resolve, SCREEN_WAIT_MS))]);
+  if (drawn === '') {
+    return documentHeaders(new Response(summary ? preparePreview(start) + summary + end : shell, asset));
+  }
+  const ready = start.replace('<body>', () => (path.startsWith('/games/') ? '<link rel="preload" href="pieces.css" as="style">' : '') +
+    '<body data-public-preview>');
+  if (drawn) return documentHeaders(new Response(ready + drawn + end, asset));
+  const encoder = new TextEncoder();
+  const response = previewHeaders(new Response(new ReadableStream({
+    start(controller) { controller.enqueue(encoder.encode(ready)); },
+    async pull(controller) {
+      controller.enqueue(encoder.encode((await screen || summary || '') + end));
+      controller.close();
+    },
+  }), { status: asset.status, headers: asset.headers, encodeBody: 'manual' }));
+  response.headers.set('Cache-Control', 'private, no-cache, no-transform');
+  return response;
+}
+
 function preparePreview(shell) {
   return shell.replace('<body>', '<body data-public-preview>')
     .replace('<script id="chessever-appearance">', tag =>
@@ -334,7 +372,12 @@ async function serveAppDocument(request, url, env, ctx) {
   const crawler = isCrawlerRequest(request);
 
   // Country standings also stream a live table to browsers below.
-  const renderPreview = crawler || Boolean(page?.watchEmbed || page?.authorId);
+  const live = page?.path === '/live';
+  const renderPreview = crawler || live || Boolean(page?.watchEmbed || page?.authorId);
+  // A phone's own first screen, started beside everything below.
+  const screen = head || renderPreview ? null : phoneScreen(request, url,
+    event || (documentPath === '/app/events' && !url.search ? eventDocument(routeRequest, new URL('/events', url)) : null),
+    env, ctx, cachedEventSite(env.RANKINGS_SITE, ctx));
   const publicPage = event
     ? { path: documentPath, source: eventSource(url, event), canonical: event.canonical, title: 'Chess Events', metadataOnly: true,
       // Keep the player list and coverage pages distinct from Games and Standings.
@@ -393,9 +436,10 @@ async function serveAppDocument(request, url, env, ctx) {
   // from Next took about 2 s and held the whole document.
   const site = env.RANKINGS_SITE && cachedEventSite(env.RANKINGS_SITE, ctx);
   const country = env.RANKINGS_SITE && countryPage(page, shell);
-  const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler);
+  const phone = !crawler && env.PHONE_SCREEN !== 'off' && isPhone(request);
+  const standings = country && countryPreview(country, page, url.origin, env.RANKINGS_SITE, ctx, crawler, phone);
   if (country && !crawler) {
-    shell = preparePreview(shell).replace('var streamedCountry = null;', () =>
+    shell = (phone ? shell : preparePreview(shell)).replace('var streamedCountry = null;', () =>
       'var streamedCountry = ' + JSON.stringify(country.resource) + ';');
   }
   // Keep the route title and canonical if the separate Next metadata read fails.
@@ -413,7 +457,8 @@ async function serveAppDocument(request, url, env, ctx) {
   // header from the edge too; a cold one gets the name from the address.
   const playerHead = player && !crawler && globalThis.caches?.default
     ? { head: playerFallbackHead(player), markup: '' } : undefined;
-  const document = page?.authorId ? loadAuthorDocument(env, page)
+  const document = live ? liveDocument(env, ctx, page)
+    : page?.authorId ? loadAuthorDocument(env, page)
     : page?.history || page?.local ? loadPageDocument(null, publicPage)
     : country ? cachedPageHead('country', country.source,
     () => loadPageDocument(env.RANKINGS_SITE, { ...page, source: country.source, metadataOnly: true }),
@@ -439,8 +484,9 @@ async function serveAppDocument(request, url, env, ctx) {
             ? cachedPageHead('document', documentPath.startsWith('/players/')
               ? publicPage.source : new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
-            : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+            : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page, env) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx) : null;
+  let summary = '';
   if (publicPage || player || page?.authorId) {
     let result = await document;
     // A 200 response with only a robots tag can be a failed metadata
@@ -458,8 +504,9 @@ async function serveAppDocument(request, url, env, ctx) {
     }
     // A complete article is already readable. Flutter would replace it with
     // a viewport-sized canvas before a crawler can capture the full page.
-    if (crawler && result.newsDocument) {
-      shell = shell.replace('<body>', '<body data-news-document>')
+    if (live) shell = preparePreview(shell);
+    if (crawler && (result.newsDocument || live)) {
+      shell = shell.replace(/<body(?: data-public-preview)?>/, '<body data-news-document>')
         .replace(/<script id="flutter-bootstrap">[\s\S]*?<\/script>/, '');
     }
     let { canonical: target, robots } = result;
@@ -483,12 +530,7 @@ async function serveAppDocument(request, url, env, ctx) {
     }
     if (target) asset.headers.set('Link', `<${target}>; rel="canonical"`);
     if (robots) asset.headers.set('X-Robots-Tag', robots);
-    if (!crawler && event) {
-      const summary = eventSummary(event, url.searchParams, result);
-      if (summary) {
-        shell = preparePreview(shell).replace(marker, () => marker + summary);
-      }
-    }
+    if (!crawler && event) summary = eventSummary(event, url.searchParams, result);
     if (card || schema?.length) {
       let metadata = card || '<title>ChessEver</title>';
       if (card) shell = shell.replace(/<meta name="description"[^>]*>/, '');
@@ -510,9 +552,9 @@ async function serveAppDocument(request, url, env, ctx) {
     }
     // Only plain overview URLs use the lightweight public header. Leave
     // auth callbacks and deep links with query parameters to Flutter.
-    if (!crawler && player && !url.search && result.markup) {
-      shell = preparePreview(shell).replace(marker, () => marker + result.markup);
-    }
+    if (!crawler && player && !url.search) summary = result.markup;
+    // A phone's own screen comes first; this one stands in if it fails.
+    if (summary && !screen) shell = preparePreview(shell).replace(marker, () => marker + summary);
   }
   if (!renderPreview && !country) {
     // Name this page's first Events read so index.html can start it while
@@ -524,9 +566,11 @@ async function serveAppDocument(request, url, env, ctx) {
       shell = shell.replace('<head>', () =>
         `<head>\n  <meta name="chessever-events-api" content="${escape(firstRead.href)}">`);
     }
+    if (screen) return screenDocument(shell, marker, screen, asset, documentPath, summary);
     // One whole document: let the edge compress it (about 85 KB to 20 KB).
     return documentHeaders(new Response(shell, asset));
   }
+  if (country && phone) return screenDocument(shell, marker, standings.then(result => result.markup), asset, documentPath);
   const slot = shell.indexOf(marker) + marker.length;
   // Tell a fast Flutter startup which public read is already in flight.
   // Leave the loader in the first chunk, even when the directory is slow.
@@ -609,6 +653,10 @@ async function serveAsset(request, env, documentPath) {
       (asset.status === 304 || (asset.ok && asset.headers.get('Content-Type')?.startsWith('text/html')))) {
     response.headers.delete('X-Robots-Tag');
     response.headers.append('Link', '<https://chessever.com/games/search>; rel="canonical"');
+  }
+  if (path === DATABASE_WORKER && (asset.status === 304 ||
+      (asset.ok && asset.headers.get('Content-Type')?.includes('javascript')))) {
+    response.headers.set('Cache-Control', DATABASE_WORKER_CACHE);
   }
   // A 304 refreshes the stored headers, so it carries the policy too.
   if (build && HASHED_NAME.test(path) && (asset.ok || asset.status === 304)) {

@@ -86,6 +86,22 @@ void main() {
   });
 
   group('event scorecards', () {
+    test(
+      'a result-only player link keeps the section that owns the pairings',
+      () {
+        String? section(String id, String? selected) => _parse(
+          'https://chessever.com/broadcast/54th-rilton-cup/$id/player/14174456',
+        ).broadcast!.scoreCardTourId(
+          groupId: '54th_rilton_cup',
+          selectedTourId: selected,
+        );
+        expect(section('7xJ1L23Z', 'blitz'), '7xJ1L23Z');
+        expect(section('7xJ1L23Z', null), '7xJ1L23Z');
+        expect(section('54th_rilton_cup', '7xJ1L23Z'), '7xJ1L23Z');
+        expect(section('54th_rilton_cup', ''), isNull);
+      },
+    );
+
     test('player scorecard beats the plain broadcast', () {
       final parsed = _parse(
         'https://chessever.com/broadcast/tata-steel-2026/4TdB92Cj/player/1503014',

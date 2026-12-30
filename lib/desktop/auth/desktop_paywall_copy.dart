@@ -46,7 +46,7 @@ const List<String> desktopPremiumIncludes = <String>[
   'Unlimited game reports, saved games, databases and favorite players',
   'Full games from Countrymen, player profiles and the ChessEver database',
   'Explorer past move 10, by player and for set-up positions',
-  'Prepare, opening trees and engine tournaments',
+  'Prep, opening trees and engine tournaments',
   'A larger daily Botvinnik allowance',
 ];
 

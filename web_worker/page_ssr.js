@@ -1,7 +1,7 @@
 import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
-import { completeNewsArticle, newsEvents } from './news_ssr.js';
+import { completeNewsArticle, newsEvents, newsBoards, NEWS_STORY } from './news_ssr.js';
 import { watchMetadata } from './watch_thumbnail.js';
-import { collectPublicHead, fallbackHead, gonePage, missingPage, publicAppPage } from './public_seo.js';
+import { collectPublicHead, fallbackHead, filteredPlayerGames, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
 import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -21,7 +21,7 @@ const PUBLIC = new Map([
   ['/use-cases/chess-opening-training', 'Chess opening training'], ['/use-cases/game-analysis', 'Chess game analysis'],
   ['/mcp/setup', 'Public MCP setup'], ['/tui', 'ChessEver Terminal'], ['/discovery', 'Discover chess'],
   ['/chess-players', 'Chess players'], ['/rankings', 'Chess rankings'], ['/memorial', 'Chess Memorial'],
-  ['/news', 'Chess News'], ['/auxnews', 'Auxiliary Chess News'], ['/home', 'ChessEver Home'],
+  ['/news', 'Chess News'], ['/home', 'ChessEver Home'],
   ['/events/chesscom', 'Chess.com Events'],
 ]);
 
@@ -31,7 +31,7 @@ const PUBLIC_DETAILS = [
   [WATCH_PLAYBACK, 'Watch Chess Live'],
   [/^\/chess-players\/.+$/, 'Chess players'],
   [playerProfilePath, 'Chess player profile'],
-  [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
+  [/^\/news\/.+$/, 'Chess News'],
   [/^\/broadcast\/.+$/, 'Chess broadcast'],
   [/^\/calendar\/.+$/, 'Chess calendar event'],
   [/^\/games\/[\w.-]+(?:(?:%3A|:)[\w.-]+)*$/i, 'Chess game'],
@@ -128,6 +128,10 @@ export function pageDocument(request, url) {
   const accept = request.headers.get('Accept');
   if (request.method !== 'GET' || (accept && !/text\/html|\*\/\*/i.test(accept)) || url.searchParams.has('code')) return null;
   const path = url.pathname.replace(/\/$/, '') || '/';
+  if (path === '/live') return {
+    path, title: 'Live Chess Games', canonical: SITE + path, source: new URL(path, SITE),
+    description: 'Watch live chess games from current tournaments with live boards, move notation, Stockfish analysis and Toby predictions. See upcoming chess events between rounds.',
+  };
   if (path === contestPath) return contestPageInfo();
   const history = rankingHistoryPage(path, SITE);
   if (history) return history;
@@ -184,7 +188,7 @@ export function pageDocument(request, url) {
   const title = PUBLIC.get(logical) ?? PUBLIC_DETAILS.find(([pattern]) => pattern.test(logical))?.[1];
   const exactWorkspace = WORKSPACES.get(logical) ??
     (logical === '/players/saved'
-      ? ['Prepare', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
+      ? ['Prep', 'Study a player\'s openings, results and games before you meet them.'] : undefined);
   const workspace = exactWorkspace ?? WORKSPACES.get(`/${logical.split('/')[1]}`);
   if (workspace && (exactWorkspace || !title)) {
     const source = workspaceSource(path, url.searchParams);
@@ -194,7 +198,7 @@ export function pageDocument(request, url) {
 
   // Use the same public route boundary as the apex cutover. The explicit list
   // also includes app-host aliases and names for an upstream failure.
-  const appOnlyPreview = /^\/(?:auxnews|calendar|discovery|games|player)(?:\/|$)/.test(logical);
+  const appOnlyPreview = /^\/(?:calendar|discovery|games|player)(?:\/|$)/.test(logical);
   if (!title || (!appOnlyPreview && !isApexAppPage(url))) return null;
   if (logical === '/' || logical === '/home') {
     return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
@@ -216,6 +220,9 @@ export function pageDocument(request, url) {
   }
   const canonical = new URL(source.pathname, SITE);
   if (playerGames) canonical.search = source.search;
+  // Every mix of time control, result, color and opening is an address of its
+  // own. Readers can share them, search engines only list the full table.
+  const noindex = filteredPlayerGames(source);
   // Country news uses one-based paging.
   if (COUNTRY_NEWS.test(logical)) {
     const raw = source.searchParams.get('page') ?? '';
@@ -242,6 +249,7 @@ export function pageDocument(request, url) {
     watchEmbed: WATCH_PLAYBACK.test(logical)
       ? SITE + logical.replace('/watch/', '/embed/video/') + '?autoplay=0' : null,
     canonical: canonical.href,
+    ...(noindex && { noindex }),
     summaryOnly: logical.startsWith('/games/'),
   };
 }
@@ -296,6 +304,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       element.onEndTag(() => { excluded--; });
     },
   });
+  if (!metadataOnly && NEWS_STORY.test(source.pathname)) content.moveLinks = new Map();
   let anchor;
   let table;
   let row;
@@ -381,6 +390,14 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
         return;
       }
       if (!label || target?.origin !== SITE) return;
+      // The enclosing paragraph closes after its move links.
+      if (content.moveLinks && content.moveLinks.size < 12) {
+        const id = /^\/games\/([\w-]{4,40})$/.exec(target.pathname)?.[1];
+        const ply = target.searchParams.get('ply');
+        if (id && /^\d{1,4}$/.test(ply) && Number(ply) <= 1000 && !content.moveLinks.has(id)) {
+          content.moveLinks.set(id, content.blocks.length);
+        }
+      }
       if (COUNTRY_NEWS.test(target.pathname) && content.links.size < 120) {
         const news = pageDocument(new Request(SITE + target.pathname), target);
         if (news && news.canonical !== fallbackCanonical) content.links.set(news.canonical.slice(SITE.length), label);
@@ -439,10 +456,12 @@ export function publicContent(upstream, omit = []) {
   const sources = upstream?.sources ?? [];
   // A source is also read as plain text, without its link.
   const seen = new Set([...omit, ...sources.map(([, label]) => label)]);
-  for (const [tag, copy] of upstream?.blocks ?? []) {
-    if (seen.has(copy)) continue;
+  for (const [index, [tag, copy]] of (upstream?.blocks ?? []).entries()) {
+    const figures = upstream.boards?.get(index);
+    if (seen.has(copy) && !figures) continue;
     seen.add(copy);
     blocks.push(`<${tag}>${escape(copy)}</${tag}>`);
+    if (figures) blocks.push(figures);
     if (tag === 'h2' && copy === 'Sources' && sources.length) {
       blocks.push('<ul>' + sources.map(([href, label]) =>
         `<li><a href="${escape(href)}" rel="noopener">${escape(label)}</a></li>`).join('') + '</ul>');
@@ -498,7 +517,7 @@ function preview(page, upstream, listing = '') {
       'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'
     : '';
   const content = publicContent(upstream, [heading, description]);
-  const reading = book || /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
+  const reading = book || /^\/(?:news\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
   const tag = reading ? 'article' : 'section';
   return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
     video + (description ? `<p>${escape(description)}</p>` : '') +
@@ -543,7 +562,7 @@ export async function loadHomeCards(site, page) {
     '<p><a href="events">Browse chess events</a></p>';
 }
 
-export async function loadPageDocument(site, page) {
+export async function loadPageDocument(site, page, env) {
   if (page.local) return { head: fallbackHead(page), markup: page.metadataOnly ? '' : preview(page) };
   if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
@@ -586,7 +605,12 @@ export async function loadPageDocument(site, page) {
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl, page.canonical);
     if (content.seo?.missing) return missingPage();
-    if (content.seo.news) completeNewsArticle(content, await tournaments);
+    if (content.seo.news) {
+      if (content.moveLinks?.size && content.blocks.length) {
+        content.boards = await newsBoards(env, content.moveLinks).catch(() => null);
+      }
+      completeNewsArticle(content, await tournaments);
+    }
     return {
       robots: content.seo.robots,
       newsDocument: Boolean(content.seo.news && content.blocks.length),

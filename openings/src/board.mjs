@@ -14,8 +14,11 @@ import {
   marker,
   point,
   sideInks,
+  inks,
+  bestInk,
 } from './format.mjs';
 import { Line } from './chess.mjs';
+import { OwnLines, moveTree, branches, treeHtml } from './own-lines.mjs';
 import {
   $$,
   $,
@@ -24,6 +27,7 @@ import {
   modal,
   page,
   read,
+  save,
   isTyping,
   isInteractive,
   label,
@@ -33,16 +37,27 @@ import {
 } from './ui.mjs';
 import { boardTools } from './tools.mjs';
 
-const inks = { G: '#008365', R: '#de3546', B: '#1d5fca', Y: '#dc7e0b' };
+// Someone who studies Black's side turns the board once. It stays that way on the
+// next guide, until this browser tab is closed.
+function turned(state) {
+  try {
+    if (state === undefined) return sessionStorage.getItem('chess.openings.flip') === '1';
+    sessionStorage.setItem('chess.openings.flip', state ? '1' : '');
+  } catch {
+    /* Without storage every page starts with White at the bottom. */
+  }
+  return false;
+}
 export class Board {
   constructor() {
     this.root = $('#board');
     this.stage = $('.stage');
     this.line = new Line(page.line.u);
     this.seed = page.line.u;
+    this.own = new OwnLines(page.id, { read, save });
     this.flip = false;
     this.prefs = {
-      theme: 'Slate',
+      theme: '',
       speed: 1050,
       coords: true,
       targets: true,
@@ -74,6 +89,13 @@ export class Board {
       this.syncPly();
     }).observe(this.stage);
     dock();
+    this.setFlip(turned());
+    // Moves played on this opening in another tab.
+    window.addEventListener('storage', (e) => {
+      if (e.key && e.key !== 'chess.openings.own-lines') return;
+      this.own.refresh();
+      this.paintSymbols();
+    });
     document.fonts.ready.then(() => this.syncPly());
   }
   get fen() {
@@ -93,7 +115,9 @@ export class Board {
     if (location.hash.startsWith('#line=') || location.hash === '#start') hash('');
     this.load(this.seed);
   }
-  load(moves, ply = Infinity, marks = '') {
+  // `mine` marks moves someone played or asked for. They stay on the board until
+  // it is reset. See Study.paintMine.
+  load(moves, ply = Infinity, marks = '', mine = false) {
     this.stop();
     try {
       this.line.load(moves, ply);
@@ -101,6 +125,7 @@ export class Board {
       toast('That move order couldn’t be played.');
       return false;
     }
+    this.mine = mine;
     this.changed(marks);
     return true;
   }
@@ -125,7 +150,31 @@ export class Board {
       this.note('That move isn’t legal here');
       return;
     }
+    this.mine = true;
+    if (this.keeps && !(this.seed + ' ').startsWith(this.u + ' ')) this.own.add(this.u);
     this.changed();
+  }
+  // A game or a trap has its own list of moves.
+  get keeps() {
+    return !this.elsewhere?.();
+  }
+  // A move in the notation that is not on the line on the board.
+  visit(u) {
+    const line = [this.line.moves.join(' '), ...this.own.lines].find((l) => (l + ' ').startsWith(u + ' '));
+    this.load(line || u, uciArray(u).length, '', true);
+  }
+  // The opening, the moves someone played and the line on the board, as one tree.
+  get tree() {
+    return moveTree([this.seed, ...this.own.lines, this.line.moves.join(' ')]);
+  }
+  removeMove() {
+    const { u } = this;
+    this.own.remove(u, this.seed);
+    this.load(uciArray(u).slice(0, -1), Infinity, '', true);
+  }
+  clearOwn() {
+    this.own.clear();
+    this.load(this.seed);
   }
   changed(marks = '') {
     this.note();
@@ -225,10 +274,19 @@ export class Board {
   paintSymbols() {
     const { line } = this;
     const codes = line.moves.map((_, i) => this.verdictAt(i + 1));
-    const sequence = line.san.map((s, i) => s + codes[i]).join(' ');
+    const kept = this.keeps && this.own.lines.length;
+    const sequence =
+      line.moves.map((m, i) => m + codes[i]).join(' ') + (kept ? '|' + this.seed + this.own.lines : '');
+    // Symbols of the other lines come and go with this one.
     if (this.shown !== sequence) {
       this.shown = sequence;
-      $('#notation').innerHTML = notation(line.san, line.ply, (ply) => codes[ply - 1]);
+      const strip = $('#notation');
+      const root = kept && this.tree;
+      strip.classList.toggle('tree', !!root && branches(root));
+      strip.innerHTML = root
+        ? treeHtml(root, line.moves.join(' '), (u) => (this.symbols && this.verdicts.get(u)) || '')
+        : notation(line.san, line.ply, (ply) => codes[ply - 1]);
+      this.fit();
       this.syncPly();
       this.navigation();
       this.onSymbols?.();
@@ -274,7 +332,7 @@ export class Board {
       !auto.length;
     const drag = this.pointer?.mark && this.pointer.to;
     $('#arrows').innerHTML =
-      (showBest ? marker(this.best, this.flip, inks.G) : '') +
+      (showBest ? marker(this.best, this.flip, bestInk, 0.88) : '') +
       auto
         .map((v) =>
           this.manual.has(v) ? '' : marker(
@@ -360,6 +418,17 @@ export class Board {
     this.navigation();
     this.draw();
   }
+  // Lines next to each other need rows. The board gives them up to three, two on
+  // a phone, and after that they scroll.
+  fit() {
+    const strip = $('#notation');
+    const root = document.documentElement.style;
+    const most = matchMedia('(max-width: 860px)').matches ? 2 : 3;
+    let rows = 1;
+    root.setProperty('--rows', rows);
+    if (!strip.classList.contains('tree')) return;
+    while (rows < most && strip.scrollHeight > strip.clientHeight + 6) root.setProperty('--rows', ++rows);
+  }
   fadeNotation() {
     const strip = $('#notation');
     strip.classList.toggle('has-before', strip.scrollLeft > 1);
@@ -380,6 +449,19 @@ export class Board {
     active.setAttribute('aria-current', 'step');
     const outer = strip.getBoundingClientRect(),
       inner = active.getBoundingClientRect();
+    if (strip.classList.contains('tree')) {
+      // Whole rows. The first line stays where it is when there is room for it.
+      const row = parseFloat(getComputedStyle(strip).lineHeight);
+      const first = strip.firstElementChild;
+      const held = first.offsetHeight + row <= strip.clientHeight + 1 ? first.offsetHeight : 0;
+      strip.classList.toggle('held', !!held);
+      if (held && first.contains(active)) return;
+      if (inner.top < outer.top + held || inner.bottom > outer.bottom) {
+        const at = Math.floor((inner.top - outer.top + strip.scrollTop) / row);
+        strip.scrollTop = (at + 1) * row - strip.clientHeight;
+      }
+      return;
+    }
     if (inner.left < outer.left + 14 || inner.right > outer.right - 14) {
       strip.scrollLeft += inner.left - outer.left - outer.width * 0.55;
     }
@@ -461,6 +543,7 @@ export class Board {
         break;
       case 'flip':
         this.setFlip(!this.flip);
+        turned(this.flip);
         break;
       case 'reset':
         this.reset();
@@ -557,7 +640,11 @@ export class Board {
       this.setMarks();
     }
     const piece = cell.classList.contains('friendly') && !this.targets.has(from) && !mark;
-    if (piece || mark) e.preventDefault();
+    // A mouse leaves no focus behind, on a square or on a button used before, so
+    // the arrow keys go through the moves again.
+    if (piece || mark || e.pointerType === 'mouse') e.preventDefault();
+    if (e.pointerType === 'mouse' && document.activeElement !== document.body)
+      document.activeElement?.blur();
     this.root.setPointerCapture(e.pointerId);
     this.pointer = {
       id: e.pointerId,
@@ -678,8 +765,9 @@ export class Board {
     );
     on('[data-action]', (b) => this.action(b.dataset.action));
     on('[data-ply]', (b) => this.go(Number(b.dataset.ply)));
+    on('[data-node]:not([data-ply])', (b) => this.visit(b.dataset.node));
     on(
-      '[data-action],[data-ply]',
+      '[data-action],[data-ply],[data-node]',
       (b, e) => {
         if (e.pointerType === 'mouse') e.preventDefault();
       },
@@ -721,7 +809,8 @@ export class Board {
       }[e.key];
       if (!key) return;
       e.preventDefault();
-      this.action(key);
+      // Held down, the arrows go on. The others would switch back and forth.
+      if (!e.repeat || ['prev', 'next'].includes(key)) this.action(key);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.stop();

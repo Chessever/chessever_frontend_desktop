@@ -14,8 +14,12 @@ import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
+import 'package:chessever/utils/event_time_control.dart';
 
 /// Per-tab tournament focus. Each Tournament-Detail tab has its own entry so
 /// the user can keep multiple tournaments open side-by-side and not lose
@@ -212,9 +216,93 @@ final _homeEventLocationsProvider = Provider(
   (_) =>
       <
         String,
-        ({EventLocation location, DateTime expires, String primaryTour})
+        ({
+          EventLocation location,
+          DateTime expires,
+          String primaryTour,
+          List<OpenableSection> sections,
+        })
       >{},
 );
+
+/// The sections of the events looked up so far, by event id: a card shows the
+/// speed of the one being played without asking for it.
+final eventSectionsProvider = StateProvider<Map<String, List<OpenableSection>>>(
+  (_) => const {},
+);
+
+/// The time control an event's card names. An event that plays several, such
+/// as Rapid & Blitz, stores only one of them; its card names the one of the
+/// section being played, and none until the sections are known.
+final eventCardSpeedProvider = Provider.autoDispose.family<
+  String,
+  ({String id, String title, String timeControl})
+>((ref, event) {
+  final sections = ref.watch(
+    eventSectionsProvider.select((known) => known[event.id]),
+  );
+  if (sections == null) {
+    return timeControlsNamedIn(event.title).length > 1 ? '' : event.timeControl;
+  }
+  if ({for (final section in sections) section.speed}.length < 2) {
+    return event.timeControl;
+  }
+  final section = sectionToOpen(
+    sections,
+    now: DateTime.now(),
+    liveTourIds: ref.watch(knownLiveTourIdsProvider),
+  );
+  return switch (section?.speed) {
+    TimeControlBucket.classical => 'Standard',
+    TimeControlBucket.rapid => 'Rapid',
+    TimeControlBucket.blitz => 'Blitz',
+    null => '',
+  };
+});
+
+/// [event] with the time control its card names ([eventCardSpeedProvider]).
+GroupEventCardModel watchEventCardSpeed(
+  WidgetRef ref,
+  GroupEventCardModel event,
+) => event.copyWith(
+  timeControl: ref.watch(
+    eventCardSpeedProvider((
+      id: event.id,
+      title: event.title,
+      timeControl: event.timeControl,
+    )),
+  ),
+);
+
+OpenableSection? _sectionToOpen(
+  ProviderContainer container,
+  List<OpenableSection> sections, {
+  bool followsPick = true,
+}) => sectionToOpen(
+  sections,
+  now: DateTime.now(),
+  liveTourIds: container.read(knownLiveTourIdsProvider),
+  pick:
+      followsPick
+          ? container
+              .read(sectionPicksProvider)
+              .among(sections.map((section) => section.id))
+          : null,
+);
+
+/// A remembered address, unless it is old or names a section that is no
+/// longer the one to open: the Rapid, once the Blitz has begun.
+({EventLocation location, String primaryTour})? _rememberedAddress(
+  ProviderContainer container,
+  String groupId,
+) {
+  final known = container.read(_homeEventLocationsProvider)[groupId];
+  if (known == null || !known.expires.isAfter(DateTime.now())) return null;
+  final section = _sectionToOpen(container, known.sections);
+  return section != null && section.id != known.primaryTour
+      ? null
+      : (location: known.location, primaryTour: known.primaryTour);
+}
 
 /// The group confirmed by Home's primary-tour lookup, valid only for this
 /// tab, event and tour. It is not part of the URL or browser history.
@@ -272,7 +360,10 @@ bool preserveOpeningEventForBack(ProviderContainer container, String tourId) {
   return true;
 }
 
-Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
+typedef _ResolvedEvent =
+    ({EventLocation location, String tourId, List<OpenableSection> sections});
+
+Future<_ResolvedEvent?> _resolveTournamentEvent(
   ProviderContainer container,
   GroupEventCardModel tournament, {
   // The Events page is already on screen while this runs. Giving up early
@@ -297,10 +388,26 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
   }
 
   try {
-    final checkingPrimary = container
-        .read(groupBroadcastRepositoryProvider)
-        .getPrimaryTourSlugAndId(tournament.id)
-        .timeout(const Duration(milliseconds: 2500));
+    final groups = container.read(groupBroadcastRepositoryProvider);
+    var sections = const <OpenableSection>[];
+    Future<({String id, String slug})?> findPrimary() async {
+      // The stored picks load while the sections do.
+      container.read(sectionPicksProvider);
+      try {
+        sections = await groups.getOpenableSections(tournament.id);
+        container
+            .read(eventSectionsProvider.notifier)
+            .update((known) => {...known, tournament.id: sections});
+      } catch (_) {
+        return groups.getPrimaryTourSlugAndId(tournament.id);
+      }
+      final section = _sectionToOpen(container, sections);
+      return section == null ? null : (id: section.id, slug: section.slug);
+    }
+
+    final checkingPrimary = findPrimary().timeout(
+      const Duration(milliseconds: 2500),
+    );
     // Home may feature a different section from the catalog's primary.
     // Only reuse an in-flight resolution when both the ID and slug match.
     final resolving = preview == null ? null : resolve(preview);
@@ -311,17 +418,16 @@ Future<({EventLocation location, String tourId})?> _resolveTournamentEvent(
         await (primary == preview && resolving != null
             ? resolving
             : resolve(primary));
-    return location == null ? null : (location: location, tourId: primary.id);
+    return location == null
+        ? null
+        : (location: location, tourId: primary.id, sections: sections);
   } catch (_) {
     return null;
   }
 }
 
 typedef _EventResolution =
-    ({
-      Future<String?> primaryTour,
-      Future<({EventLocation location, String tourId})?> canonical,
-    });
+    ({Future<String?> primaryTour, Future<_ResolvedEvent?> canonical});
 
 final _eventResolutionsProvider = Provider((_) => <String, _EventResolution>{});
 
@@ -350,6 +456,7 @@ _EventResolution _eventResolution(
         location: found.location,
         expires: DateTime.now().add(const Duration(minutes: 30)),
         primaryTour: found.tourId,
+        sections: found.sections,
       );
       if (cache.length > 128) cache.remove(cache.keys.first);
     }
@@ -359,6 +466,20 @@ _EventResolution _eventResolution(
     primaryTour: primary.future,
     canonical: canonical,
   );
+}
+
+/// The section a link to [event] names: the one being played, whatever this
+/// reader picked for themselves.
+Future<OpenableSection?> sectionForLink(
+  ProviderContainer container,
+  GroupEventCardModel event,
+) async {
+  final sections =
+      container.read(eventSectionsProvider)[event.id] ??
+      await container
+          .read(groupBroadcastRepositoryProvider)
+          .getOpenableSections(event.id);
+  return _sectionToOpen(container, sections, followsPick: false);
 }
 
 /// Finds the addresses of event cards the reader is looking at, so opening
@@ -390,11 +511,7 @@ class EventAddressWarmup {
 
   bool _known(String id) =>
       _container.read(_eventResolutionsProvider).containsKey(id) ||
-      (_container
-              .read(_homeEventLocationsProvider)[id]
-              ?.expires
-              .isAfter(DateTime.now()) ??
-          false);
+      _rememberedAddress(_container, id) != null;
 
   void _next() {
     while (_running < _maxRunning && _queue.isNotEmpty) {
@@ -480,8 +597,7 @@ Future<void> setActiveTournament(
       location: tournament.location ?? artwork?.location,
       image: artwork?.imageUrl,
     );
-    final cache = container.read(_homeEventLocationsProvider);
-    final cached = cache[tournament.id];
+    final cached = _rememberedAddress(container, tournament.id);
     final locations = container.read(eventLocationByTabProvider.notifier);
     final previews = container.read(eventPreviewByTabProvider.notifier);
     HomeEventSource homeSource(EventLocation location, String primaryTour) => (
@@ -524,7 +640,7 @@ Future<void> setActiveTournament(
       }
     }
 
-    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+    if (cached != null) {
       publish(cached.location, primaryTour: cached.primaryTour);
       return;
     }

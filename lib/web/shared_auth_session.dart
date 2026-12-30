@@ -10,8 +10,10 @@
 // a page that is already open at the other address.
 //
 // The cookie only ever holds the session the page already keeps in its own
-// localStorage (the mirror below), readable by the same scripts. It is
-// written by this page's script and is never needed by a server.
+// localStorage (the mirror below), readable by the same scripts. The opening
+// pages have no sign-in of their own: their Worker reads these cookies, and
+// renews them in the same format when the hour of the session is over
+// (openings/server/account.mjs). Change both together.
 import 'dart:convert';
 
 import 'package:archive/archive.dart';

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
@@ -13,6 +14,10 @@ import 'package:chessever/utils/host_platform.dart';
 import 'package:chessever/desktop/services/engine/direct_line_process.dart';
 import 'package:chessever/web/web_engine_process_stub.dart'
     if (dart.library.js_interop) 'package:chessever/web/web_engine_process.dart';
+
+/// Maximum time for a spawned engine to get ready. A network file of 100 MB may
+/// come from a slow disk.
+const uciHandshakeTimeout = Duration(seconds: 10);
 
 /// Minimal UCI engine driver that talks to a chess engine binary over
 /// stdin/stdout. Used on desktop where the `stockfish` Flutter package
@@ -242,11 +247,11 @@ class UciEngine {
                 .transform(_engineOutputDecoder)
                 .transform(const LineSplitter());
     _stdoutSub = stdoutStream.listen(
-          _stdoutLines.add,
-          onError: (Object e) {
-            if (kDebugMode) debugPrint('UCI stdout error: $e');
-          },
-        );
+      _stdoutLines.add,
+      onError: (Object e) {
+        if (kDebugMode) debugPrint('UCI stdout error: $e');
+      },
+    );
     _stderrSub = _process.stderr
         .transform(_engineOutputDecoder)
         .transform(const LineSplitter())
@@ -262,15 +267,26 @@ class UciEngine {
     _process.stdin.writeln(command);
   }
 
+  /// Where the network an engine asks for lies; see [bundledStockfishNetwork].
+  @visibleForTesting
+  static String? Function(String name) networkFile = bundledStockfishNetwork;
+
   /// Waits for the engine's `uciok` response, sets a few sensible default
   /// options, then waits for `readyok`. Returns true on success, false if
-  /// the engine never identifies as UCI.
+  /// the engine never identifies as UCI or quits.
+  ///
+  /// The one way to start an engine: without its network the Intel half of
+  /// Stockfish still gets ready, and quits at its first search.
   Future<bool> initialize({int? threads, int? hashMb, int multiPv = 3}) async {
     if (_disposed) return false;
     final ready = Completer<bool>();
+    String? network;
 
     final sub = lines.listen((line) {
-      if (line == 'uciok') {
+      if (_defaultNetwork.firstMatch(line)?.group(1) case final name?) {
+        network = networkFile(name);
+      } else if (line == 'uciok') {
+        if (network != null) send('setoption name EvalFile value $network');
         if (threads != null) send('setoption name Threads value $threads');
         if (hashMb != null) send('setoption name Hash value $hashMb');
         send('setoption name MultiPV value $multiPv');
@@ -279,10 +295,15 @@ class UciEngine {
         if (!ready.isCompleted) ready.complete(true);
       }
     });
+    unawaited(
+      _process.exitCode.then((_) {
+        if (!ready.isCompleted) ready.complete(false);
+      }),
+    );
 
     send('uci');
     final ok = await ready.future.timeout(
-      const Duration(seconds: 4),
+      uciHandshakeTimeout,
       onTimeout: () => false,
     );
     await sub.cancel();
@@ -515,6 +536,61 @@ Future<String?> _extractBundledBinary() async {
     if (kDebugMode) {
       debugPrint('⚠️ _ensureBundledBinary failed: $e');
     }
+    return null;
+  }
+}
+
+/// `option name EvalFile type string default nn-1a298aa575a0.nnue`
+final _defaultNetwork = RegExp(
+  r'^option name EvalFile type string default (nn-[0-9a-f]+\.nnue)$',
+);
+
+/// Where a Mac package carries the network [name] as a file of its own, or
+/// null when it has none.
+///
+/// The Intel half of the official engine reads its network at a fixed place
+/// inside the Silicon half. Signing the app moves that place, and the engine
+/// ends at its first search. So packages with an Intel half bring the network
+/// along, under the name the engine itself asks for.
+String? bundledStockfishNetwork(String name, {String? appContents}) {
+  if (kIsWeb || (appContents == null && !hostIsMacOS)) return null;
+  final contents =
+      appContents ?? File(Platform.resolvedExecutable).parent.parent.path;
+  for (final folder in const [
+    'Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/engine/macos',
+    'Resources/Engines',
+  ]) {
+    final file = File(p.join(contents, folder, name));
+    if (file.existsSync()) return _readableForEngine(file);
+  }
+  return null;
+}
+
+/// UCI splits an option's value at white space and joins it with single
+/// spaces, so a folder named with two of them in a row would not be found.
+/// Such a file is reached through a link; null when that cannot be made.
+String? _readableForEngine(File file) {
+  bool survives(String path) => !RegExp(r'\s\s|[^\S ]').hasMatch(path);
+  if (survives(file.path)) return file.path;
+  // Key the link by the full target path so two copies of the same binary
+  // name in different folders (or a moved folder) never share or replace one.
+  final digest = sha256.convert(utf8.encode(file.path)).toString().substring(0, 16);
+  final link = Link(
+    p.join(
+      Directory.systemTemp.path,
+      'chessever-engine-$digest-${p.basename(file.path)}',
+    ),
+  );
+  if (!survives(link.path)) return null;
+  try {
+    if (link.existsSync()) {
+      // Another engine may be reading through it.
+      if (link.targetSync() == file.path) return link.path;
+      link.deleteSync();
+    }
+    link.createSync(file.path);
+    return link.path;
+  } on FileSystemException {
     return null;
   }
 }

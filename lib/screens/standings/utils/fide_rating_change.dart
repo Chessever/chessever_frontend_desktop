@@ -1,4 +1,5 @@
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever/services/official_round_results.dart';
 import 'package:chessever/utils/fide_time_control_pool.dart';
 
 /// The FIDE rating lists a game can belong to, and what the app calls them.
@@ -111,6 +112,96 @@ bool unplayedCheckNeedsFreshRow(GamesTourModel game) {
 bool isUnplayedListGame(GamesTourModel game, {GamesTourModel? fresh}) {
   if (!unplayedCheckNeedsFreshRow(game)) return isUnplayedGame(game);
   return fresh != null && isUnplayedGame(fresh);
+}
+
+enum TournamentGameRecord { played, resultOnly, unplayed }
+
+/// List views look up one side per board. The record check also verifies
+/// the opponent, colour and outcome before accepting a result without moves.
+OfficialRoundResult? officialPairingForGame(
+  GamesTourModel game,
+  Map<String, OfficialRoundResults> byRound,
+) {
+  final round = byRound[game.roundId];
+  if (round == null || round.tourId != game.tourId || game.hasStarted) {
+    return null;
+  }
+  return findOfficialRoundResult(
+    [round],
+    playerName: game.whitePlayer.name,
+    playerFideId: game.whitePlayer.fideId,
+    roundId: game.roundId,
+  );
+}
+
+final _bareUnplayed = RegExp(
+  r'\[Termination\s+"Unplayed"\]',
+  caseSensitive: false,
+);
+
+/// Lichess also writes "Unplayed" for boards outside broadcast coverage.
+/// Only a matching ordinary pairing can disambiguate that tag. Never infer
+/// that a recorded first move, an explicit walkover or a bye was rated.
+TournamentGameRecord tournamentGameRecord(
+  GamesTourModel game, {
+  GamesTourModel? fresh,
+  OfficialRoundResult? official,
+}) {
+  final row = unplayedCheckNeedsFreshRow(game) ? fresh ?? game : game;
+  if (official != null &&
+      !row.hasStarted &&
+      row.gameStatus.isFinished &&
+      !row.isDoubleForfeit &&
+      row.gameStatus == game.gameStatus &&
+      row.source == GameSource.supabase &&
+      official.tourId == row.tourId &&
+      official.roundId == row.roundId &&
+      (official.color == 'white' || official.color == 'black')) {
+    final white = official.color == 'white';
+    final player = white ? row.whitePlayer : row.blackPlayer;
+    final opponent = white ? row.blackPlayer : row.whitePlayer;
+    final points = switch (row.gameStatus) {
+      GameStatus.whiteWins => white ? 1 : 0,
+      GameStatus.blackWins => white ? 0 : 1,
+      GameStatus.draw => .5,
+      _ => null,
+    };
+    if (official.points == points &&
+        officialResultMatchesPlayer(
+          official,
+          playerName: player.name,
+          playerFideId: player.fideId,
+        ) &&
+        officialResultMatchesPlayer(
+          official,
+          opponent: true,
+          playerName: opponent.name,
+          playerFideId: opponent.fideId,
+        )) {
+      if (official.nonPlayed) return TournamentGameRecord.unplayed;
+      if (_onlyResultRecorded(row)) return TournamentGameRecord.resultOnly;
+    }
+  }
+  return isUnplayedListGame(game, fresh: fresh)
+      ? TournamentGameRecord.unplayed
+      : TournamentGameRecord.played;
+}
+
+bool _onlyResultRecorded(GamesTourModel game) {
+  final fen = game.fen?.trim() ?? '';
+  if (fen.isNotEmpty &&
+      !fen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w ')) {
+    return false;
+  }
+  final pgn = game.pgn ?? '';
+  if (_unplayedTermination.hasMatch(pgn.replaceAll(_bareUnplayed, '')) ||
+      _noShowTermination.hasMatch(pgn) ||
+      _resultStillOpen.hasMatch(pgn)) {
+    return false;
+  }
+  final text =
+      pgn.replaceAll(_pgnHeaderLine, '').replaceAll(_pgnComment, '').trim();
+  return text.isEmpty || GameStatus.fromString(text) == game.gameStatus;
 }
 
 final _namedRatingFormat = RegExp(

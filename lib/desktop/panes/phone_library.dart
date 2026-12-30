@@ -25,6 +25,7 @@ class _PhoneLibraryList extends ConsumerWidget {
     required this.onMyLikes,
     required this.loading,
     required this.filtered,
+    this.emptyActions,
   });
   final IndexedWidgetBuilder itemBuilder;
   final int count;
@@ -32,6 +33,7 @@ class _PhoneLibraryList extends ConsumerWidget {
   final VoidCallback onMyLikes;
   final bool loading;
   final bool filtered;
+  final Widget? emptyActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -113,7 +115,7 @@ class _PhoneLibraryList extends ConsumerWidget {
                       ),
                     ] else if (loading)
                       const DesktopSpinner()
-                    else
+                    else ...[
                       Text(
                         filtered
                             ? 'No results match your search'
@@ -124,6 +126,11 @@ class _PhoneLibraryList extends ConsumerWidget {
                           fontSize: 14,
                         ),
                       ),
+                      if (emptyActions != null) ...[
+                        const SizedBox(height: 16),
+                        emptyActions!,
+                      ],
+                    ],
                   ],
                 ),
               ),

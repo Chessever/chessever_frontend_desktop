@@ -36,6 +36,7 @@ class _PhoneSavedGames extends HookConsumerWidget {
     required this.onOpen,
     required this.onRefresh,
     required this.onPaste,
+    required this.onImport,
     required this.onAction,
   });
 
@@ -51,6 +52,7 @@ class _PhoneSavedGames extends HookConsumerWidget {
   final ValueChanged<SavedAnalysis> onOpen;
   final VoidCallback onRefresh;
   final VoidCallback onPaste;
+  final VoidCallback onImport;
   final void Function(SavedAnalysis, LibraryGameAction) onAction;
 
   void _gameActions(BuildContext context, SavedAnalysis row) {
@@ -231,6 +233,11 @@ class _PhoneSavedGames extends HookConsumerWidget {
                       icon: Icons.content_paste_rounded,
                       onPress: onPaste,
                     ),
+                    PhoneEventAction(
+                      label: 'Import files',
+                      icon: Icons.file_upload_outlined,
+                      onPress: onImport,
+                    ),
                   ]),
             ),
           PhoneEventButton(
@@ -356,6 +363,14 @@ class _PhoneSavedGames extends HookConsumerWidget {
                             tags.value = {};
                             filter.value = GameFilter();
                           },
+                        ),
+                      ] else if (!args.isSubscribed) ...[
+                        const SizedBox(height: 16),
+                        _LibraryEmptyActions(
+                          primaryLabel: 'Paste games',
+                          primaryIcon: Icons.content_paste_rounded,
+                          onPrimary: onPaste,
+                          onImport: onImport,
                         ),
                       ],
                     ],

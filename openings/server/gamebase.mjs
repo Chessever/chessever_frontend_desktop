@@ -4,6 +4,8 @@ import { Chess } from './rules.mjs';
 import { country, playerCountry } from './countries.mjs';
 
 export const FREE_PLIES = 20;
+// With Premium the lists go on to here. The Worker checks the membership.
+export const PLIES = 100;
 export const NORMAL_SIZE = 10;
 // Classical games of strong players: by rating (`top`) or the newest ones
 // (`recent`). The database answers the first quickly in all but the most
@@ -32,12 +34,12 @@ export function requestFor(kind, params) {
   if (!['moves', 'games'].includes(kind)) return null;
   const seen = new Set();
   for (const [k, v] of params) {
-    if (!fields.has(k) || seen.has(k) || v.length > 140) return null;
+    if (!fields.has(k) || seen.has(k) || v.length > (k === 'line' ? PLIES * 6 : 140)) return null;
     seen.add(k);
   }
   const line = params.get('line') || '';
   const moves = line ? line.split('.') : [];
-  if (moves.length > FREE_PLIES || moves.some((m) => !UCI.test(m))) return null;
+  if (moves.length > PLIES || moves.some((m) => !UCI.test(m))) return null;
   const b = new Chess();
   try {
     // Do not let a promotion suffix on a normal move through.
@@ -103,7 +105,10 @@ function label(value, limit = 110) {
     .slice(0, limit);
 }
 function player(g, side) {
-  const name = label(g[side + 'CanonicalName']) || label(g[side]);
+  // Some initials arrive with two dots: "Carlsen, M..", or close to the comma.
+  const name = (label(g[side + 'CanonicalName']) || label(g[side]))
+    .replace(/\.{2,}/g, '.')
+    .replace(/,(?=\S)/g, ', ');
   const id = String(g[side + 'FideId'] ?? '');
   const elo = g[side + 'Elo'];
   return {

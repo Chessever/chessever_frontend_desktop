@@ -23,7 +23,9 @@ import 'package:chessever/desktop/services/local_chess_pgn_fingerprint.dart';
 import 'package:chessever/desktop/services/local_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/local_pgn_atomic_write.dart';
 import 'package:chessever/desktop/services/local_pgn_source.dart';
+import 'package:chessever/desktop/services/local_tree_game_scope.dart';
 import 'package:chessever/desktop/services/operation_cancellation.dart';
+import 'package:chessever/desktop/services/pgn_played_online.dart';
 import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/desktop/services/player_identity_name.dart';
 import 'package:chessever/desktop/services/time_control_classifier.dart';
@@ -2163,6 +2165,23 @@ class LocalChessDatabaseRepository {
     Duration(seconds: 5),
     Duration(seconds: 8),
   ];
+
+  /// Whether a filtered tree keeps the games its filters let through in
+  /// memory ([LocalTreeGameScope]) instead of asking SQLite at every position.
+  ///
+  /// The browser needs it: SQLite runs there on the thread that draws the
+  /// board, and each question read most of the player's games from a cold
+  /// store. Desktop asks from a worker, with the system's file cache.
+  @visibleForTesting
+  static bool scopesTreeGames = kIsWeb;
+
+  /// One entry per tree build and filter set, the latest used last.
+  static final Map<String, Future<LocalTreeGameScope>> _treeGameScopes =
+      <String, Future<LocalTreeGameScope>>{};
+  static const int _treeGameScopeLimit = 8;
+
+  /// Games filtered between two chances for the page to paint.
+  static const int _treeGameScopeChunk = 250;
 
   static Future<void> _localCacheWriteQueue = Future<void>.value();
   static final Object _localCacheWriteQueueZoneKey = Object();
@@ -5336,6 +5355,20 @@ class LocalChessDatabaseRepository {
           fen: fen,
         );
       }
+      final scope = await _treeGameScope(
+        databaseId: databaseId,
+        databasePath: databasePath,
+        generatedAt: freshCompactIndex.generatedAt,
+        filters: filters,
+      );
+      if (scope != null) {
+        return _scopedMoveAggregatesForFen(
+          scope,
+          databaseId: databaseId,
+          databasePath: databasePath,
+          fen: fen,
+        );
+      }
       final directDb =
           await _openCompactGameReadDatabase(databasePath) ??
           await _openDirectReadDatabase();
@@ -5448,6 +5481,147 @@ class LocalChessDatabaseRepository {
             );
           })
           .where((move) => move.uci.isNotEmpty && move.total > 0),
+    );
+  }
+
+  /// The games [filters] keep in the tree store beside [databasePath], from
+  /// memory when this tree and these filters were asked before. Null where
+  /// SQLite answers each position itself, and for a tree without a store.
+  Future<LocalTreeGameScope?> _treeGameScope({
+    required String databaseId,
+    required String databasePath,
+    required DateTime? generatedAt,
+    required PlayerOpeningTreeFilterCriteria filters,
+  }) async {
+    if (!scopesTreeGames) return null;
+    final store = File(compactLocalTreeGameIndexPath(databasePath));
+    if (!await store.exists()) return null;
+    // A rebuilt tree is a new store: nothing kept for the old one is reused.
+    final key = <Object?>[
+      databasePath,
+      generatedAt?.millisecondsSinceEpoch,
+      (await store.lastModified()).microsecondsSinceEpoch,
+      await store.length(),
+      filters.cacheSignature,
+    ].join('\u0002');
+    // The move list and the games table ask together: one read serves both.
+    final scope =
+        _treeGameScopes.remove(key) ??
+        _readTreeGameScope(
+          databaseId: databaseId,
+          databasePath: databasePath,
+          filters: filters,
+        );
+    _treeGameScopes[key] = scope;
+    if (_treeGameScopes.length > _treeGameScopeLimit) {
+      _treeGameScopes.remove(_treeGameScopes.keys.first);
+    }
+    try {
+      return await scope;
+    } catch (_) {
+      if (identical(_treeGameScopes[key], scope)) _treeGameScopes.remove(key);
+      rethrow;
+    }
+  }
+
+  Future<LocalTreeGameScope> _readTreeGameScope({
+    required String databaseId,
+    required String databasePath,
+    required PlayerOpeningTreeFilterCriteria filters,
+  }) async {
+    final db = await _openCompactGameReadDatabase(databasePath);
+    if (db == null) {
+      throw LocalChessDatabaseUnavailableException(
+        path: compactLocalTreeGameIndexPath(databasePath),
+        operation: LocalChessDatabaseOperation.open,
+        attempts: 1,
+        purpose: 'opening-tree game index',
+      );
+    }
+    try {
+      final where = StringBuffer('g.database_id = ?');
+      final parameters = <Object?>[databaseId];
+      _appendLocalPositionFilters(where, parameters, filters);
+      final whereSql = where.toString();
+      final last = await db.select(
+        'SELECT MAX(index_in_file) AS last_game FROM $localChessGamesTable '
+        'WHERE database_id = ?',
+        <Object?>[databaseId],
+      );
+      final games =
+          last.single['last_game'] == null
+              ? 0
+              : _readInt(last.single['last_game']) + 1;
+      final datesByGame = <int, String>{};
+      for (var from = 0; from < games; from += _treeGameScopeChunk) {
+        if (pageYieldDue) await yieldToPage();
+        final rows = await db.select(
+          '''
+          SELECT g.index_in_file AS game_index, COALESCE(g.date, '') AS game_date
+          FROM $localChessGamesTable g
+            INDEXED BY idx_local_chess_games_database_index
+          ${_localGameLookupJoinsReferencedBy(whereSql)}
+          WHERE $whereSql AND g.index_in_file >= ? AND g.index_in_file < ?
+          ''',
+          <Object?>[...parameters, from, from + _treeGameScopeChunk],
+        );
+        for (final row in rows) {
+          datesByGame[_readInt(row['game_index'])] =
+              row['game_date']?.toString() ?? '';
+        }
+      }
+      return LocalTreeGameScope(datesByGame);
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<List<MoveAggregate>> _scopedMoveAggregatesForFen(
+    LocalTreeGameScope scope, {
+    required String databaseId,
+    required String databasePath,
+    required String fen,
+  }) async {
+    final moves = scope.moves(
+      readCompactLocalTreePositionMatchesSync(
+        indexPath: compactLocalTreeIndexPath(databasePath),
+        fen: fen,
+      ),
+    );
+    // A move played once carries its game.
+    final single = <int>[
+      for (final move in moves)
+        if (move.total == 1) move.firstGame,
+    ];
+    final idsByGame = <int, String>{};
+    final db =
+        single.isEmpty ? null : await _openCompactGameReadDatabase(databasePath);
+    if (db != null) {
+      try {
+        final rows = await db.select(
+          '''
+          SELECT index_in_file, id
+          FROM $localChessGamesTable
+            INDEXED BY idx_local_chess_games_database_index
+          WHERE database_id = ?
+            AND index_in_file IN (${_sqlPlaceholders(single.length)})
+          ''',
+          <Object?>[databaseId, ...single],
+        );
+        for (final row in rows) {
+          idsByGame[_readInt(row['index_in_file'])] = row['id'].toString();
+        }
+      } finally {
+        await db.close();
+      }
+    }
+    return List<MoveAggregate>.unmodifiable(
+      moves.map(
+        (move) => move.toMoveAggregate(
+          gameId: move.total == 1 ? idsByGame[move.firstGame] : null,
+          parseDate: _dateFromLocalDate,
+        ),
+      ),
     );
   }
 
@@ -5686,6 +5860,15 @@ class LocalChessDatabaseRepository {
       databasePath: databasePath,
     );
     if (freshCompactIndex != null) {
+      final scope =
+          filters.hasFilters && sortBy == GamebaseSortField.date
+              ? await _treeGameScope(
+                databaseId: databaseId,
+                databasePath: databasePath,
+                generatedAt: freshCompactIndex.generatedAt,
+                filters: filters,
+              )
+              : null;
       final directDb =
           await _openCompactGameReadDatabase(databasePath) ??
           await _openDirectReadDatabase();
@@ -5695,6 +5878,7 @@ class LocalChessDatabaseRepository {
             directDb,
             databaseId: databaseId,
             databasePath: databasePath,
+            scope: scope,
             fen: fen,
             uci: uci,
             filters: filters,
@@ -5862,6 +6046,7 @@ class LocalChessDatabaseRepository {
     localsql.Database db, {
     required String databaseId,
     required String databasePath,
+    LocalTreeGameScope? scope,
     required String fen,
     required String? uci,
     required PlayerOpeningTreeFilterCriteria filters,
@@ -5873,7 +6058,8 @@ class LocalChessDatabaseRepository {
     final indexPath = compactLocalTreeIndexPath(databasePath);
     final pinnedUci = uci?.trim().toLowerCase();
     final pagedInMemory =
-        !filters.hasFilters && sortBy == GamebaseSortField.date;
+        scope != null ||
+        (!filters.hasFilters && sortBy == GamebaseSortField.date);
     // The SQL path needs every match encoded. Encode in the worker so the
     // match list (every game at shallow plies) is not copied back and
     // encoded on the UI isolate for each page of a scoped (Prep) tree.
@@ -5917,16 +6103,18 @@ class LocalChessDatabaseRepository {
     }
 
     if (pagedInMemory) {
-      final ordered = List<CompactLocalTreePositionMatch>.of(matches)..sort((
-        left,
-        right,
-      ) {
-        final byDate = left.dateDays.compareTo(right.dateDays);
-        if (byDate != 0) {
-          return sortDirection == GamebaseSortDirection.asc ? byDate : -byDate;
-        }
-        return left.indexInFile.compareTo(right.indexInFile);
-      });
+      final ascending = sortDirection == GamebaseSortDirection.asc;
+      final ordered =
+          scope != null
+              ? scope.gamesByDate(matches, ascending: ascending)
+              : (List<CompactLocalTreePositionMatch>.of(matches)..sort((
+                left,
+                right,
+              ) {
+                final byDate = left.dateDays.compareTo(right.dateDays);
+                if (byDate != 0) return ascending ? byDate : -byDate;
+                return left.indexInFile.compareTo(right.indexInFile);
+              }));
       final total = ordered.length;
       final offset = page * size;
       if (offset >= total) {
@@ -9735,35 +9923,10 @@ bool _inferLocalGameIsOnline({
   String? fileName,
 }) {
   final data = metadata ?? _jsonMap(headersJson);
-  final haystack =
-      <String>[
-        for (final key in const <String>[
-          'Site',
-          'Event',
-          'Source',
-          'ChessEverSource',
-          'Annotator',
-          'WhiteTeam',
-          'BlackTeam',
-        ])
-          data[key]?.toString() ?? '',
-        timeControl?.toString() ?? '',
-        sourcePath ?? '',
-        fileName ?? '',
-      ].join(' ').toLowerCase();
-
-  if (haystack.contains('lichess') ||
-      haystack.contains('chess.com') ||
-      haystack.contains('chess24') ||
-      haystack.contains('playchess') ||
-      haystack.contains('fics') ||
-      haystack.contains('internet chess club') ||
-      haystack.contains('chessclub.com') ||
-      haystack.contains('tornelo') ||
-      haystack.contains('online')) {
-    return true;
-  }
-  return false;
+  return pgnPlayedOnline(
+    data,
+    context: [timeControl?.toString() ?? '', sourcePath ?? '', fileName ?? ''],
+  );
 }
 
 String _extensionForPath(String path) {

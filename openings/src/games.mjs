@@ -1,7 +1,8 @@
-import { escape as h, icon, num, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
-import { $, $$, on, page, hash, readJSON, empty } from './ui.mjs';
+import { escape as h, icon, num, moveText, host, assets, longDate, words, fileMode, positionKey, headline, verdictIcon } from './format.mjs';
+import { $, $$, on, page, hash, stack, unstack, readJSON, empty, failed } from './ui.mjs';
 import { Line } from './chess.mjs';
 import { profile } from './player.mjs';
+import { me, readMember } from './account.mjs';
 import { players, playerLine, gameLine } from './game-row.mjs';
 
 export const results = { W: '1-0', B: '0-1', D: '1/2-1/2' };
@@ -50,13 +51,21 @@ export function modelsFor(u) {
 // Rows on this page, by ID. Their names and results are checked by hand, so
 // they also count when the game itself is open.
 const rows = new Map();
+// Games from the lists of the big database. A game alone has shorter names.
+const listed = new Map();
 const checked = (game) => {
   const g = rows.get(game?.id) || page.models?.find((m) => m.id === game?.id);
+  const row = !g && listed.get(game?.id);
+  if (row) {
+    const named = (s) => ({ ...game[s], name: row[s].name || game[s].name });
+    return { ...game, event: row.event || game.event, w: named('w'), b: named('b') };
+  }
   return g ? { ...game, date: g.d, event: g.e, w: side(g.w), b: side(g.b), result: g.r } : game;
 };
-// Model games are part of the guide and open here. Any other game of the big
-// database opens on ChessEver's board, which checks the membership.
-export const opensHere = (id) => rows.has(id) || !!page.models?.some((m) => m.id === id);
+// Model games are part of the guide and open here for everyone, any other game
+// of the big database for members. For the others it opens on ChessEver's own
+// board, which says what Premium is.
+export const opensHere = (id) => me.premium || rows.has(id) || !!page.models?.some((m) => m.id === id);
 export const onBoard = (id) => site(id) + (site(id).includes('?') ? '&from=openings' : '');
 export function modelRow(g) {
   rows.set(g.id, g);
@@ -76,7 +85,9 @@ export async function listGames(line, { sort, offset, params }, signal) {
     const query = new URLSearchParams(params);
     query.set('page', offset);
     query.set('sort', sort);
-    return readJSON('/openings/api/games?' + query, { signal });
+    const data = await readMember('/openings/api/games?' + query, { signal });
+    for (const g of data.games) listed.set(g.id, g);
+    return data;
   }
   const rating = (g) => (g.w.elo || 0) + (g.b.elo || 0);
   const found = (await savedGames())
@@ -98,7 +109,7 @@ export async function played(u) {
 }
 async function fullGame(id) {
   if (fileMode) return (await savedGames()).find((g) => g.id === id);
-  return (await readJSON('/openings/api/game?id=' + id)).game;
+  return (await readMember('/openings/api/game?id=' + id)).game;
 }
 
 // The notes a master wrote about a game, from old books and magazines:
@@ -121,7 +132,9 @@ async function notesOf(id, u) {
             : `<button type="button" class="inline-move" data-note-move="${[...main.slice(0, p[1]), ...words(p[2])].join(' ')}" title="Show ${h(p[0])} on the board">${h(p[0])}</button>`,
         )
         .join('')
-        .replace(/(<button[^>]*>[^<]*<\/button>)([.,;:!?)]+)/g, '<span class="unbroken">$1$2</span>'),
+        .replace(/(\(?)(<button[^>]*>[^<]*<\/button>)([.,;:!?)]*)/g, (all, open, _, close) =>
+          open || close ? `<span class="unbroken">${all}</span>` : all,
+        ),
     );
   return { from: all.sources[key], at };
 }
@@ -166,23 +179,26 @@ export class GameView {
   }
   async route(token) {
     const [id, ply] = String(token).split('/');
-    if (id.length < 81 && /^[A-Za-z\d][\w-]*(?:(?:\.[\w-]+)*:[\w-]+)?$/.test(id)) await this.open(id, /^\d{1,3}$/.test(ply) ? Number(ply) : undefined);
+    if (id.length < 81 && /^[A-Za-z\d][\w-]*(?:(?:\.[\w-]+)*:[\w-]+)?$/.test(id)) await this.open(id, /^\d{1,3}$/.test(ply) ? Number(ply) : undefined, true);
   }
-  async open(id, ply) {
+  async open(id, ply, routed = false) {
     const { board, study } = this;
     const trap = study.traps?.trap?.i;
     study.traps?.leave();
     board.stop();
     const here = positionKey(board.fen);
-    if (!this.origin)
+    if (!this.origin) {
+      this.below = routed ? null : stack();
       this.origin = {
         u: board.line.moves.join(' '),
         ply: board.line.ply,
         marks: [...board.marks],
+        mine: board.mine,
         scroll: study.split ? scrollY : study.offset('games'),
         tab: study.tab,
         trap,
       };
+    }
     const request = (this.request = Symbol());
     document.body.classList.add('game-open');
     if (!study.split) study.select('games', { keep: true });
@@ -202,17 +218,17 @@ export class GameView {
       const notes = await notesOf(id, game.u);
       if (request !== this.request) return;
       this.game = { ...game, moves: words(game.u), san: line.san, notes };
-    } catch {
+    } catch (error) {
       if (request !== this.request) return;
       this.game = null;
       this.name();
-      this.view.innerHTML =
-        this.bar() +
-        empty(
-          'This game could not be opened.',
-          `<a class="text-link" target="_blank" rel="noopener" href="${h(site(id))}">Open it on the analysis board ${icon('arrow-up-right', 15)}</a>`,
-          'swords',
-        );
+      this.view.innerHTML = this.bar() + '<div></div>';
+      const box = this.view.lastElementChild;
+      const text = 'This game could not be opened.';
+      const board = `<a class="text-link" target="_blank" rel="noopener" href="${h(site(id))}">Open it on the analysis board ${icon('arrow-up-right', 15)}</a>`;
+      // There is no such game, or it is Premium: asking again changes nothing.
+      if (fileMode || [400, 401, 403, 404].includes(error.status)) box.innerHTML = empty(text, board, 'swords');
+      else failed(box, text, () => this.shown === id && this.open(id, ply), board, 'swords');
       return;
     }
     this.paint();
@@ -230,9 +246,10 @@ export class GameView {
   }
   bar(id) {
     const back = this.study.split ? headline(page.title) : 'All games';
-    return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} ${h(back)}</button>${
+    return `<div class="game-bar"><button type="button" class="text-link" data-games-back>${icon('arrow-left', 16)} <span>${h(back)}</span></button>${
       id
-        ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>`
+        ? `<a class="text-link subtle" target="_blank" rel="noopener" href="${h(site(id))}" title="Open this game on the analysis board">Advanced analysis ${icon('arrow-up-right', 14)}</a>
+          <button type="button" class="primary" data-game-return hidden>${icon('rotate-ccw', 15)}Back to the game</button>`
         : ''
     }</div>`;
   }
@@ -264,7 +281,8 @@ export class GameView {
     this.view.innerHTML = `<div class="note-now" hidden></div><header class="game-top">${this.bar(g.id)}
       <h3 class="sr-only" tabindex="-1">${h(g.w.name)} against ${h(g.b.name)}</h3>
       <div class="game-line open">${players(person(g.w), person(g.b), results[g.result])}</div>
-      <p class="game-facts">${facts.map((f) => `<span>${h(f)}</span>`).join(' ')}</p></header>
+      <p class="game-facts">${facts.map((f) => `<span>${h(f)}</span>`).join(' ')}</p>
+      <p class="game-facts own-line" role="status" hidden></p></header>
       ${notes ? credit(notes.from) : ''}
       <div class="move-table" role="group" aria-label="Moves of the game">
         <div class="mt-row mt-head"><i>#</i><span><i class="side white"></i>White</span><span><i class="side black"></i>Black</span></div>
@@ -309,15 +327,17 @@ export class GameView {
     if (inGame) hash('game=' + board.studyGame);
     this.name();
     for (const el of $$('.mt-body .active,.now', this.view)) el.classList.remove('active', 'now');
+    let noted = false;
     // While a move from a note is on the board, that note stays marked.
-    if (!inGame) {
+    if (!inGame)
       for (const b of $$('[data-note-move]', this.view))
         if (b.dataset.noteMove === board.u) {
+          noted = true;
           b.classList.add('now');
           b.closest('.mt-note')?.classList.add('active');
         }
-      return;
-    }
+    this.away(!inGame, noted);
+    if (!inGame) return;
     const now = $('.note-now', this.view);
     const text = g.notes?.at.get(p);
     now.hidden = !text;
@@ -328,6 +348,23 @@ export class GameView {
     cell.classList.add('active');
     // On a phone the board stays in view and shows the move itself.
     if (matchMedia('(min-width:861px)').matches) this.study.keepInView(cell.parentElement);
+  }
+  // Other moves than the game's are on the board: say which, and offer the way
+  // back to where they left it.
+  away(on, noted) {
+    const { board, game } = this;
+    const back = $('[data-game-return]', this.view);
+    if (!back) return;
+    back.hidden = !on;
+    $('.game-bar a', this.view).hidden = on;
+    const [facts, own] = $$('.game-facts', this.view);
+    facts.hidden = on;
+    own.hidden = !on;
+    if (!on) return;
+    const { moves, san, ply } = board.line;
+    this.left = moves.findIndex((m, i) => m !== game.moves[i]);
+    own.textContent =
+      (noted ? 'From the notes: ' : 'Your moves: ') + moveText(san.slice(this.left, Math.max(ply, this.left + 1)), this.left);
   }
   close(restore = false, quiet = false, stay = false) {
     this.request = null;
@@ -341,16 +378,24 @@ export class GameView {
     this.list.hidden = false;
     this.mark((this.shown = null));
     this.name();
-    if (!stay) board.load(origin.u, origin.ply, origin.marks);
+    if (!stay) board.load(origin.u, origin.ply, origin.marks, origin.mine);
     if (!quiet && location.hash.startsWith('#game=')) study.writeTab();
     if (restore && origin.trap !== undefined) {
       if (study.tab !== 'traps') study.select('traps', { keep: true });
-      study.traps.open(origin.trap);
+      study.traps.open(origin.trap, false, true);
     } else if (restore) {
       if (study.split) scrollTo({ top: origin.scroll, behavior: 'instant' });
       else study.scrollBack('games', origin.scroll);
     }
     study.onVideoContext?.();
+  }
+  back() {
+    if (history.state?.over && this.below !== null) unstack();
+    else this.return();
+  }
+  return() {
+    this.close(true);
+    this.study.explorer.refresh(true);
   }
   // Another line takes over the board. Do not go back to where the game began.
   leave() {
@@ -364,14 +409,11 @@ export class GameView {
     this.board.onSymbols = () => this.symbols();
     this.board.onReset = () => {
       if (!this.origin) return false;
-      this.close(true);
-      this.study.explorer.refresh(true);
+      this.back();
       return true;
     };
-    on('[data-games-back]', () => {
-      this.close(true);
-      this.study.explorer.refresh(true);
-    });
+    on('[data-games-back]', () => this.back());
+    on('[data-game-return]', () => this.board.load(this.game.u, this.left));
     on('[data-game-ply]', (b) => {
       const ply = Number(b.dataset.gamePly);
       if (this.board.line.moves.join(' ') !== this.game.u) this.board.load(this.game.u, ply);

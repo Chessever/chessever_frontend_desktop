@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/events/live_games.dart';
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/services/chesscom_archive.dart';
 import 'package:chessever/desktop/services/chesscom_archive_feed.dart';
@@ -14,6 +15,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  test(
+    'live replay follows the main line and keeps the last complete position',
+    () {
+      final game = LiveLine('1. e4 {clock} e5 (1... c5) 2. Nf3 Nf6 3. Ke4 *');
+      expect(game.uci, ['e2e4', 'e7e5', 'g1f3', 'g8f6']);
+      expect(
+        game.positions.last.split(' ').first,
+        'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R',
+      );
+    },
+  );
   test(
     'the Events globe has an address of its own, and Back leaves it',
     () async {

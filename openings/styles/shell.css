@@ -1,22 +1,18 @@
-/* Shared proportions and colors from the public desktop shell and SSR layer. */
+/* The sidebar of chessever.com, measured like the app's own
+   (lib/desktop/shell/desktop_sidebar.dart, widgets/sidebar_rail.dart). */
 .site-rail {
   display: none;
 }
-.site-link,
-.rail-brand,
-.rail-head {
+.site-link {
   display: flex;
   align-items: center;
-  gap: 13px;
-}
-.site-link {
-  margin: 2px 0;
+  gap: 12px;
   min-height: 42px;
   padding: 0 13px;
   font-size: 14px;
   font-weight: 500;
-  border-radius: 7px;
-  color: #d5d5d9;
+  border-radius: 8px;
+  color: #bababb;
   transition: background-color 0.12s;
 }
 .site-link .icon {
@@ -30,8 +26,60 @@
 }
 .site-link[aria-current] {
   background: #0fb4e51a;
-  color: #55d5ff;
+  box-shadow: inset 0 0 0 1px #0fb4e559;
+  color: var(--brand);
   font-weight: 600;
+}
+.site-link.site-offer {
+  background: var(--brand);
+  color: var(--bg);
+  font-weight: 700;
+}
+.site-link.site-offer:hover,
+.site-link.site-offer:focus-visible {
+  background: #22c4f4;
+  color: var(--bg);
+}
+.visitor {
+  color: var(--brand);
+}
+/* Not known yet who is here. */
+.asking {
+  visibility: hidden;
+}
+.avatar {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.avatar b,
+.avatar img {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+.avatar b {
+  display: grid;
+  place-items: center;
+  background: var(--brand);
+  color: white;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.avatar img {
+  object-fit: cover;
+}
+.avatar.member {
+  padding: 4px;
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+.avatar.member b {
+  font-size: 8.5px;
 }
 .menu-site {
   display: grid;
@@ -45,22 +93,36 @@
   padding-inline: 6px;
   font-size: 13.5px;
 }
+/* The two offers close the menu, each on its own row. */
+.menu-site .site-offer {
+  grid-column: 1 / -1;
+  order: 1;
+  min-height: 44px;
+  margin-top: 8px;
+  padding-inline: 14px;
+}
+.menu-link .avatar {
+  margin: -5px;
+}
 .mast {
   background: var(--surface);
 }
 @media (min-width: 861px) {
   :root {
-    --nav: 49px;
+    --nav: 46px;
     --rail: 72px;
     --pad: clamp(16px, 2.15vw, 42px);
   }
   :root.rail-wide {
-    --rail: clamp(194px, 14.8vw, 240px);
+    --rail: 240px;
   }
   body {
     margin-left: var(--rail);
   }
   .site-rail {
+    /* Rows take 44px and tighten on a short window, like the app's. */
+    --row: clamp(30px, calc((100svh - 202px) / 14), 44px);
+    --cut: clamp(4px, calc((var(--row) - 28px) / 2), 8px);
     position: fixed;
     z-index: 20;
     inset: 0 auto 0 0;
@@ -68,71 +130,114 @@
     display: flex;
     flex-direction: column;
     background: var(--surface);
-    border-right: var(--border);
-    overflow: auto;
-    scrollbar-width: thin;
+    border-right: 1px solid var(--line);
+    overflow: hidden;
   }
   .rail-head {
-    height: var(--nav);
-    padding-inline: 14px 8px;
-    justify-content: space-between;
-    border-bottom: var(--border);
     flex: none;
-  }
-  .rail-brand {
-    font-size: 18px;
-    letter-spacing: -0.05em;
-    font-weight: 730;
-    gap: 7px;
+    height: var(--nav);
+    display: flex;
+    align-items: center;
+    padding-left: 15px;
+    border-bottom: 1px solid var(--line);
   }
   .rail-head button {
-    color: var(--muted);
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
+    color: #bababb;
+    border-radius: 8px;
+  }
+  .rail-head button[data-rail] {
+    background: none;
+  }
+  .rail-head button[data-rail]:hover {
+    background: var(--hover);
+    color: white;
+  }
+  .site-rail .site-link {
+    flex: none;
+    height: var(--row);
+    min-height: 0;
+    margin: 2px 12px;
+    padding: 0 12px 0 15px;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .site-rail .site-link .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .site-rail .site-link span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .site-rail .account-row {
+    margin-top: calc(var(--cut) + 2px);
+  }
+  /* The face sits in the column of the icons. */
+  .site-rail .avatar {
+    margin: 0 -5px;
   }
   .site-rail nav {
-    padding: 10px;
+    flex: 1;
+    min-height: 0;
+    padding-block: var(--cut);
+    overflow: hidden auto;
   }
-  .site-rail .site-link:first-child {
-    margin-bottom: 10px;
+  .site-rail nav .site-link[href$='/databases'] {
+    position: relative;
+    overflow: visible;
+    margin-top: calc(var(--cut) + 6px);
+  }
+  .site-rail nav .site-link[href$='/databases']:before {
+    content: '';
+    position: absolute;
+    inset: calc(var(--cut) / -2 - 3px) 4px auto;
+    border-top: 1px solid var(--line);
   }
   .rail-end {
-    padding: 10px;
-    margin-top: auto;
+    flex: none;
+    padding-top: var(--cut);
   }
-  .rail-end .site-link:nth-child(-n + 2) {
-    justify-content: center;
-    padding: 0 6px;
-    color: var(--sky);
-    font-weight: 600;
-    border: 1px solid #204452;
-    min-height: 38px;
-    margin-bottom: 7px;
-    font-size: 13.5px;
+  .rail-end .site-link {
+    margin: 0 12px var(--cut);
   }
-  .rail-end .site-link:first-child {
-    background: var(--accent);
-    color: #08171f;
-    border-color: transparent;
+  .rail-end .rail-settings {
+    position: relative;
+    overflow: visible;
+    margin-block: 3px 2px;
   }
-  .rail-end .site-link:first-child:hover {
-    background: var(--sky);
+  .rail-end .rail-settings:before {
+    content: '';
+    position: absolute;
+    inset: -3px -12px auto;
+    border-top: 1px solid var(--line);
   }
-  .rail-end .site-link:last-child {
-    border-top: var(--border);
-    border-radius: 0;
-    padding-top: 3px;
-    margin-top: 11px;
+  .rail-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 30px;
+    margin-block: var(--cut) calc(var(--cut) + 2px);
+    padding: 0 16px 0 21px;
+    white-space: nowrap;
   }
-  :root:not(.rail-wide) .site-rail :is(.site-link span, .rail-brand) {
+  .rail-foot a {
+    width: 30px;
+    height: 30px;
+    color: #bababb;
+  }
+  .rail-foot a:hover {
+    color: var(--brand);
+  }
+  .rail-foot small {
+    font-size: 11px;
+    color: #8a8a91;
+    font-variant-numeric: tabular-nums;
+  }
+  :root:not(.rail-wide) .site-rail :is(.site-link span, .rail-foot small) {
     display: none;
-  }
-  :root:not(.rail-wide) .site-rail :is(.site-link, .rail-head) {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  :root:not(.rail-wide) .site-rail .site-link {
-    margin-inline: 3px;
   }
   .mast {
     position: sticky;
@@ -171,10 +276,6 @@
   }
   .intro-heading h1.long {
     font-size: clamp(22px, 1.87vw, 30px);
-  }
-  .intro-heading .code {
-    font-size: 12px;
-    margin: 0;
   }
   .intro-deck {
     font-size: 15px;
@@ -217,20 +318,6 @@
     scroll-margin-top: calc(var(--nav) + 10px);
   }
 }
-@media (min-width: 861px) and (max-height: 760px) {
-  :root {
-    --nav: 44px;
-  }
-  .site-link {
-    min-height: 37px;
-  }
-  .site-rail nav {
-    padding-block: 6px;
-  }
-  .rail-end {
-    padding-block: 4px;
-  }
-}
 @media (min-width: 861px) and (max-height: 610px) {
   .stage {
     top: 0;
@@ -249,12 +336,7 @@
 }
 @media (min-width: 861px) and (max-width: 965px) {
   :root {
-    --rail: 56px;
     --pad: 12px;
-  }
-  .site-rail nav,
-  .rail-end {
-    padding-inline: 3px;
   }
   .workspace {
     --gap: 16px;

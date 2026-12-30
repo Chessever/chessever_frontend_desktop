@@ -32,6 +32,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_i
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:clock/clock.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -47,6 +48,22 @@ const Duration _kForYouStaleThreshold = Duration(minutes: 5);
 /// in 20 minutes. A row left without a board in play does not wait, see
 /// [ForYouNotifier.checkLiveBoards].
 const Duration kForYouTopGamesGap = Duration(minutes: 2);
+
+/// The most events one question for boards covers. Without a session the
+/// database stops a question after 3 s: in a busy World Rapid round two of
+/// three for 30 events and more, and next to none of the small ones. With one
+/// it has 8 s, but 20 events are 300 kB, which a slow connection does not
+/// bring in one go.
+const int kForYouTopGamesPart = 12;
+
+/// How long the boards of one part may take to arrive. The database limits its
+/// own work, so this is for the way here: an answer given up on has already
+/// cost everything, and asking again only starts the same download over.
+const Duration kForYouTopGamesReadLimit = Duration(seconds: 30);
+
+/// How long the list waits for the boards of its first rows. After that it
+/// shows with those rows still loading.
+const Duration _kForYouListWait = Duration(seconds: 6);
 
 /// The most events one background re-read of the list covers. Rows loaded
 /// beyond it stay as they are.
@@ -130,8 +147,7 @@ Map<String, ForYouEventGamesSnapshot> mergeForYouTopGameSnapshots({
   for (final entry in incoming.entries) {
     final existing = current[entry.key];
     // A fetch that comes back with no boards for an event we already have a
-    // preview for is a transient — a timed-out batch, a failed RPC whose catch
-    // path writes empty snapshots, or a live refresh that raced a round
+    // preview for is a transient, such as a live refresh that raced a round
     // rollover. It is not the server saying the event lost its games. Since an
     // empty snapshot hides the entire row, keep the last good preview until a
     // fetch actually answers with boards.
@@ -198,10 +214,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   bool _pendingFavoritePlayerOrderHydration = false;
   bool _isRefreshingVisibleTopGameSnapshots = false;
   final Set<String> _handledFinishedTopGameRefreshes = <String>{};
-  // Events whose preview is empty only because the fetch failed or timed
-  // out. They are fetched again with backoff; otherwise an event between
-  // rounds, which no live signal refreshes, kept an empty game row for the
-  // whole session.
+  // Events without boards only because the fetch failed or timed out. Their
+  // rows stay loading and are fetched again with backoff.
   final Set<String> _unresolvedTopGameEventIds = <String>{};
   Timer? _unresolvedTopGameRetryTimer;
   int _unresolvedTopGameRetryAttempt = 0;
@@ -238,6 +252,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   final Set<String> _queuedTopGameEventIds = <String>{};
   Timer? _queuedTopGamesTimer;
   DateTime? _topGamesRequestedAt;
+  Future<void> _lastTopGamesPart = Future<void>.value();
   bool _onScreen = false;
 
   /// Said by [forYouLiveBoardCheckProvider]. A feed nobody sees keeps what it
@@ -589,14 +604,18 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       // Once the final event list is known below, stale entries are pruned in
       // the same synchronous turn that publishes that list. This prevents a
       // retained live event from observing a cache-cleared intermediate state.
-      // An in-place read asks only for rows without boards and rows that can
-      // have moved on.
+      // An in-place read asks only for rows without boards, also those the
+      // server had none for, and rows that can have moved on.
       if (inPlace) {
         await _ensureTopGameSnapshotsForEvents(models);
         if (!mounted) return;
-        await _refreshVisibleTopGameSnapshots(
-          models.where(isLiveRefreshingForYouEvent).toList(growable: false),
-        );
+        final shown = ref.read(forYouTopGamesSnapshotCacheProvider);
+        await _refreshVisibleTopGameSnapshots([
+          for (final event in models)
+            if (isLiveRefreshingForYouEvent(event) ||
+                !(shown[event.id]?.hasGames ?? true))
+              event,
+        ]);
       } else {
         if (isInitial) _topGamesRequestedAt = clock.now();
         await _prefetchTopGameSnapshots(models, replace: false);
@@ -955,8 +974,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       for (final event in events)
         if (event.id.isNotEmpty &&
             !_inFlightTopGameEventIds.contains(event.id) &&
-            (!cache.containsKey(event.id) ||
-                _unresolvedTopGameEventIds.contains(event.id)))
+            // A row whose read failed waits for its own, growing pause.
+            !_unresolvedTopGameEventIds.contains(event.id) &&
+            !cache.containsKey(event.id))
           event,
     ];
     if (missing.isEmpty) return;
@@ -1022,32 +1042,42 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }
 
     _inFlightTopGameEventIds.addAll(eventIds);
-    try {
-      final gameRepository = ref.read(gameRepositoryProvider);
-      // Kick off both reads together, then await them independently so a games
-      // failure never discards a successful favorite-player result (or writes
-      // zero hearts over good ones).
-      final gamesFuture = gameRepository
-          .getForYouTopGamesByEventIds(
-            eventIds: eventIds,
-            boardsPerEvent: ref.read(forYouGamesPerEventLimitProvider),
-          )
-          .timeout(const Duration(seconds: 6));
-      final favoriteMatchesFuture = _loadFavoritePlayerMatches(
-        gameRepository: gameRepository,
-        eventIds: eventIds,
-        allowOrderHydrationFinalize: replace && _sessionEventOrder.isEmpty,
-      );
-
-      final gamesByEvent = await gamesFuture;
-      final favoriteMatches = await favoriteMatchesFuture;
-
-      if (favoriteMatches.authoritative) {
-        _cacheFavoritePlayerMatches(
-          eventIds: eventIds,
-          matchesByEventId: favoriteMatches.matches,
-        );
+    // Kick off both reads together, then await them independently so a games
+    // failure never discards a successful favorite-player result (or writes
+    // zero hearts over good ones).
+    final favoriteMatchesFuture = _loadFavoritePlayerMatches(
+      gameRepository: ref.read(gameRepositoryProvider),
+      eventIds: eventIds,
+      allowOrderHydrationFinalize: replace && _sessionEventOrder.isEmpty,
+    );
+    final parts = _topGameParts(models);
+    final firstRows = _prefetchTopGamePart(parts.first, replace: replace);
+    // The first rows are enough to show the list; the others fill in.
+    unawaited(() async {
+      await firstRows;
+      for (final part in parts.skip(1)) {
+        await _prefetchTopGamePart(part, replace: false);
       }
+    }());
+    await firstRows.timeout(_kForYouListWait, onTimeout: () {});
+
+    final favoriteMatches = await favoriteMatchesFuture;
+    if (mounted && favoriteMatches.authoritative) {
+      _cacheFavoritePlayerMatches(
+        eventIds: eventIds,
+        matchesByEventId: favoriteMatches.matches,
+      );
+    }
+  }
+
+  Future<void> _prefetchTopGamePart(
+    List<GroupEventCardModel> models, {
+    required bool replace,
+  }) async {
+    final eventIds = [for (final model in models) model.id];
+    try {
+      final gamesByEvent = await _askForTopGames(eventIds);
+      if (!mounted) return;
       _writeTopGameSnapshots(
         models: models,
         gamesByEvent: gamesByEvent,
@@ -1055,21 +1085,51 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       );
       _markTopGameSnapshotsResolved(eventIds);
     } catch (e, stack) {
+      if (!mounted) return;
       debugPrint('[ForYou] Top-game RPC failed: $e');
       debugPrint('[ForYou] Top-game stack: $stack');
       _logErrorToSentry(e, stack);
-      // Never write empty favorite-player counts here: a timed-out games read
-      // says nothing about the user's hearts, and overwriting the cache made
-      // every badge vanish until the next successful refresh (seen when the
-      // app came back from the background). Keep the last known counts.
-      _writeTopGameSnapshots(
-        models: models,
-        gamesByEvent: const <String, List<Games>>{},
-        replace: replace,
-      );
+      // Write nothing: a read that failed does not say an event has no games,
+      // and a row without games hides or shrinks. Boards already shown stay,
+      // the other rows stay loading until their next try. The same goes for
+      // the favorite-player counts: overwriting them made every badge vanish.
       _markTopGameSnapshotsUnresolved(eventIds);
     } finally {
       _inFlightTopGameEventIds.removeAll(eventIds);
+    }
+  }
+
+  /// What to ask for [models]: parts of [kForYouTopGamesPart], the upper rows
+  /// first.
+  List<List<GroupEventCardModel>> _topGameParts(
+    List<GroupEventCardModel> models,
+  ) {
+    final byId = <String, GroupEventCardModel>{
+      for (final model in models)
+        if (model.id.isNotEmpty) model.id: model,
+    };
+    return byId.values.slices(kForYouTopGamesPart).toList(growable: false);
+  }
+
+  /// One question for the boards of a part, after all questions before it.
+  Future<Map<String, List<Games>>> _askForTopGames(
+    List<String> eventIds,
+  ) async {
+    final before = _lastTopGamesPart;
+    final done = Completer<void>();
+    _lastTopGamesPart = done.future;
+    try {
+      await before;
+      if (!mounted) return const <String, List<Games>>{};
+      return await ref
+          .read(gameRepositoryProvider)
+          .getForYouTopGamesByEventIds(
+            eventIds: eventIds,
+            boardsPerEvent: ref.read(forYouGamesPerEventLimitProvider),
+          )
+          .timeout(kForYouTopGamesReadLimit);
+    } finally {
+      done.complete();
     }
   }
 
@@ -1125,6 +1185,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       _markTopGameSnapshotsResolved(const <String>[]);
       return;
     }
+    // One still on its way needs no second question; its own end says more.
+    onScreen.keys
+        .where(_inFlightTopGameEventIds.contains)
+        .toList()
+        .forEach(onScreen.remove);
     await _prefetchTopGameSnapshots(
       onScreen.values.toList(growable: false),
       replace: false,
@@ -1186,51 +1251,50 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         : kForYouTopGamesGap - since.abs();
   }
 
-  /// Whether the server answered.
-  Future<bool> _refreshVisibleTopGameSnapshots(
+  /// The events whose part the server did not answer.
+  Future<Set<String>> _refreshVisibleTopGameSnapshots(
     List<GroupEventCardModel> visibleEvents,
   ) async {
-    if (_isRefreshingVisibleTopGameSnapshots) return false;
+    final parts = _topGameParts([
+      for (final event in visibleEvents)
+        if (!_unresolvedTopGameEventIds.contains(event.id) &&
+            !_inFlightTopGameEventIds.contains(event.id))
+          event,
+    ]);
+    if (_isRefreshingVisibleTopGameSnapshots) {
+      return {for (final event in visibleEvents) event.id};
+    }
+    if (parts.isEmpty) return const <String>{};
 
     _isRefreshingVisibleTopGameSnapshots = true;
+    final failed = <String>{};
     try {
-      final eventIds = visibleEvents
-          .map((model) => model.id)
-          .where((eventId) => eventId.isNotEmpty)
-          .toSet()
-          .toList(growable: false);
-      if (eventIds.isEmpty) return true;
-
-      _topGamesRequestedAt = clock.now();
-      final gameRepository = ref.read(gameRepositoryProvider);
-      final gamesByEvent = await gameRepository
-          .getForYouTopGamesByEventIds(
-            eventIds: eventIds,
-            boardsPerEvent: ref.read(forYouGamesPerEventLimitProvider),
-          )
-          .timeout(const Duration(seconds: 6));
-
-      _writeTopGameSnapshots(
-        models: visibleEvents,
-        gamesByEvent: gamesByEvent,
-        replace: false,
-      );
-      _markTopGameSnapshotsResolved(eventIds);
-      if (mounted) {
+      for (final models in parts) {
+        final eventIds = [for (final model in models) model.id];
+        _topGamesRequestedAt = clock.now();
+        try {
+          final gamesByEvent = await _askForTopGames(eventIds);
+          if (!mounted) return failed;
+          _writeTopGameSnapshots(
+            models: models,
+            gamesByEvent: gamesByEvent,
+            replace: false,
+          );
+          _markTopGameSnapshotsResolved(eventIds);
+        } catch (e, stack) {
+          if (!mounted) return failed;
+          failed.addAll(eventIds);
+          _markTopGameSnapshotsUnresolved(eventIds);
+          if (!shouldReportForYouLiveTopGameRefreshFailure(e)) continue;
+          debugPrint('[ForYou] Live top-game refresh failed: $e');
+          debugPrint('[ForYou] Live top-game stack: $stack');
+          _logErrorToSentry(e, stack);
+        }
+      }
+      if (failed.length < parts.fold(0, (sum, part) => sum + part.length)) {
         bumpForYouEventsRefreshSignal(ref);
       }
-      return true;
-    } catch (e, stack) {
-      _markTopGameSnapshotsUnresolved(
-        visibleEvents.map((event) => event.id).where((id) => id.isNotEmpty),
-      );
-      if (!shouldReportForYouLiveTopGameRefreshFailure(e)) {
-        return false;
-      }
-      debugPrint('[ForYou] Live top-game refresh failed: $e');
-      debugPrint('[ForYou] Live top-game stack: $stack');
-      _logErrorToSentry(e, stack);
-      return false;
+      return failed;
     } finally {
       _isRefreshingVisibleTopGameSnapshots = false;
     }
@@ -1311,7 +1375,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         snapshots: ref.read(forYouTopGamesSnapshotCacheProvider),
         lastRequested: _liveRepickRequested,
         maxGames: ref.read(forYouGamesPerEventLimitProvider),
-      );
+      )..removeAll(_unresolvedTopGameEventIds);
+      if (needed.isEmpty) {
+        _boardGate.reset();
+        return;
+      }
       if (_topGamesWait(at) > Duration.zero) {
         // A row that still shows a board in play waits its turn. One that
         // shows none while the event plays on is what the reader came for.
@@ -1324,10 +1392,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
               );
         });
       }
-      if (needed.isEmpty) {
-        _boardGate.reset();
-        return;
-      }
+      // Waiting is no answer: the pause after a failure goes on growing.
+      if (needed.isEmpty) return;
 
       for (final eventId in needed) {
         _liveRepickRequested[eventId] = forYouLiveBoardsSignature(
@@ -1335,17 +1401,17 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         );
       }
       debugPrint('[ForYou] Boards in play changed for $needed; fetching rows');
-      final answered = await _refreshVisibleTopGameSnapshots([
+      final failed = await _refreshVisibleTopGameSnapshots([
         for (final event in events)
           if (needed.contains(event.id)) event,
       ]);
-      if (answered) {
+      if (failed.isEmpty) {
         _boardGate.reset();
       } else {
         // The rows still show the old boards, so the same boards in play must
         // be asked for again: otherwise a finished round stayed on screen
         // until the next start or finish.
-        needed.forEach(_liveRepickRequested.remove);
+        failed.forEach(_liveRepickRequested.remove);
         _boardGate.failed(at);
       }
     } catch (e, stack) {

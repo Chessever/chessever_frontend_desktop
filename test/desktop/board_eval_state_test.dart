@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chessever/desktop/panes/board_pane.dart';
+import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_eval.dart';
 import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -216,6 +217,72 @@ void main() {
         expect(container.read(engineDepthTrackerProvider), isEmpty);
       },
     );
+  });
+
+  group('board engine arrow FEN', () {
+    const analysisFen =
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1';
+
+    test('threat mode draws engine arrows for any arrow source', () {
+      for (final source in [
+        BoardAnalysisArrows.stockfish,
+        BoardAnalysisArrows.toby,
+        BoardAnalysisArrows.off,
+      ]) {
+        expect(
+          resolveBoardEngineArrowFen(
+            showEngineAnalysis: true,
+            threatActive: true,
+            arrowSource: source,
+            analysisFen: analysisFen,
+          ),
+          analysisFen,
+          reason: '$source',
+        );
+      }
+    });
+
+    test(
+      'returns null when engine analysis is hidden, even in threat mode',
+      () {
+        expect(
+          resolveBoardEngineArrowFen(
+            showEngineAnalysis: false,
+            threatActive: true,
+            arrowSource: BoardAnalysisArrows.stockfish,
+            analysisFen: analysisFen,
+          ),
+          isNull,
+        );
+      },
+    );
+
+    test('uses analysis FEN only for the Stockfish arrow source otherwise', () {
+      expect(
+        resolveBoardEngineArrowFen(
+          showEngineAnalysis: true,
+          threatActive: false,
+          arrowSource: BoardAnalysisArrows.stockfish,
+          analysisFen: analysisFen,
+        ),
+        analysisFen,
+      );
+      for (final source in [
+        BoardAnalysisArrows.toby,
+        BoardAnalysisArrows.off,
+      ]) {
+        expect(
+          resolveBoardEngineArrowFen(
+            showEngineAnalysis: true,
+            threatActive: false,
+            arrowSource: source,
+            analysisFen: analysisFen,
+          ),
+          isNull,
+          reason: '$source',
+        );
+      }
+    });
   });
 
   group('threat PV arrows', () {

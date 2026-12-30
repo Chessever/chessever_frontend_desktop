@@ -22,6 +22,7 @@ Open [the library](http://localhost:3000/openings), [the Najdorf](http://localho
 | --- | --- |
 | `npm run build` | HTML, directory redirects and sitemap in `dist/_book/`. Browser assets in `dist/opening-assets/`. Rebuilds the small chess.js module at `server/rules.mjs`. |
 | `npm test` | Fresh build followed by every check in `tools/audit.mjs`. Requires no external service. |
+| `python3 tools/break_test.py` | Uses the built pages in a browser like somebody who wants to break them: double clicks, no connection halfway, two tabs, damaged storage, a novel in the search field. Needs Playwright for Python. Every check in it broke once. |
 | `npm run audit:pages` | Validates an existing build, including legal moves, metadata, links, public routes and the guest API contract. |
 | `npm run portable` | Web build plus `dist/ChessEver-Openings.html`. Open the downloaded file in a modern browser with JavaScript enabled. |
 | `npm run study` | Writes three PGN collections in `dist/study/` (opening ideas, main lines and traps) and replays each exported record with chess.js. |
@@ -30,8 +31,9 @@ The single HTML file embeds the guides, search index, complete games, 311 traps,
 
 ## What readers can do
 
-- Search openings, games or attached videos. Opening search accepts aliases, ECO, SAN, coordinate moves, four-field EPD or a full FEN, and trap names. Game search accepts a pairing such as `So vs Carlsen` in either color order.
-- Click or drag pieces, promote, castle, flip the board, change colors, copy a FEN, download a PGN or save an opening in this browser. Press `?` for shortcuts. Hold the right mouse button and drag for an arrow, or right-click a square for a circle. Share a marked position or export its PGN.
+- Search openings, games or attached videos. Opening search accepts aliases, ECO, SAN, coordinate moves, four-field EPD or a full FEN, and trap names. A whole game can be pasted as it stands in a PGN file. Whole questions work too, such as `how to beat the london` or `best opening for black` (`src/questions.mjs`). That file also holds the "Good first openings" of the main page: each one is a guide whose own level starts at beginner or all levels, and `tools/audit.mjs` checks it. Game search accepts a pairing such as `So vs Carlsen` in either color order.
+- Click or drag pieces, promote, castle, flip the board, change colors, copy a FEN, download a PGN or save an opening in this browser. A flipped board stays flipped on the next guide in the same browser tab. Press `?` for shortcuts. Hold the right mouse button and drag for an arrow, or right-click a square for a circle. Share a marked position or export its PGN.
+- Keep the moves they play. Going back and trying something else adds a row under the first line, and a click on a move in the guide leaves these rows alone (`src/own-lines.mjs`). They are kept per opening in this browser and go into the PGN. "Delete this move" and "Clear my moves" are in the menu under the board.
 - Choose a move row to explore. Its result bar shows wins for White, draws and wins for Black. Select the total for absolute counts, draw-adjusted scores and the source date. The engine receives the played moves and shows scores from White’s perspective. The board distinguishes claimable draws by repetition or the 50-move rule from automatic draws by fivefold repetition or the 75-move rule.
 - The **Guide** opens first, with the article, section menu and citations. Every guide has a short diagram explaining its starting position. The board checks the actual position before drawing, including castling rights. Inline moves play a checked line. Square links highlight a square where a move would be ambiguous.
 - **Lines** shows the main lines with a board for each. **Games** under a line opens the list at that exact position, including transpositions.
@@ -51,6 +53,8 @@ The integration patch targets `Chessever/chessever_frontend_desktop` at `345d862
 4. In the release workflow the deploy checkout includes `openings/server`. The apex asset binding uses exact paths with HTML handling and fallback set to `none`. The app and UAT workers also intercept `/_book/*`. The internal files return 404 when requested directly.
 5. Test the release artifact without deployment first. Check `/openings`, `/openings/B90`, a reference redirect and `/sitemap.xml`. Verify a game result against the app. Publish through the repository's normal approved release process. A rollback uses the secret, or sets the same switch to `"0"` and rebuilds.
 
+For a few seconds after a release one server can have the new page and another one still the old files. The worker then answers a missing `book.<hash>.js` with a small script that asks again and, after a few tries, loads the page once more, and a missing `book.<hash>.css` with its own styles (`betweenReleases` in `server/worker.mjs`).
+
 Only the library and 495 article URLs enter the opening sitemap. Each ECO route renders its board and identifies the guide as canonical. Of the 2,764 redirects, 2,762 open a named position inside the parent guide. Two names use the same move order as their guide and link directly to it. The page includes its named positions so the correct board can load independently of the search catalog. Of the 500 published ECO move sequences, 113 reach the supplied position by another order and 25 reach a different board. Each page starts on the established ChessEver route. The supplied sequence remains playable on the same page. Saving a variation or an ECO route with a different move order preserves its own board and notation.
 
 `/opening` and `/opening/<anything>` forward to `/openings`. So does the bare `/explorer`, which these pages replace. `/explorer?moves=` and `?fen=` open the app's board on that position with its Explorer panel.
@@ -68,12 +72,28 @@ python3 tools/import_book.py /path/to/chessever-openings-handoff /path/to/deskto
 npm test
 ```
 
-The importer reads editorial JSON, verified game excerpts, original ECO mappings and the shipped Dart ECO catalog. It checks stable EPD-based identifiers with legal en passant, preserves alternate move orders and keeps only playable prose links. The canonical route is independent of the game’s move order. It also resolves duplicated source game IDs using the opening, source ID and annotation. The study figures in `data/*.mjs` contain explicit moves and diagram marks. The build validates their legality or board geometry.
+The importer reads editorial JSON, verified game excerpts, original ECO mappings and the shipped Dart ECO catalog. It checks stable EPD-based identifiers with legal en passant, preserves alternate move orders and keeps only playable prose links. The canonical route is independent of the game’s move order. It also resolves duplicated source game IDs using the opening, source ID and annotation. 
+
+The moves in the text were checked again after the import, against Stockfish and 258,000 master games: a move in a sentence often belongs to an earlier position than the move before it ("Answer Bg5 and Bc4 with ...e6" means move six). `data/book.json.gz` holds the corrected links, so a new import would bring the old ones back. A move that names a plan and no line has a square instead of a line and shows as an arrow. After changing a text run `python3 tools/check_links.py path/to/stockfish`: it prints every clickable move that loses a pawn or more, with its sentence.
+
+The study figures in `data/*.mjs` contain explicit moves and diagram marks. The build validates their legality or board geometry.
 
 
 ### Free and Premium
 
-The pages follow the app's rules. Guides, lines, traps, the engine and the model games are free. So are the numbers and the game lists up to move 10. After that the rows are blurred shapes behind a notice (`locked` in `src/game-list.mjs`); no data is sent for them. A game of the big database opens on the app's board: its link carries `from=openings`, so the board asks for a membership where a shared link would show the game. `/openings/api/game` answers for the games of guides and traps only (`_book/free-games.json`).
+The pages follow the app's rules. Guides, lines, traps, the engine and the model games are free. So are the numbers and the game lists up to move 10. After that the rows are blurred shapes behind a notice (`locked` in `src/game-list.mjs`); no data is sent for them. A game of the big database opens on the app's board: its link carries `from=openings`, so the board asks for a membership where a shared link would show the game. `/openings/api/game` answers everyone for the games of guides and traps only (`_book/free-games.json`).
+
+Members see the numbers and the lists to the end of a line (`PLIES` in `server/gamebase.mjs`), and every game opens on the page. The Worker checks each of these requests (`requirePremium` in `server/account.mjs`): 401 without a valid sign-in, 403 without Premium. What the page itself believes only decides what it draws.
+
+### The reader's account
+
+The app keeps its sign-in in cookies for chessever.com (`lib/web/shared_auth_session.dart` in this repository), so the pages have no sign-in of their own. `GET /openings/api/account` reads them and answers with the name, the photo and whether the account has Premium, which it asks the same `entitlement` function as the app. Answers about Premium are kept for five minutes per Worker, a "no" for 20 seconds.
+
+- A session lasts an hour. When it is over, the Worker renews it and writes the cookies back exactly as the app does. An open app tab follows the cookie, so nobody is signed out. Keep the format in `sessionCookies` the same as in `SharedAuthCookieCodec`.
+- Safari drops the cookies after a week. The app's own copy in localStorage then goes to the Worker once (`POST`, same origin only) and the cookies come back.
+- `src/account.mjs` remembers the last answer for the first paint and asks again when another tab signs in or out. A failed lookup changes nothing on the page.
+
+The sidebar follows the app's (`lib/desktop/shell/desktop_sidebar.dart`): sizes, order, account row, and Premium as a plain row for members. Its version number comes from `pubspec.yaml` when the folder is inside the site's repository.
 
 Where no model game reached the position, the Games tab shows the whole database by itself, and goes back to the model games with the board.
 
@@ -113,7 +133,11 @@ A move gets ChessEver's own symbol (blunder, mistake, inaccuracy, great, top mov
 
 `data/ideas.json` maps guide IDs to highlights and short explanations. Use a square for a circle or two squares for an arrow. The build validates each position, and the geometry of the arrows.
 
-The board color a reader picks is set on the page (`src/theme.mjs`), so every small board follows it.
+`data/popularity.json` orders the search and the sections of "All openings": twice the logarithm of the number of games that reached a named opening in the public game collections used for the guides. Nothing on the pages shows it. A name without a value counts as rare.
+
+Scrolling a guide never moves a piece. It changes the arrows on the position of the opening, and nothing else. The build leaves out an arrow without a piece at its start (`drawable` in `tools/build.mjs`). "Board follows the guide" in the board settings (off at first) takes the board to the line of each paragraph; moves someone plays (`board.mine`) stay also then, until the board is reset. `Study.paintMine` shows the guide they reached and the way back under the tabs.
+
+The boards are the ones of ChessEver's own settings, with the same colors for the selected piece, the squares it can go to, the last move and the arrows. Change them there and in `src/theme.mjs`, `styles/base.css` and `inks` in `src/format.mjs` together. The board color a reader picks is set on the page, so every small board follows it.
 
 ### Attaching videos
 
@@ -138,4 +162,4 @@ Review the output and copy the approved mapping to `data/game-links.json` before
 
 ## Source and license notes
 
-[SOURCES.md](SOURCES.md) lists every outside source, what its license asks for and how the pages use it. Readers see the same credits on [Sources and licenses](http://localhost:3000/openings/credits), linked at the bottom of every page. Keep that link: the license of the chess pieces asks for a credit.
+[SOURCES.md](SOURCES.md) lists every outside source, what its license asks for and how the pages use it. Readers see the same credits on [Sources and licenses](http://localhost:3000/openings/credits), linked in the menu under the board (the three dots). Keep that link: the license of the chess pieces asks for a credit. The pages have no footer. The sources behind the history in the guides stay in the articles (`source_ids`) and are listed on the same page.

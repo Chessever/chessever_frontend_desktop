@@ -643,6 +643,14 @@ class CountryUtils {
     return fideToIso2[upper] ?? upper;
   }
 
+  /// Whether a player with this [federation] value has no country: FIDE lists
+  /// them under its own flag (FID) or under none (NON). Both are shown with
+  /// the FIDE mark.
+  ///
+  /// "none" is not among them: it says that the country is unknown.
+  static bool isWithoutCountry(String? federation) =>
+      const {'FID', 'FIDE', 'NON'}.contains(federation?.trim().toUpperCase());
+
   static String? getCountryCode(String? location) {
     if (location == null || location.isEmpty) return null;
 
@@ -668,7 +676,7 @@ class CountryUtils {
   /// Converts a FIDE 3-letter federation code to a flag emoji.
   /// Returns the flag emoji or empty string if not found.
   static String toFlagEmoji(String fideCode) {
-    if (fideCode.isEmpty) return '';
+    if (fideCode.isEmpty || isWithoutCountry(fideCode)) return '';
 
     // Convert FIDE code to ISO 2-letter code first
     final iso2 = toIso2Code(fideCode);

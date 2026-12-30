@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever/desktop/services/compact_local_tree_index.dart';
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
 import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
+import 'package:chessever/desktop/services/player_opening_tree_builder.dart';
 import 'package:chessever/repository/gamebase/search/gamebase_search_models.dart';
 
 import 'harness.dart';
@@ -202,6 +203,37 @@ void main() {
         pageSize: 50,
       );
       expect(coldRead.elapsedMilliseconds, lessThan(4000));
+      // One player's tree: the browser keeps in memory which games are theirs.
+      const player = PlayerOpeningTreeFilterCriteria(
+        playerNames: ['Player 1'],
+      );
+      final theirs = [
+        for (var g = 0; g < _games; g++)
+          if (g % 400 == 1 || (g * 7 + 3) % 400 == 1) g,
+      ];
+      final playerMoves = await repo.localMoveAggregatesForFen(
+        databasePath: pgn.path,
+        fen: startFen,
+        filters: player,
+      );
+      expect(
+        playerMoves.fold<int>(0, (sum, move) => sum + move.total),
+        theirs.length,
+      );
+      final playerGames = await timed(
+        'games of one player',
+        () => repo.localPositionGamesResponse(
+          databasePath: pgn.path,
+          fen: startFen,
+          filters: player,
+          sortBy: GamebaseSortField.date,
+          sortDirection: GamebaseSortDirection.desc,
+          pageNumber: 0,
+          pageSize: 50,
+        ),
+      );
+      expect(playerGames!.metadata.totalCount, theirs.length);
+      expect(playerGames.data, hasLength(min(50, theirs.length)));
       for (var round = 0; round < _rebuildRounds; round++) {
         var reading = true;
         var reads = 0;

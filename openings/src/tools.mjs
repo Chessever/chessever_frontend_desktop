@@ -1,6 +1,7 @@
-import { themes, applyTheme } from './theme.mjs';
+import { themes, themeOf, applyTheme } from './theme.mjs';
 import { host, escape as h, icon, fileMode } from './format.mjs';
-import { $, $$, on, page, save, modal, dialog, selector, copy } from './ui.mjs';
+import { $, $$, on, page, read, save, modal, dialog, selector, copy, toast } from './ui.mjs';
+import { branches, treePgn } from './own-lines.mjs';
 
 // A position on ChessEver's own board, its explorer panel open.
 export const boardLink = (u) =>
@@ -80,13 +81,25 @@ export function boardTools(board) {
     if (![550, 1050, 1550, 2200].includes(prefs.speed)) prefs.speed = 1050;
   }
   apply();
+  const repaint = () => {
+    apply();
+    board.draw();
+    board.paintSymbols();
+  };
+  // Changed in another tab. Saving here must not bring the old ones back.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'chess.openings.board') return;
+    Object.assign(prefs, read('board', {}));
+    repaint();
+  });
   on('[data-settings]', () => {
     const inner = `<h3>Board color</h3><div class="theme-options">${Object.entries(themes)
       .map(
         ([name, [a, b]]) =>
-          `<button class="theme-choice" type="button" data-theme="${name}" aria-pressed="${name === prefs.theme}"><i style="--a:${a};--b:${b}"></i>${name}</button>`,
+          `<button class="theme-choice" type="button" data-theme="${name}" aria-pressed="${name === themeOf(prefs.theme)}"><i style="--a:${a};--b:${b}"></i>${name}</button>`,
       )
       .join('')}</div>
+      ${board.reading ? `<label class="option">Board follows the guide as you scroll<input type="checkbox" name="follow" ${board.reading.on ? 'checked' : ''}></label>` : ''}
       ${flags.map(([key, name]) => `<label class="option">${name}<input type="checkbox" name="${key}" ${prefs[key] ? 'checked' : ''}></label>`).join('')}
       ${selector(
         'speed',
@@ -102,9 +115,7 @@ export function boardTools(board) {
       <div class="dialog-actions"><button data-close class="primary">Done</button></div>`;
     const body = $('.dialog-body', modal('Board settings', inner));
     const update = () => {
-      apply();
-      board.draw();
-      board.paintSymbols();
+      repaint();
       save('board', prefs);
     };
     on(
@@ -120,6 +131,10 @@ export function boardTools(board) {
     on(
       '[name]',
       (b) => {
+        if (b.name === 'follow') {
+          board.reading.follow(b.checked);
+          return;
+        }
         prefs[b.name] = b.name === 'speed' ? +b.value : b.checked;
         update();
       },
@@ -127,6 +142,14 @@ export function boardTools(board) {
       body,
     );
   });
+  // With lines of their own the file has all of them, otherwise the moves on the
+  // board.
+  const pgn = () => {
+    const tree = board.keeps && board.own.lines.length && board.tree;
+    return tree && branches(tree)
+      ? treePgn(tree, page.title)
+      : board.line.export(page.title, board.annotations);
+  };
   function share() {
     if (fileMode) {
       const body = modal(
@@ -142,7 +165,7 @@ export function boardTools(board) {
       };
       $('[data-file-pgn]', body).onclick = () => {
         dialog.close();
-        download(board.line.export(page.title, board.annotations), page.id || page.title);
+        download(pgn(), page.id || page.title);
       };
       return;
     }
@@ -181,14 +204,26 @@ export function boardTools(board) {
       [
         'clipboard',
         'Copy PGN',
-        () => copy(board.line.export(page.title, board.annotations), 'PGN copied'),
+        () => copy(pgn(), 'PGN copied'),
       ],
       [
         'download',
         'Download PGN',
-        () => download(board.line.export(page.title, board.annotations), page.id || page.title),
+        () => download(pgn(), page.id || page.title),
       ],
     ];
+    if (board.keeps && board.own.lines.length) {
+      if (board.own.has(board.u) && !(board.seed + ' ').startsWith(board.u + ' ') && board.u)
+        actions.push(['trash-2', 'Delete this move and what follows', () => board.removeMove()]);
+      actions.push([
+        'x',
+        'Clear my moves',
+        () => {
+          board.clearOwn();
+          toast('Your moves are cleared');
+        },
+      ]);
+    }
     if (matchMedia('(max-width: 860px)').matches) {
       const collapsed = board.stage.classList.contains('compact');
       actions.push([
@@ -196,6 +231,9 @@ export function boardTools(board) {
         collapsed ? 'Show board' : 'Hide board while reading',
         () => board.stage.classList.toggle('compact'),
       ]);
+      // The video line has no room of its own here until there is a video.
+      const video = $('[data-add-video]');
+      if (video) actions.unshift(['video', 'Add video', () => video.click()]);
     }
     const body = modal(
       'Position tools',
@@ -205,7 +243,9 @@ export function boardTools(board) {
             `<button class="menu-link" data-tool="${i}">${icon(ico, 17)}${text}<span></span></button>`,
         )
         .join('') +
-        `<a class="menu-link" href="${boardLink(board.u)}" target="_blank" rel="noopener">${icon('compass', 17)} Open on the analysis board ${icon('arrow-up-right', 16)}</a><div class="fen-block">${h(board.fen)}</div>`,
+        `<a class="menu-link" href="${boardLink(board.u)}" target="_blank" rel="noopener">${icon('compass', 17)} Open on the analysis board ${icon('arrow-up-right', 16)}</a>
+        <button type="button" class="menu-link only-keys" data-shortcuts>${icon('keyboard', 17)} Keyboard shortcuts <span></span></button>
+        <a class="menu-link" href="/openings/credits">${icon('info', 17)} Sources &amp; licenses <span></span></a><div class="fen-block">${h(board.fen)}</div>`,
     );
     for (const b of $$('[data-tool]', body))
       b.onclick = () => {

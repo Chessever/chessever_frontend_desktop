@@ -6,7 +6,6 @@ import 'package:chessever/desktop/auth/desktop_entitlement_snapshot.dart';
 import 'package:chessever/desktop/auth/desktop_past_event_access.dart';
 import 'package:chessever/desktop/panes/board_pane.dart';
 import 'package:chessever/desktop/shell/side_boards.dart';
-import 'package:chessever/desktop/shell/side_stream_pull.dart';
 import 'package:chessever/desktop/state/active_board_game.dart';
 import 'package:chessever/desktop/state/board_analysis_preferences.dart';
 import 'package:chessever/desktop/state/board_split_view.dart';
@@ -16,7 +15,12 @@ import 'package:chessever/desktop/state/board_keyboard_shortcuts.dart';
 import 'package:chessever/desktop/state/tournament_games.dart';
 import 'package:chessever/desktop/widgets/desktop_board_access_gate.dart';
 import 'package:chessever/desktop/widgets/desktop_chess_board.dart';
+import 'package:chessever/desktop/widgets/desktop_game_card.dart';
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/event_games_table.dart';
+import 'package:chessever/desktop/widgets/game_card_data.dart';
+import 'package:chessever/desktop/widgets/game_drag_source.dart';
+import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/desktop/widgets/tournament_games_view.dart'
     show liveGameMenuOffersSave;
 import 'package:chessever/providers/board_settings_provider_new.dart';
@@ -31,6 +35,7 @@ import 'package:chessever/utils/audio_player_service.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,6 +115,13 @@ class _PollRepository extends GameStreamRepository {
 
   final LiveGameUpdate? update;
   int reads = 0;
+
+  @override
+  Future<Map<String, LiveGameState>> fetchLiveGameStates(
+    Set<String> gameIds,
+  ) async => {
+    for (final id in gameIds) id: const LiveGameState(lastMove: 'news'),
+  };
 
   @override
   Future<LiveGameUpdate?> fetchCurrentLiveGameUpdate(String gameId) async {
@@ -632,6 +644,199 @@ void main() {
     expect((givenUp, closed), (1, 1));
   });
 
+  testWidgets('Escape puts a dragged game back and leaves the tab open', (
+    tester,
+  ) async {
+    var closed = 0;
+    final dropped = <Object>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => closed++,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Column(
+              children: [
+                GameDragSource(
+                  payload: GameTabDragPayload(
+                    id: 'game',
+                    label: 'Carlsen vs Pranav',
+                    spawn: (_, {required focus}) async {},
+                  ),
+                  child: const SizedBox(width: 100, height: 40),
+                ),
+                const EscapableDraggable<String>(
+                  data: 'folder',
+                  feedback: Text('Folder'),
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: SizedBox(width: 100, height: 40),
+                  ),
+                ),
+                SizedBox(
+                  height: 40,
+                  child: ReorderableListView(
+                    scrollDirection: Axis.horizontal,
+                    buildDefaultDragHandles: false,
+                    onReorder: (from, to) => dropped.add('$from to $to'),
+                    children: [
+                      for (final (index, name) in ['A', 'B'].indexed)
+                        _EscapableStart(
+                          key: ValueKey(name),
+                          index: index,
+                          child: SizedBox(width: 100, child: Text(name)),
+                        ),
+                    ],
+                  ),
+                ),
+                DragTarget<Object>(
+                  onAcceptWithDetails: (details) => dropped.add(details.data),
+                  builder: (_, _, _) => const SizedBox(width: 100, height: 40),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final target = tester.getCenter(find.byType(DragTarget<Object>));
+    Future<void> drag(Finder source, String label, {required bool give}) async {
+      final mouse = await tester.startGesture(
+        tester.getCenter(source),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveBy(const Offset(0, 25));
+      await mouse.moveTo(target);
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+      if (give) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.text(label), findsNothing);
+      }
+      await mouse.moveBy(const Offset(2, 2));
+      await mouse.up();
+      await tester.pump();
+    }
+
+    final game = find.byType(GameDragSource);
+    final folder = find.byType(EscapableDraggable<String>);
+    await drag(game, 'Carlsen vs Pranav', give: true);
+    await drag(folder, 'Folder', give: true);
+    final tab = await tester.startGesture(
+      tester.getCenter(find.text('A')),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 9; i++) {
+      await tab.moveBy(const Offset(15, 0));
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tab.up();
+    await tester.pumpAndSettle();
+    expect(closed, 0);
+    expect(dropped, isEmpty);
+
+    // The next drag works as ever, and Escape means the tab again.
+    await drag(game, 'Carlsen vs Pranav', give: false);
+    await drag(folder, 'Folder', give: false);
+    expect(dropped, hasLength(2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(closed, 1);
+  });
+
+  testWidgets('Escape puts a dragged game card back, too', (tester) async {
+    var closed = 0;
+    final dropped = <Object>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () => closed++,
+            },
+            child: Focus(
+              autofocus: true,
+              child: Material(
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: 250,
+                      height: 280,
+                      child: DesktopGameCard(
+                        data: const GameCardData(
+                          id: 'game',
+                          title: 'Game',
+                          whiteName: 'Carlsen, Magnus',
+                          blackName: 'Pranav, V',
+                          whiteFederation: '',
+                          blackFederation: '',
+                          whiteTitle: '',
+                          blackTitle: '',
+                          whiteRating: 0,
+                          blackRating: 0,
+                          fen: null,
+                          status: GameStatus.draw,
+                          hasStarted: true,
+                        ),
+                        layout: DesktopCardLayout.grid,
+                        allowStockfishFallback: false,
+                        onTap: () {},
+                        dragPayload: GameTabDragPayload(
+                          id: 'game',
+                          label: 'Carlsen vs Pranav',
+                          spawn: (_, {required focus}) async {},
+                        ),
+                      ),
+                    ),
+                    DragTarget<GameTabDragPayload>(
+                      onAcceptWithDetails: (details) => dropped.add(details),
+                      builder:
+                          (_, _, _) => const SizedBox(width: 100, height: 40),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final chip = find.textContaining('Carlsen vs Pranav');
+    for (final give in [true, false]) {
+      final mouse = await tester.startGesture(
+        tester.getCenter(find.byType(DesktopGameCard)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await mouse.moveTo(
+        tester.getCenter(find.byType(DragTarget<GameTabDragPayload>)),
+      );
+      await tester.pump();
+      expect(chip, findsOneWidget);
+      if (give) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(chip, findsNothing);
+      }
+      await mouse.up();
+      await tester.pump();
+      expect(closed, 0);
+      expect(dropped, hasLength(give ? 0 : 1));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(closed, 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('the main board keeps its folded games list alive', (
     tester,
   ) async {
@@ -793,4 +998,21 @@ void main() {
     await input.close();
     await closeBoard(tester);
   });
+}
+
+class _EscapableStart extends ReorderableDragStartListener {
+  const _EscapableStart({
+    super.key,
+    required super.child,
+    required super.index,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer() => _EscapableRecognizer();
+}
+
+class _EscapableRecognizer extends ImmediateMultiDragGestureRecognizer {
+  @override
+  set onStart(GestureMultiDragStartCallback? start) =>
+      super.onStart = start == null ? null : escapable(start);
 }

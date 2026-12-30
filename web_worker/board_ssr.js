@@ -1,5 +1,25 @@
 import { boundedJson, escape } from './app_shell.js';
 
+// Only anonymous reads. Keep the full move texts out of large tournament lists.
+export async function broadcastRows(env, table, params, timeout = 5000, limit = 5000000) {
+  const origin = env.CATALOG_SUPABASE_URL;
+  const key = env.CATALOG_ANON_KEY;
+  if (!key || !/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(origin)) throw Error('No broadcast source');
+  const url = new URL('/rest/v1/' + table, origin);
+  url.search = new URLSearchParams(params);
+  const response = await fetch(url, {
+    headers: { apikey: key, Authorization: 'Bearer ' + key },
+    redirect: 'manual', signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok) throw Error('Broadcast unavailable');
+  return boundedJson(response, limit);
+}
+
+export function notation(pgn) {
+  return (pgn || '').replace(/^\s*\[.*$/gm, '').replace(/\{[^}]*\}|;[^\n]*/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
 // Public first paint only. Flutter owns moves, analysis, and access checks.
 export function board(fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR') {
   if (typeof fen !== 'string' || fen.length > 200) return '';

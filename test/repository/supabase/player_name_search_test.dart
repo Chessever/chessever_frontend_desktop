@@ -4,9 +4,12 @@ import 'dart:convert';
 import 'package:chessever/desktop/setup/web_setup.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/gamebase/memorial_player.dart';
+import 'package:chessever/repository/supabase/calendar_event/calendar_event.dart';
+import 'package:chessever/repository/supabase/calendar_event/calendar_event_repository.dart';
 import 'package:chessever/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/favorites/tabs/favorites_players_tab.dart'
     show worldPlayersSearchProvider;
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
@@ -33,8 +36,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final functionCalls = <Map<String, dynamic>>[];
   final tableCalls = <Uri>[];
+  final broadcastCalls = <Uri>[];
+  final calendarCalls = <Uri>[];
   late _Answer function;
   late _Answer table;
+  late List<Map<String, dynamic>>? Function(Uri uri) broadcasts;
+  late List<Map<String, dynamic>>? Function(Uri uri) calendarEvents;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -49,6 +56,12 @@ void main() {
         } else if (request.url.path.endsWith('/chess_players')) {
           tableCalls.add(request.url);
           rows = table();
+        } else if (request.url.path.endsWith('/group_broadcasts')) {
+          broadcastCalls.add(request.url);
+          rows = broadcasts(request.url);
+        } else if (request.url.path.endsWith('/calendar_events')) {
+          calendarCalls.add(request.url);
+          rows = calendarEvents(request.url);
         }
         return http.Response(
           jsonEncode(
@@ -69,8 +82,12 @@ void main() {
   setUp(() {
     functionCalls.clear();
     tableCalls.clear();
+    broadcastCalls.clear();
+    calendarCalls.clear();
     function = () => const [];
     table = () => const [];
+    broadcasts = (_) => const [];
+    calendarEvents = (_) => const [];
   });
 
   List<String> names(PlayerNameSearchResult result) => [
@@ -443,6 +460,215 @@ void main() {
       'Norway Chess',
     );
   });
+
+  test('event location patterns match countries, diacritics and places without false hits', () {
+    expect(eventLocationSearchPatterns('india'), hasLength(1));
+    expect(matchesEventLocation('Bhilwara, India', 'india'), isTrue);
+    expect(matchesEventLocation('Kolkata, IND', 'india'), isTrue);
+    expect(matchesEventLocation('Indianapolis, Indiana, USA', 'india'), isFalse);
+    expect(
+      matchesEventLocation('Cartagena de Indias, Colombia', 'india'),
+      isFalse,
+    );
+
+    expect(matchesEventLocation('Istanbul, Türkiye', 'turkey'), isTrue);
+    expect(matchesEventLocation('Ankara, TUR', 'turkey'), isTrue);
+    expect(matchesEventLocation('Turkistan, Kazakhstan', 'turkey'), isFalse);
+
+    expect(matchesEventLocation('Wrocław, Poland', 'wroclaw'), isTrue);
+    expect(matchesEventLocation('Bogotá, Colombia', 'bogota'), isTrue);
+    expect(matchesEventLocation('Málaga, Spain', 'malaga'), isTrue);
+    expect(matchesEventLocation('Łódź, Poland', 'lodz'), isTrue);
+    expect(eventLocationSearchPatterns('wroclaw').single, contains('[lłĺļľ]'));
+    expect(eventLocationSearchPatterns('new delhi'), hasLength(2));
+    expect(
+      matchesEventLocation(
+        'Indira Gandhi Sports Complex, New Delhi, India',
+        'new delhi',
+      ),
+      isTrue,
+    );
+    expect(matchesEventLocation('New York, United States', 'new delhi'), isFalse);
+
+    expect(eventLocationSearchPatterns('li'), isEmpty);
+    expect(eventLocationSearchPatterns('in'), isEmpty);
+    expect(eventLocationSearchPatterns('no'), isEmpty);
+    expect(matchesEventLocation('New York, United States', 'us'), isTrue);
+    expect(matchesEventLocation('New York City, USA', 'usa'), isTrue);
+  });
+
+  test(
+    'event search merges FTS and location matches and survives location failures',
+    () async {
+      Map<String, dynamic> eventRow({
+        required String id,
+        required String name,
+        required String dateStart,
+        String? location,
+      }) => {
+        'id': id,
+        'created_at': '2026-12-01T00:00:00Z',
+        'name': name,
+        'search': <String>[],
+        'max_avg_elo': 2500,
+        'date_start': dateStart,
+        'date_end': dateStart,
+        'time_control': 'Standard',
+        'tours': [
+          {'id': 'tour_$id', if (location != null) 'location': location},
+        ],
+      };
+
+      broadcasts = (uri) {
+        if (uri.queryParameters.containsKey('search_fts')) {
+          return [
+            eventRow(
+              id: 'all_india_2025',
+              name: 'All India Open 2025',
+              dateStart: '2025-10-01T00:00:00Z',
+              location: null,
+            ),
+          ];
+        }
+        if (uri.queryParameters.containsKey('tours.info->>location')) {
+          return [
+            eventRow(
+              id: 'all_india_2025',
+              name: 'All India Open 2025',
+              dateStart: '2025-10-01T00:00:00Z',
+              location: 'Mumbai, India',
+            ),
+            eventRow(
+              id: 'bhilwara_2026',
+              name: '3rd Bhilwara International Open 2026',
+              dateStart: '2026-12-25T00:00:00Z',
+              location: 'Bhilwara, India',
+            ),
+          ];
+        }
+        return const [];
+      };
+
+      final merged = await GroupBroadcastRepository()
+          .searchGroupBroadcastsFromSupabase('india');
+
+      expect(merged.map((e) => e.id).toList(), [
+        'bhilwara_2026',
+        'all_india_2025',
+      ]);
+      expect(merged[0].location, 'Bhilwara, India');
+      expect(merged[1].location, 'Mumbai, India');
+      expect(
+        broadcastCalls.any(
+          (uri) => uri.queryParameters['tours.info->>location']?.startsWith(
+            'imatch.',
+          ) ??
+          false,
+        ),
+        isTrue,
+      );
+
+      broadcasts = (uri) {
+        if (uri.queryParameters.containsKey('tours.info->>location')) {
+          return null;
+        }
+        if (uri.queryParameters.containsKey('search_fts')) {
+          return [
+            eventRow(
+              id: 'all_india_2025',
+              name: 'All India Open 2025',
+              dateStart: '2025-10-01T00:00:00Z',
+              location: 'Mumbai, India',
+            ),
+          ];
+        }
+        return const [];
+      };
+
+      final fallback = await GroupBroadcastRepository()
+          .searchGroupBroadcastsFromSupabase('india');
+      expect(fallback.map((e) => e.id).toList(), ['all_india_2025']);
+    },
+  );
+
+  test('location matches rank running and recent events ahead of old title hits', () {
+    final now = DateTime.utc(2026, 12, 29, 12);
+    final events = [
+      GroupBroadcast(
+        id: 'old_title',
+        createdAt: now,
+        name: 'All India Open 2023',
+        search: const [],
+        dateStart: DateTime.utc(2023, 5, 1),
+        dateEnd: DateTime.utc(2023, 5, 10),
+        location: 'Pune, India',
+      ),
+      GroupBroadcast(
+        id: 'recent_loc',
+        createdAt: now,
+        name: 'Chennai Grand Masters 2026',
+        search: const [],
+        dateStart: DateTime.utc(2026, 7, 16),
+        dateEnd: DateTime.utc(2026, 7, 22),
+        location: 'Chennai, India',
+      ),
+      GroupBroadcast(
+        id: 'running_loc',
+        createdAt: now,
+        name: '3rd Bhilwara International Open 2026',
+        search: const [],
+        dateStart: DateTime.utc(2026, 12, 25),
+        dateEnd: DateTime.utc(2026, 12, 30),
+        location: 'Bhilwara, India',
+      ),
+    ];
+
+    sortEventsForSearch(events, 'india', now: now);
+
+    expect(events.map((e) => e.id).toList(), [
+      'running_loc',
+      'recent_loc',
+      'old_title',
+    ]);
+  });
+
+  test(
+    'event cards keep location and calendar search queries country and city',
+    () async {
+      final broadcastCard = GroupEventCardModel.fromGroupBroadcast(
+        GroupBroadcast(
+          id: 'madurai_2026',
+          createdAt: DateTime.utc(2026, 12, 1),
+          name: 'Athens of the East 6th International Grandmaster Open 2026',
+          search: const [],
+          location: 'Madurai, India',
+        ),
+        const [],
+      );
+      expect(broadcastCard.location, 'Madurai, India');
+
+      final calendarCard = GroupEventCardModel.fromCalendarEvent(
+        CalendarEvent(
+          name: 'Quantbox Chennai Grand Masters 2026',
+          createdAt: DateTime.utc(2026, 7, 1),
+          location: '',
+          country: 'India',
+          city: 'Chennai',
+          countryCode: 'IND',
+        ),
+      );
+      expect(calendarCard.location, 'India');
+      expect(calendarCard.searchTerms, ['India', 'Chennai', 'IND']);
+
+      calendarEvents = (_) => const [];
+      await CalendarEventRepository().searchCalendarEvents('turkey');
+      final orClause = calendarCalls.single.queryParameters['or'] ?? '';
+      expect(orClause, contains('country.ilike.%turkey%'));
+      expect(orClause, contains('city.ilike.%turkey%'));
+      expect(orClause, contains('country.ilike.%türkiye%'));
+      expect(orClause, contains('location.ilike.%türkiye%'));
+    },
+  );
 }
 
 class _NoEvents extends Fake implements GroupBroadcastRepository {

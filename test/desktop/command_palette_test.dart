@@ -105,7 +105,7 @@ void main() {
         'Open Events': 2,
         'Open Rankings': 4,
         'Open Library': 5,
-        'Open Prepare': 6,
+        'Open Prep': 6,
         'Open Board': 7,
         'Open Play': 8,
       };

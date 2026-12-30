@@ -7,6 +7,7 @@ import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
 import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/initial_tour_round.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
@@ -616,6 +617,11 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
           .fetchGameUpdates(tourId, roundIds: rounds)
           .timeout(kLiveReadTimeout);
       if (!mounted) return;
+
+      final catchUp = ref.read(liveFeedCatchUpProvider);
+      for (final game in freshGames) {
+        if (game.lastMoveTime != null) catchUp.expectStart(game.id);
+      }
 
       final freshById = {for (final game in freshGames) game.id: game};
       var hasChanges = false;

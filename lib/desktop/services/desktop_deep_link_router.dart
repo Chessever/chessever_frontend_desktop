@@ -59,6 +59,7 @@ import 'package:chessever/screens/chessboard/provider/chess_board_screen_provide
 import 'package:chessever/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever/services/analytics/analytics_service.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
@@ -89,6 +90,18 @@ class DesktopBroadcastDeepLink {
   /// Detail segment named by the tab query parameter, when the link
   /// carries a recognised one.
   final TournamentDetailSegment? tabSegment;
+
+  /// Official pairings belong to a section. A player without any broadcast
+  /// boards has no game from which to recover that section later.
+  String? scoreCardTourId({
+    required String? groupId,
+    required String? selectedTourId,
+  }) {
+    final linked = id.trim();
+    if (linked.isNotEmpty && linked != groupId) return linked;
+    final selected = selectedTourId?.trim();
+    return selected == null || selected.isEmpty ? null : selected;
+  }
 }
 
 @visibleForTesting
@@ -882,6 +895,15 @@ class DesktopDeepLinkRouter {
       container,
       player,
       fromTournamentContext: true,
+      tourId: broadcastLink.scoreCardTourId(
+        groupId: container.read(selectedBroadcastModelProvider)?.id,
+        selectedTourId:
+            container
+                .read(tourDetailScreenProvider)
+                .valueOrNull
+                ?.aboutTourModel
+                .id,
+      ),
     );
     return null;
   }

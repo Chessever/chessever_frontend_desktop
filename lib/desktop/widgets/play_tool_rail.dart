@@ -23,6 +23,18 @@ const double _buttonSize = 40;
 const Color _offColor = Color(0xFF85858A);
 const double _groupGap = 14;
 
+final _playThreatButtonPointers = Expando<bool>();
+
+/// Whether [event] went down on the Play rail's Show Threat toggle itself.
+/// The Play page dismisses threats on any other left click, so the toggle
+/// button keeps its own press handling.
+bool playThreatButtonHandled(PointerDownEvent event) =>
+    _playThreatButtonPointers[event.original ?? event] == true;
+
+void _markPlayThreatButtonPointer(PointerDownEvent event) {
+  _playThreatButtonPointers[event.original ?? event] = true;
+}
+
 /// One help toggle in the rail: its label, its key and how it reads and
 /// writes the saved choice.
 @immutable
@@ -182,17 +194,21 @@ class PlayToolRail extends ConsumerWidget {
 
     final game = <Widget>[
       if (showThreat)
-        PlayRailButton(
-          icon: Icons.crisis_alert_rounded,
-          label: compact ? 'Show threat' : null,
-          active: threat,
-          tooltip: withKey(
-            threat
-                ? 'Threat shown on your turn'
-                : 'Show what your opponent threatens',
-            BoardActionKey.showThreat,
+        Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _markPlayThreatButtonPointer,
+          child: PlayRailButton(
+            icon: Icons.crisis_alert_rounded,
+            label: compact ? 'Show threat' : null,
+            active: threat,
+            tooltip: withKey(
+              threat
+                  ? 'Threat shown on your turn'
+                  : 'Show what your opponent threatens',
+              BoardActionKey.showThreat,
+            ),
+            onPress: () => ref.read(playThreatShownProvider.notifier).toggle(),
           ),
-          onPress: () => ref.read(playThreatShownProvider.notifier).toggle(),
         ),
       if (heldBack && !compact) PlayHelpTrigger(tabId: tabId, vertical: true),
       _HelpStyleButton(tabId: tabId, inGame: showThreat, compact: compact),

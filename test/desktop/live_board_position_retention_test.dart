@@ -9,6 +9,7 @@ import 'package:chessever/providers/engine_settings_provider.dart';
 import 'package:chessever/utils/date_time_provider.dart';
 import 'package:chessground/chessground.dart' as cg;
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -406,6 +407,102 @@ void main() {
   );
 
   testWidgets(
+    'what the server took back stays back, and costs one exact read each',
+    (tester) async {
+      final repository = BatchRepository(broadcast: true);
+      final before = game(
+        'a',
+        firstPgn,
+      ).copyWith(gameStatus: GameStatus.whiteWins);
+      // The list still holds the longer game until it is read again.
+      final listRow = before.copyWith(clearPgn: true);
+      final batch = LiveGamesBatchKey(scopeId: 'takeback', gameIds: ['a']);
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      container.read(baseGameProvider('a').notifier).state = before;
+      final painted = <String?>[];
+      final parentRebuild = ValueNotifier<int>(0);
+      addTearDown(parentRebuild.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: ValueListenableBuilder<int>(
+              valueListenable: parentRebuild,
+              builder:
+                  (context, tick, _) => Consumer(
+                    builder: (context, ref, _) {
+                      final live = watchLiveGame(ref, listRow, batchKey: batch);
+                      painted.add(live.fen);
+                      return Text('$tick ${live.fen}');
+                    },
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      var reads = 0;
+      Future<void> takeBack(LiveGameUpdate update, String fen) async {
+        // The same game is asked about again after a pause.
+        await tester.pump(LiveRowCheck.gamePause);
+        repository.confirmed['a'] = update;
+        repository.controller.add({'a': update});
+        painted.clear();
+        for (var frame = 0; frame < 20; frame++) {
+          if (frame >= 8) parentRebuild.value++;
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(
+          painted.sublist(painted.indexOf(fen)),
+          everyElement(fen),
+          reason: 'The older list row must not bring the moves back.',
+        );
+        expect(repository.confirmationReads, ++reads);
+      }
+
+      GamesTourModel shown() => container.read(baseGameProvider('a'))!;
+
+      // A result, then a move time, corrected on the same position.
+      await takeBack(LiveGameUpdate.fromRow(row(before)), before.fen!);
+      expect(shown().gameStatus, GameStatus.ongoing);
+      final earlier = moveTime.subtract(const Duration(seconds: 5));
+      await takeBack(
+        LiveGameUpdate.fromRow(row(before, time: earlier)),
+        before.fen!,
+      );
+      expect(shown().lastMoveTime, earlier);
+      // One move, then another.
+      for (final pgn in [
+        '1. e4 e5 2. Nf3 Nc6 3. Bb5 *',
+        '1. e4 e5 2. Nf3 Nc6 *',
+      ]) {
+        final position = resolveFinalPositionFromPgn(pgn)!;
+        await takeBack(
+          LiveGameUpdate.fromRow(
+            row(
+              before,
+              pgn: pgn,
+              fen: position.fen,
+              lastMove: position.lastMoveUci,
+              time: moveTime.subtract(Duration(seconds: 10 * reads)),
+            ),
+          ),
+          position.fen,
+        );
+        expect(shown().fen, position.fen);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      unawaited(repository.controller.close());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
     'a confirmed reset stays applied when the card is reseeded from a pre-reset list row',
     (tester) async {
       final repository = BatchRepository(broadcast: true);
@@ -441,13 +538,14 @@ void main() {
           child: MaterialApp(
             home: ValueListenableBuilder<int>(
               valueListenable: parentRebuild,
-              builder: (context, tick, _) => Consumer(
-                builder: (context, ref, _) {
-                  final live = watchLiveGame(ref, listRow, batchKey: batch);
-                  painted.add(live.fen);
-                  return Text('$tick ${live.fen}');
-                },
-              ),
+              builder:
+                  (context, tick, _) => Consumer(
+                    builder: (context, ref, _) {
+                      final live = watchLiveGame(ref, listRow, batchKey: batch);
+                      painted.add(live.fen);
+                      return Text('$tick ${live.fen}');
+                    },
+                  ),
             ),
           ),
         ),
@@ -469,11 +567,9 @@ void main() {
         everyElement(startFen),
         reason: 'The stale list row must not repaint the cleared moves.',
       );
-      expect(
-        baseWrites,
-        [startFen],
-        reason: 'The shared base must take the reset once and keep it.',
-      );
+      expect(baseWrites, [
+        startFen,
+      ], reason: 'The shared base must take the reset once and keep it.');
       expect(
         repository.confirmationReads,
         1,

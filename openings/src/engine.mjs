@@ -31,7 +31,11 @@ export function engine(board) {
     enabled = false;
     shutdown();
     paintState();
-    toast('Stockfish couldn’t start in this browser.');
+    toast(
+      navigator.onLine
+        ? 'Stockfish couldn’t start in this browser.'
+        : 'No connection. The engine starts when you are back online.',
+    );
   }
   function shutdown() {
     for (const id of [timer, bootTimer, renderTimer]) clearTimeout(id);
@@ -254,6 +258,14 @@ export function engine(board) {
     analyze();
   }
   on('[data-engine]', toggleEngine);
+  window.addEventListener('online', () => {
+    if (!failed && !(worker && !ready)) return;
+    shutdown();
+    failed = false;
+    enabled = true;
+    paintState();
+    analyze();
+  });
   output.addEventListener('pointerdown', () => {
     holding = true;
   });
@@ -265,7 +277,7 @@ export function engine(board) {
   on('[data-pv]', (b) => {
     if (!b.dataset.moves) return;
     const start = board.line.ply;
-    board.load(board.line.prefix.concat(b.dataset.moves.split(' ')), start + 1);
+    board.load(board.line.prefix.concat(b.dataset.moves.split(' ')), start + 1, '', true);
   });
   on('[data-pv]', (b) => board.preview(b.dataset.moves?.slice(0, 4)), 'pointerover');
   on('[data-pv]', (b) => board.preview(b.dataset.moves?.slice(0, 4)), 'focusin');
@@ -275,7 +287,7 @@ export function engine(board) {
     if (dialog.open || e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
     if (e.key.toLowerCase() === 'e') {
       e.preventDefault();
-      toggleEngine();
+      if (!e.repeat) toggleEngine();
     }
   });
   document.addEventListener('visibilitychange', () => {

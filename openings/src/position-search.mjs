@@ -14,35 +14,65 @@ export function asKey(input) {
     return '';
   }
 }
+// "nf3" typed in a hurry is Nf3.
+function written(game, text) {
+  if (!/^[nrqko]/.test(text)) return text;
+  const plain = (s) => s.toLowerCase().replace(/[x+#=-]/g, '');
+  const found = game.moves().filter((s) => plain(s) === plain(text));
+  return found.length === 1 ? found[0] : text;
+}
+// What a file of a game has around the moves: the names on top, comments, other
+// lines in brackets and the numbers of symbols. One pass, whatever is in there.
+function bare(text) {
+  let out = '',
+    depth = 0,
+    until = '';
+  for (const c of text.replace(/^\s*(?:\[\s*\w+\s+"[^"]*"\s*\]\s*)+/, '')) {
+    if (until) until = c === until ? '' : until;
+    else if (c === '{') until = '}';
+    else if (c === ';') until = '\n';
+    else if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (!depth) out += c;
+    if (until || depth) out += out.endsWith(' ') ? '' : ' ';
+  }
+  return out.replace(/\$\d+/g, ' ').replace(/\s+/g, ' ');
+}
+// The moves in a text, or null. `path` has the position after each of them.
+const MOST = 300;
 export function parseMoves(value) {
-  let s = value
+  let s = bare(value.slice(0, 50000))
     .trim()
     .replace(/[–—]/g, '-')
     .replace(/\s*(?:1-0|0-1|1\/2-1\/2|½-½|\*)\s*$/, '')
     .replace(/…/g, '...')
     .replace(/\b0-0-0\b/g, 'O-O-O')
-    .replace(/\b0-0\b/g, 'O-O');
-  if (!s || s.length > 2048 || !/^(\d+\.|[a-h1-8NBQRK][a-h1-8x])/i.test(s)) return null;
+    .replace(/\b0-0\b/g, 'O-O')
+    .replace(/(^|\s)\d{1,3}(?=\s)/g, '$1')
+    .trim();
+  if (!s || !/^(\d+\.|[a-h1-8NBQRK][a-h1-8x])/i.test(s)) return null;
   const tokens = words(
     s
       .replace(/(?:^|\s)\d+\.(?:\.\.)?/g, ' ')
       .replace(/[?!]/g, '')
       .replace(/[,.]/g, ' '),
   );
-  if (tokens.length < 1 || tokens.length > 64) return null;
+  if (!tokens.length) return null;
   const game = new Chess(),
     moves = [],
-    san = [];
+    san = [],
+    path = [];
   try {
-    for (const text of tokens) {
-      const m = uciPattern.test(text) ? makeMove(game, text) : game.move(text, { strict: true });
+    for (const text of tokens.slice(0, MOST)) {
+      const m = uciPattern.test(text) ? makeMove(game, text) : game.move(written(game, text), { strict: true });
       moves.push(m.lan);
       san.push(m.san);
+      path.push({ u: moves.join(' '), s: san.join(' '), k: positionKey(game.fen()) });
     }
   } catch {
     return null;
   }
-  return { u: moves.join(' '), s: san.join(' '), k: positionKey(game.fen()) };
+  return { ...path.at(-1), path };
 }
 export function searchPosition(catalog, k, line, id) {
   const matches = catalog.boards.get(k) || [];

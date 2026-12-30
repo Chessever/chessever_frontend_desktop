@@ -81,6 +81,19 @@ extension GroupBroadcastLocalStorageSearch on GroupBroadcastLocalStorage {
         var bestTournamentScore = tournamentScore;
         var bestTournamentMatch = gb.name;
 
+        final location = gb.location?.trim();
+        if (location != null && location.isNotEmpty) {
+          final locationScore = SearchScorer.calculateScore(
+            queryLower,
+            location,
+            SearchResultType.tournament,
+          );
+          if (locationScore > bestTournamentScore) {
+            bestTournamentScore = locationScore;
+            bestTournamentMatch = location;
+          }
+        }
+
         for (final searchTerm in gb.search) {
           final score = SearchScorer.calculateScore(
             queryLower,

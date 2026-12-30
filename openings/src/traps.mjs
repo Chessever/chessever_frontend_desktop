@@ -1,5 +1,5 @@
 import { escape as h, icon, words, num, verdictIcon } from './format.mjs';
-import { $, $$, on, page, hash, reduceMotion } from './ui.mjs';
+import { $, $$, on, page, hash, stack, unstack, reduceMotion } from './ui.mjs';
 import { sanFrom } from './chess.mjs';
 import { modelRow } from './games.mjs';
 
@@ -35,12 +35,15 @@ export class TrapView {
   route(token) {
     const [id, play] = token.split('/');
     const i = page.stories?.findIndex((t) => t.id === id) ?? -1;
-    if (i >= 0) this.open(i, play === 'play' && !reduceMotion.matches);
+    if (i < 0) return;
+    this.below = null;
+    this.open(i, play === 'play' && !reduceMotion.matches, true);
   }
-  open(i, watch = false) {
+  open(i, watch = false, routed = false) {
     const { board, study } = this;
     const t = page.stories[i];
     study.games.leave();
+    if (!this.trap && !routed) this.below = stack();
     const from = this.trap ? this.scroll : scrollY;
     this.trap = null;
     board.stop();
@@ -139,6 +142,10 @@ export class TrapView {
     this.board.load(this.board.seed);
     if (back) scrollTo({ top: this.scroll, behavior: 'instant' });
   }
+  back() {
+    if (history.state?.over && this.below !== null) unstack();
+    else this.close(true);
+  }
   bind() {
     const { board } = this;
     board.watch(() => this.sync());
@@ -146,12 +153,12 @@ export class TrapView {
     const reset = board.onReset;
     board.onReset = () => {
       if (!this.trap) return reset?.();
-      this.close(true);
+      this.back();
       return true;
     };
     board.watch(() => this.playing());
     on('[data-story]', (b) => this.open(+b.dataset.story));
-    on('[data-traps-back]', () => this.close(true));
+    on('[data-traps-back]', () => this.back());
     on('[data-watch]', () => {
       if (board.playing) {
         board.stop();
