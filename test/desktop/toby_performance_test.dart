@@ -311,23 +311,23 @@ void main() {
       expect(tobyRatingCells(null), isNull);
       expect(tobyRatingCells(TobyPerformanceState.unavailable), isNull);
       expect(tobyRatingCells(TobyPerformanceState.loading), (
-        white: '—',
-        black: '—',
+        white: '…',
+        black: '…',
         loading: true,
       ));
       final ready = TobyPerformance.fromJson({..._body(), 'white': null})!;
       expect(tobyRatingCells(TobyPerformanceState.ready(ready)), (
-        white: '—',
+        white: 'N/A',
         black: '2500+',
         loading: false,
       ));
       final empty =
           TobyPerformance.fromJson({..._body(), 'white': null, 'black': null})!;
       expect(tobyRatingCells(TobyPerformanceState.ready(empty)), isNull);
-      // Asked and nothing came: the row keeps its placeholder.
+      // Asked and nothing came: the row stays and says so.
       expect(tobyRatingCells(TobyPerformanceState.failed), (
-        white: '—',
-        black: '—',
+        white: 'N/A',
+        black: 'N/A',
         loading: false,
       ));
     });
