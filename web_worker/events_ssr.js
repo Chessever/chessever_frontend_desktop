@@ -285,7 +285,8 @@ async function relatedSection(site, event, data, section) {
   try {
     const response = await site.fetch(new Request(endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual',
-      signal: AbortSignal.timeout(section === 'games' ? 5000 : 1500),
+      // A table that nobody opened for a while takes one to three seconds.
+      signal: AbortSignal.timeout({ games: 5000, results: 6000 }[section] ?? 1500),
     }));
     if (!response.ok) {
       await response.body?.cancel();
