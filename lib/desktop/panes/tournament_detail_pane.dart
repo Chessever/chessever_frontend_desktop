@@ -26,6 +26,7 @@ import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
+import 'package:chessever/desktop/widgets/keep_event_sections_current.dart';
 import 'package:chessever/desktop/widgets/spring_tokens.dart';
 import 'package:chessever/desktop/widgets/tournament_about_view.dart';
 import 'package:chessever/desktop/widgets/tournament_bracket_view.dart';
@@ -273,6 +274,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
                 title: tournament.title,
                 event: tournament,
                 subtitle: label,
+                onChoicesOpen: () => lookForSectionsOnOpen(ref, selectedTourId),
                 choices: [
                   for (final choice in choices)
                     PhoneEventAction(
@@ -490,6 +492,7 @@ class _TournamentDetailContent extends HookConsumerWidget {
             onScreen: ownsSelectedContext,
             child: const SizedBox.shrink(),
           ),
+          KeepEventSectionsCurrent(onScreen: ownsSelectedContext),
           if (embedded && buildEmbeddedHeader == null && gamesControls != null)
             gamesControls,
           Expanded(

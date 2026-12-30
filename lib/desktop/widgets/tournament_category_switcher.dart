@@ -7,6 +7,7 @@ import 'package:chessever/desktop/combined/tour_category_ordering.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/desktop/widgets/desktop_header_action_button.dart';
+import 'package:chessever/desktop/widgets/keep_event_sections_current.dart';
 import 'package:chessever/widgets/raster_country_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
@@ -167,7 +168,12 @@ class _TournamentCategorySwitcherState
               },
             ),
         child: _SwitcherTrigger(
-          onTap: _controller.toggle,
+          onTap: () {
+            if (_controller.status.isDismissed) {
+              lookForSectionsOnOpen(ref, selectedId);
+            }
+            _controller.toggle();
+          },
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 280),
             child: Row(

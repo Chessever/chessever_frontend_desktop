@@ -40,6 +40,16 @@ The live feed (Supabase Realtime) runs a minute and more late when thousands wat
 - **For display only.** The rows are laid over the card (`withLiveRoundRow`) and never go into the shared base game: they have no moves, and an open board would take its own next row for a step back.
 - **Switch it off** without a build: `printf off | npx wrangler@4 secret put LIVE_ROUND -c wrangler.web.apex.jsonc`. Open pages hear of it with their next question, live on the feed alone and ask again after 5 minutes. Back on: `npx wrangler@4 secret delete LIVE_ROUND -c wrangler.web.apex.jsonc`.
 
+## Sections added to an open event (`/api/event-tours?group=<id>`)
+
+An event can gain a section while people watch it (a knockout after the Swiss). Open pages find it by asking the apex Worker (`web_worker/event_tours.js`) for the event's section ids, about 200 bytes, and then only for the rows they lack: one row can be 250 KB of players and standings. A data center reads the database about once in 15 s for each event, however many people watch.
+
+- **No live channel on `tours`.** Supabase checks every change against every subscriber, and standings rewrite those rows during play.
+- **When a page asks:** when its Section list opens (at most every 30 s), when it comes back on screen and 2-8 s after an unknown section goes live (at most every 60 s), and every 3 minutes. Never while hidden, and never once the last round began over a day ago (`event_sections_watch.dart`).
+- A look only adds or drops sections (`refreshTourDetails`). The chosen section, round and board stay, and a failed look changes nothing. A section is dropped only when two answers in a row miss it, because one can come from an older cache.
+- The app asks the database directly only when the address does not exist. A 5xx means the edge could not read it, so nobody else tries.
+- **Switch it off** without a build: `printf off | npx wrangler@4 secret put EVENT_TOURS -c wrangler.web.apex.jsonc`. Back on: `npx wrangler@4 secret delete EVENT_TOURS -c wrangler.web.apex.jsonc`.
+
 ## The limit for ShapBot
 
 One crawler, ShapBot, gets 10 pages or API answers a minute on chessever.com, then a 429 with `Retry-After: 60` (`web_worker/shapbot_limit.js`). It is known by its user agent and its network together; no other bot and no reader is counted. Cloudflare counts per location and roughly.
