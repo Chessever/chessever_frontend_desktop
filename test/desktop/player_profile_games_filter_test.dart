@@ -7,11 +7,12 @@ import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('memorial profiles keep About and Games', () {
+  test('memorial profiles have About, Overview and Games', () {
     expect(
       playerProfileSectionsFor(isMemorial: true),
       const <PlayerProfileSection>[
         PlayerProfileSection.about,
+        PlayerProfileSection.overview,
         PlayerProfileSection.games,
       ],
     );
@@ -38,7 +39,11 @@ void main() {
         hasAbout: true,
         showNews: true,
       ),
-      [PlayerProfileSection.about, PlayerProfileSection.games],
+      [
+        PlayerProfileSection.about,
+        PlayerProfileSection.overview,
+        PlayerProfileSection.games,
+      ],
     );
   });
 
