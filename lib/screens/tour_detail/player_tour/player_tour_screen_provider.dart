@@ -667,7 +667,6 @@ final tournamentRosterStandingsProvider = StreamProvider.autoDispose
       return controller.stream;
     });
 
-@visibleForTesting
 Set<String> resolveActiveStandingTourIds({
   required String selectedTourId,
   required String selectedTourName,
