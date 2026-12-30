@@ -370,7 +370,24 @@ bool shouldIncludeNamedKnockoutStageTour(Tour tour, {bool? detectedTeamEvent}) {
 /// brackets, not stages of one: the Section box names one of them.
 bool isKnockoutStageOfSection(Tour selected, Tour tour) =>
     shouldIncludeNamedKnockoutStageTour(tour) &&
-    isWomensSection(tour.name) == isWomensSection(selected.name);
+    _isWomensKnockout(tour.name) == _isWomensKnockout(selected.name);
+
+final RegExp _openGroup = RegExp(
+  r'\b(?:open|absoluto|men|mens|boys)\b',
+  caseSensitive: false,
+);
+
+/// The event's own name and what follows its first "|" are read apart: in
+/// "World Blitz Open & Women | Open Knockout" only the second names the
+/// section. A part that names both groups names neither, as for past winners.
+bool _isWomensKnockout(String name) {
+  final bar = name.indexOf('|');
+  bool women(String part) =>
+      isWomensSection(part) && !_openGroup.hasMatch(part);
+  return bar < 0
+      ? women(name)
+      : women(name.substring(0, bar)) || women(name.substring(bar + 1));
+}
 
 /// Whether the broadcast of [selected] has a knockout of another section.
 bool hasKnockoutOfAnotherSection(Tour selected, Iterable<Tour> tours) =>

@@ -212,9 +212,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   final begunGameIds = <String>{};
   bool isShown(GamesTourModel game) =>
       isEventBoardGameVisible(game) ||
-      begunGameIds.contains(game.gameId) &&
-          _hasResolvedPlayer(game.whitePlayer) &&
-          _hasResolvedPlayer(game.blackPlayer);
+      begunGameIds.contains(game.gameId) && _hasResolvedPlayers(game);
 
   final gamesByRound = <String, List<GamesTourModel>>{};
   final seenGameIdsPerRound = <String, Set<String>>{};
@@ -284,17 +282,17 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   ];
   final selectedTour =
       eventTours.where((tour) => tour.id == tourId).firstOrNull;
-  // The other section's knockout is left out of the list; the selected one
-  // keeps its published pairings.
+  // The other section's knockout is left out of the list. The selected one
+  // keeps the pairings it showed as one of several stages.
   final besideAnotherSection =
       selectedTour != null &&
       hasKnockoutOfAnotherSection(selectedTour, eventTours);
 
-  final matchPlayPairingOnlyRoundIds = <String>{};
-  if (isMultiStageKnockout && (hasSiblingStageTours || besideAnotherSection)) {
+  final stagePairingOnlyRoundIds = <String>{};
+  if (isMultiStageKnockout && hasSiblingStageTours) {
     final selectedTourId = tourId!;
     final selectedTourGames = allGamesScreenModel.where(
-      (game) => game.tourId == selectedTourId,
+      (game) => game.tourId == selectedTourId && _hasResolvedPlayers(game),
     );
     if (!isSearchMode) {
       final stageTourGames = <String, List<GamesTourModel>>{};
@@ -342,7 +340,13 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       );
       for (final entry in groupedSearchGames.entries) {
         for (final game in entry.value) {
-          addGameToRound(entry.key, game);
+          // A search finds what the list shows: also the selected tour's
+          // pairings.
+          if (game.tourId != selectedTourId) {
+            addGameToRound(entry.key, game);
+          } else if (seenGameIdsPerRound[entry.key]!.add(game.gameId)) {
+            gamesByRound[entry.key]!.add(game);
+          }
         }
       }
     }
@@ -394,7 +398,30 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       }
       // Like an open round: pairing-only until its first board is played.
       if (!hadPlayedGames && addedShells) {
-        matchPlayPairingOnlyRoundIds.add(round.id);
+        stagePairingOnlyRoundIds.add(round.id);
+      }
+    }
+
+    if (besideAnotherSection) {
+      for (final round in rounds) {
+        final merge = resolveNamedPairingsForRound(
+          roundStatus: round.roundStatus,
+          allGames: allGamesScreenModel.where(
+            (game) => stageRoundIdFor(game) == round.id,
+          ),
+          roundId: round.id,
+          knownRoundIds: const {},
+          defaultRoundId: round.id,
+          alreadyVisibleGameIds: seenGameIdsPerRound[round.id]!,
+          includeGame: (_) => true,
+        );
+        for (final game in merge.gamesToAdd) {
+          seenGameIdsPerRound[round.id]!.add(game.gameId);
+          gamesByRound[round.id]!.add(game);
+        }
+        if (merge.markAsPairingOnly) {
+          stagePairingOnlyRoundIds.add(round.id);
+        }
       }
     }
   } else {
@@ -418,7 +445,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   // have already started. Merge resolved names into every open round — and
   // mark the round pairing-only only when it still has no played boards.
   // "?" placeholders stay hidden. Multi-stage knockouts keep synthetic ids.
-  final upcomingPairingRoundIds = <String>{...matchPlayPairingOnlyRoundIds};
+  final upcomingPairingRoundIds = <String>{...stagePairingOnlyRoundIds};
   if (!isMultiStageKnockout) {
     final defaultRoundId = rounds.firstOrNull?.id;
     for (final round in rounds) {
@@ -825,6 +852,10 @@ bool _hasResolvedPlayer(PlayerCard player) {
       normalized != 'tba' &&
       normalized != 'unknown';
 }
+
+bool _hasResolvedPlayers(GamesTourModel game) =>
+    _hasResolvedPlayer(game.whitePlayer) &&
+    _hasResolvedPlayer(game.blackPlayer);
 
 bool _hasPlayedPosition(GamesTourModel game) {
   if (game.lastMove?.trim().isNotEmpty == true) return true;

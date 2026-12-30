@@ -22,6 +22,7 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_pro
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/on_screen_tours.dart';
@@ -223,6 +224,11 @@ void main() {
         expect(page.shown, contains('b2'));
         // One look at that round alone; the row itself is not read again.
         expect(page.readsOf('beside'), ['updates beside: beside-2']);
+
+        // The move was a mistake and is taken back.
+        page.put(_pairing('b2', 'beside', 'beside-2'));
+        page.wait(100);
+        expect(page.shown, isNot(contains('b2')));
         page.close();
       });
     });
@@ -263,20 +269,200 @@ void main() {
       });
     });
 
+    Iterable<String> looksAt(_OpenKnockoutPage page, String round) =>
+        page.readsOf('beside').where((read) => read.endsWith(': $round'));
+
+    test('a slow look costs no round one of its looks', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.wait(5);
+        page.readTakes = const Duration(seconds: 8);
+        page.rounds['beside']!.add(next);
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        while (looksAt(page, 'beside-2').isEmpty) {
+          page.wait(1);
+        }
+        // Another round goes live while the first look is on its way.
+        page.rounds['beside']!.add(
+          _round(
+            id: 'beside-3',
+            tourId: 'beside',
+            startsAt: DateTime.utc(2026, 12, 30, 16, 6),
+          ),
+        );
+        page.goLive(['here-1', 'beside-1', 'beside-2', 'beside-3']);
+        page.wait(300);
+        final looks = [
+          for (final read in page.readsOf('beside'))
+            if (read.startsWith('updates') && !read.contains('beside-1')) read,
+        ];
+        for (final round in ['beside-2', 'beside-3']) {
+          expect(looks.where((read) => read.contains(round)), hasLength(3));
+        }
+        page.close();
+      });
+    });
+
+    test('a pause after failed reads costs no look either', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.wait(5);
+        page.failing = 'beside';
+        int failed() =>
+            page
+                .readsOf('beside')
+                .where((read) => read.startsWith('updates'))
+                .length;
+        // From the fifth failure on the pause is 45 seconds and more.
+        for (var s = 0; s < 1200 && failed() < 5; s++) {
+          page.wait(1);
+        }
+        expect(failed(), 5);
+        page.failing = null;
+        page.rounds['beside']!.add(next);
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        page.wait(40);
+        expect(looksAt(page, 'beside-2'), isEmpty);
+        page.wait(120);
+        expect(looksAt(page, 'beside-2'), hasLength(3));
+        page.close();
+      });
+    });
+
+    test('a round that went live just before the page was hidden is looked '
+        'at on return', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page.rounds['beside']!.add(next);
+        page.put(_pairing('b2', 'beside', 'beside-2'));
+        page.wait(120);
+        page.put(_begun(page.games['b2']!));
+        page.goLive(['here-1', 'beside-1', 'beside-2']);
+        page.wait(1);
+        page.registry.setAppVisible(false);
+        page.reads.clear();
+        page.wait(60);
+        expect(page.reads, isEmpty);
+
+        page.registry.setAppVisible(true);
+        page.wait(6);
+        expect(page.shown, contains('b2'));
+        expect(page.readsOf('beside'), ['updates beside: beside-2']);
+        page.close();
+      });
+    });
+
     test('keeps the Open and the Women apart', () {
       fakeAsync((async) {
         final page = _openKnockout(
           async,
-          selected: 'Event | Blitz | Open Knockout',
-          beside: 'Event | Blitz | Women Knockout',
+          selected: 'Event Open & Women | Open Knockout',
+          beside: 'Event Open & Women | Women Knockout',
         );
-        // The selected section keeps its published pairings.
-        page.put(_pairing('h1', 'here', 'here-1'));
+        Round stage(String id, String name, DateTime start) => Round(
+          id: id,
+          slug: name.toLowerCase().replaceAll(' | ', '-').replaceAll(' ', '-'),
+          tourId: 'here',
+          tourSlug: 'here',
+          name: name,
+          createdAt: start,
+          startsAt: start,
+          url: '',
+        );
+        final soon = DateTime.now().add(const Duration(hours: 1));
+        page.rounds['here'] = [
+          stage('here-0', 'Quarterfinals | Game 1', DateTime.utc(2020)),
+          stage('here-1', 'Semifinals | Game 1', DateTime.utc(2020)),
+          stage('here-2', 'Finals | Game 1', soon),
+          stage('here-3', 'Finals | Game 2', soon),
+        ];
+        page
+          ..put(_begun(_pairing('q1', 'here', 'here-0'), status: '1-0'))
+          // Never played: the match was decided without it.
+          ..put(_pairing('q2', 'here', 'here-0'))
+          ..put(_pairing('f1', 'here', 'here-2'))
+          ..put(_unknownPairing('f2', 'here', 'here-3'));
         page.wait(120);
-        expect(page.shown, {'h0', 'h1'});
+        final grouped = page.container.read(gamesTourGroupedProvider);
+        expect(
+          {
+            for (final round in grouped.rounds)
+              round.name: [
+                for (final game in grouped.gamesByRound[round.id]!) game.gameId,
+              ],
+          },
+          {
+            'Quarterfinals': ['q1'],
+            'Semifinals': ['h0'],
+            'Finals': ['f1'],
+          },
+        );
         expect(page.reads.where((read) => read.contains('beside')), isEmpty);
         page.close();
       });
+    });
+
+    test('a stage of several tours shows no board without players', () {
+      fakeAsync((async) {
+        final page = _openKnockout(
+          async,
+          selected: 'Event | Semifinals',
+          beside: 'Event | Finals',
+        );
+        page
+          ..put(_pairing('h1', 'here', 'here-1'))
+          ..put(_unknownPairing('h2', 'here', 'here-1'));
+        page.wait(120);
+        expect(page.shown, {'h0', 'h1', 'b1'});
+        // Only the other stage is asked for beside the selected one.
+        expect(page.reads.where((read) => read.startsWith('rounds')).toSet(), {
+          'rounds here',
+          'rounds beside',
+        });
+        page.close();
+      });
+    });
+
+    test('knows which knockouts are stages of one section', () {
+      Tour tour(String name) =>
+          _tour(id: name, name: name, startsAt: DateTime.utc(2026));
+      for (final (a, b, together) in [
+        (
+          'Event Open & Women | Open KO',
+          'Event Open & Women | Women KO',
+          false,
+        ),
+        ('Event | Women | Semifinals', 'Event | Finals', false),
+        ('Event | Girls | Finals', 'Event | Boys | Finals', false),
+        ('Cup - Women', 'Cup - Men', false),
+        (
+          'Event Open & Women | Semifinals',
+          'Event Open & Women | Finals',
+          true,
+        ),
+        ("Women's Cup | Semifinals", "Women's Cup | Women Final", true),
+        ('Event | Preliminary', 'Event | Main Event', true),
+        ('Event | Semifinals', 'Event | Finals', true),
+      ]) {
+        expect(
+          isKnockoutStageOfSection(tour(a), tour(b)),
+          together,
+          reason: '$a, $b',
+        );
+        expect(isKnockoutStageOfSection(tour(b), tour(a)), together);
+      }
     });
   });
 
@@ -1231,6 +1417,11 @@ class _OpenKnockoutPage {
   int channels = 0;
   int rebuilds = 0;
 
+  Duration readTakes = Duration.zero;
+
+  /// The tour whose refresh is cut off.
+  String? failing;
+
   /// What was asked: `rounds a`, `rounds a,b`, `load a`, `whole a`,
   /// `updates a: r1,r2` or `new a: g1`.
   final List<String> reads = [];
@@ -1332,6 +1523,10 @@ class _CountedGames extends GamesLocalStorage {
           ? 'whole $tourId'
           : 'updates $tourId: ${(roundIds.toList()..sort()).join(',')}',
     );
+    if (page.failing == tourId) throw StateError('statement timeout');
+    if (page.readTakes > Duration.zero) {
+      await Future<void>.delayed(page.readTakes);
+    }
     return [
       for (final game in page.games.values)
         if (game.tourId == tourId &&
@@ -1393,6 +1588,25 @@ Games _pairing(String id, String tour, String round) {
     boardNr: 1,
     fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
     players: game.players,
+  );
+}
+
+/// A place in the bracket that nobody has reached yet.
+Games _unknownPairing(String id, String tour, String round) {
+  final pairing = _pairing(id, tour, round);
+  return pairing.copyWith(
+    players: [
+      for (final player in pairing.players!)
+        Player(
+          name: '?',
+          title: '',
+          rating: 0,
+          fideId: 0,
+          fed: '',
+          clock: player.clock,
+          team: '',
+        ),
+    ],
   );
 }
 

@@ -58,7 +58,10 @@ one line of segments. Fixture:
 
 - The Games tab shows a stage of another tour (Semifinals and Finals as two
   tours) beside the selected one, but never the Women's knockout on the Open
-  page or the other way round (`isKnockoutStageOfSection`). The phone and the
+  page or the other way round (`isKnockoutStageOfSection`, which reads the
+  event's own name and the part after "|" apart). A knockout left without other
+  stages is cut into its own by round name, and its named pairings stay listed
+  while the stage is open. The phone and the
   Bracket tab separate every lane; the Games tab only this one, because pairs
   like "Preliminary | Main Event" belong together here.
 - A stage lists a board once it is played. Pairings are often published minutes
