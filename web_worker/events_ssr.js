@@ -498,7 +498,10 @@ async function detail(data, event, site, ctx, env) {
 
 export async function loadEventDocument(site, event, document, ctx, env) {
   try {
-    const response = await site.fetch(new Request(event.endpoint, {
+    // A reader gets a finished event before its winner has been worked out.
+    const endpoint = new URL(event.endpoint);
+    if (event.section === 'about' || event.section === undefined) endpoint.searchParams.set('wait', '1');
+    const response = await site.fetch(new Request(endpoint, {
       headers: { Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000),
     }));
     if (!response.ok) {
