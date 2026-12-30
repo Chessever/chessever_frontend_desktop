@@ -1792,6 +1792,16 @@ class _BoardPaneContent extends HookConsumerWidget {
     final ownedClipboardActivation = useRef<Object?>(
       restoredSession?.ownsClipboardPgn == true ? reportActivation.value : null,
     );
+    // A board that opened empty, with no game behind it, is the reader's own:
+    // every move on it is theirs until something is loaded into it, which
+    // starts a new activation.
+    final ownedScratchActivation = useRef<Object?>(
+      (restoredSession == null
+              ? boardArgs == null
+              : restoredSession.ownsScratchTree)
+          ? reportActivation.value
+          : null,
+    );
     final savedSourceSeedPgn = useRef(restoredSession?.savedSourceSeedPgn);
     final hasCommittedSave = useRef(restoredSession?.hasCommittedSave ?? false);
     final lastSavedAnalysisPgn = useState(
@@ -2361,6 +2371,10 @@ class _BoardPaneContent extends HookConsumerWidget {
             ownedClipboardActivation.value,
             reportActivation.value,
           ),
+          ownsScratchTree: identical(
+            ownedScratchActivation.value,
+            reportActivation.value,
+          ),
           userNags: userNags,
         );
     useEffect(
@@ -2445,6 +2459,8 @@ class _BoardPaneContent extends HookConsumerWidget {
         reportActivation.value = Object();
         ownedClipboardActivation.value =
             session.ownsClipboardPgn ? reportActivation.value : null;
+        ownedScratchActivation.value =
+            session.ownsScratchTree ? reportActivation.value : null;
         reportRevealState.value = const GameReportRevealState();
         suppressUserNagUndoSnapshot.value = true;
         try {
@@ -4633,12 +4649,17 @@ class _BoardPaneContent extends HookConsumerWidget {
     // where the collection allows this reader (CONTRACT §8: the opener
     // passes the server's canCopy and canSave). Without a verdict nothing
     // leaves, the rule from before the copy and save rules. An args-less
-    // Board still fails closed unless it owns an explicitly pasted tree.
+    // Board still fails closed unless its tree is the reader's own: played on
+    // an empty board, or pasted.
     final egress = boardPaneEgress(
       boardArgs,
-      ownsClipboardPgn:
+      ownsTree:
           activeGameId == null &&
-          identical(ownedClipboardActivation.value, reportActivation.value),
+          (identical(ownedScratchActivation.value, reportActivation.value) ||
+              identical(
+                ownedClipboardActivation.value,
+                reportActivation.value,
+              )),
     );
     final allowGameCopy = egress.offersCopy;
     final allowGameSave = egress.offersSave;
@@ -4843,6 +4864,14 @@ class _BoardPaneContent extends HookConsumerWidget {
           hasCommittedSave: hasCommittedSave.value,
           detachedSeedPgn: restoredSession?.detachedSeedPgn,
           cutBroadcastGameId: cutBroadcastGameId.value,
+          ownsClipboardPgn: identical(
+            ownedClipboardActivation.value,
+            reportActivation.value,
+          ),
+          ownsScratchTree: identical(
+            ownedScratchActivation.value,
+            reportActivation.value,
+          ),
         ),
       );
       readers[tabId] = capture;
@@ -5152,7 +5181,7 @@ class _BoardPaneContent extends HookConsumerWidget {
               sourceFileGameCount: localUpdateTarget.fileGameCount,
               sourcePgnFingerprint: localUpdateTarget.pgnFingerprint,
               sourceRecordRevision: localUpdateTarget.recordRevision,
-              title: _libraryGameTitle(committedGame ?? gameSnapshot),
+              title: savedGameTitle(committedGame ?? gameSnapshot),
             );
           }
         }
@@ -9294,7 +9323,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
       return LibraryUpdateTarget(
         title:
             origin.title.trim().isEmpty
-                ? _libraryGameTitle(game)
+                ? savedGameTitle(game)
                 : origin.title,
         subtitle: 'Cloud library',
         onUpdate: (updatedGame) async {
@@ -9311,7 +9340,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
           }
           await repo.updateSavedAnalysis(
             existing.copyWith(
-              title: _libraryGameTitle(updatedGame),
+              title: savedGameTitle(updatedGame),
               chessGame: updatedGame,
               updatedAt: DateTime.now(),
             ),
@@ -9339,7 +9368,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
       return LibraryUpdateTarget(
         title:
             origin.title.trim().isEmpty
-                ? _libraryGameTitle(game)
+                ? savedGameTitle(game)
                 : origin.title,
         subtitle: 'Local PGN file',
         onUpdate: (updatedGame) async {
@@ -9408,7 +9437,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
                       sourceFileGameCount: refreshedTarget.fileGameCount,
                       sourcePgnFingerprint: refreshedTarget.pgnFingerprint,
                       sourceRecordRevision: refreshedTarget.recordRevision,
-                      title: _libraryGameTitle(updatedGame),
+                      title: savedGameTitle(updatedGame),
                     );
               }
             }
@@ -9428,16 +9457,6 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
         },
       );
   }
-}
-
-String _libraryGameTitle(ChessGame game) {
-  final white = (game.metadata['White']?.toString().trim() ?? '');
-  final black = (game.metadata['Black']?.toString().trim() ?? '');
-  if (white.isEmpty && black.isEmpty) {
-    final event = (game.metadata['Event']?.toString().trim() ?? '');
-    return event.isEmpty || event == '?' ? 'Saved analysis' : event;
-  }
-  return '${white.isEmpty ? 'White' : white} vs ${black.isEmpty ? 'Black' : black}';
 }
 
 Map<String, String> _headersFromBoardArgs(BoardTabGameArgs args) {
@@ -12180,7 +12199,11 @@ class _RailIconAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color =
-        primary ? context.chessColors.accent : context.chessColors.secondary;
+        onPress == null
+            ? context.chessColors.secondary.withValues(alpha: 0.4)
+            : primary
+            ? context.chessColors.accent
+            : context.chessColors.secondary;
     return FTheme(
       data: context.chessColors.forui,
       child: DesktopTooltip(
@@ -12814,8 +12837,8 @@ class _BoardArea extends ConsumerWidget {
       null,
     );
     final hasPlayerInfo =
-        whiteName.isNotEmpty ||
-        blackName.isNotEmpty ||
+        (whiteName.isNotEmpty && whiteName != '?') ||
+        (blackName.isNotEmpty && blackName != '?') ||
         whiteClockDisplay != null ||
         blackClockDisplay != null;
     final chromeMetrics = computeBoardAreaChromeMetrics(

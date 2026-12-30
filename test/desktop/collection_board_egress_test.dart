@@ -221,7 +221,7 @@ void main() {
     });
 
     test('a proven clipboard draft can copy the full PGN and save', () {
-      final owned = boardPaneEgress(null, ownsClipboardPgn: true);
+      final owned = boardPaneEgress(null, ownsTree: true);
       expect(owned.offersCopy, isTrue);
       expect(owned.offersSave, isTrue);
       expect(owned.copyLevel, CollectionCopyLevel.full);
@@ -237,7 +237,7 @@ void main() {
         allowGameCopy: false,
         allowGameSave: true,
       );
-      final denied = boardPaneEgress(gated, ownsClipboardPgn: true);
+      final denied = boardPaneEgress(gated, ownsTree: true);
       expect(denied.offersCopy, isFalse);
       const moves = BoardTabGameArgs(
         pgn: '1. e4 *',
@@ -250,7 +250,7 @@ void main() {
         gameListSelectedId: 'g1',
         gameCopyLevels: {'g1': CollectionCopyLevel.moves},
       );
-      final allowed = boardPaneEgress(moves, ownsClipboardPgn: true);
+      final allowed = boardPaneEgress(moves, ownsTree: true);
       expect(allowed.offersCopy, isTrue);
       expect(allowed.offersSave, isTrue);
       expect(allowed.copyLevel, CollectionCopyLevel.moves);

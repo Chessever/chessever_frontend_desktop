@@ -9,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/state/my_databases_focus.dart';
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
 import 'package:chessever/desktop/services/library_quick_import.dart';
 import 'package:chessever/desktop/widgets/library/library_game_dialogs.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
@@ -368,14 +369,29 @@ void main() {
   });
 
   test(
-    'a saved title follows the players unless the reader named the game',
+    'a saved title follows the details unless the reader named the game',
     () {
-      const before = {'White': 'Carlsen', 'Black': 'So'};
-      const after = {'White': 'Carlsen, Magnus', 'Black': 'So'};
-      String title(String title) =>
-          libraryTitleAfterEdit(title: title, before: before, after: after);
-      expect(title('Carlsen vs So'), 'Carlsen, Magnus vs So');
-      expect(title('My best endgame'), 'My best endgame');
+      ChessGame game(String white, String black) => ChessGame.fromPgn(
+        'title',
+        '[White "$white"]\n[Black "$black"]\n\n'
+            '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *',
+      );
+      final named = game('Carlsen, Magnus', 'So');
+      String title(String title, ChessGame before) =>
+          libraryTitleAfterEdit(title: title, before: before, after: named);
+      expect(
+        title('Carlsen vs So', game('Carlsen', 'So')),
+        'Carlsen, Magnus vs So',
+      );
+      expect(
+        title('My best endgame', game('Carlsen', 'So')),
+        'My best endgame',
+      );
+      // An analysis nobody has named is called after its opening.
+      final own = game('?', '?');
+      expect(savedGameTitle(own), contains('Najdorf'));
+      expect(title(savedGameTitle(own), own), 'Carlsen, Magnus vs So');
+      expect(title('? vs ?', own), 'Carlsen, Magnus vs So');
     },
   );
 }

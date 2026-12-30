@@ -95,6 +95,7 @@ class BoardPaneSession {
     this.detachedSeedPgn,
     this.cutBroadcastGameId,
     this.ownsClipboardPgn = false,
+    this.ownsScratchTree = false,
     this.userNags = const <int, List<int>>{},
   });
 
@@ -112,6 +113,9 @@ class BoardPaneSession {
 
   /// This retained tree came from an explicit paste into an unbound Board.
   final bool ownsClipboardPgn;
+
+  /// This retained tree was played on a Board that opened empty.
+  final bool ownsScratchTree;
 
   /// Open-time seed superseded by this tab's successful save. Retained remounts
   /// must not reapply it over the committed baseline or post-save edits.
