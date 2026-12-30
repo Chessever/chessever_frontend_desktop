@@ -147,6 +147,9 @@ class _GamesAppBarNotifier
   final Map<String, int> _roundMissingSnapshotCounts = <String, int>{};
   String? _lastRoundCountSignature;
   String _lastUnknownLiveRoundSignature = '';
+
+  /// The other tours whose stages the selected knockout shows.
+  Set<String> _siblingStageTourIds = const <String>{};
   bool _selectionRefreshScheduled = false;
   ProviderSubscription? _shouldStreamListener;
   Timer? _roundRefreshTimer;
@@ -924,14 +927,25 @@ class _GamesAppBarNotifier
           '🏆 Processing ${groupTours.length} tours in group broadcast (sorted by date descending)',
         );
 
-        final repo = ref.read(roundRepositoryProvider);
-        final roundsByTourId = await repo
-            .getRoundsByTourIds(
-              groupTours.map((tourModel) => tourModel.tour.id).toList(),
-            )
-            .timeout(kTournamentRoundsRequestTimeout);
+        final stageTours = groupTours
+            .where((t) => isKnockoutStageOfSection(currentTour!, t.tour))
+            .toList();
+        _siblingStageTourIds = {
+          for (final stage in stageTours)
+            if (stage.tour.id != tourId) stage.tour.id,
+        };
+        // The selected tour's own rounds were read just now.
+        final roundsByTourId = _siblingStageTourIds.isEmpty
+            ? {tourId!: sourceRounds}
+            : await ref
+                  .read(roundRepositoryProvider)
+                  .getRoundsByTourIds([
+                    for (final stage in stageTours) stage.tour.id,
+                  ])
+                  .timeout(kTournamentRoundsRequestTimeout);
+        if (!mounted) return models;
 
-        for (final tourModel in groupTours) {
+        for (final tourModel in stageTours) {
           final tour = tourModel.tour;
           print('  📋 Tour: ${tour.name} (ID: ${tour.id})');
 
@@ -942,11 +956,6 @@ class _GamesAppBarNotifier
 
           if (stageRoundModels.isEmpty) {
             print('    ❌ No rounds found, skipping');
-            continue;
-          }
-
-          if (!shouldIncludeNamedKnockoutStageTour(tour)) {
-            print('    ❌ Explicit team/non-knockout stage, skipping');
             continue;
           }
 
@@ -1015,6 +1024,14 @@ class _GamesAppBarNotifier
                   .toList(growable: false),
             ),
           );
+        }
+
+        // The stages' games exist by now; reading them above started them.
+        for (final id in _siblingStageTourIds) {
+          final rounds = roundsByTourId[id];
+          if (rounds != null && ref.exists(gamesTourProvider(id))) {
+            ref.read(gamesTourProvider(id).notifier).noteRounds(rounds);
+          }
         }
 
         print('🎯 Total stages created: ${allStageModels.length}');
@@ -1530,6 +1547,11 @@ class _GamesAppBarNotifier
     }
     _liveRounds = List.unmodifiable(newLive);
 
+    for (final id in _siblingStageTourIds) {
+      if (ref.exists(gamesTourProvider(id))) {
+        ref.read(gamesTourProvider(id).notifier).lookForStartedRounds();
+      }
+    }
     unawaited(_refreshMissingLiveRounds());
     final current = state.valueOrNull;
     if (current == null) return;

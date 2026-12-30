@@ -54,6 +54,22 @@ game. The rail draws a divider before each run and the Games tab header adds
 one line of segments. Fixture:
 `test/fixtures/scc_2026_r16_caruana_sindarov.json`.
 
+## Stages in more than one tour
+
+- The Games tab shows a stage of another tour (Semifinals and Finals as two
+  tours) beside the selected one, but never the Women's knockout on the Open
+  page or the other way round (`isKnockoutStageOfSection`). The phone and the
+  Bracket tab separate every lane; the Games tab only this one, because pairs
+  like "Preliminary | Main Event" belong together here.
+- A stage lists a board once it is played. Pairings are often published minutes
+  before the first move, and the event refresh reads no positions, so
+  `begunTourGamesProvider` carries which loaded pairings have begun, out of the
+  refresh that runs anyway.
+- A stage beside the selected one is read every 45 seconds. When the live list
+  names a round of it without a board in play here, that round alone is read
+  after about 2, 6 and 15 more seconds until it has one
+  (`lookForStartedRounds`). No polling at a faster rate and no channel for it.
+
 ## Stages and round order
 
 Reference event: Turkish Championship 2026 (tour `iSldnVU7`), with

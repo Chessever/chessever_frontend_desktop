@@ -10,6 +10,7 @@ import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const String kKnockoutStagePrefix = 'knockout-stage';
@@ -362,6 +363,24 @@ bool shouldIncludeNamedKnockoutStageTour(Tour tour, {bool? detectedTeamEvent}) {
   return formatSupportsKnockout(format) ||
       parseKnockoutTourStageDescriptor(tour.name).stage != null;
 }
+
+/// Whether [tour] is a knockout stage of the section [selected] belongs to.
+///
+/// One broadcast can hold the Open and the Women's knockout. They are two
+/// brackets, not stages of one: the Section box names one of them.
+bool isKnockoutStageOfSection(Tour selected, Tour tour) =>
+    shouldIncludeNamedKnockoutStageTour(tour) &&
+    isWomensSection(tour.name) == isWomensSection(selected.name);
+
+/// Whether the broadcast of [selected] has a knockout of another section.
+bool hasKnockoutOfAnotherSection(Tour selected, Iterable<Tour> tours) =>
+    (selected.groupBroadcastId?.isNotEmpty ?? false) &&
+    tours.any(
+      (tour) =>
+          tour.groupBroadcastId == selected.groupBroadcastId &&
+          shouldIncludeNamedKnockoutStageTour(tour) &&
+          !isKnockoutStageOfSection(selected, tour),
+    );
 
 bool formatSupportsKnockout(String? format) {
   if (format == null || format.isEmpty) return false;

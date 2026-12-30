@@ -208,6 +208,14 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
     }
   }
 
+  // Boards that began after their row was loaded as a pairing.
+  final begunGameIds = <String>{};
+  bool isShown(GamesTourModel game) =>
+      isEventBoardGameVisible(game) ||
+      begunGameIds.contains(game.gameId) &&
+          _hasResolvedPlayer(game.whitePlayer) &&
+          _hasResolvedPlayer(game.blackPlayer);
+
   final gamesByRound = <String, List<GamesTourModel>>{};
   final seenGameIdsPerRound = <String, Set<String>>{};
   final roundIds = rounds.map((round) => round.id).toSet();
@@ -218,7 +226,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   }
 
   bool addGameToRound(String roundId, GamesTourModel game) {
-    if (!isEventBoardGameVisible(game)) {
+    if (!isShown(game)) {
       return false;
     }
     ensureRoundEntry(roundId);
@@ -258,9 +266,32 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
     (reference) => reference.isSiblingTour,
   );
   var representedSiblingIsLoading = false;
+  if (isMultiStageKnockout) {
+    for (final id in {
+      if (tourId != null) tourId,
+      for (final reference in stageReferences.values)
+        if (reference.siblingTourId case final siblingId?) siblingId,
+    }) {
+      begunGameIds.addAll(ref.watch(begunTourGamesProvider(id)));
+    }
+  }
+  final eventTours = [
+    ...?ref
+        .read(tourDetailScreenProvider)
+        .valueOrNull
+        ?.tours
+        .map((model) => model.tour),
+  ];
+  final selectedTour =
+      eventTours.where((tour) => tour.id == tourId).firstOrNull;
+  // The other section's knockout is left out of the list; the selected one
+  // keeps its published pairings.
+  final besideAnotherSection =
+      selectedTour != null &&
+      hasKnockoutOfAnotherSection(selectedTour, eventTours);
 
   final matchPlayPairingOnlyRoundIds = <String>{};
-  if (isMultiStageKnockout && hasSiblingStageTours) {
+  if (isMultiStageKnockout && (hasSiblingStageTours || besideAnotherSection)) {
     final selectedTourId = tourId!;
     final selectedTourGames = allGamesScreenModel.where(
       (game) => game.tourId == selectedTourId,
@@ -280,7 +311,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
         for (final game in rawStageGames) {
           try {
             final model = GamesTourModel.fromGame(game);
-            if (isEventBoardGameVisible(model)) stageModels.add(model);
+            if (isShown(model)) stageModels.add(model);
           } catch (_) {
             // One malformed row must not hide every sibling stage game.
           }
