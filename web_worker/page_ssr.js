@@ -1,5 +1,5 @@
 import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
-import { completeNewsArticle, newsEvents } from './news_ssr.js';
+import { completeNewsArticle, newsEvents, newsBoards, NEWS_STORY } from './news_ssr.js';
 import { watchMetadata } from './watch_thumbnail.js';
 import { collectPublicHead, fallbackHead, filteredPlayerGames, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
@@ -304,6 +304,7 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       element.onEndTag(() => { excluded--; });
     },
   });
+  if (!metadataOnly && NEWS_STORY.test(source.pathname)) content.moveLinks = new Map();
   let anchor;
   let table;
   let row;
@@ -389,6 +390,14 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
         return;
       }
       if (!label || target?.origin !== SITE) return;
+      // The enclosing paragraph closes after its move links.
+      if (content.moveLinks && content.moveLinks.size < 12) {
+        const id = /^\/games\/([\w-]{4,40})$/.exec(target.pathname)?.[1];
+        const ply = target.searchParams.get('ply');
+        if (id && /^\d{1,4}$/.test(ply) && Number(ply) <= 1000 && !content.moveLinks.has(id)) {
+          content.moveLinks.set(id, content.blocks.length);
+        }
+      }
       if (COUNTRY_NEWS.test(target.pathname) && content.links.size < 120) {
         const news = pageDocument(new Request(SITE + target.pathname), target);
         if (news && news.canonical !== fallbackCanonical) content.links.set(news.canonical.slice(SITE.length), label);
@@ -447,10 +456,12 @@ export function publicContent(upstream, omit = []) {
   const sources = upstream?.sources ?? [];
   // A source is also read as plain text, without its link.
   const seen = new Set([...omit, ...sources.map(([, label]) => label)]);
-  for (const [tag, copy] of upstream?.blocks ?? []) {
-    if (seen.has(copy)) continue;
+  for (const [index, [tag, copy]] of (upstream?.blocks ?? []).entries()) {
+    const figures = upstream.boards?.get(index);
+    if (seen.has(copy) && !figures) continue;
     seen.add(copy);
     blocks.push(`<${tag}>${escape(copy)}</${tag}>`);
+    if (figures) blocks.push(figures);
     if (tag === 'h2' && copy === 'Sources' && sources.length) {
       blocks.push('<ul>' + sources.map(([href, label]) =>
         `<li><a href="${escape(href)}" rel="noopener">${escape(label)}</a></li>`).join('') + '</ul>');
@@ -551,7 +562,7 @@ export async function loadHomeCards(site, page) {
     '<p><a href="events">Browse chess events</a></p>';
 }
 
-export async function loadPageDocument(site, page) {
+export async function loadPageDocument(site, page, env) {
   if (page.local) return { head: fallbackHead(page), markup: page.metadataOnly ? '' : preview(page) };
   if (page.history) return rankingHistoryDocument(page);
   if (page.period) return { markup: homePage(page, site ? await homeCards(site, page).catch(() => '') : '') };
@@ -594,7 +605,12 @@ export async function loadPageDocument(site, page) {
     }
     const content = await readPublicPage(response, page.source, page.summaryOnly, undefined, page.metadataOnly, page.shareUrl, page.canonical);
     if (content.seo?.missing) return missingPage();
-    if (content.seo.news) completeNewsArticle(content, await tournaments);
+    if (content.seo.news) {
+      if (content.moveLinks?.size && content.blocks.length) {
+        content.boards = await newsBoards(env, content.moveLinks).catch(() => null);
+      }
+      completeNewsArticle(content, await tournaments);
+    }
     return {
       robots: content.seo.robots,
       newsDocument: Boolean(content.seo.news && content.blocks.length),

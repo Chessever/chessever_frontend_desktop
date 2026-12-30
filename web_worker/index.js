@@ -451,7 +451,7 @@ async function serveAppDocument(request, url, env, ctx) {
             ? cachedPageHead('document', documentPath.startsWith('/players/')
               ? publicPage.source : new URL(documentPath + publicPage.source.search, url.origin),
               () => loadPageDocument(env.RANKINGS_SITE, publicPage), ctx, globalThis.caches?.default, browserHead)
-            : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page) : null;
+            : publicPage || !page.period ? loadPageDocument(env.RANKINGS_SITE, publicPage ?? page, env) : null;
   const eventMarkup = crawler && event ? loadEventDocument(site, event, document, ctx) : null;
   if (publicPage || player || page?.authorId) {
     let result = await document;

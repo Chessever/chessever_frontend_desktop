@@ -179,3 +179,11 @@ html[data-theme="light"] #public-page-preview {
     & ol { contain: none; max-height: 120px; }
   }
 }
+
+#public-page-preview .news-game {
+  margin: 20px 0;
+  display: flow-root;
+  overflow-wrap: anywhere;
+  & .chessboard { width: min(100%, 320px); float: left; margin: 0 20px 8px 0; }
+  @media (width < 700px) { & .chessboard { float: none; margin: 0 auto 12px; } }
+}

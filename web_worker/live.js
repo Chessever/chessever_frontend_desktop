@@ -1,5 +1,5 @@
 import { appShell, boundedJson, escape } from './app_shell.js';
-import { board } from './board_ssr.js';
+import { board, broadcastRows, notation } from './board_ssr.js';
 import { cachedEventSite } from './event_api_cache.js';
 import { fallbackHead } from './public_seo.js';
 
@@ -18,21 +18,6 @@ async function directory(env, ctx, status) {
     card.state === (status === 'current' ? 'live' : status) && /^[\w~.-]+$/.test(card.slug) && !['.', '..'].includes(card.slug));
 }
 
-// Only anonymous reads. Keep the full move texts out of large tournament lists.
-async function rows(env, table, params) {
-  const origin = env.CATALOG_SUPABASE_URL;
-  const key = env.CATALOG_ANON_KEY;
-  if (!key || !/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(origin)) throw Error('No broadcast source');
-  const url = new URL('/rest/v1/' + table, origin);
-  url.search = new URLSearchParams(params);
-  const response = await fetch(url, {
-    headers: { apikey: key, Authorization: 'Bearer ' + key },
-    redirect: 'manual', signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw Error('Broadcast unavailable');
-  return boundedJson(response, 5000000);
-}
-
 async function load(env, ctx) {
   const cards = await directory(env, ctx, 'current');
   const events = [];
@@ -42,7 +27,7 @@ async function load(env, ctx) {
   const tours = [];
   for (let i = 0; i < ids.length; i += 80) {
     const batch = ids.slice(i, i + 80).join(',');
-    tours.push(...await rows(env, 'tours', {
+    tours.push(...await broadcastRows(env, 'tours', {
       select: 'id,group_broadcast_id,games!games_tour_id_fkey(id,board_nr,player_white,player_black,round_id,last_move_time,fen,last_clock_white,last_clock_black)',
       or: '(group_broadcast_id.in.(' + batch + '),id.in.(' + batch + '))',
       is_mirror: 'eq.false', 'games.status': 'eq.*', 'games.last_move_time': 'gte.' + cutoff,
@@ -69,7 +54,7 @@ async function load(env, ctx) {
   // board a chance without fetching the PGNs of an entire open tournament.
   let pending = events;
   for (let attempt = 0; pending.length && attempt < 2; attempt++) {
-    const first = await rows(env, 'games', {
+    const first = await broadcastRows(env, 'games', {
       select: 'id,fen,pgn,last_move,last_clock_white,last_clock_black,status',
       id: 'in.(' + pending.map(e => e.games[0].id).join(',') + ')',
     });
@@ -119,11 +104,6 @@ export async function liveFeed(env, ctx) {
 function player(name, seconds) {
   if (!Number.isInteger(seconds)) return escape(name);
   return escape(name) + ' · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-}
-
-function notation(pgn) {
-  return (pgn || '').replace(/^\s*\[.*$/gm, '').replace(/\{[^}]*\}|;[^\n]*/g, ' ')
-    .replace(/\s+/g, ' ').trim();
 }
 
 export async function liveDocument(env, ctx, page) {

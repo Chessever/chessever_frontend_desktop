@@ -1,4 +1,5 @@
-import { boundedJson } from './app_shell.js';
+import { board, broadcastRows, notation } from './board_ssr.js';
+import { boundedJson, escape } from './app_shell.js';
 
 const SITE = 'https://chessever.com';
 export const NEWS_STORY = /^\/news\/(partners\/rookreview\/)?([1-9]\d{0,15})(?:\/[^/]+)?$/;
@@ -57,4 +58,28 @@ export function completeNewsArticle(content, events) {
     names.add(name);
   }
   if (topics.length) story.about = topics;
+}
+
+// One anonymous read per story. The stored FEN is the game's latest
+// position, which may differ from the move or variation linked in the text.
+export async function newsBoards(env, moveLinks) {
+  const rows = await broadcastRows(env, 'games', {
+    select: 'id,player_white,player_black,fen,pgn',
+    id: 'in.(' + [...moveLinks.keys()].join(',') + ')',
+  }, 2000, 512000);
+  const figures = new Map();
+  for (const [id, index] of moveLinks) {
+    const game = rows.find(row => row?.id === id);
+    if (typeof game?.pgn !== 'string') continue;
+    const moves = notation(game.pgn);
+    if (!moves) continue;
+    const position = board(game.fen ?? '');
+    const players = escape(game.player_white || 'White') + ' vs ' + escape(game.player_black || 'Black');
+    const figure = '<figure class="news-game">' + position +
+      `<figcaption><a href="games/${id}">${players}</a>` +
+      (position ? ' · Latest position' : '') +
+      `<p><strong>Notation</strong> ${escape(moves)}</p></figcaption></figure>`;
+    figures.set(index, (figures.get(index) || '') + figure);
+  }
+  return figures;
 }

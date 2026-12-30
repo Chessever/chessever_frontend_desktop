@@ -18,11 +18,11 @@ globalThis.HTMLRewriter = class {
     const handlers = this.handlers;
     return new Response(new ReadableStream({
       async start(controller) {
-        const { title, heading, canonical, fields, schema, paragraphs } = await response.json();
+        const { title, heading, canonical, fields, schema, paragraphs, moves } = await response.json();
         function send(selector, attrs, text) {
           let end;
           const handler = handlers.get(selector);
-          handler.element({ tagName: selector.startsWith('main h2,') ? 'p' : selector.split('[')[0], getAttribute: key => attrs[key] ?? null,
+          handler.element({ tagName: selector === 'main a, article a' ? 'a' : selector.startsWith('main h2,') ? 'p' : selector.split('[')[0], getAttribute: key => attrs[key] ?? null,
             onEndTag: fn => { end = fn; } });
           if (text) {
             handler.text({ text: text.slice(0, 2) });
@@ -36,7 +36,10 @@ globalThis.HTMLRewriter = class {
         send('link[rel="alternate"]', { href: '/rss.xml', type: 'application/rss+xml' });
         for (const field of fields) send('meta[content]', field);
         const body = [...handlers.keys()].find(key => key.startsWith('main h2,'));
-        if (body) for (const text of paragraphs ?? []) send(body, {}, text);
+        if (body) for (const [index, text] of (paragraphs ?? []).entries()) {
+          for (const href of moves?.[index] ?? []) send('main a, article a', { href }, '1.e4');
+          send(body, {}, text);
+        }
         if (schema) send('script[type="application/ld+json"]', {}, JSON.stringify(schema));
         controller.close();
       },
@@ -50,6 +53,7 @@ async function render(path, data, ua = 'Mozilla/5.0', status = 200) {
     headers: { 'User-Agent': ua, Cookie: 'session=private', Authorization: 'private' },
   }), {
     WEB_APEX_CUTOVER: '1',
+    ...(data.moves && { CATALOG_SUPABASE_URL: 'https://example.supabase.co', CATALOG_ANON_KEY: 'anonymous' }),
     ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
     RANKINGS_SITE: { fetch: request => {
       reads.push(request);
@@ -506,4 +510,32 @@ test('a failed tournament lookup retains upstream article details and breadcrumb
   assert.match(html, /flutter_bootstrap_js/);
   const index = await render('/news', { title: 'News', canonical: '/news', fields: [] }, 'Googlebot');
   assert.doesNotMatch(index.html, /"NewsArticle"/);
+});
+
+test('inspection sees one board and plain notation per linked game, even with multiple moves', async t => {
+  const canonical = '/news/42/final';
+  const data = {
+    title: 'Winter Cup', canonical, fields: [], paragraphs: ['Opening play', 'The finish'],
+    moves: [['/games/game1?ply=1', '/games/game1?ply=2', '/games/other', 'https://example.org/games/game2?ply=1']],
+  };
+  const reads = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    reads.push([url, options]);
+    return Response.json([{
+      id: 'game1', player_white: 'A & B', player_black: 'C',
+      fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
+      pgn: '[Event "Winter Cup"]\n\n1. e4 {[%clk 1:00]} e5 *',
+    }]);
+  });
+  const { html } = await render(canonical, data, 'Google-InspectionTool/1.0');
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0][0].searchParams.get('id'), 'in.(game1)');
+  assert.equal(reads[0][1].headers.Authorization, 'Bearer anonymous');
+  assert.equal(html.match(/class="chessboard"/g)?.length, 1);
+  assert.match(html, /Opening play[\s\S]*A &amp; B vs C[\s\S]*1\. e4 e5 \*[\s\S]*The finish/);
+  assert.doesNotMatch(html, /%clk|id="flutter-bootstrap"/);
+  globalThis.fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  const fallback = await render(canonical, data, 'Googlebot');
+  assert.match(fallback.html, /The finish/);
+  assert.doesNotMatch(fallback.html, /class="chessboard"/);
 });
