@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/events/desktop_events.dart';
 import 'package:chessever/desktop/events/phone_catalog_header.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 EventDetails _details({
@@ -34,6 +35,43 @@ EventLocation _at(String path) => parseEventLocation(Uri.parse(path))!;
 
 void main() {
   setUp(resetEventStandingsMemory);
+
+  test('a section added to an open event joins the website\'s list', () {
+    EventDetails event({bool series = false}) => EventDetails({
+      'card': {'slug': 'blitz', 'title': 'Blitz', 'state': 'live'},
+      'sections': ['about', 'games'],
+      'initialSection': 'games',
+      'tour': 'open',
+      'isSeries': series,
+      'tours': [
+        {'id': 'open', 'slug': 'open', 'title': 'Blitz | Open'},
+      ],
+      'rounds': [
+        {'id': 'r1', 'slug': 'r1', 'title': 'Round 1'},
+      ],
+    });
+    final knockout = Tour(
+      id: 'knockout',
+      name: 'Blitz | Open Knockout',
+      slug: 'knockout',
+      info: const TourInfo(),
+      createdAt: DateTime.utc(2026, 12, 30),
+      url: '',
+      tier: 5,
+      dates: const [],
+      players: const [],
+    );
+    final before = event();
+    final after = before.withAddedSections([knockout]);
+    expect(after.tours.map((item) => item['id']), ['knockout', 'open']);
+    expect(after.canCombine, isTrue);
+    expect(after.tour, 'open');
+    expect(after.rounds, before.rounds);
+    expect(after.withAddedSections([knockout]), same(after));
+    expect(before.withAddedSections(const []), same(before));
+    final series = event(series: true);
+    expect(series.withAddedSections([knockout]), same(series));
+  });
 
   group('Results tab', () {
     test('published results stay visible regardless of the open section', () {

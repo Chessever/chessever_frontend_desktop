@@ -4,15 +4,18 @@ import 'package:chessever/repository/local_storage/tournament/tour_local_storage
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/repository/supabase/tour/event_tours_reader.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever/screens/tour_detail/provider/event_sections_watch.dart';
 import 'package:chessever/screens/tour_detail/provider/interface/itour_detail_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -35,6 +38,25 @@ final initialGroupToursProvider = FutureProvider.autoDispose
     .family<List<Tour>, String>(
       (ref, groupId) => ref.read(tourLocalStorageProvider).getTours(groupId),
     );
+
+/// The sections that were added to the event of [tourId] after its page was
+/// opened. The website's own answer for that page does not list them yet.
+final addedSectionsProvider = Provider.autoDispose.family<List<Tour>, String?>((
+  ref,
+  tourId,
+) {
+  final tours = ref.watch(tourDetailScreenProvider).valueOrNull?.tours;
+  final added = ref.read(tourDetailScreenProvider.notifier).addedTourIds;
+  if (tours == null ||
+      added.isEmpty ||
+      !tours.any((model) => model.tour.id == tourId)) {
+    return const [];
+  }
+  return [
+    for (final model in tours)
+      if (added.contains(model.tour.id)) model.tour,
+  ];
+});
 
 @visibleForTesting
 final tourDetailSelectionLookupTimeoutProvider = Provider<Duration>(
@@ -70,6 +92,16 @@ class _TourDetailScreenNotifier
   final GroupBroadcast groupBroadcast;
   List<String> _currentLiveTourIds = [];
   String? _linkedTourId;
+
+  /// Sections found by [refreshTourDetails] since the event was opened.
+  Set<String> get addedTourIds => _addedTourIds;
+  Set<String> _addedTourIds = const {};
+
+  /// Sections the last look no longer listed. An answer can come from an
+  /// older cache, so one goes only when two looks in a row miss it.
+  Set<String> _missingTourIds = const {};
+  DateTime? _lookedAt;
+  bool _looking = false;
 
   /// Use the link's tour for this visit without changing the saved selection.
   void selectLinkedTour(String tourId) {
@@ -187,6 +219,7 @@ class _TourDetailScreenNotifier
   @override
   Future<void> loadTourDetails({bool initial = false}) async {
     try {
+      _lookedAt = clock.now();
       final liveTourIdAsync = ref.read(liveTourIdProvider);
       final liveTourIds = _normalizeLiveTourIds(
         liveTourIdAsync.valueOrNull ?? <String>[],
@@ -283,10 +316,113 @@ class _TourDetailScreenNotifier
     }
   }
 
+  /// Looks whether the event has gained or lost sections, and changes nothing
+  /// else: the section, round and board on screen stay, and a failed look
+  /// leaves the page as it is. Usually costs one list of ids.
+  ///
+  /// With [minAge], a look by itself: it does nothing when the last one is
+  /// younger, the event is over, or it never loaded.
   @override
-  Future<void> refreshTourDetails() async {
-    await loadTourDetails();
+  Future<void> refreshTourDetails({Duration minAge = Duration.zero}) async {
+    if (!mounted || _looking || state.isLoading || groupBroadcast.id.isEmpty) {
+      return;
+    }
+    final asked = minAge == Duration.zero;
+    final tours = state.valueOrNull?.tours ?? const <TourModel>[];
+    if (!asked && (sectionsWait(minAge) > Duration.zero || _sectionsAreFinal)) {
+      return;
+    }
+    _looking = true;
+    try {
+      if (tours.isEmpty) {
+        if (asked) await loadTourDetails();
+        return;
+      }
+      // The event may have been opened by the id of one of its sections.
+      final group = tours.first.tour.groupBroadcastId?.trim() ?? '';
+      if (group.isEmpty) return;
+      _lookedAt = clock.now();
+      await _lookForSections(group).timeout(const Duration(seconds: 12));
+    } catch (e) {
+      logWarning('Could not look for new sections: $e');
+    } finally {
+      _looking = false;
+    }
   }
+
+  Future<void> _lookForSections(String group) async {
+    final reader = ref.read(eventToursReaderProvider);
+    final ids = (await reader.ids(group))?.toSet();
+    // An event that lost every section at once is a failed read.
+    if (!mounted || ids == null || ids.isEmpty) return;
+
+    final known = {...?state.valueOrNull?.tours.map((model) => model.tour.id)};
+    final missing = known.difference(ids);
+    final gone = missing.intersection(_missingTourIds);
+    _missingTourIds = missing;
+    final unknown = ids.difference(known).toList()..sort();
+    final rows =
+        unknown.isEmpty ? const <Tour>[] : await reader.tours(group, unknown);
+
+    // The reader may have chosen another section meanwhile.
+    final current = state.valueOrNull;
+    if (!mounted || current == null) return;
+    final added = [
+      for (final tour in rows)
+        if (tour.groupBroadcastId == group &&
+            findTourModel(current.tours, tour.id) == null)
+          tour,
+    ];
+    if (added.isEmpty && gone.isEmpty) return;
+    final now = clock.now();
+    final next = [
+      for (final model in current.tours)
+        if (!gone.contains(model.tour.id)) model,
+      for (final tour in added)
+        if (processSingleTour(tour, now, _currentLiveTourIds) case final model?)
+          model,
+    ];
+    if (next.isEmpty) return;
+    _addedTourIds = {..._addedTourIds, for (final tour in added) tour.id};
+    final live = _liveTourIdsForTours(_currentLiveTourIds, next);
+    setDataState(
+      TourDetailViewModel(
+        aboutTourModel:
+            gone.contains(current.aboutTourModel.id)
+                ? AboutTourModel.fromTour(findBestTour(next, live).tour)
+                : current.aboutTourModel,
+        liveTourIds: live,
+        tours: next,
+      ),
+    );
+  }
+
+  /// How long until the last look is [minAge] old.
+  Duration sectionsWait(Duration minAge) {
+    final last = _lookedAt;
+    if (last == null) return Duration.zero;
+    final left = minAge - clock.now().difference(last);
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  Iterable<Tour> get _loadedTours =>
+      state.valueOrNull?.tours.map((model) => model.tour) ?? const [];
+
+  bool get _sectionsAreFinal => eventSectionsAreFinal(
+    tours: _loadedTours,
+    liveTourIds: _currentLiveTourIds,
+    eventEnd: groupBroadcast.dateEnd,
+    now: clock.now(),
+  );
+
+  /// Whether a page of this event should look for new sections regularly.
+  bool get sectionsMayChangeNow => eventSectionsMayChangeNow(
+    tours: _loadedTours,
+    liveTourIds: _currentLiveTourIds,
+    eventStart: groupBroadcast.dateStart,
+    eventEnd: groupBroadcast.dateEnd,
+    now: clock.now(),
+  );
 
   @override
   Future<List<TourModel>> processTours(

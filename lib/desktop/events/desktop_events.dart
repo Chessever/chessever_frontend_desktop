@@ -14,6 +14,7 @@ import 'package:chessever/desktop/services/desktop_web_location.dart'
 import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_selection_logic.dart';
@@ -896,6 +897,52 @@ class EventDetails {
        selectedEditionLabel = event.selectedEditionLabel,
        ticketUrl = event.ticketUrl,
        boardPrizes = null;
+
+  /// This event with sections that were [added] after the website answered,
+  /// ahead of the ones it lists. A series keeps the website's own choice.
+  EventDetails withAddedSections(List<Tour> added) {
+    if (isSeries || !tours.any((item) => item['id'] == tour)) return this;
+    final missing = [
+      for (final section in added)
+        if (section.id.isNotEmpty &&
+            section.slug.isNotEmpty &&
+            !tours.any((item) => item['id'] == section.id))
+          section,
+    ];
+    return missing.isEmpty
+        ? this
+        : EventDetails._withTours(this, [
+          for (final section in missing)
+            {'id': section.id, 'slug': section.slug, 'title': section.name},
+          ...tours,
+        ]);
+  }
+
+  EventDetails._withTours(EventDetails event, this.tours)
+    : card = event.card,
+      sections = event.sections,
+      initialSection = event.initialSection,
+      editions = event.editions,
+      sectionCount = tours.length,
+      rounds = event.rounds,
+      entries = event.entries,
+      players = event.players,
+      hasPlayerRoster = event.hasPlayerRoster,
+      hasPublishedResults = event.hasPublishedResults,
+      partnerNewsUnavailable = event.partnerNewsUnavailable,
+      edition = event.edition,
+      tour = event.tour,
+      coverage = event.coverage,
+      // The website offers Combined for every group of several sections.
+      canCombine = event.canCombine || tours.length > 1,
+      isSeries = event.isSeries,
+      nextEditionLabel = event.nextEditionLabel,
+      nextEditionHref = event.nextEditionHref,
+      latestSeriesWinner = event.latestSeriesWinner,
+      selectedEditionLabel = event.selectedEditionLabel,
+      ticketUrl = event.ticketUrl,
+      boardPrizes = event.boardPrizes,
+      keepsStandings = event.keepsStandings;
 
   // Resolve at display time so even an About or Schedule page cached
   // before the Games response picks up the same tabs. Keep panel data local.

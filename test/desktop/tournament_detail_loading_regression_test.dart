@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:chessever/providers/auth_state_provider.dart';
 import 'package:chessever/repository/local_storage/tournament/games/games_local_storage.dart';
@@ -10,8 +11,10 @@ import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/round/round_repository.dart';
 import 'package:chessever/repository/supabase/settings/settings.dart';
 import 'package:chessever/repository/supabase/settings/settings_repository.dart';
+import 'package:chessever/repository/supabase/tour/event_tours_reader.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_auto_pin_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
@@ -21,14 +24,172 @@ import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_sc
 import 'package:chessever/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 
+import 'package:chessever/screens/tour_detail/provider/event_sections_watch.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('sections added to an open event', () {
+    test('an unchanged event costs one list of ids and no new state', () async {
+      final event = await _OpenEvent.load(['open']);
+      await event.look();
+      expect(event.repository.idReads, 1);
+      expect(event.repository.rowReads, isEmpty);
+      expect(event.states, isEmpty);
+    });
+
+    test('only new rows are read, and the chosen section stays', () async {
+      final event = await _OpenEvent.load(['open']);
+      event.repository.add('knockout');
+      event.repository.add('women');
+      await event.look();
+      expect(event.ids, ['open', 'knockout', 'women']);
+      expect(event.repository.rowReads, [
+        ['knockout', 'women'],
+      ]);
+      expect(event.detail.aboutTourModel.id, 'open');
+      expect(event.states, hasLength(1));
+      expect(
+        event.container.read(addedSectionsProvider('open')).map((t) => t.id),
+        ['knockout', 'women'],
+      );
+      expect(event.container.read(addedSectionsProvider('other')), isEmpty);
+
+      await event.notifier.updateSelection('women', remember: false);
+      event.repository.add('final');
+      await event.look();
+      expect(event.detail.aboutTourModel.id, 'women');
+      expect(event.repository.rowReads.last, ['final']);
+    });
+
+    test('a section goes only when two answers in a row miss it', () async {
+      final event = await _OpenEvent.load(['open', 'women']);
+      final selected = event.detail.aboutTourModel.id;
+      final other = event.ids.firstWhere((id) => id != selected);
+      event.repository.remove(other);
+      await event.look();
+      expect(event.ids, hasLength(2));
+      await event.look();
+      expect(event.ids, [selected]);
+      expect(event.detail.aboutTourModel.id, selected);
+      expect(event.repository.rowReads, isEmpty);
+
+      event.repository.add('final');
+      event.repository.remove(selected);
+      await event.look();
+      expect(event.detail.aboutTourModel.id, selected);
+      await event.look();
+      expect(event.detail.aboutTourModel.id, 'final');
+    });
+
+    test('a failed or empty look leaves the page alone', () async {
+      final event = await _OpenEvent.load(['open', 'women']);
+      event.repository.failing = true;
+      await event.look();
+      event.repository.failing = false;
+      event.repository.tours.clear();
+      await event.look();
+      await event.look();
+      expect(event.ids, ['open', 'women']);
+      expect(event.states, isEmpty);
+    });
+
+    test('looks are spaced out, never overlap and skip past events', () async {
+      final event = await _OpenEvent.load(['open']);
+      var now = DateTime.now();
+      Future<void> look(Duration minAge) => withClock(
+        Clock(() => now),
+        () => event.notifier.refreshTourDetails(minAge: minAge),
+      );
+      await look(kSectionsAgeOnOpen);
+      expect(event.repository.idReads, 0);
+      now = now.add(const Duration(seconds: 31));
+      await Future.wait([look(kSectionsAgeOnOpen), look(kSectionsAgeOnOpen)]);
+      expect(event.repository.idReads, 1);
+      now = now.add(const Duration(seconds: 31));
+      await look(kSectionsAgeByItself);
+      expect(event.repository.idReads, 1);
+      await look(kSectionsAgeOnOpen);
+      expect(event.repository.idReads, 2);
+      now = now.add(const Duration(days: 2));
+      await look(kSectionsAgeOnOpen);
+      expect(event.repository.idReads, 2);
+    });
+
+    test('the shared edge answers first, and its failure is not passed on '
+        'to the database', () async {
+      final repository = _SectionsRepository(['open', 'final']);
+      var status = 200;
+      var body = '{"ids":["open","final"]}';
+      final asked = <Uri>[];
+      final reader = EventToursReader(
+        MockClient((request) async {
+          asked.add(request.url);
+          return http.Response(body, status);
+        }),
+        () => repository,
+      );
+      expect(await reader.ids('event'), ['open', 'final']);
+      expect(asked.single.path, '/api/event-tours');
+      expect(asked.single.queryParameters, {'group': 'event'});
+      body = jsonEncode({
+        'tours': [repository.tours.last.toJson()],
+      });
+      expect((await reader.tours('event', ['final'])).single.id, 'final');
+      body = '{"off":true}';
+      expect(await reader.ids('event'), isNull);
+      status = 503;
+      await expectLater(reader.ids('event'), throwsA(anything));
+      expect(repository.idReads, 0);
+      status = 404;
+      expect(await reader.ids('event'), ['open', 'final']);
+      expect(repository.idReads, 1);
+    });
+
+    test('an open page looks every 3 minutes, soon after an unknown section '
+        'goes live, and never once it is hidden', () {
+      fakeAsync((time) {
+        final looks = <Duration>[];
+        var mayChange = true;
+        var wait = Duration.zero;
+        final watch = EventSectionsWatch(
+          look: (_) => looks.add(time.elapsed),
+          waitFor: (_) => wait,
+          mayChangeNow: () => mayChange,
+        )..start();
+        expect(looks, [Duration.zero]);
+        time.elapse(const Duration(seconds: 149));
+        expect(looks, hasLength(1));
+        time.elapse(const Duration(seconds: 62));
+        expect(looks, hasLength(2));
+
+        wait = const Duration(seconds: 40);
+        watch.unknownTourWentLive();
+        watch.unknownTourWentLive();
+        time.elapse(const Duration(seconds: 41));
+        expect(looks, hasLength(2));
+        time.elapse(const Duration(seconds: 8));
+        expect(looks, hasLength(3));
+
+        watch.unknownTourWentLive();
+        watch.stop();
+        expect(time.pendingTimers, isEmpty);
+
+        mayChange = false;
+        watch.start();
+        expect(time.pendingTimers, isEmpty);
+      });
+    });
+  });
 
   test('event games sort once per distinct pin order', () async {
     final now = DateTime.utc(2026, 7, 16, 12);
@@ -540,6 +701,98 @@ void main() {
 Future<void> _pumpEventQueue() async {
   for (var i = 0; i < 20; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
+/// An event whose sections are loaded and whose edge does not know them, so
+/// every look is counted at the database.
+class _OpenEvent {
+  _OpenEvent._(this.container, this.repository);
+
+  final ProviderContainer container;
+  final _SectionsRepository repository;
+  final List<AsyncValue<TourDetailViewModel>> states = [];
+
+  static Future<_OpenEvent> load(List<String> ids) async {
+    final repository = _SectionsRepository(ids);
+    final container = ProviderContainer(
+      overrides: [
+        tourRepositoryProvider.overrideWithValue(repository),
+        eventToursReaderProvider.overrideWithValue(
+          EventToursReader(
+            MockClient((_) async => http.Response('', 404)),
+            () => repository,
+          ),
+        ),
+        gameRepositoryProvider.overrideWithValue(
+          _TournamentDetailGameRepository(ids.first),
+        ),
+        settingsRepositoryProvider.overrideWithValue(
+          _SilentSettingsRepository(),
+        ),
+        tourDetailSelectionLookupTimeoutProvider.overrideWithValue(
+          const Duration(milliseconds: 20),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(selectedBroadcastModelProvider.notifier)
+        .state = GroupBroadcast(
+      id: 'titled-tuesday',
+      createdAt: DateTime.now(),
+      name: 'Tournament',
+      search: const [],
+    );
+    container
+        .read(tourDetailScreenProvider.notifier)
+        .selectLinkedTour(ids.first);
+    await _waitUntil(() => container.read(tourDetailScreenProvider).hasValue);
+    final event = _OpenEvent._(container, repository);
+    container.listen(
+      tourDetailScreenProvider,
+      (_, next) => event.states.add(next),
+    );
+    return event;
+  }
+
+  TourDetailViewModel get detail =>
+      container.read(tourDetailScreenProvider).requireValue;
+  List<String> get ids => [for (final model in detail.tours) model.tour.id];
+  dynamic get notifier => container.read(tourDetailScreenProvider.notifier);
+  Future<void> look() async => notifier.refreshTourDetails();
+}
+
+class _SectionsRepository extends _TournamentDetailTourRepository {
+  _SectionsRepository(List<String> ids) : super([]) {
+    ids.forEach(add);
+  }
+
+  int idReads = 0;
+  final List<List<String>> rowReads = [];
+  bool failing = false;
+
+  void add(String id) =>
+      tours.add(_tour(id: id, name: id, startsAt: DateTime.now()));
+  void remove(String id) => tours.removeWhere((tour) => tour.id == id);
+
+  @override
+  Future<List<Tour>> getTourByGroupId(String groupId) async => [...tours];
+
+  @override
+  Future<List<String>> getTourIdsByGroupId(String groupId) async {
+    idReads++;
+    if (failing) throw StateError('unavailable');
+    return [for (final tour in tours) tour.id];
+  }
+
+  @override
+  Future<List<Tour>> getToursByIds(List<String> tourIds) async {
+    rowReads.add(tourIds);
+    return [
+      for (final tour in tours)
+        if (tourIds.contains(tour.id)) tour,
+    ];
   }
 }
 

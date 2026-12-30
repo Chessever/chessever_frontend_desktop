@@ -64,6 +64,18 @@ class TourRepository extends BaseRepository {
     });
   }
 
+  /// Only the ids of a group's sections: a row's players and standings can
+  /// weigh 250 KB, too much for a page that only asks whether one was added.
+  Future<List<String>> getTourIdsByGroupId(String groupId) async {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('tours')
+          .select('id')
+          .eq('group_broadcast_id', groupId);
+      return [for (final row in rows) row['id'] as String];
+    });
+  }
+
   // Fetch multiple tours by their IDs
   Future<List<Tour>> getToursByIds(List<String> tourIds) async {
     return handleApiCall(() async {

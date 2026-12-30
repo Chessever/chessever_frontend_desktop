@@ -12,6 +12,7 @@ import 'package:chessever/desktop/events/desktop_events_panes.dart'
 import 'package:chessever/desktop/events/phone_event_header.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/state/active_tournament.dart';
+import 'package:chessever/desktop/widgets/keep_event_sections_current.dart';
 import 'package:chessever/desktop/widgets/tournament_category_switcher.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:chessever/desktop/state/live_event_ids.dart';
@@ -216,6 +217,7 @@ class PhoneCatalogHeader extends ConsumerWidget {
           onPress: () => unawaited(copy()),
         ),
       ],
+      onChoicesOpen: () => lookForSectionsOnOpen(ref, details.tour),
       choices: [
         if (showTours)
           ..._choices(

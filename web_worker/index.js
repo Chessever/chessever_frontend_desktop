@@ -19,6 +19,7 @@ import { eventDocument, eventSummary, eventTabHead, loadEventDocument, tabCanoni
 import { playerDocument, loadPlayerDocument } from './player_ssr.js';
 import { contestMarkup, pageDocument, loadPageDocument, homePageParts, loadHomeCards } from './page_ssr.js';
 import { liveDocument, liveFeed } from './live.js';
+import { EVENT_TOURS_PATH, eventTours } from './event_tours.js';
 import { LIVE_ROUND_PREFIX, liveRound } from './live_round.js';
 import { cachedEventApi, cachedEventSite } from './event_api_cache.js';
 import { isPhone, phoneScreen } from './phone_screen.js';
@@ -180,6 +181,7 @@ async function serveApex(request, url, env, ctx) {
   // Skip the static asset lookup so a slow asset read cannot block them.
   if (path === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
   if (path.startsWith(LIVE_ROUND_PREFIX) && request.method === 'GET') return liveRound(env, ctx, path);
+  if (path === EVENT_TOURS_PATH && request.method === 'GET') return eventTours(env, ctx, url);
   if (path.startsWith('/api/events/')) {
     const start = Date.now();
     let upstream;
@@ -240,6 +242,7 @@ async function serveApex(request, url, env, ctx) {
 async function route(request, url, env, ctx) {
   if (url.pathname === '/api/live' && request.method === 'GET') return liveFeed(env, ctx);
   if (url.pathname.startsWith(LIVE_ROUND_PREFIX) && request.method === 'GET') return liveRound(env, ctx, url.pathname);
+  if (url.pathname === EVENT_TOURS_PATH && request.method === 'GET') return eventTours(env, ctx, url);
   if (url.pathname.startsWith('/api/billing/')) return billingRead(request, env);
   // The apex already forwards these APIs to the website. On the legacy
   // and UAT hosts use their own website binding instead of the SPA fallback.

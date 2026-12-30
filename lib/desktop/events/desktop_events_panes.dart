@@ -68,6 +68,7 @@ import 'package:chessever/desktop/widgets/collapsed_header_bar.dart';
 import 'package:chessever/desktop/widgets/collapsing_header.dart';
 import 'package:chessever/desktop/widgets/desktop_game_card.dart';
 import 'package:chessever/desktop/widgets/desktop_scroll_controller.dart';
+import 'package:chessever/desktop/widgets/keep_event_sections_current.dart';
 import 'package:chessever/desktop/widgets/game_cards_pending.dart';
 import 'package:chessever/desktop/widgets/desktop_search_field.dart';
 import 'package:chessever/desktop/widgets/desktop_spinner.dart';
@@ -818,7 +819,10 @@ class DesktopEventDetailPane extends HookConsumerWidget {
           ),
         );
       },
-      data: (details) {
+      data: (answer) {
+        final details = answer?.withAddedSections(
+          ref.watch(addedSectionsProvider(answer.tour)),
+        );
         if (directory) {
           final timing = ref.read(eventBoardTimingProvider);
           if (details == null) {
@@ -1924,6 +1928,7 @@ class _EventPage extends HookConsumerWidget {
                 {'id': details.tours[index]['id'], 'title': label},
             ],
             selection: normalized.combined ? combinedOption : tour,
+            onOpen: () => lookForSectionsOnOpen(ref, tour),
             onChange: (id) {
               final combined = id == combinedOption;
               if (!combined) ref.read(sectionPicksProvider).save(id);
@@ -2419,7 +2424,9 @@ class _EventOption extends StatelessWidget {
     required this.items,
     required this.selection,
     required this.onChange,
+    this.onOpen,
   });
+  final VoidCallback? onOpen;
   final String label;
   final List<Map<String, dynamic>> items;
   final String? selection;
@@ -2452,6 +2459,7 @@ class _EventOption extends StatelessWidget {
         options: options,
         selection: selection,
         onChange: onChange,
+        onOpen: onOpen,
         fieldWidth: width,
         menuWidth: menuWidth,
       ),
@@ -2468,6 +2476,7 @@ class _EventOptionField extends StatefulWidget {
     required this.options,
     required this.selection,
     required this.onChange,
+    required this.onOpen,
     required this.fieldWidth,
     required this.menuWidth,
   });
@@ -2476,6 +2485,7 @@ class _EventOptionField extends StatefulWidget {
   final Map<String, String> options;
   final String? selection;
   final ValueChanged<String> onChange;
+  final VoidCallback? onOpen;
   final double fieldWidth;
   final double menuWidth;
   final bool reduceMotion;
@@ -2538,7 +2548,10 @@ class _EventOptionFieldState extends State<_EventOptionField>
   void _reportOpen(bool open) {
     if (open == _reportedOpen) return;
     _reportedOpen = open;
-    if (open) _menus = EventVideoAside.menusOf(context);
+    if (open) {
+      _menus = EventVideoAside.menusOf(context);
+      widget.onOpen?.call();
+    }
     _menus?.changed(open);
   }
 

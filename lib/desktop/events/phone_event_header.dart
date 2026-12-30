@@ -38,6 +38,7 @@ class PhoneEventHeader extends ConsumerWidget {
     this.subtitle,
     this.controls,
     this.choices = const [],
+    this.onChoicesOpen,
     this.actions = const [],
     this.menuHeading,
     this.loading = false,
@@ -50,6 +51,9 @@ class PhoneEventHeader extends ConsumerWidget {
   final List<PhoneEventTab> tabs;
   final Widget? controls;
   final List<Widget> choices;
+
+  /// Called when the list of [choices] opens.
+  final VoidCallback? onChoicesOpen;
   final List<Widget> actions;
   final Widget? menuHeading;
   final bool loading;
@@ -68,6 +72,11 @@ class PhoneEventHeader extends ConsumerWidget {
         tournament != null ||
         menuHeading != null ||
         shell != null;
+    void choose() {
+      onChoicesOpen?.call();
+      showPhoneEventSheet(context, [_SheetTitle(title), ...choices]);
+    }
+
     void menu() {
       showPhoneEventSheet(context, [
         menuHeading ?? _SheetTitle(title),
@@ -75,11 +84,7 @@ class PhoneEventHeader extends ConsumerWidget {
           PhoneEventAction(
             label: 'Switch competition',
             icon: FIcons.rows2,
-            onPress:
-                () => showPhoneEventSheet(context, [
-                  _SheetTitle(title),
-                  ...choices,
-                ]),
+            onPress: choose,
           ),
         if (tournament != null)
           PhoneEventAction(
@@ -151,10 +156,7 @@ class PhoneEventHeader extends ConsumerWidget {
                           canSelect ? 'Choose competition, $title' : title,
                       onPress:
                           canSelect
-                              ? () => showPhoneEventSheet(context, [
-                                _SheetTitle(title),
-                                ...choices,
-                              ])
+                              ? choose
                               : hasMenu
                               ? menu
                               : null,
