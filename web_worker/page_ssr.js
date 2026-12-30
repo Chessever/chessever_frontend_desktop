@@ -1,7 +1,7 @@
 import { playerGamesQuery, playerProfilePath } from '../web/player_games_seo.js';
 import { completeNewsArticle, newsEvents } from './news_ssr.js';
 import { watchMetadata } from './watch_thumbnail.js';
-import { collectPublicHead, fallbackHead, gonePage, missingPage, publicAppPage } from './public_seo.js';
+import { collectPublicHead, fallbackHead, filteredPlayerGames, gonePage, missingPage, publicAppPage } from './public_seo.js';
 import { contestPageInfo, contestPath, homePageInfo } from '../web/home_seo.js';
 import { rankingHistoryPage, rankingHistoryDocument, rankingNav, rankingTable } from './rankings_ssr.js';
 import { board } from './board_ssr.js';
@@ -21,7 +21,7 @@ const PUBLIC = new Map([
   ['/use-cases/chess-opening-training', 'Chess opening training'], ['/use-cases/game-analysis', 'Chess game analysis'],
   ['/mcp/setup', 'Public MCP setup'], ['/tui', 'ChessEver Terminal'], ['/discovery', 'Discover chess'],
   ['/chess-players', 'Chess players'], ['/rankings', 'Chess rankings'], ['/memorial', 'Chess Memorial'],
-  ['/news', 'Chess News'], ['/auxnews', 'Auxiliary Chess News'], ['/home', 'ChessEver Home'],
+  ['/news', 'Chess News'], ['/home', 'ChessEver Home'],
   ['/events/chesscom', 'Chess.com Events'],
 ]);
 
@@ -31,7 +31,7 @@ const PUBLIC_DETAILS = [
   [WATCH_PLAYBACK, 'Watch Chess Live'],
   [/^\/chess-players\/.+$/, 'Chess players'],
   [playerProfilePath, 'Chess player profile'],
-  [/^\/(?:news|auxnews)\/.+$/, 'Chess News'],
+  [/^\/news\/.+$/, 'Chess News'],
   [/^\/broadcast\/.+$/, 'Chess broadcast'],
   [/^\/calendar\/.+$/, 'Chess calendar event'],
   [/^\/games\/[\w.-]+(?:(?:%3A|:)[\w.-]+)*$/i, 'Chess game'],
@@ -198,7 +198,7 @@ export function pageDocument(request, url) {
 
   // Use the same public route boundary as the apex cutover. The explicit list
   // also includes app-host aliases and names for an upstream failure.
-  const appOnlyPreview = /^\/(?:auxnews|calendar|discovery|games|player)(?:\/|$)/.test(logical);
+  const appOnlyPreview = /^\/(?:calendar|discovery|games|player)(?:\/|$)/.test(logical);
   if (!title || (!appOnlyPreview && !isApexAppPage(url))) return null;
   if (logical === '/' || logical === '/home') {
     return { path: logical, ...homePageInfo(url.searchParams.get('tab')) };
@@ -220,6 +220,9 @@ export function pageDocument(request, url) {
   }
   const canonical = new URL(source.pathname, SITE);
   if (playerGames) canonical.search = source.search;
+  // Every mix of time control, result, color and opening is an address of its
+  // own. Readers can share them, search engines only list the full table.
+  const noindex = filteredPlayerGames(source);
   // Country news uses one-based paging.
   if (COUNTRY_NEWS.test(logical)) {
     const raw = source.searchParams.get('page') ?? '';
@@ -246,6 +249,7 @@ export function pageDocument(request, url) {
     watchEmbed: WATCH_PLAYBACK.test(logical)
       ? SITE + logical.replace('/watch/', '/embed/video/') + '?autoplay=0' : null,
     canonical: canonical.href,
+    ...(noindex && { noindex }),
     summaryOnly: logical.startsWith('/games/'),
   };
 }
@@ -502,7 +506,7 @@ function preview(page, upstream, listing = '') {
       'allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>'
     : '';
   const content = publicContent(upstream, [heading, description]);
-  const reading = book || /^\/(?:news\/|auxnews\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
+  const reading = book || /^\/(?:news\/|about|faq|privacy-policy|terms-of-use|learn|use-cases)/.test(page.path);
   const tag = reading ? 'article' : 'section';
   return appShell(page.path, heading, rankingNav(page.path) + `<${tag}>` + (header || `<h1>${escape(heading)}</h1>`) +
     video + (description ? `<p>${escape(description)}</p>` : '') +

@@ -529,9 +529,6 @@ test('namespaced game IDs and previously leaked routes open Flutter on apex', as
     '/calendar/world-open-2026/fide-21440',
     '/news/123',
     '/news/partners/rookreview/456',
-    '/auxnews',
-    '/auxnews/123',
-    '/auxnews/123/article',
     '/discovery',
     '/explorer',
     '/positions?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201',
@@ -760,6 +757,14 @@ test('Settings answers at the phone link and older Settings links redirect to it
     assert.ok(isApexAppPage(new URL(apex + path)), path);
   }
   assert.equal(isApexAppPage(new URL(apex + '/app/settings/unknown')), false);
+});
+
+test('every Auxiliary News address leads to the news in one permanent redirect', async () => {
+  for (const path of ['/auxnews', '/auxnews/618/2026-uk-open-round-12-results?utm_source=x', '/app/auxnews/618']) {
+    const response = publicRedirect(new Request(apex + path), new URL(apex + path), { apex: true });
+    assert.equal(response.status, 308, path);
+    assert.equal(new URL(response.headers.get('Location'), apex).href, apex + '/news', path);
+  }
 });
 
 test('dedicated standings addresses never redirect to the Players page', async () => {

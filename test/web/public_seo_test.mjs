@@ -94,10 +94,10 @@ test('news keeps RSS, article data, repeated tags and safe JSON-LD in both heads
   }
 });
 
-test('valid public shares and filtered games stay indexable for all crawlers', async () => {
+test('valid public shares stay indexable for all crawlers', async () => {
   for (const path of ['/games/search', '/books/shared-book', '/analysis', '/collections/sicilian',
     '/app/collections', '/app/likes/week', '/app/reports', '/watch/round/aGnPkQXe/youtube-AY9wsd0xWUM',
-    '/player/maria-del-mar-monsalve-grisales/44', '/player/magnus-carlsen/1503014/games?result=win&color=white', '/watch', '/premium']) {
+    '/player/maria-del-mar-monsalve-grisales/44', '/player/magnus-carlsen/1503014/games', '/watch', '/premium']) {
     const canonical = path;
     const { html, headers, url } = await render(path, { title: 'Chess page', canonical, fields: [
       { name: 'robots', content: 'noindex, nofollow' }, { name: 'googlebot', content: 'noindex, follow' },
@@ -276,7 +276,7 @@ test('public destinations complete partial cards without exposing private parame
   const broadcasts = '/api/og/card?kind=broadcasts';
   for (const [path, image] of [
     ['/games/search', brand], ['/player/magnus-carlsen/1503014', '/api/og/player-profile?fideId=1503014'],
-    ['/news/42/chess', '/api/og/news?id=42'], ['/auxnews/42', '/api/og/news?id=42&amp;source=auxnews'],
+    ['/news/42/chess', '/api/og/news?id=42'], ['/news/partners/rookreview/42', '/api/og/news?id=42&amp;source=rookreview'],
     ['/analysis', '/api/og/analysis'], ['/watch', broadcasts], ['/broadcast/open/123', broadcasts],
     ['/events', broadcasts], ['/rankings', brand], ['/premium', brand], ['/learn', brand],
     ['/miniatures/games', brand], ['/openings/B90', brand], ['/smart-events/blitz', brand],
@@ -360,6 +360,37 @@ test('a matching player identity restores the profile when only noindex metadata
     assert.equal(headers.get('X-Robots-Tag'), null);
     assert.match(html, /<title>Maria . ChessEver<\/title>/);
     assert.doesNotMatch(html, /noindex/);
+  }
+});
+
+test('filtered game lists and empty profiles stay out of search engines, real profiles stay in', async () => {
+  const hidden = ({ html, headers }) => {
+    assert.equal(headers.get('X-Robots-Tag'), 'noindex, follow');
+    assert.match(html, /<meta name="robots" content="noindex, follow">/);
+    assert.doesNotMatch(html, /content="index, follow/);
+  };
+  const upstream = { title: 'Magnus Carlsen Chess Games', fields: [{ name: 'robots', content: 'noindex, follow' }] };
+  const base = '/player/magnus-carlsen/1503014';
+  for (const query of ['?result=win', '?color=white&time=rapid', '?eco=C65']) {
+    hidden(await render(base + '/games' + query, { ...upstream, canonical: base + '/games' }, 'Googlebot'));
+  }
+  // The backend's own mark for a player with no game, rating, title or biography.
+  const empty = { fields: [{ name: 'robots', content: 'noindex, follow' }, { name: 'googlebot', content: 'noindex, follow' },
+    { name: 'profile:search', content: 'empty' }] };
+  const player = '/player/example-player/14207133';
+  const id = site + player + '#player';
+  const schema = { '@context': 'https://schema.org', '@graph': [
+    { '@type': 'Person', '@id': id, name: 'Example Player', url: site + player },
+    { '@type': 'ProfilePage', mainEntity: { '@id': id } },
+  ] };
+  for (const tab of ['', '/games', '/events']) {
+    hidden(await render(player + tab, { ...empty, title: 'Example Player', canonical: player + tab, schema }, 'Googlebot'));
+  }
+  // A bare noindex is a failed render, not a verdict on the player.
+  for (const path of [base, base + '/games', base + '/games?sort=date&page=2', base + '/events']) {
+    const { html, headers } = await render(path, { ...upstream, canonical: path, schema: undefined }, 'Googlebot');
+    assert.equal(headers.get('X-Robots-Tag'), null, path);
+    assert.doesNotMatch(html, /noindex/, path);
   }
 });
 
