@@ -1061,7 +1061,6 @@ class _PhoneGamesPanel extends StatelessWidget {
               alignment: Alignment.topCenter,
               child: SizedBox(
                 width: double.infinity,
-                height: 276,
                 child: AnimatedSlide(
                   offset: open ? Offset.zero : const Offset(0, -.04),
                   duration: duration,

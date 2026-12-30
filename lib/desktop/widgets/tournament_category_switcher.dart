@@ -49,16 +49,7 @@ class TournamentCategorySwitcher extends ConsumerStatefulWidget {
 }
 
 class _TournamentCategorySwitcherState
-    extends ConsumerState<TournamentCategorySwitcher>
-    with SingleTickerProviderStateMixin {
-  late final FPopoverController _controller = FPopoverController(vsync: this);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
+    extends ConsumerState<TournamentCategorySwitcher> {
   @override
   Widget build(BuildContext context) {
     final detail = ref.watch(tourDetailScreenProvider);
@@ -151,37 +142,92 @@ class _TournamentCategorySwitcherState
       ]);
     }
 
+    return EventSectionPicker(
+      tours: tours,
+      labels: labels,
+      label: label,
+      selectedId: showingCombined ? combinedTournamentCategoryId : selectedId,
+      canCombine: canCombine,
+      onOpen: () => lookForSectionsOnOpen(ref, selectedId),
+      onPick: select,
+    );
+  }
+}
+
+/// The button that names an event's section on screen, and the list of the
+/// sections it opens. The event page and the list beside a game share it.
+class EventSectionPicker extends StatefulWidget {
+  const EventSectionPicker({
+    super.key,
+    required this.tours,
+    required this.labels,
+    required this.label,
+    required this.selectedId,
+    required this.onPick,
+    this.canCombine = false,
+    this.onOpen,
+    this.maxLabelWidth = 280,
+  });
+
+  final List<TourModel> tours;
+
+  /// Each section's name, by tour id ([tournamentCategoryLabels]).
+  final Map<String, String> labels;
+
+  /// The name on the button.
+  final String label;
+  final String selectedId;
+
+  /// Offers all sections as one, picked as [combinedTournamentCategoryId].
+  final bool canCombine;
+  final ValueChanged<String> onPick;
+  final VoidCallback? onOpen;
+  final double maxLabelWidth;
+
+  @override
+  State<EventSectionPicker> createState() => _EventSectionPickerState();
+}
+
+class _EventSectionPickerState extends State<EventSectionPicker>
+    with SingleTickerProviderStateMixin {
+  late final FPopoverController _controller = FPopoverController(vsync: this);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return FTheme(
       data: context.chessColors.forui,
       child: FPopover(
         controller: _controller,
         popoverBuilder:
             (context, _) => _CategoryMenu(
-              tours: tours,
-              labels: labels,
-              selectedId:
-                  showingCombined ? combinedTournamentCategoryId : selectedId,
-              canCombine: canCombine,
+              tours: widget.tours,
+              labels: widget.labels,
+              selectedId: widget.selectedId,
+              canCombine: widget.canCombine,
               onPick: (tourId) {
                 _controller.hide();
-                select(tourId);
+                widget.onPick(tourId);
               },
             ),
         child: _SwitcherTrigger(
           onTap: () {
-            if (_controller.status.isDismissed) {
-              lookForSectionsOnOpen(ref, selectedId);
-            }
+            if (_controller.status.isDismissed) widget.onOpen?.call();
             _controller.toggle();
           },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
+            constraints: BoxConstraints(maxWidth: widget.maxLabelWidth),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
                   child: Text(
-                    label,
+                    widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -206,7 +252,7 @@ class _TournamentCategorySwitcherState
                     ),
                   ),
                   child: Text(
-                    '${tours.length}',
+                    '${widget.tours.length}',
                     style: TextStyle(
                       color: context.chessColors.accent,
                       fontSize: 10.5,

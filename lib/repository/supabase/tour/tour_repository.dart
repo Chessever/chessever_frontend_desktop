@@ -76,6 +76,52 @@ class TourRepository extends BaseRepository {
     });
   }
 
+  /// The event [tourId] belongs to, with every section it has now. Only what
+  /// a list of sections shows is read, for the reason above.
+  Future<({String name, List<Tour> tours})?> getEventSections(
+    String tourId,
+  ) async {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('tours')
+          .select(
+            'event:group_broadcasts!tours_group_broadcast_id_fkey('
+            'name,tours!tours_group_broadcast_id_fkey('
+            'id,name,slug,dates,avg_elo,is_mirror,mirror:info->>mirror,'
+            'tc:info->>tc,location:info->>location))',
+          )
+          .eq('id', tourId)
+          .limit(1);
+      final event = rows.isEmpty ? null : rows.first['event'];
+      if (event is! Map) return null;
+      return (
+        name: event['name'] as String? ?? '',
+        tours: [
+          for (final row in event['tours'] as List? ?? const [])
+            Tour(
+              id: row['id'] as String,
+              name: row['name'] as String? ?? '',
+              slug: row['slug'] as String? ?? '',
+              info: TourInfo(
+                tc: row['tc'] as String?,
+                location: row['location'] as String?,
+              ),
+              createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              url: '',
+              tier: 0,
+              dates: [
+                for (final date in row['dates'] as List? ?? const [])
+                  if (DateTime.tryParse('$date') case final parsed?) parsed,
+              ],
+              players: const [],
+              avgElo: (row['avg_elo'] as num?)?.toInt(),
+              isMirror: row['is_mirror'] == true || row['mirror'] == 'true',
+            ),
+        ],
+      );
+    });
+  }
+
   // Fetch multiple tours by their IDs
   Future<List<Tour>> getToursByIds(List<String> tourIds) async {
     return handleApiCall(() async {

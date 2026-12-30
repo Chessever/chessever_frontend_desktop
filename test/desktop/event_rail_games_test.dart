@@ -15,6 +15,8 @@ import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/repository/supabase/game/games.dart';
+import 'package:chessever/repository/supabase/tour/tour.dart';
+import 'package:chessever/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/premium_games/providers/premium_games_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -286,6 +288,130 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
+
+  testWidgets(
+    'the list beside a game switches to other sections of its event',
+    (tester) async {
+      // World Blitz 2026: from the Open's board there was no way to the Women.
+      Games game(
+        String tour,
+        String round,
+        int board, {
+        String status = '1-0',
+      }) => _game(
+        id: '$tour-$round-$board',
+        roundId: '$tour-$round',
+        boardNumber: board,
+        roundName: 'Round $round',
+        roundStartsAt: DateTime.utc(2026, 12, 20 + int.parse(round)),
+        tourId: tour,
+        status: status,
+      );
+      final open = [game('open', '1', 1), game('open', '2', 1)];
+      final women = [game('women', '1', 1), game('women', '2', 1)];
+      WidgetRef? widgetRef;
+      final repository = _SectionsGameRepository({
+        'open': open,
+        'women': women,
+      });
+      final selected = TournamentGameSummary.fromGame(open.last);
+      final args = BoardTabGameArgs(
+        gameId: selected.id,
+        pgn: '1. e4 e5 1-0',
+        label: 'World Blitz | Open',
+        whiteName: selected.whitePlayer,
+        blackName: selected.blackPlayer,
+        tournamentTitle: 'World Blitz | Open',
+        eventGames: [selected],
+        eventGamesKey: BoardTabEventGamesKey(
+          tourId: 'open',
+          selectedGameId: selected.id,
+          selectedRoundId: selected.roundId,
+          selectedBoardNumber: 1,
+        ),
+        gameListSelectedId: selected.id,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentBroadcastGames,
+            gameRepositoryProvider.overrideWithValue(repository),
+            tourRepositoryProvider.overrideWithValue(_SectionsTourRepository()),
+            gamesTourProvider.overrideWith((ref, id) => _IdleGames()),
+            desktopTabsProvider.overrideWith((ref) => realTabFixture()),
+            boardTabGameArgsByTabIdProvider.overrideWith(
+              (ref) => {'fixture-board': args},
+            ),
+            gameUpdatesBatchStreamProvider.overrideWith(
+              (ref, key) => const Stream<Map<String, LiveGameUpdate>>.empty(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 500,
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    widgetRef = ref;
+                    return const EventGamesTable(tabId: 'fixture-board');
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await settleRail(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(EventGamesTable)),
+      );
+      BoardTabGameArgs? board() =>
+          container.read(boardTabGameArgsByTabIdProvider)['fixture-board'];
+      Future<void> pick(String section) async {
+        await tester.tap(find.byKey(const ValueKey('board-event-section')));
+        await settleRail(tester);
+        await tester.tap(find.text(section).last);
+        await settleRail(tester);
+      }
+
+      expect(find.text('White open-2-1'), findsOneWidget);
+
+      // Its newest round opens, and the board keeps its game.
+      await pick('Women');
+      expect(find.text('White women-2-1'), findsOneWidget);
+      expect(find.text('White open-2-1'), findsNothing);
+      expect(board()?.gameId, 'open-2-1');
+
+      // Next and previous go by the open game, not by the list on show.
+      final step = navigateActiveEventGame(
+        widgetRef!,
+        context: tester.element(find.byType(EventGamesTable)),
+        delta: 1,
+      );
+      await settleRail(tester);
+      await step;
+      await settleRail(tester);
+      expect(board()?.gameId, 'open-1-1');
+      expect(find.text('White women-2-1'), findsOneWidget);
+
+      // A section without games does not take the way back away.
+      await pick('Knockout');
+      expect(find.text('No games published yet.'), findsOneWidget);
+      await pick('Open');
+      expect(find.text('White open-1-1'), findsOneWidget);
+
+      // A game opened there makes that section the board's own.
+      await pick('Women');
+      await tester.tap(find.text('White women-2-1'));
+      await settleRail(tester);
+      expect(board()?.gameId, 'women-2-1');
+      expect(board()?.eventGamesKey?.tourId, 'women');
+      expect(find.text('White women-2-1'), findsOneWidget);
+      await pick('Open');
+      expect(find.text('White open-2-1'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('a round of a big open shows its games when it is opened', (
     tester,
@@ -3770,6 +3896,83 @@ ProviderContainer _container(_FakeGameRepository repository) {
   );
 }
 
+/// The games of several sections, each by its tour.
+class _SectionsGameRepository extends _FakeGameRepository {
+  _SectionsGameRepository(this.byTour)
+    : super(
+        firstTourPage: const [],
+        selectedRoundPage: const [],
+        totalCount: 0,
+        allRoundGames: [for (final games in byTour.values) ...games],
+      );
+
+  final Map<String, List<Games>> byTour;
+
+  @override
+  Future<List<Games>> getEventRailGamesByTourId(
+    String tourId, {
+    required int limit,
+    required int offset,
+  }) async => [...?byTour[tourId]?.skip(offset).take(limit)];
+
+  @override
+  Future<List<Games>> getEventRailGamesByRoundId(
+    String roundId, {
+    required int limit,
+    required int offset,
+  }) async => [
+    for (final game in allRoundGames)
+      if (game.roundId == roundId) game,
+  ];
+
+  @override
+  Future<int> countGamesByTourId(String tourId) async =>
+      byTour[tourId]?.length ?? 0;
+
+  @override
+  Future<Games> getEventRailGameById(String gameId) async =>
+      allRoundGames.firstWhere((game) => game.id == gameId);
+
+  @override
+  Future<List<EventRailRoundMetadata>> getEventRailRoundsByTourId(
+    String tourId,
+  ) async => [
+    for (final game in byTour[tourId] ?? const <Games>[])
+      EventRailRoundMetadata(
+        id: game.roundId,
+        name: game.roundName!,
+        startsAt: game.roundStartsAt,
+        createdAt: DateTime.utc(2026, 12),
+      ),
+  ];
+}
+
+class _SectionsTourRepository implements TourRepository {
+  @override
+  Future<({String name, List<Tour> tours})?> getEventSections(
+    String tourId,
+  ) async => (
+    name: 'World Blitz',
+    tours: [
+      for (final (index, section) in ['Open', 'Women', 'Knockout'].indexed)
+        Tour(
+          id: section.toLowerCase(),
+          name: 'World Blitz | $section',
+          slug: section.toLowerCase(),
+          info: const TourInfo(),
+          createdAt: DateTime.utc(2026),
+          url: '',
+          tier: 0,
+          dates: [DateTime.utc(2026, 12, 21 + index)],
+          players: const [],
+        ),
+    ],
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _FakeGameRepository implements GameRepository {
   _FakeGameRepository({
     required this.firstTourPage,
@@ -4093,13 +4296,14 @@ Games _game({
   int? lastClockWhite,
   int? lastClockBlack,
   String status = 'started',
+  String tourId = 'tour-1',
 }) {
   return Games(
     id: id,
     roundId: roundId,
     roundSlug: roundId,
-    tourId: 'tour-1',
-    tourSlug: 'tour-1',
+    tourId: tourId,
+    tourSlug: tourId,
     name: 'Game $id',
     fen: 'fen-$id',
     players: <Player>[
