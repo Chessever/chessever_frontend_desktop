@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:chessever/desktop/head_to_head/versus_archive_preview.dart';
 import 'package:chessever/screens/standings/utils/fide_rating_change.dart'
     show isUnplayedGame, ratingPoolForGame;
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/utils/country_utils.dart';
+import 'package:chessever/utils/online_play.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 // Ported from the phone's Head to Head (chessever-frontend
@@ -104,6 +107,19 @@ class VersusTally {
   double get aPoints => aWins + draws / 2;
   double get bPoints => bWins + draws / 2;
 
+  VersusTally operator +(VersusTally other) => VersusTally(
+    aWins: aWins + other.aWins,
+    draws: draws + other.draws,
+    bWins: bWins + other.bWins,
+  );
+
+  /// This tally with [part] of it taken out, never below nothing.
+  VersusTally without(VersusTally part) => VersusTally(
+    aWins: math.max(0, aWins - part.aWins),
+    draws: math.max(0, draws - part.draws),
+    bWins: math.max(0, bWins - part.bWins),
+  );
+
   VersusTally _add(_Outcome outcome, [int count = 1]) => switch (outcome) {
     _Outcome.a => VersusTally(aWins: aWins + count, draws: draws, bWins: bWins),
     _Outcome.draw => VersusTally(
@@ -122,8 +138,15 @@ enum _Outcome { a, draw, b }
 /// never counts as classical.
 const versusPools = ['standard', 'rapid', 'blitz', 'freestyle'];
 
+// Every name of Chess960 in the broadcasts whose games start from a shuffled
+// back rank (15,700 games, December 2026), glued ones included: "Szachy960",
+// "Chess9LX", "FreeXstyle", and FRC for Fischer Random Chess. Clutch Chess:
+// The Legends (Kasparov's matches) is Chess960 and says so nowhere; the other
+// Clutch events are standard chess.
 final _chess960Event = RegExp(
-  r'freestyle|fischer\s*random|fischerandom|chess\s*960|\b960\b|\b9lx\b',
+  r'free[\s-]?x?style|fis[cs]?h?er[\s-]*r?andom|fischer(?:schach|sjakk)'
+  r'|(?<!\d)960\b|9lx\b|\bfrc\b|\brandom chess\b'
+  r'|clutch chess:? the legends',
   caseSensitive: false,
 );
 
@@ -132,6 +155,15 @@ final _chess960Event = RegExp(
 /// archive (36 of 245, December 2026) carries one of these in its event.
 bool versusIsChess960Event(String? name) =>
     name != null && _chess960Event.hasMatch(name);
+
+/// Whether a game is Chess960: its event or round says so ([names]) and it
+/// has no opening code. An ECO code is of standard chess, so it is what keeps
+/// the blitz of "Rapid & Blitz Chess & Fischer Random Championships" in: of
+/// the broadcast games that start from a shuffled back rank, one in thousands
+/// carries a code (December 2026).
+bool versusIsChess960({required Iterable<String?> names, String? eco}) =>
+    const {'', '?'}.contains(eco?.trim() ?? '') &&
+    names.any(versusIsChess960Event);
 
 // Rapid series whose archive (TWIC) event names carry no "Rapid": the
 // Champions Chess Tour finals ("CCT Final KO 2023") and Clutch Chess, both
@@ -157,8 +189,13 @@ String versusArchiveFormat({
   required bool isOnline,
   String? event,
   String? canonicalEvent,
+  String? eco,
+  String? variant,
 }) {
-  if (versusIsChess960Event(event) || versusIsChess960Event(canonicalEvent)) {
+  // The archive's own answer, read from the start position, comes first.
+  if (variant == 'chess960' ||
+      variant == null &&
+          versusIsChess960(names: [event, canonicalEvent], eco: eco)) {
     return 'freestyle';
   }
   switch (timeControl?.trim().toUpperCase()) {
@@ -179,7 +216,12 @@ String versusArchiveFormat({
 /// An Armageddon decider (Norway Chess files them as "Round 5 Armageddon")
 /// is blitz whatever its event's control.
 String versusBroadcastFormat(GamesTourModel game) {
-  if (versusIsChess960Event(game.sectionName)) return 'freestyle';
+  if (versusIsChess960(
+    names: [game.sectionName, game.roundSlug],
+    eco: game.eco,
+  )) {
+    return 'freestyle';
+  }
   if (_blitzEvent.hasMatch(game.roundSlug ?? '')) return 'blitz';
   return ratingPoolForGame(game);
 }
@@ -199,6 +241,9 @@ class VersusScore {
 
   /// [total] split by format ([versusPools]).
   final Map<String, VersusTally> byPool;
+
+  /// Chess960 on its own: Head to Head leaves it out until it is asked for.
+  VersusTally get chess960 => byPool['freestyle'] ?? const VersusTally();
 
   /// [total] split by the colour side A had.
   final VersusTally aAsWhite;
@@ -286,14 +331,29 @@ class VersusArchiveGame {
     if (twicRowText(row, 'id') == null) return null;
     final outcome = row['outcome'];
     if (!const {'win', 'draw', 'loss'}.contains(outcome)) return null;
-    final card = versusArchivePreview(row);
+    final preview = versusArchivePreview(row);
+    final event = row['event']?.toString();
+    final site = row['site']?.toString();
+    final slug = eventSlugOfSite(site);
+    // The archive's own mark reads only TWIC's "chess.com INT", so an online
+    // event that came through a broadcast stands there as over the board.
+    final card = preview.copyWith(
+      isOnline:
+          preview.isOnline ||
+          isPlayedOnline(
+            location: slug == null ? site : null,
+            names: [event, preview.tourSlug, slug],
+          ),
+    );
     return VersusArchiveGame(
       card: card,
       format: versusArchiveFormat(
         timeControl: card.timeControl,
         isOnline: card.isOnline,
-        event: row['event']?.toString(),
+        event: event,
         canonicalEvent: card.tourSlug,
+        eco: row['eco']?.toString(),
+        variant: row['variant']?.toString(),
       ),
       aWon: outcome == 'win',
       drawn: outcome == 'draw',
@@ -302,7 +362,7 @@ class VersusArchiveGame {
         'black' => false,
         _ => null,
       },
-      site: row['site']?.toString(),
+      site: site,
     );
   }
 
@@ -412,7 +472,14 @@ class VersusNarrowing {
   final GameFilter filter;
   final String query;
 
-  bool get isNone => !filter.hasActiveFilters && query.trim().isEmpty;
+  /// Whether the reader narrowed nothing. Chess960 is left out even then.
+  bool get isNone =>
+      !filter.copyWith(addChess960: false).hasActiveFilters &&
+      query.trim().isEmpty;
+
+  /// Whether Chess960 counts: asked for, or named by the Opening filter's
+  /// "Chess960 & unclassified".
+  bool get chess960 => filter.addChess960 || filter.eco.isUnknownEco;
 
   List<String> get _words => query
       .toLowerCase()
@@ -421,7 +488,7 @@ class VersusNarrowing {
       .toList(growable: false);
 
   bool _format(String format) => switch (filter.timeControl) {
-    GameTimeControlFilter.all => true,
+    GameTimeControlFilter.all => chess960 || format != 'freestyle',
     GameTimeControlFilter.classical => format == 'standard',
     GameTimeControlFilter.rapid => format == 'rapid',
     GameTimeControlFilter.blitz => format == 'blitz',

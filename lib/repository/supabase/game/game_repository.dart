@@ -130,6 +130,14 @@ const String _gameSummarySelectColumns = '''
           tours!games_tour_id_fkey($_gameTourSelectColumns)
         ''';
 
+/// [_gameSummarySelectColumns] with what says whether the event is played
+/// online ([Games.playedOnline]).
+const String _headToHeadSelectColumns = '''
+          $_gameRowSelectColumns,
+          round_schedule:rounds!games_round_id_fkey(name,starts_at),
+          tours!games_tour_id_fkey($_gameTourSelectColumns,location:info->>location)
+        ''';
+
 /// What the refresh of a loaded event compares (`GamesTourNotifier`).
 /// Positions, players and clocks arrive per visible board instead.
 const String _gameUpdateSelectColumns =
@@ -1545,7 +1553,7 @@ class GameRepository extends BaseRepository {
   }) async {
     assert((fideIds == null) != (federations == null));
     return handleApiCall(() async {
-      var query = supabase.from('games').select(_gameSummarySelectColumns);
+      var query = supabase.from('games').select(_headToHeadSelectColumns);
       if (fideIds != null) {
         query = query.contains('player_fide_ids', fideIds);
       } else {

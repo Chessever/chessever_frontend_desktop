@@ -15,11 +15,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 // lib/screens/for_you/discovery/versus/versus_provider.dart). What is read,
 // merged and scored is the phone's; keep them in step when either changes.
 
-/// The Head to Head tab on show: two players, or two countries.
-final versusKindProvider = StateProvider<VersusKind>(
-  (ref) => VersusKind.players,
-);
-
 /// Side A and side B of each Versus tab, kept for one visit to Head to Head
 /// ([versusVisitProvider]): a reader who steps into a game comes back to the
 /// same matchup, and one who leaves starts over. Countries starts each visit
@@ -94,7 +89,9 @@ class VersusResult {
     if (filteredScore case final filtered?) {
       return (score: filtered, games: games);
     }
-    if (narrowing.isNone) return (score: score, games: games);
+    if (narrowing.isNone && narrowing.chess960) {
+      return (score: score, games: games);
+    }
     final archive = _archive;
     if (archive != null) {
       final matches = archive.where(narrowing.archive).toList();

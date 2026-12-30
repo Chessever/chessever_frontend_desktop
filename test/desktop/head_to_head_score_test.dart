@@ -160,6 +160,22 @@ void archiveFixture() {
       expect(narrowed.total.games, 61);
     });
 
+    test('Online and Over the board share the games between them', () {
+      int count(GameFilter filter) =>
+          games.where(VersusNarrowing(filter: filter).archive).length;
+      final online = GameFilter(
+        online: GameOnlineFilter.online,
+        addChess960: true,
+      );
+      // 26 of them came through a broadcast, which the archive took for
+      // games over the board.
+      expect(count(online), 91);
+      expect(count(online.copyWith(online: GameOnlineFilter.otb)), 154);
+      expect(count(online.copyWith(addChess960: false)), lessThanOrEqualTo(91));
+      // Chess960 counts only once it is asked for.
+      expect(count(GameFilter()), 220);
+    });
+
     test('a search narrows to the events it names', () {
       final wch = versusScoreOfArchive(
         games.where(

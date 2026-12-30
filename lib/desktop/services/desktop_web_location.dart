@@ -1,8 +1,6 @@
 import 'package:chessever/desktop/services/player_games_location.dart';
 import 'package:chessever/desktop/position_search/position_search_location.dart';
 import 'package:chessever/desktop/rankings/rankings_location.dart';
-import 'package:chessever/desktop/head_to_head/versus_models.dart';
-import 'package:chessever/desktop/head_to_head/versus_provider.dart';
 import 'package:chessever/desktop/news/news_links.dart';
 import 'package:chessever/desktop/news/news_providers.dart'
     show
@@ -400,9 +398,7 @@ String _locationOf(Ref ref, DesktopTab tab) {
     case TabKind.news:
       return ref.watch(desktopNewsBrowserPathProvider);
     case TabKind.headToHead:
-      return ref.watch(versusKindProvider) == VersusKind.countries
-          ? '/app/head-to-head/countries'
-          : '/app/head-to-head';
+      return '/app/head-to-head';
     case TabKind.reports:
       return reportsQueryUri(ref.watch(reportsQueryProvider)).toString();
     case TabKind.sitePage:

@@ -59,7 +59,7 @@ enum DesktopFeature {
   /// every edition; Gamebase decides who may read it.
   tobyPrediction,
 
-  /// Head to Head: the score of two players or two countries and the games
+  /// Head to Head: the score of two players and the games
   /// behind it. Picking the two sides is free; reading their score and
   /// games, and opening one, is Premium (the phone's `versus_head_to_head`).
   headToHead,

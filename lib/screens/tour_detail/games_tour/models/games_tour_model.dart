@@ -482,6 +482,7 @@ class GamesTourModel {
         timeControlText: game.timeControlText,
         fideTimeControl: game.fideTimeControl,
         sectionName: game.sectionName,
+        isOnline: game.playedOnline ?? false,
         avgElo: game.avgElo,
       );
     } catch (e) {
