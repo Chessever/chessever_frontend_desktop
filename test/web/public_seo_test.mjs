@@ -524,7 +524,7 @@ test('inspection sees one board and plain notation per linked game, even with mu
     return Response.json([{
       id: 'game1', player_white: 'A & B', player_black: 'C',
       fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
-      pgn: '[Event "Winter Cup"]\n\n1. e4 {[%clk 1:00]} e5 *',
+      pgn: '[Event "Winter Cup"]\n\n1. e4 $247 {[%clk 1:00]} e5 $1 $242 *',
     }]);
   });
   const { html } = await render(canonical, data, 'Google-InspectionTool/1.0');
@@ -532,7 +532,7 @@ test('inspection sees one board and plain notation per linked game, even with mu
   assert.equal(reads[0][0].searchParams.get('id'), 'in.(game1)');
   assert.equal(reads[0][1].headers.Authorization, 'Bearer anonymous');
   assert.equal(html.match(/class="chessboard"/g)?.length, 1);
-  assert.match(html, /Opening play[\s\S]*A &amp; B vs C[\s\S]*1\. e4 e5 \*[\s\S]*The finish/);
+  assert.match(html, /Opening play[\s\S]*A &amp; B vs C[\s\S]*1\. e4 e5! \*[\s\S]*The finish/);
   assert.doesNotMatch(html, /%clk|id="flutter-bootstrap"/);
   globalThis.fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   const fallback = await render(canonical, data, 'Googlebot');

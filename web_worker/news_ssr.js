@@ -71,7 +71,10 @@ export async function newsBoards(env, moveLinks) {
   for (const [id, index] of moveLinks) {
     const game = rows.find(row => row?.id === id);
     if (typeof game?.pgn !== 'string') continue;
-    const moves = notation(game.pgn);
+    // Broadcast PGNs include numeric annotation glyphs such as $247.
+    // Keep familiar move assessments and omit engine-specific codes.
+    const marks = ['', '!', '?', '!!', '??', '!?', '?!'];
+    const moves = notation(game.pgn).replace(/ ?\$(\d+)/g, (_, n) => marks[Number(n)] ?? '').trim();
     if (!moves) continue;
     const position = board(game.fen ?? '');
     const players = escape(game.player_white || 'White') + ' vs ' + escape(game.player_black || 'Black');
