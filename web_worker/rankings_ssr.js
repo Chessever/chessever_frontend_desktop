@@ -1,5 +1,6 @@
 import { relayRankings, validRankingSummary } from './rankings_relay.js';
 import { appShell, boundedJson, escape } from './app_shell.js';
+import { countryScreen } from './phone_screen.js';
 import historyPages from './rankings_history.json' with { type: 'json' };
 import { historyProfile } from '../web/rankings-history/profile-links.js';
 
@@ -145,7 +146,7 @@ export function countryPage(page, shell) {
   const title = all ? `${heading} – FIDE ${label} (All Players)` : `${heading} – FIDE ${label} Rankings`;
   // The first browser chunk cannot wait for the player API.
   const description = `Explore FIDE ${list} ratings for ${all ? '' : 'active '}chess players representing ${place}.`;
-  return { source, title, heading, description, resource: 'country/' + code + source.search };
+  return { source, title, heading, description, resource: 'country/' + code + source.search, name: country, code, list, all };
 }
 
 // The separately cached Next head can contain 100 players or older profile
@@ -169,7 +170,7 @@ function countryCollection(country, description, rows) {
   return '<script type="application/ld+json">' + JSON.stringify(collection).replaceAll('<', '\\u003c') + '</script>';
 }
 
-export async function countryPreview(country, page, origin, site, ctx, crawler) {
+export async function countryPreview(country, page, origin, site, ctx, crawler, phone) {
   let markup = '';
   let description = country.description;
   let payload = null;
@@ -189,6 +190,8 @@ export async function countryPreview(country, page, origin, site, ctx, crawler) 
     if (tableHtml || description) markup = appShell(page.path, country.title, rankingNav(page.path) +
       '<section><h1>' + escape(country.heading ?? country.title) + '</h1>' +
       (description ? '<p>' + escape(description) + '</p>' : '') + tableHtml + '</section>');
+    // A phone sees the app's own first screen (phone_screen.js).
+    if (phone && rows.length) markup = countryScreen(country, rows.map(row => ({ ...row, path: countryProfilePath(row) })), description);
     if (description && rows.length) markup += countryCollection(country, description, rows);
     // Keep the complete API page and cursor for Flutter pagination.
     const headers = { 'Content-Type': 'application/json' };
