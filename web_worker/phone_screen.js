@@ -175,15 +175,18 @@ const day = value => {
 };
 const format = (date, options) => date.toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
 
-/** "Dec 26–30", "Nov 28 – Dec 5": the days of an event card. */
-export function days(start, end) {
+/** "Dec 26–30", "Nov 28–Dec 5", "Dec 28, 2026–Jan 5, 2027": eventDatesLabel (lib/utils/event_dates.dart). */
+export function days(start, end, now = new Date()) {
   const from = day(start) ?? day(end);
   if (!from) return '';
   const to = day(end) ?? from;
-  const first = format(from, { month: 'short', day: 'numeric' });
-  const last = format(to, { month: 'short', day: 'numeric' });
-  if (first === last) return first;
-  return from.getUTCMonth() === to.getUTCMonth() ? `${first}–${to.getUTCDate()}` : `${first} – ${last}`;
+  const [a, b] = [from.getUTCFullYear(), to.getUTCFullYear()];
+  const thisYear = a === b && a === now.getUTCFullYear();
+  const short = date => format(date, { month: 'short', day: 'numeric' });
+  const full = date => short(date) + (thisYear ? '' : ', ' + date.getUTCFullYear());
+  if (a !== b) return `${full(from)}–${full(to)}`;
+  if (short(from) === short(to)) return full(to);
+  return `${short(from)}–${from.getUTCMonth() === to.getUTCMonth() ? to.getUTCDate() + (thisYear ? '' : ', ' + b) : full(to)}`;
 }
 
 // Lichess pictures under the address the app asks for (relayed() in
@@ -205,9 +208,14 @@ function directoryScreen(data, endpoint) {
   const status = endpoint.searchParams.get('status');
   const full = endpoint.searchParams.get('filter') === 'fide';
   let shown = 0;
-  const groups = list(data.groups).map(group => {
+  // Pinned events lead in a group of their own, the newest pin first, as in
+  // the app's Current and Upcoming.
+  const pinned = status === 'past' ? [] : list(data.groups).flatMap(group => list(group.cards)).filter(card => card.pinnedAt)
+    .sort((a, b) => Date.parse(b.pinnedAt) - Date.parse(a.pinnedAt));
+  const others = list(data.groups).map(group => ({ ...group, cards: list(group.cards).filter(card => !pinned.includes(card)) }));
+  const groups = [{ title: 'Pinned', cards: pinned }, ...others].map(group => {
     // The first screen and a little more: the app brings the whole list.
-    const cards = list(group.cards).slice(0, Math.max(0, 9 - shown));
+    const cards = group.cards.slice(0, Math.max(0, 9 - shown));
     if (!cards.length) return '';
     const html = cards.map(card => {
       const image = picture(card.image, 128, 64);

@@ -304,3 +304,21 @@ test('names and stories from the database cannot add markup to a phone page', as
   assert.match(story.html, /<main class="phone">/);
   for (const { html } of [profile, story]) assert.ok(!html.includes(evil) && !html.includes('"onload='));
 });
+
+test('the events list on a phone starts with the pinned event, as the app does', async () => {
+  const card = (slug, more) => ({ slug, title: slug, start: '2026-12-28', end: '2027-01-05', state: 'live', ...more });
+  const { env } = fixture(({ url }) => new URL(url).pathname === '/api/events/directory'
+    ? Response.json({ groups: [
+      { title: 'Live now', cards: [card('open-one'), card('open-two')] },
+      { title: 'Playing later today', cards: [card('world-blitz', { pinnedAt: '2026-12-25T13:37:29Z' }), card('open-three')] },
+    ] })
+    : new Response(null, { status: 503 }));
+  env.WEB_APEX_CUTOVER = '1';
+  const html = await (await worker.fetch(new Request('https://chessever.com/events', {
+    headers: { Accept: 'text/html', 'User-Agent': ANDROID },
+  }), env, { waitUntil: promise => promise.catch(() => {}) })).text();
+  const main = html.slice(html.indexOf('<main class="phone">'));
+  assert.deepEqual([...main.matchAll(/<h2[^>]*>(.*?)<\/h2>|href="events\/([\w-]+)"/g)].map(m => m[1] ?? m[2]),
+    ['Pinned', 'world-blitz', 'Live now', 'open-one', 'open-two', 'Playing later today', 'open-three']);
+  assert.match(main, /Dec 28, 2026–Jan 5, 2027/);
+});
