@@ -94,6 +94,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
   @override
   void initState() {
     super.initState();
+    ref.read(versusVisitProvider);
     _scroll
       ..addListener(markLiveCardsScrolling)
       ..addListener(_scheduleLoadCheck);
@@ -136,6 +137,12 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
     final b = ref.read(versusSideProvider((kind, 1)));
     ref.read(versusSideProvider((kind, 0)).notifier).state = b;
     ref.read(versusSideProvider((kind, 1)).notifier).state = a;
+  }
+
+  void _reset(VersusKind kind) {
+    _search.clear();
+    ref.read(versusVisitProvider).reset(kind);
+    _jumpToTop();
   }
 
   bool get _allowed =>
@@ -253,6 +260,11 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
 
   @override
   Widget build(BuildContext context) {
+    // Leaving Head to Head clears the search while this pane stays mounted
+    // behind the page the reader went to.
+    ref.listen(versusQueryProvider, (_, query) {
+      if (query.isEmpty && _search.text.trim().isNotEmpty) _search.clear();
+    });
     final kind = ref.watch(versusKindProvider);
     final a = ref.watch(versusSideProvider((kind, 0)));
     final b = ref.watch(versusSideProvider((kind, 1)));
@@ -295,6 +307,7 @@ class _DesktopHeadToHeadPaneState extends ConsumerState<DesktopHeadToHeadPane>
                   ref.read(versusKindProvider.notifier).state = value;
                   _jumpToTop();
                 },
+                onReset: a == null && b == null ? null : () => _reset(kind),
                 search: _search,
                 onSearch: _searchFor,
                 onClearSearch: () {
@@ -524,13 +537,15 @@ String _shortName(VersusSide side) =>
         ? side.name.split(',').first.trim()
         : side.name;
 
-/// The two kinds on the left; search, filters, layout and refresh on the
-/// right. Narrow panes put the right-hand controls on a second row.
+/// The two kinds and Reset on the left; search, filters, layout and refresh
+/// on the right. Narrow panes put the right-hand controls on a second row, and
+/// a phone puts Reset there too, after the filters.
 class _Toolbar extends StatelessWidget {
   const _Toolbar({
     required this.width,
     required this.kind,
     required this.onKind,
+    required this.onReset,
     required this.search,
     required this.onSearch,
     required this.onClearSearch,
@@ -544,6 +559,9 @@ class _Toolbar extends StatelessWidget {
   final double width;
   final VersusKind kind;
   final ValueChanged<VersusKind> onKind;
+
+  /// Null while neither side is picked: there is nothing to reset.
+  final VoidCallback? onReset;
   final TextEditingController search;
   final ValueChanged<String> onSearch;
   final VoidCallback onClearSearch;
@@ -588,6 +606,21 @@ class _Toolbar extends StatelessWidget {
                 ),
               ),
             );
+    final reset =
+        onReset == null
+            ? null
+            : DesktopKeyboardAction(
+              label: 'Reset both sides',
+              onPress: onReset,
+              child: DesktopToolbarPillButton(
+                key: const ValueKey('versus_reset'),
+                label: 'Reset',
+                // Words alone on a phone, so the search keeps its width.
+                icon: phone ? null : Icons.close_rounded,
+                tooltip: 'Clear both sides, the search and the filters',
+                onPress: onReset,
+              ),
+            );
     final field = DesktopSearchField(
       controller: search,
       onChanged: onSearch,
@@ -603,6 +636,7 @@ class _Toolbar extends StatelessWidget {
         child: Row(
           children: [
             tabs,
+            if (reset != null) ...[const SizedBox(width: 8), reset],
             const SizedBox(width: 16),
             Expanded(
               child: Align(alignment: Alignment.centerRight, child: field),
@@ -629,6 +663,7 @@ class _Toolbar extends StatelessWidget {
           Row(
             children: [
               if (phone) Expanded(child: tabs) else tabs,
+              if (!phone && reset != null) ...[const SizedBox(width: 8), reset],
               if (phone) const SizedBox(width: 8) else const Spacer(),
               toggle,
               if (refresh != null) ...[const SizedBox(width: 4), refresh],
@@ -640,6 +675,7 @@ class _Toolbar extends StatelessWidget {
               Expanded(child: field),
               const SizedBox(width: 8),
               filters,
+              if (phone && reset != null) ...[const SizedBox(width: 8), reset],
             ],
           ),
         ],

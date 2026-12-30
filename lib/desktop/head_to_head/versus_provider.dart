@@ -1,5 +1,6 @@
 import 'package:chessever/desktop/head_to_head/versus_archive_preview.dart';
 import 'package:chessever/desktop/head_to_head/versus_models.dart';
+import 'package:chessever/desktop/state/desktop_tabs.dart';
 import 'package:chessever/providers/country_dropdown_provider.dart';
 import 'package:chessever/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever/repository/supabase/game/game_repository.dart';
@@ -19,12 +20,12 @@ final versusKindProvider = StateProvider<VersusKind>(
   (ref) => VersusKind.players,
 );
 
-/// Side A and side B of each Versus tab, kept for the session: a reader who
-/// steps into a game, or into another tab, comes back to the same matchup.
-/// Countries
-/// starts with the reader's own country (the one Countrymen shows) on the
-/// left, so one pick makes a matchup. It is the provider's first value,
-/// never written from a widget's lifecycle.
+/// Side A and side B of each Versus tab, kept for one visit to Head to Head
+/// ([versusVisitProvider]): a reader who steps into a game comes back to the
+/// same matchup, and one who leaves starts over. Countries starts each visit
+/// with the reader's own country (the one Countrymen shows) on the left, so
+/// one pick makes a matchup. It is the provider's first value, never written
+/// from a widget's lifecycle.
 final versusSideProvider = StateProvider.family<VersusSide?, (VersusKind, int)>(
   (ref, key) {
     if (key != (VersusKind.countries, 0)) return null;
@@ -442,3 +443,59 @@ final versusQueryProvider = StateProvider<String>((ref) => '');
 
 /// The Head to Head filter dialog's choices, for both tabs.
 final versusFilterProvider = StateProvider<GameFilter>((ref) => GameFilter());
+
+/// Pages a matchup's game opens in a tab of its own. They are part of the
+/// visit while Head to Head is still open behind them.
+const _versusDetailKinds = {
+  TabKind.board,
+  TabKind.playerScoreCard,
+  TabKind.playerProfile,
+};
+
+/// Whether the reader is on Head to Head, or on a page that leads back to it.
+/// An open tab is not enough: Head to Head stays mounted behind Home and the
+/// other tabs, and going there is leaving it.
+bool _visitingVersus(DesktopTabsState tabs) {
+  bool leadsBack(DesktopTab tab) =>
+      tab.kind == TabKind.headToHead ||
+      tab.backHistory.any((route) => route.kind == TabKind.headToHead);
+  final active = tabs.active;
+  if (active == null) return false;
+  return leadsBack(active) ||
+      (_versusDetailKinds.contains(active.kind) && tabs.tabs.any(leadsBack));
+}
+
+/// The visit to Head to Head, started by its pane. It outlives the pane,
+/// which a game opened in the same tab unmounts, and ends when the reader
+/// goes anywhere that does not lead back.
+final versusVisitProvider = Provider<VersusVisit>((ref) {
+  final visit = VersusVisit._(ref);
+  ref.listen(desktopTabsProvider, (_, tabs) {
+    if (!_visitingVersus(tabs)) visit._end();
+  });
+  return visit;
+});
+
+class VersusVisit {
+  VersusVisit._(this._ref);
+
+  final Ref _ref;
+
+  /// Empties both sides of [kind], the search and the filters.
+  void reset(VersusKind kind) {
+    _ref.read(versusSideProvider((kind, 0)).notifier).state = null;
+    _ref.read(versusSideProvider((kind, 1)).notifier).state = null;
+    _clearNarrowing();
+  }
+
+  /// Forgets the players and the countries, so the next visit starts fresh.
+  void _end() {
+    _ref.invalidate(versusSideProvider);
+    _clearNarrowing();
+  }
+
+  void _clearNarrowing() {
+    _ref.invalidate(versusQueryProvider);
+    _ref.invalidate(versusFilterProvider);
+  }
+}
