@@ -36,6 +36,7 @@ Future<LibraryFolderDraft?> showLibraryCreateFolderDialog(
   LibraryFolder? lockedParent,
   LibraryFolderCreateKind kind = LibraryFolderCreateKind.folder,
   bool allowKindSelection = false,
+  String? suggestedName,
 }) async {
   if (needsWebAccount &&
       (!await requestVisitorGate(
@@ -67,6 +68,7 @@ Future<LibraryFolderDraft?> showLibraryCreateFolderDialog(
                   ? '${isDatabase ? 'New database' : 'New folder'} in "${lockedParent.name}"'
                   : (isDatabase ? 'New database' : 'New folder'),
           confirmLabel: 'Create',
+          initialName: suggestedName,
         ),
     transitionBuilder:
         (ctx, anim, _, child) => _dialogEntrance(anim, child, rise: 0.02),
