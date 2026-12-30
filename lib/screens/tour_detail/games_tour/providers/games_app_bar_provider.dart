@@ -147,6 +147,9 @@ class _GamesAppBarNotifier
   final Map<String, int> _roundMissingSnapshotCounts = <String, int>{};
   String? _lastRoundCountSignature;
   String _lastUnknownLiveRoundSignature = '';
+
+  /// The other tours whose stages the selected knockout shows.
+  Set<String> _siblingStageTourIds = const <String>{};
   bool _selectionRefreshScheduled = false;
   ProviderSubscription? _shouldStreamListener;
   Timer? _roundRefreshTimer;
@@ -867,6 +870,7 @@ class _GamesAppBarNotifier
     List<GamesAppBarModel> models, {
     List<Round> sourceRounds = const <Round>[],
   }) async {
+    _siblingStageTourIds = const <String>{};
     if (models.isEmpty) return models;
 
     final knockoutState = tourId != null
@@ -895,10 +899,17 @@ class _GamesAppBarNotifier
 
     print('🔑 Current tour ID: $tourId, groupBroadcastId: $groupBroadcastId');
 
-    if (groupBroadcastId != null && groupBroadcastId.isNotEmpty) {
-      // Get all tours in this group that are knockout tournaments
+    if (currentTour != null &&
+        groupBroadcastId != null &&
+        groupBroadcastId.isNotEmpty) {
+      // The knockout stages of the selected section. One alone is grouped by
+      // its rounds' names below, whatever else the broadcast holds.
       final groupTours = allTours
-          .where((t) => t.tour.groupBroadcastId == groupBroadcastId)
+          .where(
+            (t) =>
+                t.tour.groupBroadcastId == groupBroadcastId &&
+                isKnockoutStageOfSection(currentTour, t.tour),
+          )
           .toList();
 
       print(
@@ -924,12 +935,17 @@ class _GamesAppBarNotifier
           '🏆 Processing ${groupTours.length} tours in group broadcast (sorted by date descending)',
         );
 
-        final repo = ref.read(roundRepositoryProvider);
-        final roundsByTourId = await repo
-            .getRoundsByTourIds(
-              groupTours.map((tourModel) => tourModel.tour.id).toList(),
-            )
+        _siblingStageTourIds = {
+          for (final stage in groupTours)
+            if (stage.tour.id != tourId) stage.tour.id,
+        };
+        final siblingRounds = await ref
+            .read(roundRepositoryProvider)
+            .getRoundsByTourIds(_siblingStageTourIds.toList(growable: false))
             .timeout(kTournamentRoundsRequestTimeout);
+        if (!mounted) return models;
+        // The selected tour's own rounds were read just now.
+        final roundsByTourId = {tourId!: sourceRounds, ...siblingRounds};
 
         for (final tourModel in groupTours) {
           final tour = tourModel.tour;
@@ -942,11 +958,6 @@ class _GamesAppBarNotifier
 
           if (stageRoundModels.isEmpty) {
             print('    ❌ No rounds found, skipping');
-            continue;
-          }
-
-          if (!shouldIncludeNamedKnockoutStageTour(tour)) {
-            print('    ❌ Explicit team/non-knockout stage, skipping');
             continue;
           }
 
@@ -1015,6 +1026,14 @@ class _GamesAppBarNotifier
                   .toList(growable: false),
             ),
           );
+        }
+
+        // The stages' games exist by now; reading them above started them.
+        for (final id in _siblingStageTourIds) {
+          final rounds = roundsByTourId[id];
+          if (rounds != null && ref.exists(gamesTourProvider(id))) {
+            ref.read(gamesTourProvider(id).notifier).noteRounds(rounds);
+          }
         }
 
         print('🎯 Total stages created: ${allStageModels.length}');
@@ -1530,6 +1549,11 @@ class _GamesAppBarNotifier
     }
     _liveRounds = List.unmodifiable(newLive);
 
+    for (final id in _siblingStageTourIds) {
+      if (ref.exists(gamesTourProvider(id))) {
+        ref.read(gamesTourProvider(id).notifier).lookForStartedRounds();
+      }
+    }
     unawaited(_refreshMissingLiveRounds());
     final current = state.valueOrNull;
     if (current == null) return;
@@ -1831,8 +1855,20 @@ List<GamesAppBarModel> mergePublishedRoundModels({
     merged.add(withCurrentStatus(reconciled));
   }
 
+  // Rows can be cut anew: one tour's stages by round name, or the tour as one
+  // stage once another tour joins it. A row whose rounds all stand in new rows
+  // is not missing.
+  final incomingRoundIds = <String>{
+    for (final model in incomingModels) ...model.sourceRoundIds,
+  };
   for (final current in previousModels) {
     if (incomingIds.contains(current.id)) continue;
+    if (current.id.startsWith('$kKnockoutStagePrefix-') &&
+        current.sourceRoundIds.isNotEmpty &&
+        current.sourceRoundIds.every(incomingRoundIds.contains)) {
+      missingSnapshotCounts?.remove(current.id);
+      continue;
+    }
 
     final isStillLive = _representedRoundIds(current).any(liveIds.contains);
     if (isStillLive && !snapshotIsAuthoritativelyComplete) {
