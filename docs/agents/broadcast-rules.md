@@ -41,6 +41,10 @@ used alone for rating math. The full rule is in the phone repo's
   score. A normal result counts toward performance, Elo and the broadcast
   head-to-head score. Official forfeits, byes and walkovers still score
   without rating changes.
+- When a roster is renumbered, older pairings can still be verified if
+  every entrant matches uniquely by name and rating, all roster FIDE IDs
+  are unique and any supplied IDs agree, and the two lists use the same
+  set of start numbers. A partial round still requires matching numbers.
 - Est. perf. is the linear estimate shared with chessever.com, not FIDE's
   table, so it differs from the phone by a few points.
 - Tests: `test/desktop/player_score_card_rating_list_test.dart`,
