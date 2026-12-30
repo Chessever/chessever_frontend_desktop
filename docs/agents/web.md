@@ -55,6 +55,15 @@ One crawler, ShapBot, gets 10 pages or API answers a minute on chessever.com, th
 - A game's ECO code and opening name link to `/openings/<ECO>?moves=<uci.uci...>` (`lib/desktop/services/opening_page_link.dart`). The Worker sends the reader to the last named opening the game reached. The store edition shows them as plain text, since it opens no website page.
 - `web_worker/discovery.js` lists the guides in the sitemap instead of the 500 plain ECO addresses.
 
+## The first screen on phones
+
+A phone downloads about 7 MB before the app can draw, 10-15 s on an ordinary connection. So `web_worker/phone_screen.js` puts the top of the page in its document as plain HTML, laid out like the app's own phone screen: home, the events list, an event, a player, a player in an event, a country, rankings, news, a story and a game. The app replaces it when it has drawn (`chessever-arrival-ready`). Crawlers and computers do not get it.
+
+- **Switch it off** without a build, live within about a minute: `printf off | npx wrangler@4 secret put PHONE_SCREEN -c wrangler.web.apex.jsonc`. Back on: `npx wrangler@4 secret delete PHONE_SCREEN -c wrangler.web.apex.jsonc`.
+- Public data only: the anonymous database key (`broadcastRows` in `board_ssr.js`), the event API and the country's rows. No cookies, nothing of the visitor. A read that fails, or takes over 4 s, leaves the spinner.
+- What the edge holds goes out with the document, compressed. Anything else follows the loader in the stream, so the app's download never waits for it.
+- When a phone screen of the app changes its top, change it here too. Look at both: they should lie on top of each other.
+
 ## Shader preparation
 
 The renderer stops for 50-120 ms the first time it meets a new kind of drawing, while the browser compiles a shader. Browsers keep compiled shaders until they update. So on the first visit per browser version, `web/shader-prep/worker.js` compiles the known ones (`web/shader-prep/list.json`) in a worker of its own while the app downloads. It draws nothing, and any failure leaves the site as it was without it. `chessever-shader-prep` in `web/index.html` decides who gets it: Chromium on an Apple silicon Mac with 8 cores and 8 GB, no Save-Data. Phones, Windows, Linux and Intel Macs are left out until someone measures there (the shaders differ per platform). Numbers: `docs/perf/web-engine-2026-12-22.md`.
