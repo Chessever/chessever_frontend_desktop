@@ -1021,7 +1021,7 @@ test('an event between two rounds is in progress, and its players lead to their 
   });
   const card = { slug: 'world-championship', title: 'Karlstad Open', state: 'upcoming', location: 'Karlstad',
     start: '2026-12-27T14:00:00.000Z', end: '2026-12-30T09:00:00.000Z' };
-  const { env } = fixture(request => Response.json({ ...publishedEvent, card, entries: {
+  const { calls, env } = fixture(request => Response.json({ ...publishedEvent, card, entries: {
     results: [
       { title: 'Carlsen, Magnus', group: 'standings', cells: ['1', 'Carlsen, Magnus', '2'], profile: '/player/magnus-carlsen/1503014' },
       { title: 'Removed', group: 'standings', cells: ['2', 'Removed', '1'] },
@@ -1036,6 +1036,7 @@ test('an event between two rounds is in progress, and its players lead to their 
   assert.match(standings, /<td>Removed<\/td>.*<td>Bad<\/td>/s);
   assert.doesNotMatch(standings, /will be available|T14:00|javascript/);
   assert.match((await readTab(env, 'about')).main, /<a href="player\/magnus-carlsen\/1503014">GM Magnus Carlsen · 2\/2<\/a>/);
+  assert.match(calls.api.at(-1).url, /&wait=1$/, 'the winner may still have to be worked out');
   card.start = '2026-12-28T14:00:00.000Z';
   assert.match((await readTab(env, 'standings')).main, /<p>Upcoming · .*will be available/s);
 });
