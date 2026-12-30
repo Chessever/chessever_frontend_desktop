@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show Supabase, SupabaseClient;
 
 import 'package:chessever/desktop/data/known_online_accounts_bundled.dart';
 import 'package:chessever/desktop/models/player_workspace_models.dart';
 import 'package:chessever/desktop/state/desktop_account_identity.dart';
 import 'package:chessever/desktop/state/player_workspace.dart';
-import 'package:chessever/repository/supabase/supabase.dart';
 
 /// One published online handle of a FIDE player.
 typedef KnownOnlineAccount = ({PlayerWorkspaceSource source, String username});
@@ -23,6 +24,12 @@ List<KnownOnlineAccount> _bundled(String fideId) {
   ];
 }
 
+/// The client that carries the reader's session. The database shows the list to
+/// signed-in accounts only, so the shared public client gets no rows.
+final knownOnlineAccountsClientProvider = Provider<SupabaseClient>(
+  (ref) => Supabase.instance.client,
+);
+
 /// The Lichess and Chess.com handles ChessEver has published for a FIDE
 /// player: main Supabase `player_online_accounts`, the same list the phone
 /// reads (`prep_known_accounts_provider.dart`), with the handles shipped in
@@ -39,7 +46,7 @@ final knownOnlineAccountsProvider =
       if (id <= 0) return const [];
       try {
         final rows = await ref
-            .read(supabaseProvider)
+            .read(knownOnlineAccountsClientProvider)
             .from('player_online_accounts')
             .select('fide_id, platform, username')
             .eq('fide_id', id)

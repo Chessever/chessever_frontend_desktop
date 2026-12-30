@@ -1,4 +1,5 @@
 import { boundedJson, escape } from './app_shell.js';
+import { broadcastRows } from './board_ssr.js';
 
 const validId = id => typeof id === 'string' && /^[a-z0-9_-]{1,160}$/i.test(id);
 
@@ -104,7 +105,46 @@ export async function playerStandings(tour, ctx) {
     rows.map(row => [row.rank, row.name, row.team, row.score]));
 }
 
-export async function pairings(data, event, ctx) {
+// A match has a board or two per round, so every game fits on one page. One
+// read of the catalog instead of a dozen from the live server.
+async function matchGames(tour, rounds, env) {
+  const limit = 80;
+  if (!env || rounds.length > limit / 2) return null;
+  try {
+    const games = await broadcastRows(env, 'games', {
+      select: 'round_id,board_nr,status,opening_name,players', tour_id: 'eq.' + tour,
+      order: 'board_nr,id', limit: String(limit),
+    }, READ_TIMEOUT_MS, 200_000);
+    if (!Array.isArray(games) || games.length >= limit) return null;
+    return rounds.map(round => games.filter(game => game.round_id === round.id).map(game =>
+      ({ players: game.players, status: game.status, boardNr: game.board_nr, opening: game.opening_name })));
+  } catch {
+    return null;
+  }
+}
+
+function roundTable(round, games, tour, bracket) {
+  const rows = [];
+  for (const game of games) {
+    if (!Array.isArray(game?.players)) continue;
+    const [white, black] = game.players;
+    if (!white?.name || !black?.name || (game.tourId && game.tourId !== tour) ||
+        (game.roundId && game.roundId !== round.id)) continue;
+    const score = ['1-0', '0-1', '1/2-1/2'].includes(game.status) ? game.status : '';
+    if (bracket) {
+      // Preserve the published colours and results. A single game
+      // doesn't establish who advances in a multi-game knockout.
+      rows.push([white.name + ' vs ' + black.name, score]);
+    } else {
+      rows.push([game.boardNr, white.name, black.name, score, game.opening]);
+    }
+    if (rows.length === 32) break;
+  }
+  const headings = bracket ? ['Matchup', 'Result'] : ['Board', 'White', 'Black', 'Result', 'Opening'];
+  return rows.length ? '<h3>' + escape(round.title) + '</h3>' + table(headings, rows) : '';
+}
+
+export async function pairings(data, event, ctx, env) {
   if (!validId(data.tour) || !Array.isArray(data.rounds) || event.combined) return '';
   const selection = event.endpoint.searchParams.get('round');
   const rounds = data.rounds.filter(round => validId(round?.id) &&
@@ -113,27 +153,15 @@ export async function pairings(data, event, ctx) {
   // when later stages have been scheduled but have no pairings yet.
   const sample = rounds.length <= 3 ? rounds : [rounds[0], ...rounds.slice(-2)];
   const bracket = event.view === 'bracket';
-  const parts = await Promise.all(sample.map(async round => {
+  const reads = await Promise.all(sample.map(async round => {
     const result = await broadcast('round/' + round.id, ctx);
-    if (result?.tour?.id !== data.tour || result.round?.id !== round.id || !Array.isArray(result.games)) return null;
-    const rows = [];
-    for (const game of result.games) {
-      if (!Array.isArray(game?.players)) continue;
-      const [white, black] = game.players;
-      if (!white?.name || !black?.name || (game.tourId && game.tourId !== data.tour) ||
-          (game.roundId && game.roundId !== round.id)) continue;
-      const score = ['1-0', '0-1', '1/2-1/2'].includes(game.status) ? game.status : '';
-      if (bracket) {
-        // Preserve the published colours and results. A single game
-        // doesn't establish who advances in a multi-game knockout.
-        rows.push([white.name + ' vs ' + black.name, score]);
-      } else {
-        rows.push([game.boardNr, white.name, black.name, score, game.opening]);
-      }
-      if (rows.length === 32) break;
-    }
-    const headings = bracket ? ['Matchup', 'Result'] : ['Board', 'White', 'Black', 'Result', 'Opening'];
-    return rows.length ? '<h3>' + escape(round.title) + '</h3>' + table(headings, rows) : '';
+    return result?.tour?.id === data.tour && result.round?.id === round.id && Array.isArray(result.games)
+      ? result.games : null;
   }));
+  const match = !bracket && sample.length < rounds.length && reads[0]?.length > 0 && reads[0].length <= 2 &&
+    await matchGames(data.tour, rounds, env);
+  const parts = match
+    ? rounds.map((round, i) => roundTable(round, match[i], data.tour, bracket))
+    : sample.map((round, i) => reads[i] && roundTable(round, reads[i], data.tour, bracket));
   return parts.join('') || (parts.includes(null) || sample.length < rounds.length ? null : '');
 }
