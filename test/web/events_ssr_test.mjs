@@ -1041,6 +1041,22 @@ test('an event between two rounds is in progress, and its players lead to their 
   assert.match((await readTab(env, 'standings')).main, /<p>Upcoming · .*will be available/s);
 });
 
+// One in five Standings pages went to search engines without their table (December 2026).
+test('a slow standings table still reaches the search engine page', async t => {
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => timeout.call(AbortSignal, ms / 50));
+  const { env } = fixture(async request => {
+    const results = new URL(request.url).searchParams.get('section') === 'results';
+    if (results) await new Promise((resolve, reject) => {
+      setTimeout(resolve, 60);
+      request.signal.addEventListener('abort', () => reject(request.signal.reason));
+    });
+    return Response.json({ ...publishedEvent, card: { ...publishedEvent.card, state: 'past' },
+      entries: results ? [{ title: 'Carlsen, Magnus', group: 'standings', cells: ['1', 'Carlsen, Magnus', '9'] }] : [] });
+  }, true);
+  assert.match((await readTab(env, 'standings')).main, /<td>Carlsen, Magnus<\/td><td>9<\/td>/);
+});
+
 test('a match shows every game, a tournament keeps to three rounds', async t => {
   const rounds = Array.from({ length: 13 }, (_, i) => ({ id: 'G' + i, title: 'Game ' + (i + 1) }));
   const pair = [{ name: 'Sindarov' }, { name: 'Gukesh' }];
