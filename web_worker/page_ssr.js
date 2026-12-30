@@ -261,6 +261,7 @@ const decodeEntities = (text) => text.replace(/&(?:#(x[\da-f]+|\d+)|([a-z]+));/g
   const code = numeric[0].toLowerCase() === 'x' ? Number.parseInt(numeric.slice(1), 16) : Number(numeric);
   return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
 });
+const FORM = { W: ' won', D: '', L: ' lost' };
 const normalized = (text) => decodeEntities(text).replace(/\s+/g, ' ').trim();
 
 function addSchema(raw, schema) {
@@ -318,10 +319,11 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
         stack.push(current);
         const href = element.tagName === 'a' ? element.getAttribute('href') : null;
         const tag = element.tagName;
+        if (href) current.title = element.getAttribute('title');
         if (tag === 'a') anchor = href;
         element.onEndTag(() => {
           stack.pop();
-          if (!excluded || script || tag === 'h1') save(current.text, tag, href);
+          if (!excluded || script || tag === 'h1') save(current.text, tag, href, current.title);
           if (tag === 'a') anchor = null;
         });
       },
@@ -333,7 +335,8 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
       },
     });
   };
-  const biography = /^\/player\/[^/]+\/[^/]+\/about$/.test(source.pathname);
+  // A legend's profile opens on the biography, without /about in its address.
+  const biography = /^\/player\/[^/]+\/[^/]+(?:\/about)?$/.test(source.pathname);
   const publicHead = collectPublicHead(rewriter, collect, decodeEntities, source, shareUrl);
   collect('h1', 300, (text) => { content.heading ||= normalized(text); });
   if (!summaryOnly && !metadataOnly) {
@@ -379,10 +382,17 @@ export async function readPublicPage(response, source, summaryOnly, onSchema, me
   if (!metadataOnly) {
     // Game pages keep a public summary. Related players and events are
     // still discoverable, including links in standings and results tables.
-    collect('main a, article a', 300, (text, _, href) => {
+    collect('main a, article a', 300, (text, _, href, title) => {
       if (!href || href.startsWith('#')) return;
       const target = URL.parse(decodeEntities(href), source);
-      const label = normalized(text);
+      let label = normalized(text);
+      // The form strip shows a letter and names the game in its tooltip.
+      if (Object.hasOwn(FORM, label) && title && target?.pathname.startsWith('/games/')) {
+        const players = normalized(title).slice(0, 200);
+        const own = source.pathname.split('/')[2];
+        const name = players.split(' vs ').find(side => side.toLowerCase().replace(/[^a-z0-9]+/g, '-') === own);
+        label = players + ' · ' + (label === 'D' ? 'Draw' : name ? name + FORM[label] : label);
+      }
       if (label && biography && target?.protocol === 'https:' && target.origin !== SITE) {
         // Only what stands under the biography's own "Sources" heading.
         const heading = content.blocks.findLast(([tag]) => tag === 'h2')?.[1];

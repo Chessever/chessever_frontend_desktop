@@ -202,10 +202,10 @@ test('a biography keeps the links to its sources for crawlers', async () => {
     on(selector, handler) { this.handlers.set(selector, handler); return this; }
     transform(response) {
       for (const [selector, handler] of this.handlers) {
-        for (const [prefix, tagName, text, href] of blocks) {
+        for (const [prefix, tagName, text, href, title] of blocks) {
           if (!selector.startsWith(prefix)) continue;
           let end;
-          handler.element({ tagName, getAttribute: () => href, onEndTag: (fn) => { end = fn; } });
+          handler.element({ tagName, getAttribute: name => name === 'title' ? title : href, onEndTag: (fn) => { end = fn; } });
           handler.text({ text });
           end();
         }
@@ -218,6 +218,16 @@ test('a biography keeps the links to its sources for crawlers', async () => {
     assert.match(html, /<h2>Sources<\/h2><ul><li><a href="https:\/\/en\.wikipedia\.org\/wiki\/Lisa_Lane\?a=1&amp;b=%222" rel="noopener">Wikipedia article ↗<\/a><\/li><\/ul>/);
     assert.equal(html.match(/Wikipedia article/g).length, 1);
     assert.doesNotMatch(html, /javascript:/);
+    // A legend's own address opens on the biography.
+    const profile = new URL(about.href.replace('/about', ''));
+    assert.match(publicContent(await readPublicPage(new Response('<main></main>'), profile, false)), /wikipedia\.org/);
+    // The form strip is one letter with the game in its tooltip.
+    blocks.push(['main a,', 'a', 'D', '/games/abcd1234', 'Jeffery Xiong vs Lisa Lane'], ['main a,', 'a', 'W', '/games/abcd1235', 'Jeffery Xiong vs Lisa Lane'],
+      ['main a,', 'a', 'W', '/games/abcd1236']);
+    const form = publicContent(await readPublicPage(new Response('<main></main>'), profile, false));
+    assert.match(form, />Jeffery Xiong vs Lisa Lane · Draw<\/a>/);
+    assert.match(form, />Jeffery Xiong vs Lisa Lane · Lisa Lane won<\/a>/);
+    assert.match(form, />W<\/a>/);
     const games = new URL(SITE + '/player/lisa-lane/memorial-c59db127d660f8fa/games');
     assert.doesNotMatch(publicContent(await readPublicPage(new Response('<main></main>'), games, false)), /wikipedia\.org/);
   } finally {
@@ -271,7 +281,7 @@ test('public ranking rows are linked, escaped and available when the article is 
   const response = await worker.fetch(request('/rankings?email=private@example.org'), {
     ASSETS: { fetch: () => new Response(shell, { headers: { 'Content-Type': 'text/html' } }) },
     RANKINGS_SITE: { fetch: req => {
-      if (req.url !== SITE + '/api/chess-players/category/classical-rating-leaders?limit=50') {
+      if (req.url !== SITE + '/api/chess-players/category/classical-rating-leaders?limit=50&profiles=1') {
         return new Response(null, { status: 503 });
       }
       return Response.json({ players: [
