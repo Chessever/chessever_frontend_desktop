@@ -35,7 +35,6 @@ import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 const int kGamesPerEvent = 4;
 const int kDesktopForYouGamesPerEvent = 12;
@@ -50,22 +49,21 @@ const Duration _kForYouStaleThreshold = Duration(minutes: 5);
 /// [ForYouNotifier.checkLiveBoards].
 const Duration kForYouTopGamesGap = Duration(minutes: 2);
 
-/// The most events one question for boards covers without a session. The
-/// database stops such a question after 3 s: in a busy World Rapid round two of
-/// three for 30 events and more, and next to none of the small ones. With a
-/// session it has 8 s, and one question is less work than its parts.
+/// The most events one question for boards covers. Without a session the
+/// database stops a question after 3 s: in a busy World Rapid round two of
+/// three for 30 events and more, and next to none of the small ones. With one
+/// it has 8 s, but 20 events are 300 kB, which a slow connection does not
+/// bring in one go.
 const int kForYouTopGamesPart = 12;
 
-/// Whether there is a session at the moment of asking.
-final forYouHasSessionProvider = Provider<bool Function()>(
-  (ref) => () {
-    try {
-      return Supabase.instance.client.auth.currentSession != null;
-    } catch (_) {
-      return false;
-    }
-  },
-);
+/// How long the boards of one part may take to arrive. The database limits its
+/// own work, so this is for the way here: an answer given up on has already
+/// cost everything, and asking again only starts the same download over.
+const Duration kForYouTopGamesReadLimit = Duration(seconds: 30);
+
+/// How long the list waits for the boards of its first rows. After that it
+/// shows with those rows still loading.
+const Duration _kForYouListWait = Duration(seconds: 6);
 
 /// The most events one background re-read of the list covers. Rows loaded
 /// beyond it stay as they are.
@@ -149,8 +147,7 @@ Map<String, ForYouEventGamesSnapshot> mergeForYouTopGameSnapshots({
   for (final entry in incoming.entries) {
     final existing = current[entry.key];
     // A fetch that comes back with no boards for an event we already have a
-    // preview for is a transient — a timed-out batch, a failed RPC whose catch
-    // path writes empty snapshots, or a live refresh that raced a round
+    // preview for is a transient, such as a live refresh that raced a round
     // rollover. It is not the server saying the event lost its games. Since an
     // empty snapshot hides the entire row, keep the last good preview until a
     // fetch actually answers with boards.
@@ -217,10 +214,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   bool _pendingFavoritePlayerOrderHydration = false;
   bool _isRefreshingVisibleTopGameSnapshots = false;
   final Set<String> _handledFinishedTopGameRefreshes = <String>{};
-  // Events whose preview is empty only because the fetch failed or timed
-  // out. They are fetched again with backoff; otherwise an event between
-  // rounds, which no live signal refreshes, kept an empty game row for the
-  // whole session.
+  // Events without boards only because the fetch failed or timed out. Their
+  // rows stay loading and are fetched again with backoff.
   final Set<String> _unresolvedTopGameEventIds = <String>{};
   Timer? _unresolvedTopGameRetryTimer;
   int _unresolvedTopGameRetryAttempt = 0;
@@ -609,14 +604,18 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       // Once the final event list is known below, stale entries are pruned in
       // the same synchronous turn that publishes that list. This prevents a
       // retained live event from observing a cache-cleared intermediate state.
-      // An in-place read asks only for rows without boards and rows that can
-      // have moved on.
+      // An in-place read asks only for rows without boards, also those the
+      // server had none for, and rows that can have moved on.
       if (inPlace) {
         await _ensureTopGameSnapshotsForEvents(models);
         if (!mounted) return;
-        await _refreshVisibleTopGameSnapshots(
-          models.where(isLiveRefreshingForYouEvent).toList(growable: false),
-        );
+        final shown = ref.read(forYouTopGamesSnapshotCacheProvider);
+        await _refreshVisibleTopGameSnapshots([
+          for (final event in models)
+            if (isLiveRefreshingForYouEvent(event) ||
+                !(shown[event.id]?.hasGames ?? true))
+              event,
+        ]);
       } else {
         if (isInitial) _topGamesRequestedAt = clock.now();
         await _prefetchTopGameSnapshots(models, replace: false);
@@ -976,6 +975,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         if (event.id.isNotEmpty &&
             !_inFlightTopGameEventIds.contains(event.id) &&
             // A row whose read failed waits for its own, growing pause.
+            !_unresolvedTopGameEventIds.contains(event.id) &&
             !cache.containsKey(event.id))
           event,
     ];
@@ -1051,13 +1051,15 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       allowOrderHydrationFinalize: replace && _sessionEventOrder.isEmpty,
     );
     final parts = _topGameParts(models);
-    await _prefetchTopGamePart(parts.first, replace: replace);
+    final firstRows = _prefetchTopGamePart(parts.first, replace: replace);
     // The first rows are enough to show the list; the others fill in.
     unawaited(() async {
+      await firstRows;
       for (final part in parts.skip(1)) {
         await _prefetchTopGamePart(part, replace: false);
       }
     }());
+    await firstRows.timeout(_kForYouListWait, onTimeout: () {});
 
     final favoriteMatches = await favoriteMatchesFuture;
     if (mounted && favoriteMatches.authoritative) {
@@ -1087,23 +1089,18 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       debugPrint('[ForYou] Top-game RPC failed: $e');
       debugPrint('[ForYou] Top-game stack: $stack');
       _logErrorToSentry(e, stack);
-      // Never write empty favorite-player counts here: a timed-out games read
-      // says nothing about the user's hearts, and overwriting the cache made
-      // every badge vanish until the next successful refresh (seen when the
-      // app came back from the background). Keep the last known counts.
-      _writeTopGameSnapshots(
-        models: models,
-        gamesByEvent: const <String, List<Games>>{},
-        replace: replace,
-      );
+      // Write nothing: a read that failed does not say an event has no games,
+      // and a row without games hides or shrinks. Boards already shown stay,
+      // the other rows stay loading until their next try. The same goes for
+      // the favorite-player counts: overwriting them made every badge vanish.
       _markTopGameSnapshotsUnresolved(eventIds);
     } finally {
       _inFlightTopGameEventIds.removeAll(eventIds);
     }
   }
 
-  /// What to ask for [models]: all at once with a session, else in parts of
-  /// [kForYouTopGamesPart], the upper rows first.
+  /// What to ask for [models]: parts of [kForYouTopGamesPart], the upper rows
+  /// first.
   List<List<GroupEventCardModel>> _topGameParts(
     List<GroupEventCardModel> models,
   ) {
@@ -1111,12 +1108,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       for (final model in models)
         if (model.id.isNotEmpty) model.id: model,
     };
-    if (byId.isEmpty) return const [];
-    final part =
-        ref.read(forYouHasSessionProvider)()
-            ? byId.length
-            : kForYouTopGamesPart;
-    return byId.values.slices(part).toList(growable: false);
+    return byId.values.slices(kForYouTopGamesPart).toList(growable: false);
   }
 
   /// One question for the boards of a part, after all questions before it.
@@ -1135,7 +1127,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
             eventIds: eventIds,
             boardsPerEvent: ref.read(forYouGamesPerEventLimitProvider),
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(kForYouTopGamesReadLimit);
     } finally {
       done.complete();
     }
@@ -1193,6 +1185,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       _markTopGameSnapshotsResolved(const <String>[]);
       return;
     }
+    // One still on its way needs no second question; its own end says more.
+    onScreen.keys
+        .where(_inFlightTopGameEventIds.contains)
+        .toList()
+        .forEach(onScreen.remove);
     await _prefetchTopGameSnapshots(
       onScreen.values.toList(growable: false),
       replace: false,
@@ -1260,7 +1257,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   ) async {
     final parts = _topGameParts([
       for (final event in visibleEvents)
-        if (!_unresolvedTopGameEventIds.contains(event.id)) event,
+        if (!_unresolvedTopGameEventIds.contains(event.id) &&
+            !_inFlightTopGameEventIds.contains(event.id))
+          event,
     ]);
     if (_isRefreshingVisibleTopGameSnapshots) {
       return {for (final event in visibleEvents) event.id};

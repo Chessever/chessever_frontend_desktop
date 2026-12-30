@@ -7,6 +7,7 @@ import 'package:chessever/repository/library/models/shared_book_preview.dart';
 import 'package:chessever/repository/library/saved_game_order.dart';
 import 'package:chessever/repository/liked_games/liked_analyses_query.dart';
 import 'package:chessever/repository/supabase/base_repository.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -499,6 +500,65 @@ class LibraryRepository extends BaseRepository {
     }
   });
 
+  /// The games of a folder that carry one of [titles] (`White vs Black`).
+  /// Finds the candidates for a repeat without reading the whole folder.
+  Future<List<ChessGame>> getSavedGamesTitled({
+    required String folderId,
+    required Set<String> titles,
+  }) => handleApiCall(() async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) throw Exception('User not authenticated');
+
+    Future<List<Map<String, dynamic>>> read(
+      String columns, {
+      String? title,
+      List<String>? ids,
+    }) async {
+      const pageSize = 1000;
+      final rows = <Map<String, dynamic>>[];
+      for (var start = 0; ; start += pageSize) {
+        var query = supabase
+            .from('user_saved_analyses')
+            .select(columns)
+            .eq('user_id', userId)
+            .eq('folder_id', folderId);
+        if (title != null) query = query.eq('title', title);
+        if (ids != null) query = query.inFilter('id', ids);
+        final page = await query.order('id').range(start, start + pageSize - 1);
+        rows.addAll(page);
+        if (page.length < pageSize) return rows;
+      }
+    }
+
+    final List<Map<String, dynamic>> rows;
+    if (titles.length <= 5) {
+      rows = [
+        for (final found in await Future.wait([
+          for (final title in titles) read('chess_game', title: title),
+        ]))
+          ...found,
+      ];
+    } else {
+      // A large paste has thousands of titles, too many for a request.
+      final ids = [
+        for (final row in await read('id, title'))
+          if (titles.contains(row['title'])) row['id'] as String,
+      ];
+      const chunkSize = 100;
+      rows = [
+        for (var i = 0; i < ids.length; i += chunkSize)
+          ...await read(
+            'chess_game',
+            ids: ids.sublist(i, (i + chunkSize).clamp(0, ids.length)),
+          ),
+      ];
+    }
+    return [
+      for (final row in rows)
+        ChessGame.fromJson(Map<String, dynamic>.from(row['chess_game'] as Map)),
+    ];
+  });
+
   /// Get a single saved analysis by ID
   Future<SavedAnalysis?> getSavedAnalysis(String analysisId) =>
       handleApiCall(() async {
@@ -762,6 +822,38 @@ class LibraryRepository extends BaseRepository {
 
         return SavedAnalysis.fromSupabase(response);
       });
+
+  /// Writes a saved game's [title] and PGN tags. Its moves, notes and
+  /// everything else a client stored with it stay as the server has them.
+  Future<void> updateSavedGameDetails({
+    required String analysisId,
+    required String title,
+    required ChessGame game,
+  }) => handleApiCall(() async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) throw Exception('User not authenticated');
+
+    final row =
+        await supabase
+            .from('user_saved_analyses')
+            .select('chess_game')
+            .eq('id', analysisId)
+            .eq('user_id', userId)
+            .maybeSingle();
+    if (row == null) throw Exception('This game is no longer in your library.');
+    await supabase
+        .from('user_saved_analyses')
+        .update({
+          'title': title,
+          'chess_game': {
+            ...row['chess_game'] as Map<String, dynamic>,
+            'md': cloudSafeChessGameJson(game)['md'],
+          },
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .eq('id', analysisId)
+        .eq('user_id', userId);
+  });
 
   /// Update last opened timestamp
   Future<void> updateLastOpened(String analysisId) => handleApiCall(() async {

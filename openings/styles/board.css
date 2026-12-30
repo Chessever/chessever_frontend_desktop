@@ -9,7 +9,7 @@
   --gutter: 9px;
   --gap: clamp(26px, 3.45vw, 66px);
   --controls: 138px;
-  --side: min(51.4%, max(430px, 100svh - var(--nav) - var(--top) - var(--controls) + var(--bar)));
+  --side: min(51.4%, max(430px, 100svh - var(--nav) - var(--top) - var(--controls) - var(--more) + var(--bar)));
   display: grid;
   grid-template-columns: var(--side) minmax(0, 1fr);
   grid-template-areas: 'board intro' 'board study';
@@ -184,11 +184,11 @@
 }
 .square.light.last {
   background: var(--hl1);
-  color: #417685;
+  color: color-mix(in srgb, var(--hl1) 40%, #000);
 }
 .square.dark.last {
   background: var(--hl2);
-  color: #d6fbff;
+  color: color-mix(in srgb, var(--hl2) 25%, #fff);
 }
 .no-last .square.light.last {
   background: var(--pale);
@@ -206,11 +206,23 @@
   touch-action: pan-y;
 }
 .square.selected {
-  background: var(--selected) !important;
+  background-color: var(--selected) !important;
 }
 .square.check {
-  background:
-    radial-gradient(ellipse, #d43434bb, #f76d66 60%, transparent 100%), var(--deep) !important;
+  background-image: radial-gradient(circle, #f00, #e70000e6 28%, #a9000055 68%, #9e000000);
+}
+/* The piece that can be picked up. */
+@media (hover: hover) {
+  .square.friendly:hover:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border: 1.25px solid #0fb4e56b;
+    border-radius: 6px;
+    background: #0fb4e514;
+  }
 }
 .square .piece {
   pointer-events: none;
@@ -245,25 +257,24 @@
 .square.target:after {
   content: '';
   position: absolute;
-  width: 29%;
-  height: 29%;
-  background: #0b26353b;
+  width: 33.4%;
+  height: 33.4%;
+  background: var(--selected);
   border-radius: 50%;
   pointer-events: none;
 }
+/* A piece that can be taken: a ring so wide that only its corners show. */
 .square.target:not([data-piece='']):after {
-  width: 86%;
-  height: 86%;
-  border: 1cqw solid #13334047;
-  background: none;
-}
-.square.target:hover:after,
-.square.drag-over:after {
   width: 100%;
   height: 100%;
-  background: #0e515548;
-  border: 0;
   border-radius: 0;
+  background: radial-gradient(circle, transparent 80%, var(--selected) 80.6%);
+}
+.square.target:is(:hover, .drag-over) {
+  background-image: linear-gradient(#0003, #0003);
+}
+.no-targets .square.target:not(.drag-over) {
+  background-image: none;
 }
 .no-targets .square.target:not(.drag-over):after {
   opacity: 0;
@@ -278,11 +289,11 @@
 }
 .square .file {
   bottom: 3.1%;
-  right: 4%;
+  left: 4%;
 }
 .square .rank {
   top: 4%;
-  left: 4%;
+  right: 4%;
 }
 .no-coords .file,
 .no-coords .rank {
@@ -329,6 +340,73 @@
   overscroll-behavior-x: contain;
   padding: 2px 0;
   scroll-padding-inline: 16px;
+}
+/* The moves someone played. Every other try has a row below the first line. */
+:root {
+  --rows: 1;
+  --more: calc((var(--rows) - 1) * 26px);
+}
+.moves-shell:has(.tree) {
+  height: calc(var(--rows) * 26px + 16px);
+  align-items: stretch;
+  padding-block: 8px;
+}
+.notation.tree {
+  display: block;
+  width: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0;
+  line-height: 26px;
+  mask-image: none;
+}
+.tree.held > :first-child {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--bg);
+}
+.tree > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.tree .pair {
+  height: 26px;
+}
+.tree .pair > span {
+  margin: 0 0 0 5px;
+}
+.tree .pair button {
+  min-height: 0;
+  padding: 2px 4px 2px 3px;
+}
+.tree .try {
+  margin-left: 7px;
+  padding-left: 6px;
+  box-shadow: inset 2px 0 var(--line);
+}
+.tree .try button {
+  color: var(--muted);
+  font-weight: 540;
+}
+.tree .try:has([aria-current]) {
+  box-shadow: inset 2px 0 var(--brand);
+}
+.tree .try:has([aria-current]) [data-ply] {
+  color: #e3e6ec;
+}
+.tree .aside {
+  display: contents;
+  color: var(--faint);
+}
+.tree .aside i {
+  margin: 0 -4px 0 5px;
+  font-style: normal;
+}
+.tree .aside i:last-child {
+  margin: 0 5px 0 -3px;
 }
 .notation::-webkit-scrollbar,
 .lib-switch::-webkit-scrollbar {
@@ -507,7 +585,7 @@
   }
   .workspace {
     --gap: 24px;
-    --side: min(48.3%, max(385px, 100svh - var(--nav) - var(--top) - var(--controls) + var(--bar)));
+    --side: min(48.3%, max(385px, 100svh - var(--nav) - var(--top) - var(--controls) - var(--more) + var(--bar)));
     --bar: 13px;
     --gutter: 7px;
   }

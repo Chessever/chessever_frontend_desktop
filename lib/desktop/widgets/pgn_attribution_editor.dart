@@ -29,6 +29,7 @@ class PgnAttributionController {
 
   static const labels = <String, String>{
     'Annotator': 'Annotator (author)',
+    'Site': 'Site',
     'WhiteTeam': 'White team',
     'BlackTeam': 'Black team',
     'Source': 'Source',
@@ -42,7 +43,10 @@ class PgnAttributionController {
     final result = Map<String, dynamic>.of(metadata);
     for (final tag in _edited) {
       final value = field(tag).text.trim();
-      if (value.isEmpty) {
+      if (value.isEmpty && tag == 'Site') {
+        // One of the seven tags every PGN game carries.
+        result[tag] = '?';
+      } else if (value.isEmpty) {
         result.remove(tag);
       } else {
         result[tag] = value;
@@ -197,7 +201,7 @@ class _PgnAttributionEditorState extends State<PgnAttributionEditor> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       LibrarySaveSectionHeader(
-        label: 'Annotator and teams',
+        label: 'Annotator, teams and site',
         icon: Icons.edit_note_rounded,
         expanded: _expanded,
         onToggle:
@@ -222,7 +226,14 @@ class _PgnAttributionEditorState extends State<PgnAttributionEditor> {
                 ],
               ),
               const SizedBox(height: 12),
-              _field('Source'),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _field('Site')),
+                  const SizedBox(width: 10),
+                  Expanded(child: _field('Source')),
+                ],
+              ),
             ],
           ),
         ),

@@ -1505,7 +1505,7 @@ void main() {
       await container.read(playerWorkspaceProvider.notifier).rosterReady;
       expect(container.read(desktopTabsProvider).activeId, tabId);
       expect(address(container), '/players/saved');
-      expect(container.read(desktopPageTitleProvider), 'Prepare');
+      expect(container.read(desktopPageTitleProvider), 'Prep');
     });
 
     test('a private address opens only the reader\'s own player', () async {

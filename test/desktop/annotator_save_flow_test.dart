@@ -9,6 +9,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/state/my_databases_focus.dart';
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
+import 'package:chessever/desktop/services/library_quick_import.dart';
+import 'package:chessever/desktop/widgets/library/library_game_dialogs.dart';
 import 'package:chessever/desktop/widgets/library/library_save_to_folder_dialog.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/sqlite/app_database.dart';
@@ -189,13 +192,15 @@ void main() {
             before.copyWith(metadata: draft.applyTo(before.metadata)),
           ),
         );
-        expect(saved.metadata.containsKey(tag), isFalse);
+        // Every PGN game carries a Site, so a cleared one is written as "?".
+        final blank = tag == 'Site' ? '?' : null;
+        expect(saved.metadata[tag], blank);
         final rebased = rebaseBoardAfterSavedSnapshot(
           before: before,
           saved: saved,
           current: before,
         );
-        expect(rebased.metadata.containsKey(tag), isFalse);
+        expect(rebased.metadata[tag], blank);
         expect(
           shouldConfirmBoardAnalysisDiscard(
             dirtySinceLoad: true,
@@ -234,10 +239,8 @@ void main() {
     (tester) async {
       ChessGame? saved;
       await openSave(tester, onUpdate: (value) => saved = value);
-      await tester.tap(find.text('GAME DETAILS'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Annotator and teams'));
-      await tester.tap(find.text('Annotator and teams'));
+      await tester.ensureVisible(find.text('Annotator, teams and site'));
+      await tester.tap(find.text('Annotator, teams and site'));
       await tester.pumpAndSettle();
       await setField(tester, 'Annotator', 'New author');
       await setField(tester, 'WhiteTeam', 'New white club');
@@ -251,15 +254,15 @@ void main() {
         ),
       );
       expect(sourceField.widget.focusNode.hasFocus, isTrue);
-      await tester.ensureVisible(find.text('Annotator and teams'));
-      await tester.tap(find.text('Annotator and teams'));
+      await tester.ensureVisible(find.text('Annotator, teams and site'));
+      await tester.tap(find.text('Annotator, teams and site'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('pgn-Source')), findsNothing);
       await tester.ensureVisible(find.text('GAME DETAILS'));
       await tester.tap(find.text('GAME DETAILS'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Update existing game'));
+      await tester.tap(find.text('Update game'));
       await tester.pumpAndSettle();
       expect(saved, isNotNull);
       expect(saved!.metadata['Annotator'], 'New author');
@@ -276,7 +279,7 @@ void main() {
     (tester) async {
       ChessGame? saved;
       await openSave(tester, onUpdate: (value) => saved = value);
-      await tester.tap(find.text('Update existing game'));
+      await tester.tap(find.text('Update game'));
       await tester.pumpAndSettle();
       expect(saved!.metadata['Annotator'], 'Original author');
       expect(saved!.metadata['WhiteTeam'], 'White club');
@@ -312,7 +315,7 @@ void main() {
         await tester.tap(find.text('Export'));
         await tester.pumpAndSettle();
         expect(find.byType(FDialog), findsOneWidget);
-        await tester.tap(find.text('Annotator and teams'));
+        await tester.tap(find.text('Annotator, teams and site'));
         await tester.pumpAndSettle();
         await setField(tester, 'Annotator', 'File author');
         await setField(tester, 'BlackTeam', '');
@@ -345,4 +348,50 @@ void main() {
       },
     );
   }
+
+  test('a pasted game counts as a repeat whatever its notes and spelling', () {
+    ChessGame game(String pgn) => ChessGame.fromPgn('paste', pgn);
+    const tags = '[Event "Cup"]\n[White "Carlsen, M"]\n[Black "So, W"]\n';
+    final saved = libraryRepeatKey(game('$tags\n1. e4 e5 2. Nf3 1-0'));
+    expect(
+      libraryRepeatKey(
+        game('$tags[Annotator "Me"]\n\n1. e4 {Best.} e5 (1... c5) 2. Nf3 1-0'),
+      ),
+      saved,
+    );
+    expect(libraryRepeatKey(game('$tags\n1. e4 e5 2. Nc3 1-0')), isNot(saved));
+    expect(
+      libraryRepeatKey(
+        game('${tags.replaceFirst('Cup', 'Open')}\n1. e4 e5 2. Nf3 1-0'),
+      ),
+      isNot(saved),
+    );
+  });
+
+  test(
+    'a saved title follows the details unless the reader named the game',
+    () {
+      ChessGame game(String white, String black) => ChessGame.fromPgn(
+        'title',
+        '[White "$white"]\n[Black "$black"]\n\n'
+            '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *',
+      );
+      final named = game('Carlsen, Magnus', 'So');
+      String title(String title, ChessGame before) =>
+          libraryTitleAfterEdit(title: title, before: before, after: named);
+      expect(
+        title('Carlsen vs So', game('Carlsen', 'So')),
+        'Carlsen, Magnus vs So',
+      );
+      expect(
+        title('My best endgame', game('Carlsen', 'So')),
+        'My best endgame',
+      );
+      // An analysis nobody has named is called after its opening.
+      final own = game('?', '?');
+      expect(savedGameTitle(own), contains('Najdorf'));
+      expect(title(savedGameTitle(own), own), 'Carlsen, Magnus vs So');
+      expect(title('? vs ?', own), 'Carlsen, Magnus vs So');
+    },
+  );
 }

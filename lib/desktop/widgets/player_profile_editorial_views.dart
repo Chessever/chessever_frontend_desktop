@@ -13,7 +13,6 @@ import 'package:chessever/desktop/widgets/desktop_toast.dart';
 import 'package:chessever/desktop/widgets/memorial_player_about_view.dart'
     show formatMemorialProfileDate;
 import 'package:chessever/desktop/widgets/player_about_layout.dart';
-import 'package:chessever/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever/theme/app_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -37,18 +36,15 @@ EdgeInsets _editorialPadding(BuildContext context) =>
         ? const EdgeInsets.fromLTRB(16, 12, 16, 128)
         : const EdgeInsets.all(20);
 
-/// A regular player's About page, in the Memorial page's design.
-///
-/// The results come from the same statistics the Overview tab shows, so this
-/// page asks the server for nothing of its own.
-class PlayerBiographyView extends ConsumerWidget {
+/// A regular player's About page, in the Memorial page's design. The results
+/// are on Overview.
+class PlayerBiographyView extends StatelessWidget {
   const PlayerBiographyView({
     super.key,
     required this.biography,
     required this.title,
     required this.birthday,
     required this.peakClassical,
-    required this.playerKey,
   });
 
   final PlayerBiography biography;
@@ -57,20 +53,9 @@ class PlayerBiographyView extends ConsumerWidget {
   /// The birth year on the player's FIDE record.
   final String? birthday;
   final PlayerPeakRating? peakClassical;
-  final PlayerProfileKey playerKey;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final stats = ref.watch(
-      twicPlayerStatsProvider(
-        TwicPlayerStatsRequest(
-          playerKey: playerKey,
-          scope: TwicStatsScope.allGames,
-        ),
-      ),
-    );
-    final analytics = stats.valueOrNull;
-    final hasGames = (analytics?.resultStats.totalGames ?? 0) > 0;
+  Widget build(BuildContext context) {
     final facts = _facts();
     return PlayerAboutLayout(
       facts:
@@ -101,10 +86,6 @@ class PlayerBiographyView extends ConsumerWidget {
                 ? null
                 : BiographySources(biography.sources),
       ),
-      record:
-          hasGames || (analytics == null && stats.isLoading)
-              ? PlayerAboutRecord(analytics: analytics)
-              : null,
     );
   }
 

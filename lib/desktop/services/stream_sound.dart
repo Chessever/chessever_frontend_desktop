@@ -46,6 +46,34 @@ class StreamSoundReader {
   void nextStream() => _playing = _hasPlayed = false;
 }
 
+/// Gives a new YouTube player the volume the viewer chose last, then only
+/// listens. Once the player has it, or reports anything but the volume it
+/// started with, every later change is the viewer's and is never taken back.
+class StreamVolumeMemory {
+  StreamVolumeMemory([this._wanted]);
+
+  /// How often a player is asked to take the remembered volume.
+  static const _attempts = 3;
+
+  final int? _wanted;
+  int? _startup;
+  int _tries = 0;
+  bool _settled = false;
+
+  /// What to send the player, or what to remember of its report.
+  ({int? restore, int? remember}) read(int? volume) {
+    if (volume == null) return (restore: null, remember: null);
+    final startup = _startup ??= volume;
+    _settled |= volume == _wanted || volume != startup;
+    if (!_settled) {
+      final restores = _wanted != null && _tries++ < _attempts;
+      return (restore: restores ? _wanted : null, remember: null);
+    }
+    // Silence is no volume to start the next stream with.
+    return (restore: null, remember: volume > 0 ? volume : null);
+  }
+}
+
 /// Snapshot taken before the first temporary mute report. Only undo changes
 /// made for this preview. A paused player must never be started on exit.
 class StreamPreviewPlayback {

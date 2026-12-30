@@ -374,10 +374,15 @@ index.write_text(html.replace(marker, font_script))
 # Resolve the same hashed chessground assets for the HTML boards. Relative
 # CSS URLs work at the app root and under the /webapp/ mount.
 pieces = web / 'assets/packages/chessground/assets/piece_sets/cburnett/2.0x'
+rules = ''.join(
+    f'#public-page-preview .chessboard .{piece.name.split(".")[0]} '
+    f'{{ background-image: url("{piece.relative_to(web).as_posix()}"); }}\n'
+    for piece in sorted(pieces.glob('*.webp')))
 with (web / 'ssr.css').open('a') as css:
-    for piece in sorted(pieces.glob('*.webp')):
-        name = piece.name.split('.')[0]
-        css.write(f'#public-page-preview .chessboard .{name} {{ background-image: url("{piece.relative_to(web).as_posix()}"); }}\n')
+    css.write(rules)
+# The phone's first screen of a game (web_worker/phone_screen.js) needs
+# nothing else of ssr.css.
+(web / 'pieces.css').write_text(rules)
 
 # 7. The 3D renderer, seasonal models and tracking assets load on demand.
 board_source = Path('assets/board_3d')

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
@@ -18,10 +19,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// While nothing changes the pause doubles, so a long think costs next to
 /// nothing.
 class LiveFeedCatchUp {
-  LiveFeedCatchUp(this._repository, {Random? random})
-    : _spread = (random ?? Random()).nextDouble();
+  LiveFeedCatchUp(this._repository, {Random? random, bool Function(String)? isCovered})
+    : _spread = (random ?? Random()).nextDouble(),
+      _isCovered = isCovered;
 
   final GameStreamRepository Function() _repository;
+
+  /// Whether the card of a game reads the database anyway.
+  final bool Function(String gameId)? _isCovered;
 
   /// From 0 to 1. Hundreds of readers watch the same games: each waits up to
   /// twice the time given here, so they do not ask in the same second.
@@ -194,7 +199,9 @@ class LiveFeedChannel implements LiveFeedListener<Map<String, LiveGameUpdate>> {
         now.difference(_heardAt) >=
         _owner._spreadOut(LiveFeedCatchUp.silentAfter);
     final shown = _games.entries.where(
-      (game) => onScreen.containsKey(game.key),
+      (game) =>
+          onScreen.containsKey(game.key) &&
+          !(_owner._isCovered?.call(game.key) ?? false),
     );
     final due = {
       for (final MapEntry(key: id, value: game) in shown)
@@ -386,7 +393,10 @@ class _Watched {
 }
 
 final liveFeedCatchUpProvider = Provider<LiveFeedCatchUp>((ref) {
-  final catchUp = LiveFeedCatchUp(() => ref.read(gameStreamRepositoryProvider));
+  final catchUp = LiveFeedCatchUp(
+    () => ref.read(gameStreamRepositoryProvider),
+    isCovered: (gameId) => ref.read(liveRoundRowsProvider).covers(gameId),
+  );
   ref.onDispose(catchUp.dispose);
   return catchUp;
 });

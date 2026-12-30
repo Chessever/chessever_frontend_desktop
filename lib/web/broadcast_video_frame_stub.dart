@@ -12,6 +12,14 @@ void setBrowserBroadcastVideoFrameInteractive(
   required bool interactive,
 }) {}
 
+/// The embed page fits its own player (chessever-web-frontend,
+/// `fitYoutubeFrame`).
+void fitBrowserBroadcastVideoFrame(
+  WebViewController? controller, {
+  required BroadcastVideoProvider provider,
+  required double width,
+}) {}
+
 /// Native players load the site's embed page.
 BrowserBroadcastVideoShow showBrowserBroadcastVideo(
   WebViewController controller, {

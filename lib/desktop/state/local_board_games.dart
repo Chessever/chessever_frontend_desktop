@@ -201,10 +201,13 @@ class LocalBoardGamesSource {
     );
     try {
       if (handle.descriptor.sessionId != descriptor.sessionId ||
-          handle.descriptor.contentFingerprint != descriptor.contentFingerprint ||
+          handle.descriptor.contentFingerprint !=
+              descriptor.contentFingerprint ||
           handle.descriptor.fullSha256 != descriptor.fullSha256 ||
           handle.descriptor.totalGames != descriptor.totalGames) {
-        throw StateError('The database changed. Reopen it to refresh the game list.');
+        throw StateError(
+          'The database changed. Reopen it to refresh the game list.',
+        );
       }
       return await localRawPgnCatalogPage(
         LocalRawPgnCatalogPageQuery(
@@ -264,6 +267,7 @@ class LocalBoardGamesSource {
       'outcome': filter.playerOutcome.name,
       'opponent': filter.opponentName,
       'category': filter.timeControlCategory,
+      'recentDays': filter.recentDays,
     },
   };
 
@@ -283,9 +287,7 @@ class LocalBoardGamesSource {
                   json['rawPgnCatalog'] == null
                       ? null
                       : LocalRawPgnCatalogDescriptor.fromJson(
-                        Map<String, dynamic>.from(
-                          json['rawPgnCatalog'] as Map,
-                        ),
+                        Map<String, dynamic>.from(json['rawPgnCatalog'] as Map),
                       ),
               search: json['search'] as String,
               sortBy: LocalChessGameSortField.values.byName(
@@ -302,6 +304,7 @@ class LocalBoardGamesSource {
                 ),
                 opponentName: f['opponent'] as String?,
                 timeControlCategory: f['category'] as String?,
+                recentDays: f['recentDays'] as int?,
                 base: GameFilter(
                   result: GameResultFilter.values.byName(f['result'] as String),
                   finish: GameFinishFilter.values.byName(f['finish'] as String),

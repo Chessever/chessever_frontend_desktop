@@ -63,7 +63,7 @@ function localRoutes() {
     window.location.reload();
   });
   const selector =
-    'a[href^="/openings"],a[href^="#trap="],a[data-tab],a[data-jump],a[data-citation]';
+    'a[href^="/openings"],a[href^="#trap="],a[data-tab],a[data-jump]';
   function localLink(a) {
     const dest = a.getAttribute('href');
     if (dest.startsWith('/openings')) a.setAttribute('href', '#' + dest);
@@ -176,7 +176,7 @@ async function start() {
   const css = document.createElement('style');
   css.textContent =
     style.replace(/\/opening-assets\/([a-z0-9./_-]+)/gi, (_, file) => asset(file)) +
-    '.offline-label{color:var(--muted);font-size:12px}[data-filters]{display:none!important}';
+    '[data-filters]{display:none!important}';
   document.head.appendChild(css);
   document.getElementById('preload').remove();
   const holder = document.createElement('div');
@@ -192,9 +192,6 @@ async function start() {
     },
   );
   document.body.prepend(holder);
-  document
-    .querySelector('.site-footer')
-    ?.insertAdjacentHTML('afterbegin', '<span class="offline-label">Offline edition</span>');
   routes.observe();
   document.querySelector('.skip').addEventListener('click', (e) => {
     e.preventDefault();

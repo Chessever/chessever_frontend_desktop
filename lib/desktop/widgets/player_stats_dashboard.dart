@@ -454,7 +454,7 @@ class _PrepToolbar extends StatelessWidget {
               selectedIndex: selectedIndex,
               onSelected: onSource,
             ),
-          _FilterGroup(
+          DesktopFilterGroup(
             label: 'Date range',
             child: DesktopSegmentedTabs<PlayerStatsWindow>(
               selected: window,
@@ -465,7 +465,7 @@ class _PrepToolbar extends StatelessWidget {
               ],
             ),
           ),
-          _FilterGroup(
+          DesktopFilterGroup(
             label: 'Time control',
             child: DesktopSegmentedTabs<String?>(
               selected: timeControl,
@@ -491,28 +491,6 @@ class _PrepToolbar extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Names a row of choices for screen readers; on screen the choices say what
-/// they are. A row wider than the pane scrolls sideways instead of clipping.
-class _FilterGroup extends StatelessWidget {
-  const _FilterGroup({required this.label, required this.child});
-
-  final String label;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    explicitChildNodes: true,
-    label: label,
-    child: FocusTraversalGroup(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: child,
-      ),
-    ),
-  );
 }
 
 /// Standard overview TC chips always present; extras from the database follow.

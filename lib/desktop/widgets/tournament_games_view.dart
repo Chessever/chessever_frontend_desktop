@@ -2406,6 +2406,7 @@ class _TournamentGamesSliverGrid extends StatelessWidget {
                   roundNameById: roundNameById,
                   streamingEnabled:
                       streamingEnabled && !game.gameStatus.isFinished,
+                  paneActive: streamingEnabled,
                   // No event-size cap: only mounted (on-screen) cards evaluate,
                   // fallback pauses while the grid scrolls, and the engine caps
                   // its own low-priority backlog. Capping by event size left
@@ -4334,6 +4335,7 @@ class LiveDesktopGameCard extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.liveBatchKey,
     this.streamingEnabled = true,
+    this.paneActive,
     this.acceptLiveGame,
     this.allowStockfishFallback = true,
     this.federationFallbackForName,
@@ -4383,6 +4385,10 @@ class LiveDesktopGameCard extends ConsumerWidget {
   final ChessboardView viewSource;
   final LiveGamesBatchKey? liveBatchKey;
   final bool streamingEnabled;
+
+  /// Whether the pane is on screen, when [streamingEnabled] says more than
+  /// that: a list switches it off for finished games. See [withLiveRoundRow].
+  final bool? paneActive;
 
   /// A live pairing correction can move the game out of a filtered feed.
   /// That feed also removes the row when it declines the new pairing.
@@ -4449,7 +4455,14 @@ class LiveDesktopGameCard extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamingEnabled,
     );
-    if (acceptLiveGame?.call(game, liveGame) == false) {
+    final shownGame = withLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: effectiveLiveBatchKey,
+      streamEnabled: streamingEnabled,
+      active: paneActive,
+    );
+    if (acceptLiveGame?.call(game, shownGame) == false) {
       return const SizedBox.shrink();
     }
     final hydratedPgn =
@@ -4469,7 +4482,10 @@ class LiveDesktopGameCard extends ConsumerWidget {
       consultationPairsTourIdFor(displayGame),
     );
     var data = GameCardData.fromGamesTourModel(
-      withConsultationPairs(displayGame, pairs),
+      withConsultationPairs(
+        identical(shownGame, liveGame) ? displayGame : shownGame,
+        pairs,
+      ),
     );
     if (matchPlayAnchorIsWhite case final anchorIsWhite?) {
       data = data.copyWith(matchPlayAnchorIsWhite: anchorIsWhite);

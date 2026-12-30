@@ -1,5 +1,6 @@
 import 'package:chessever/providers/favorite_events_provider.dart';
 import 'package:chessever/providers/favorite_players_provider.dart';
+import 'package:chessever/providers/for_you_games_logic.dart';
 import 'package:chessever/providers/for_you_games_provider.dart';
 import 'package:chessever/repository/favorites/models/favorite_event.dart';
 import 'package:chessever/repository/favorites/models/favorite_player.dart';
@@ -44,10 +45,8 @@ void main() {
       async.elapse(const Duration(milliseconds: 100));
       expect(container.read(forYouEventsProvider).isLoading, isFalse);
       expect(games.calls, 1);
-      expect(
-        container.read(forYouTopGamesSnapshotCacheProvider)[_eventId]?.hasGames,
-        isFalse,
-      );
+      // Still loading: an empty row would say the event has no games.
+      expect(container.read(forYouTopGamesSnapshotCacheProvider), isEmpty);
 
       async.elapse(const Duration(seconds: 4));
       expect(games.calls, 2);
@@ -63,9 +62,108 @@ void main() {
       container.dispose();
     });
   });
+
+  // chessever.com, 2026-12-28: on a slow connection the boards of 20 events
+  // took 9 s to arrive. The page gave up after 6 s, showed the World Rapid
+  // without games and started the same download again, over and over.
+  test('boards that arrive slowly are waited for and asked for once', () {
+    fakeAsync((async) {
+      final games = _SlowLine(const Duration(seconds: 1));
+      final container = _openFeed(async, games);
+      ForYouEventGamesSnapshot? row(String id) =>
+          container.read(forYouTopGamesSnapshotCacheProvider)[id];
+
+      // The list does not wait for them, and no row claims to have no games.
+      async.elapse(const Duration(seconds: 7));
+      expect(container.read(forYouEventsProvider).isLoading, isFalse);
+      expect(container.read(forYouEventsProvider).events, hasLength(20));
+      expect(row(_eventId), isNull);
+
+      async.elapse(const Duration(seconds: 6));
+      expect(row(_eventId)?.hasGames, isTrue);
+      async.elapse(const Duration(minutes: 2));
+      expect(row('event-19')?.hasGames, isTrue);
+      expect(games.asked.expand((part) => part), hasLength(20));
+
+      container.dispose();
+    });
+  });
+
+  test('an event missing from an answer is asked for again with the list, and '
+      'boards already shown are never lost', () {
+    fakeAsync((async) {
+      final games = _SlowLine(Duration.zero)..without = const {'event-3'};
+      final container = _openFeed(async, games);
+      bool? filled(String id) =>
+          container.read(forYouTopGamesSnapshotCacheProvider)[id]?.hasGames;
+      final opened = DateTime.now();
+      void reread(int minutes) {
+        container
+            .read(forYouEventsProvider.notifier)
+            .keepListCurrent(now: opened.add(Duration(minutes: minutes)));
+        async.elapse(const Duration(seconds: 1));
+      }
+
+      async.elapse(const Duration(seconds: 1));
+      expect((filled('event-3'), filled(_eventId)), (false, true));
+
+      // Not live, so nothing but the list's own read would ask for it.
+      games.without = const {_eventId};
+      reread(6);
+      expect((filled('event-3'), filled(_eventId)), (true, true));
+
+      container.dispose();
+    });
+  });
+}
+
+/// The feed with 20 events, [_eventId] first, and [games] as the server.
+ProviderContainer _openFeed(FakeAsync async, _SlowLine games) {
+  final container = ProviderContainer(
+    overrides: [
+      groupBroadcastRepositoryProvider.overrideWithValue(
+        _Feed(more: [for (var i = 1; i < 20; i++) 'event-$i']),
+      ),
+      gameRepositoryProvider.overrideWithValue(games),
+      favoriteEventsProvider.overrideWith(_Stars.new),
+      favoritePlayersProviderNew.overrideWith(_Players.new),
+      liveGroupBroadcastIdsProvider.overrideWith(
+        (ref) => Stream.value(const <String>[]),
+      ),
+      liveRoundsIdProvider.overrideWith((ref) => const Stream.empty()),
+    ],
+  );
+  container.listen(forYouEventsProvider, (_, _) {});
+  return container;
 }
 
 const _eventId = 'fide_world_chess_championship_2026';
+
+/// Brings an answer after [perEvent] for every event it holds, and leaves
+/// out the events in [without].
+class _SlowLine implements GameRepository {
+  _SlowLine(this.perEvent);
+
+  Duration perEvent;
+  Set<String> without = const {};
+  final asked = <List<String>>[];
+
+  @override
+  Future<Map<String, List<Games>>> getForYouTopGamesByEventIds({
+    required List<String> eventIds,
+    int boardsPerEvent = 4,
+  }) async {
+    asked.add(eventIds);
+    await Future<void>.delayed(perEvent * eventIds.length);
+    return {
+      for (final id in eventIds)
+        if (!without.contains(id)) id: [_game()],
+    };
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FlakyBoards implements GameRepository {
   int calls = 0;
@@ -122,6 +220,11 @@ Games _game() => Games.fromJson({
 });
 
 class _Feed implements GroupBroadcastRepository {
+  _Feed({this.more = const []});
+
+  /// Finished events after [_eventId].
+  final List<String> more;
+
   @override
   Future<List<GroupBroadcast>> getForYouGroupBroadcasts({
     int limit = 20,
@@ -143,6 +246,16 @@ class _Feed implements GroupBroadcastRepository {
         dateEnd: now.add(const Duration(days: 3)),
         maxAvgElo: 2746,
       ),
+      for (final id in more)
+        GroupBroadcast(
+          id: id,
+          name: id,
+          search: const [],
+          createdAt: now,
+          dateStart: now.subtract(const Duration(days: 9)),
+          dateEnd: now.subtract(const Duration(days: 1)),
+          maxAvgElo: 2400,
+        ),
     ];
   }
 

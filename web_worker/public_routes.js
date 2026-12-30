@@ -3,7 +3,7 @@
 const SITE_PAGES = new Set([
   '/about', '/faq', '/privacy-policy', '/terms-of-use', '/apps',
   '/followchess-alternative', '/chessbase-alternative', '/watch',
-  '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
+  '/live', '/watch/about', '/watch/creators', '/learn', '/events/chesscom', '/premium',
   '/gift', '/desktop', '/mobile', '/download', '/download/app',
   '/fide-chess-player-profiles', '/use-cases/chess-opening-training',
   '/use-cases/game-analysis', '/mcp/setup', '/tui',
@@ -14,7 +14,7 @@ const WORKSPACE_PAGES = new Set([
   '/books', '/folders', '/databases', '/players', '/favorites', '/countrymen',
   '/rankings', '/chess-players', '/memorial', '/library', '/settings', '/news',
   '/rankings/time-machine', '/rankings/game',
-  '/auxnews', '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
+  '/discovery', '/explorer', '/positions', '/search', '/botvinnik',
   '/broadcast/settings', '/how-to-use', '/play', '/reports', '/repertoire',
   '/my-likes', '/inbox', '/app/inbox', '/app/likes', '/app/reports', '/app/collections',
   '/app/repertoire', '/app/library', '/app/my-likes', '/app/settings',
@@ -26,7 +26,7 @@ const WORKSPACE_PAGES = new Set([
   '/app/countrymen/events', '/app/countrymen/games', '/app/countrymen/rankings',
   '/app/my-space/prep', '/app/my-space/library', '/app/my-space/likes',
   '/app/miniatures', '/app/explorer', '/app/positions', '/app/search',
-  '/app/botvinnik', '/app/news', '/app/auxnews',
+  '/app/botvinnik', '/app/news',
 ]);
 
 const CHESSCOM_ARCHIVE = '/events/chesscom';
@@ -83,7 +83,6 @@ export function* sitemapCandidates() {
 const MIGRATED_DETAILS = [
   WATCH_PLAYBACK,
   /^\/news\/(?:partners\/rookreview\/)?[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
-  /^\/auxnews\/[1-9][0-9]{0,15}(?:\/(?!\.{1,2}$)[^/]+)?$/,
   /^\/watch\/creators\/language\/[a-z]+(?:-[a-z]+){0,4}$/,
   /^\/events\/(?!chesscom(?:\/|$))[\w~.-]+(?:\/(?:about|games|bracket|board-prizes|standings|player-standings|roster|players|results|schedule|news))?$/,
   /^\/chess-players\/[a-z0-9-]+$/,
@@ -130,7 +129,7 @@ const ALIASES = new Map([
   ['/board', '/analysis'],
   ['/profile', '/app/profile'],
   ['/prep', '/players'],
-  // The sidebar names this page Prepare; a typed address should reach it
+  // The page's earlier name; a typed address should reach it
   // instead of the website's 404.
   ['/prepare', '/players'],
   ['/app/prepare', '/players'],
@@ -248,6 +247,10 @@ export function publicRedirect(request, url, { apex = false } = {}) {
   } else if (/^\/player\/([^/]+)\/([1-9]\d{0,15})-\d+(?:\/(overview|about|games|events|news))?$/.test(path)) {
     // Drop accidental -NN suffixes from legacy FIDE profile links in one hop.
     location = path.replace(/^\/player\/([^/]+)\/([1-9]\d{0,15})-\d+/, '/player/$1/$2');
+  } else if (/^\/(?:app\/)?auxnews(?:\/|$)/.test(path)) {
+    // Auxiliary News was removed in December 2026.
+    location = '/news';
+    query = new URLSearchParams();
   } else if (/^\/news\/page\/[^/]+$/.test(path)) {
     location = '/news';
     status = 307;

@@ -3736,6 +3736,7 @@ class _GamesTab extends HookConsumerWidget {
       onFilterChanged: onFilterChanged,
       playerFideId: player.fideId,
       playerAliases: aliases,
+      unclassifiedTimeControl: source.unclassifiedTimeControlCategory,
       controller: saveController,
     );
     final header = this.header;
@@ -3772,6 +3773,7 @@ class _EmbeddedLocalGames extends ConsumerWidget {
     this.onFilterChanged,
     this.playerFideId,
     this.playerAliases = const <String>[],
+    this.unclassifiedTimeControl,
   });
 
   final String path;
@@ -3782,6 +3784,7 @@ class _EmbeddedLocalGames extends ConsumerWidget {
   final ValueChanged<LocalChessGameFilter>? onFilterChanged;
   final String? playerFideId;
   final List<String> playerAliases;
+  final String? unclassifiedTimeControl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -3822,7 +3825,6 @@ class _EmbeddedLocalGames extends ConsumerWidget {
                   ),
       data:
           (source) => LocalChessFilesView(
-            key: phonePrep == null ? ValueKey<Object?>(initialFilter) : null,
             phonePrep: phonePrep,
             selectedPath: path,
             onSelectPath: (_) {},
@@ -3839,6 +3841,7 @@ class _EmbeddedLocalGames extends ConsumerWidget {
             onFilterChanged: onFilterChanged,
             playerFideId: playerFideId,
             playerAliases: playerAliases,
+            unclassifiedTimeControl: unclassifiedTimeControl,
             openingTreeIndexOverride: treeIndex,
             controller: controller,
             // The Players Games tab already owns the source identity and

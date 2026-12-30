@@ -45,6 +45,7 @@ import 'package:chessever/repository/gamebase/memorial_player.dart';
 import 'package:chessever/desktop/services/desktop_board_window_service.dart';
 import 'package:chessever/desktop/services/desktop_game_library_saver.dart';
 import 'package:chessever/desktop/services/fide_rating_history_service.dart';
+import 'package:chessever/desktop/services/memorial_rating_history.dart';
 import 'package:chessever/desktop/services/desktop_share_actions.dart';
 import 'package:chessever/desktop/shell/compact_web_layout.dart';
 import 'package:chessever/desktop/shell/phone_web_home.dart'
@@ -141,7 +142,7 @@ List<PlayerProfileSection> playerProfileSectionsFor({
   bool showNews = false,
 }) => [
   if (isMemorial || hasAbout) PlayerProfileSection.about,
-  if (!isMemorial) PlayerProfileSection.overview,
+  PlayerProfileSection.overview,
   PlayerProfileSection.games,
   if (!isMemorial) ...[
     PlayerProfileSection.events,
@@ -656,11 +657,29 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
             ? (filteredStatsAsync?.isLoading ?? false)
             : twicSummaryAsync.isLoading && authoritativeGameCount == null;
 
-    final ratings = _ProfileRatings(
-      classical: activeProfile?.classicalRating ?? widget.args.rating,
-      rapid: activeProfile?.rapidRating,
-      blitz: activeProfile?.blitzRating,
-    );
+    final memorialIdentity = widget.args.memorialSourceIdentity?.trim();
+    final hasMemorialIdentity = memorialIdentity?.isNotEmpty == true;
+    final remembered =
+        hasMemorialIdentity
+            ? ref
+                .watch(memorialPlayerOverviewProvider(memorialIdentity!))
+                .valueOrNull
+                ?.player
+            : null;
+    // Peaks for a Memorial player. The profile above goes by FIDE ID, and an
+    // old number can be somebody else's today.
+    final ratings =
+        hasMemorialIdentity
+            ? _ProfileRatings(
+              classical: remembered?.ratingClassical ?? widget.args.rating,
+              rapid: remembered?.ratingRapid,
+              blitz: remembered?.ratingBlitz,
+            )
+            : _ProfileRatings(
+              classical: activeProfile?.classicalRating ?? widget.args.rating,
+              rapid: activeProfile?.rapidRating,
+              blitz: activeProfile?.blitzRating,
+            );
 
     final workspacePlayer = ref.watch(
       playerWorkspaceProvider.select(
@@ -671,8 +690,6 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     final treePlayerId =
         _gamebasePlayerId ??
         _normalize(twicSummaryAsync.valueOrNull?.gamebasePlayerId);
-    final memorialIdentity = widget.args.memorialSourceIdentity?.trim();
-    final hasMemorialIdentity = memorialIdentity?.isNotEmpty == true;
     final editorial =
         !hasMemorialIdentity && hasFideId
             ? ref.watch(playerEditorialProvider(effectiveFideId))
@@ -680,13 +697,6 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
     final published = editorial?.valueOrNull;
     final birthday =
         published?.birthYear?.toString() ?? activeProfile?.birthday;
-    final remembered =
-        hasMemorialIdentity
-            ? ref
-                .watch(memorialPlayerOverviewProvider(memorialIdentity!))
-                .valueOrNull
-                ?.player
-            : null;
 
     void selectTimeControl(GameTimeControlFilter timeControl) {
       final next =
@@ -772,6 +782,7 @@ class _PlayerProfileViewState extends ConsumerState<PlayerProfileView> {
       ratings: ratings,
       downloadedDatabaseDetails: widget.downloadedDatabaseDetails,
       currentTimeControl: gamesState.filter.timeControl,
+      isActive: prep != null || selectedTab == PlayerProfileSection.overview,
       onSelectTimeControl: selectTimeControl,
       onShowEvents:
           prep?.onEvents ?? () => _setTab(PlayerProfileSection.events),
@@ -1033,8 +1044,8 @@ class _Header extends StatelessWidget {
           onPress: isBuildingTree ? null : onOpenPlayerWorkspace,
           tooltip:
               hasPlayerWorkspace
-                  ? 'Open this player in Prepare'
-                  : 'Create this FIDE player in Prepare',
+                  ? 'Open this player in Prep'
+                  : 'Create this FIDE player in Prep',
           accented: hasPlayerWorkspace,
           loading: isBuildingProfile,
         ),
@@ -1388,67 +1399,85 @@ class _RatingOverviewRow extends StatelessWidget {
     required this.historyLoading,
     required this.selected,
     required this.onSelect,
+    this.isMemorial = false,
   });
 
+  /// Today's ratings, or a Memorial player's peaks.
   final _ProfileRatings ratings;
   final FideRatingHistory? history;
   final bool historyLoading;
+  final bool isMemorial;
   final GameTimeControlFilter selected;
   final ValueChanged<GameTimeControlFilter> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final classical = history?.cardTrend(FideRatingHistoryType.classical);
-    final rapid = history?.cardTrend(FideRatingHistoryType.rapid);
-    final blitz = history?.cardTrend(FideRatingHistoryType.blitz);
     final gap = SizedBox(width: isCompactWebLayout(context) ? 6 : 10);
     return Row(
       children: [
-        Expanded(
-          child: _OverviewRatingCard(
-            label: 'Classical',
-            asset: PngAsset.classicalIcon,
-            value: classical?.current ?? ratings.classical,
-            games: classical?.games,
-            change: classical?.change,
-            trend: classical?.series ?? const [],
-            historyLoading: historyLoading,
-            accent: context.chessColors.accent,
-            selected: selected == GameTimeControlFilter.classical,
-            onTap: () => onSelect(GameTimeControlFilter.classical),
-          ),
+        _card(
+          type: FideRatingHistoryType.classical,
+          label: 'Classical',
+          asset: PngAsset.classicalIcon,
+          rating: ratings.classical,
+          accent: context.chessColors.accent,
+          filter: GameTimeControlFilter.classical,
         ),
         gap,
-        Expanded(
-          child: _OverviewRatingCard(
-            label: 'Rapid',
-            asset: PngAsset.rapidIcon,
-            value: rapid?.current ?? ratings.rapid,
-            games: rapid?.games,
-            change: rapid?.change,
-            trend: rapid?.series ?? const [],
-            historyLoading: historyLoading,
-            accent: const Color(0xFFF4B942),
-            selected: selected == GameTimeControlFilter.rapid,
-            onTap: () => onSelect(GameTimeControlFilter.rapid),
-          ),
+        _card(
+          type: FideRatingHistoryType.rapid,
+          label: 'Rapid',
+          asset: PngAsset.rapidIcon,
+          rating: ratings.rapid,
+          accent: const Color(0xFFF4B942),
+          filter: GameTimeControlFilter.rapid,
         ),
         gap,
-        Expanded(
-          child: _OverviewRatingCard(
-            label: 'Blitz',
-            asset: PngAsset.blitzIcon,
-            value: blitz?.current ?? ratings.blitz,
-            games: blitz?.games,
-            change: blitz?.change,
-            trend: blitz?.series ?? const [],
-            historyLoading: historyLoading,
-            accent: const Color(0xFFD16DF0),
-            selected: selected == GameTimeControlFilter.blitz,
-            onTap: () => onSelect(GameTimeControlFilter.blitz),
-          ),
+        _card(
+          type: FideRatingHistoryType.blitz,
+          label: 'Blitz',
+          asset: PngAsset.blitzIcon,
+          rating: ratings.blitz,
+          accent: const Color(0xFFD16DF0),
+          filter: GameTimeControlFilter.blitz,
         ),
       ],
+    );
+  }
+
+  Widget _card({
+    required FideRatingHistoryType type,
+    required String label,
+    required String asset,
+    required int? rating,
+    required Color accent,
+    required GameTimeControlFilter filter,
+  }) {
+    // A finished career has a peak and a whole curve, not a last year.
+    final recent = isMemorial ? null : history?.cardTrend(type);
+    final career = isMemorial ? history?.seriesFor(type) : null;
+    final peak = (rating ?? 0) > 0 ? rating : null;
+    final peakPoint =
+        career?.where((point) => point.rating == peak).firstOrNull;
+    return Expanded(
+      child: _OverviewRatingCard(
+        label: label,
+        asset: asset,
+        value: isMemorial ? peak : recent?.current ?? rating,
+        games: recent?.games,
+        change: recent?.change,
+        trend: career ?? recent?.series ?? const [],
+        historyLoading: historyLoading,
+        ratedNote:
+            !isMemorial
+                ? 'Current FIDE rating'
+                : peakPoint == null
+                ? 'Peak rating'
+                : 'Peak · ${_ratingMonthLabel(peakPoint.month)}',
+        accent: accent,
+        selected: selected == filter,
+        onTap: () => onSelect(filter),
+      ),
     );
   }
 }
@@ -1462,6 +1491,7 @@ class _OverviewRatingCard extends StatefulWidget {
     required this.change,
     required this.trend,
     required this.historyLoading,
+    required this.ratedNote,
     required this.accent,
     required this.selected,
     required this.onTap,
@@ -1474,6 +1504,9 @@ class _OverviewRatingCard extends StatefulWidget {
   final int? change;
   final List<FideRatingHistoryPoint> trend;
   final bool historyLoading;
+
+  /// Under a rating that has no count of games to show.
+  final String ratedNote;
   final Color accent;
   final bool selected;
   final VoidCallback onTap;
@@ -1653,6 +1686,7 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
                           const SizedBox(height: 7),
                           _RatingCardFootnote(
                             rated: widget.value != null,
+                            ratedNote: widget.ratedNote,
                             games: widget.games,
                             historyLoading: widget.historyLoading,
                           ),
@@ -1701,11 +1735,13 @@ class _OverviewRatingCardState extends State<_OverviewRatingCard> {
 class _RatingCardFootnote extends StatelessWidget {
   const _RatingCardFootnote({
     required this.rated,
+    required this.ratedNote,
     required this.games,
     required this.historyLoading,
   });
 
   final bool rated;
+  final String ratedNote;
   final int? games;
   final bool historyLoading;
 
@@ -1718,7 +1754,7 @@ class _RatingCardFootnote extends StatelessWidget {
           : !rated
           ? 'Not rated'
           : games == null
-          ? 'Current FIDE rating'
+          ? ratedNote
           : '${formatCompactCount(games)} '
               '${games == 1 ? 'game' : 'games'} · past year',
       maxLines: 1,
@@ -1938,12 +1974,17 @@ class _RatingHistoryPanel extends StatefulWidget {
     required this.history,
     required this.loading,
     required this.initialTimeControl,
+    this.memorial = false,
     this.fill = false,
   });
 
   final FideRatingHistory? history;
   final bool loading;
   final GameTimeControlFilter initialTimeControl;
+
+  /// A finished career: the whole curve, with no recent years to pick and no
+  /// current rating.
+  final bool memorial;
 
   /// Take the height of the panel beside it instead of a fixed one.
   final bool fill;
@@ -1971,12 +2012,45 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
     }
   }
 
+  /// A phone has no peak cards above the chart.
+  Widget _phonePeak(
+    BuildContext context,
+    List<FideRatingHistoryPoint> series,
+    Color accent,
+  ) {
+    if (series.isEmpty) return const SizedBox.shrink();
+    final peak = series.reduce((a, b) => b.rating > a.rating ? b : a);
+    return FittedBox(
+      alignment: Alignment.centerRight,
+      fit: BoxFit.scaleDown,
+      child: Text.rich(
+        TextSpan(
+          text: 'Peak ',
+          children: [
+            TextSpan(
+              text: '${peak.rating}',
+              style: TextStyle(color: accent, fontWeight: FontWeight.w800),
+            ),
+            TextSpan(text: ' · ${_ratingMonthLabel(peak.month)}'),
+          ],
+        ),
+        style: TextStyle(
+          color: context.chessColors.secondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final series =
         widget.history?.chartSeries(_type, months: _range.months) ?? const [];
     final accent = _ratingHistoryAccent(context.chessColors, _type);
-    final current = series.isEmpty ? null : series.last.rating;
+    final current =
+        series.isEmpty || widget.memorial ? null : series.last.rating;
     final phone = isCompactWebLayout(context);
     final landscape = phone && MediaQuery.sizeOf(context).width >= 640;
 
@@ -2032,7 +2106,10 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
               onChanged: (value) => setState(() => _range = value),
             ),
           );
-          final controls = [formats, const SizedBox(width: 8), ranges];
+          final controls = [
+            formats,
+            if (!widget.memorial) ...[const SizedBox(width: 8), ranges],
+          ];
           final title = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2066,7 +2143,9 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
               if (!phone) ...[
                 const SizedBox(height: 2),
                 Text(
-                  'Monthly FIDE ratings',
+                  widget.memorial
+                      ? 'Published FIDE ratings'
+                      : 'Monthly FIDE ratings',
                   style: TextStyle(
                     color: context.chessColors.metadata,
                     fontSize: 12,
@@ -2090,8 +2169,10 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(flex: 5, child: formats),
-                      const SizedBox(width: 8),
-                      Expanded(flex: 4, child: ranges),
+                      if (!widget.memorial) ...[
+                        const SizedBox(width: 8),
+                        Expanded(flex: 4, child: ranges),
+                      ],
                     ],
                   )
                   : phone
@@ -2109,7 +2190,13 @@ class _RatingHistoryPanelState extends State<_RatingHistoryPanel> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(flex: 7, child: ranges),
+                          Expanded(
+                            flex: 7,
+                            child:
+                                widget.memorial
+                                    ? _phonePeak(context, series, accent)
+                                    : ranges,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -2708,7 +2795,6 @@ class _RightPane extends ConsumerWidget {
                             ? MemorialPlayerAboutView(
                               sourceIdentity: memorialIdentity!,
                               playerName: playerName,
-                              playerKey: activeKey,
                             )
                             : biography != null
                             ? PlayerBiographyView(
@@ -2716,7 +2802,6 @@ class _RightPane extends ConsumerWidget {
                               title: playerTitle,
                               birthday: birthday,
                               peakClassical: publication?.peakClassical,
-                              playerKey: activeKey,
                             )
                             : PlayerEditorialStatus(
                               loading: editorial?.isLoading == true,
@@ -3082,6 +3167,7 @@ class _AboutBody extends ConsumerWidget {
     required this.ratings,
     required this.downloadedDatabaseDetails,
     required this.currentTimeControl,
+    required this.isActive,
     required this.onSelectTimeControl,
     required this.onShowEvents,
   });
@@ -3092,6 +3178,7 @@ class _AboutBody extends ConsumerWidget {
   final _ProfileRatings ratings;
   final Widget? downloadedDatabaseDetails;
   final GameTimeControlFilter currentTimeControl;
+  final bool isActive;
   final ValueChanged<GameTimeControlFilter> onSelectTimeControl;
   final VoidCallback onShowEvents;
 
@@ -3124,8 +3211,16 @@ class _AboutBody extends ConsumerWidget {
             );
     final analytics = analyticsAsync.valueOrNull;
     final phone = isCompactWebLayout(context);
-    final historyAsync =
-        fideId != null && fideId! > 0
+    final memorialIdentity = activeKey.memorialSourceIdentity?.trim() ?? '';
+    final isMemorial = memorialIdentity.isNotEmpty;
+    // Tabs build before they open, and a Memorial profile opens on About:
+    // its ratings wait until somebody comes here.
+    final AsyncValue<FideRatingHistory?>? historyAsync =
+        isMemorial
+            ? isActive
+                ? ref.watch(memorialRatingHistoryProvider(memorialIdentity))
+                : null
+            : fideId != null && fideId! > 0
             ? ref.watch(fideRatingHistoryProvider(fideId!))
             : null;
 
@@ -3135,15 +3230,20 @@ class _AboutBody extends ConsumerWidget {
         analytics: analytics,
         ratingHistory: historyAsync?.valueOrNull,
         ratingHistoryLoading: historyAsync?.isLoading ?? false,
+        isMemorial: isMemorial,
         currentTimeControl: currentTimeControl,
         selectedResult: state.playerResultFilter,
         selectedColor: state.filter.color,
         selectedEco: state.filter.eco,
-        recentEventsPanel: _RecentEventsPanel(
-          activeKey: activeKey,
-          fideId: fideId,
-          onShowAll: onShowEvents,
-        ),
+        // A Memorial player has no Events tab to go on to.
+        recentEventsPanel:
+            isMemorial
+                ? null
+                : _RecentEventsPanel(
+                  activeKey: activeKey,
+                  fideId: fideId,
+                  onShowAll: onShowEvents,
+                ),
         onSelectResult: (filter) {
           final next =
               state.playerResultFilter == filter
@@ -3212,14 +3312,19 @@ class _AboutBody extends ConsumerWidget {
                   historyLoading: historyAsync?.isLoading ?? false,
                   selected: currentTimeControl,
                   onSelect: onSelectTimeControl,
+                  isMemorial: isMemorial,
                 ),
                 const SizedBox(height: 14),
-              ] else if (analytics == null &&
+              ],
+              // Some Memorial players have ratings on file and no games.
+              if (analytics == null &&
+                  (phone || isMemorial && !analyticsAsync.isLoading) &&
                   historyAsync?.valueOrNull != null) ...[
                 _RatingHistoryPanel(
                   history: historyAsync!.valueOrNull,
                   loading: false,
                   initialTimeControl: currentTimeControl,
+                  memorial: isMemorial,
                 ),
                 const SizedBox(height: 12),
               ],
@@ -3357,6 +3462,7 @@ class _OverviewDashboard extends StatelessWidget {
     required this.analytics,
     required this.ratingHistory,
     required this.ratingHistoryLoading,
+    required this.isMemorial,
     required this.currentTimeControl,
     required this.selectedResult,
     required this.selectedColor,
@@ -3370,11 +3476,12 @@ class _OverviewDashboard extends StatelessWidget {
   final PlayerAnalytics analytics;
   final FideRatingHistory? ratingHistory;
   final bool ratingHistoryLoading;
+  final bool isMemorial;
   final GameTimeControlFilter currentTimeControl;
   final PlayerResultFilter selectedResult;
   final GameColorFilter selectedColor;
   final GameEcoFilter selectedEco;
-  final Widget recentEventsPanel;
+  final Widget? recentEventsPanel;
   final ValueChanged<PlayerResultFilter> onSelectResult;
   final ValueChanged<GameColorFilter> onSelectColor;
   final ValueChanged<String> onSelectEco;
@@ -3426,6 +3533,7 @@ class _OverviewDashboard extends StatelessWidget {
           history: ratingHistory,
           loading: ratingHistoryLoading,
           initialTimeControl: currentTimeControl,
+          memorial: isMemorial,
           fill: wide && !isCompactWebLayout(context),
         );
         final openings = _OpeningTable(
@@ -3446,8 +3554,10 @@ class _OverviewDashboard extends StatelessWidget {
               chart,
               const SizedBox(height: 12),
               openings,
-              const SizedBox(height: 12),
-              recentEventsPanel,
+              if (recentEventsPanel case final events?) ...[
+                const SizedBox(height: 12),
+                events,
+              ],
             ],
           );
         }
@@ -3486,6 +3596,7 @@ class _OverviewDashboard extends StatelessWidget {
             ],
           ),
         );
+        final recentEvents = recentEventsPanel;
         // Both rows share one split, so their panels line up.
         const left = 62, right = 38;
         const gap = SizedBox(width: 12);
@@ -3520,16 +3631,18 @@ class _OverviewDashboard extends StatelessWidget {
                 )
                 : stacked(chart, performanceColumn);
         final lower =
-            wide
+            recentEvents == null
+                ? openings
+                : wide
                 ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(flex: left, child: openings),
                     gap,
-                    Expanded(flex: right, child: recentEventsPanel),
+                    Expanded(flex: right, child: recentEvents),
                   ],
                 )
-                : stacked(openings, recentEventsPanel);
+                : stacked(openings, recentEvents);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -21,7 +21,7 @@ import { videoTargets } from '../src/video-targets.mjs';
 import { study } from './article.mjs';
 import { Line } from '../src/chess.mjs';
 import { MOST_MOVES, reached } from '../server/reached.mjs';
-import { home, shell, footer, crumbs } from './shell.mjs';
+import { home, shell, crumbs, frame } from './shell.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const output = 'dist/',
@@ -59,14 +59,35 @@ for (const [id, rows] of Object.entries(model.guides)) {
       return { id: game, from, line, d, e, w, b, r, u: words(u).slice(0, 36).join(' '), ...(why ? { why: why.replace(place, '') } : {}), notes: notedBy(game) };
     });
 }
+// An arrow starts at a piece of its side, or where another arrow brought one
+// (Nd2-f1, f1-g3). A plan for a pawn that is not there yet, b5-b4 while the pawn
+// stands on b7, is only text.
+function drawable(line, arrows) {
+  const board = new Chess(new Line(line).now);
+  let shown = [],
+    left = arrows.split(' ');
+  for (let more = true; more; ) {
+    const next = left.filter(
+      (a) =>
+        board.get(a.slice(1, 3))?.color === a[0] ||
+        shown.some((b) => b[0] === a[0] && b.slice(3, 5) === a.slice(1, 3)),
+    );
+    more = next.length > 0;
+    shown = shown.concat(next);
+    left = left.filter((a) => !next.includes(a));
+  }
+  return arrows.split(' ').filter((a) => shown.includes(a)).join(' ');
+}
 // Board positions and arrows for each article paragraph, in reading order.
 const scenes = json('data/scenes.json');
 for (const [id, guide] of Object.entries(guides)) {
   guide.sections.forEach((s, i) => {
     const list = scenes[id]?.[i];
     if (list?.length !== s.paragraphs.length) throw Error('Scenes are out of date for ' + id);
+    s.scenes = list.map((scene) =>
+      scene?.a ? { ...scene, a: drawable(scene.l || entries[id].lines[0].u, scene.a) } : scene,
+    );
     for (const scene of list) if (scene?.l) new Line(scene.l);
-    s.scenes = list;
   });
 }
 const manifest = json('data/analysis-videos.json');
@@ -136,6 +157,12 @@ const redirects = {};
 for (const o of book.items) if (!o.article) redirects[o.id] = refPath(o);
 save(pageDir + 'links.json', JSON.stringify(redirects));
 
+// Inside the site's repository the pages say which release they belong to.
+try {
+  frame.release = read('../pubspec.yaml', 'utf8').match(/^version:\s*([\d.]+)/m)?.[1] || '';
+} catch {
+  /* A copy of this folder alone. */
+}
 cpSync('static', bundle, { recursive: true });
 const sourceIcons = json('node_modules/lucide-static/icon-nodes.json');
 // The icons used on chessever.com. Anything missing here falls back to Lucide.
@@ -151,7 +178,7 @@ const icons =
   chess-bishop chess-queen chess-rook award check-check zap expand shrink shield-check rotate-cw keyboard-music
   mouse-pointer-click mouse-pointer-2 scan-line book-marked pencil ruler hand scan-eye dot square-arrow-out-up-right
   house calendar-days tv-minimal-play users-round library-big user-round-search grid-3x3 gamepad-2 panel-left-close panel-left-open
-  board log-in install help feedback sync sync-off
+  board log-in install help feedback menu-open sync sync-off
   video step-back arrow-up-down rewind circle-play
   rows-3 clipboard clipboard-check filter fast-forward move-horizontal infinity circle-dot alarm-clock file-text corner-up-left`);
 const sprite = icons
@@ -278,6 +305,11 @@ const credits = [
   ['More icons', 'Lucide · ISC and MIT', assets + 'legal/icons.txt'],
   ['Flags', 'flag-icons · MIT', assets + 'legal/flags.txt'],
 ];
+const historySources = [
+  ...new Set(Object.values(guides).flatMap((g) => g.history.flatMap((claim) => claim.source_ids))),
+]
+  .map((key) => book.sources[key])
+  .sort((a, b) => a.title.localeCompare(b.title));
 save(
   pageDir + 'credits.html',
   shell({
@@ -288,12 +320,14 @@ save(
     robots: 'noindex, follow',
     data: { view: 'credits' },
     body: `<main id="content" class="simple-page">${crumbs([{ name: 'Openings', url: '/openings' }])}<h1>Sources &amp; licenses</h1><div class="prose">
-<p>The guides and the traps are written for ChessEver. Each guide lists the sources for its history. The Games tab shows games from ChessEver’s own database for the position on the board.</p>
+<p>The guides and the traps are written for ChessEver. Their history draws on the sources at the end of this page. The Games tab shows games from ChessEver’s own database for the position on the board.</p>
 <p>Move percentages describe wins for White, draws and wins for Black among games with a result. They are rounded to total 100%. The engine score uses White’s point of view. Stockfish runs locally when switched on.</p>
-<p>Saved openings and preferences are stored on this device.</p>
+<p>Saved openings and preferences are stored on this device. See also the <a href="${host}/privacy-policy">privacy policy</a>.</p>
 <h2>Video links</h2>
 <p>You can save a link to an opening, a line or a game. Your additions stay in this browser unless you export them. Choosing to play a YouTube video connects to YouTube and loads its player. You can also open a link on the provider’s website. Twitch and Kick links go directly to the channel.</p>
-${credits.map(([label, source, url]) => `<h2>${label}</h2><a href="${url}">${source}</a>`).join('')}</div>${footer}</main>`,
+${credits.map(([label, source, url]) => `<h2>${label}</h2><a href="${url}">${source}</a>`).join('')}
+<h2>History in the guides</h2>
+<ul class="source-list">${historySources.map((s) => `<li><a href="${h(s.url)}" target="_blank" rel="noopener noreferrer">${h(s.title)}</a> <span>${h(s.publisher)}</span></li>`).join('')}</ul></div></main>`,
   }),
 );
 save(
@@ -305,7 +339,7 @@ save(
     canonical: '/openings',
     robots: 'noindex, follow',
     data: { view: 'missing' },
-    body: `<main id="content" class="simple-page"><p class="code">404</p><h1>Opening not found</h1><p>Try a name, a move sequence or an ECO code from A00 to E99.</p><div class="missing-links"><button type="button" class="primary" data-search>Search openings</button><a class="text-link" href="/openings">Browse openings</a></div>${footer}</main>`,
+    body: `<main id="content" class="simple-page"><p class="code">404</p><h1>Opening not found</h1><p>Try a name, a move sequence or an ECO code from A00 to E99.</p><div class="missing-links"><button type="button" class="primary" data-search>Search openings</button><a class="text-link" href="/openings">Browse openings</a></div></main>`,
   }),
 );
 

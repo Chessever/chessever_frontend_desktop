@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/desktop/widgets/game_tab_drag_payload.dart';
 import 'package:chessever/theme/app_theme.dart';
 
@@ -40,7 +41,8 @@ class GameDragSource extends Draggable<GameTabDragPayload> {
   MultiDragGestureRecognizer createRecognizer(
     GestureMultiDragStartCallback onStart,
   ) =>
-      DeliberateMultiDragGestureRecognizer(debugOwner: this)..onStart = onStart;
+      DeliberateMultiDragGestureRecognizer(debugOwner: this)
+        ..onStart = escapable(onStart);
 }
 
 /// Starts a drag only on deliberate travel (mouse, trackpad, stylus) or

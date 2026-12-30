@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 import { Chess } from 'chess.js';
-import { makeMove, Line } from '../src/chess.mjs';
+import { makeMove, Line, planned } from '../src/chess.mjs';
 import {
   videoSource,
   videoFile,
@@ -37,7 +37,10 @@ import {
 } from '../src/library.mjs';
 import { analysisLine } from '../src/evaluation.mjs';
 import { asKey, parseMoves } from '../src/position-search.mjs';
-import { requestFor, normalize, FREE_PLIES } from '../server/gamebase.mjs';
+import { requestFor, normalize, FREE_PLIES, PLIES } from '../server/gamebase.mjs';
+import { readSession, sessionCookie, sessionCookies } from '../server/account.mjs';
+import { OwnLines, moveTree, branches, treeHtml, treePgn } from '../src/own-lines.mjs';
+import { answer, starters, sideOf } from '../src/questions.mjs';
 import { openings, isBookPath } from '../server/worker.mjs';
 import { localAssets } from '../serve.mjs';
 
@@ -491,6 +494,31 @@ for (const [text, id] of Object.entries({
   assert.equal(found?.id, id, 'Search for ' + text);
 }
 assert.equal(correction(index, 'zzzzqqqq'), '');
+// Whole questions, and the first opening they lead to.
+for (const [text, id] of Object.entries({
+  'how to beat the london': 'london-system',
+  'how do i play the caro kann': 'caro-kann-defense',
+  'learn sicilan': 'sicilian-defense',
+  'best opening for beginners': 'italian-game',
+  'easy opening for white': 'italian-game',
+  'best opening for black': 'caro-kann-defense',
+  'best defense against 1.e4': 'caro-kann-defense',
+  'what to play against d4': 'queens-gambit-declined',
+  'solid openings for black': 'caro-kann-defense',
+  'caro kann traps': 'caro-kann-defense',
+  '4 move checkmate': 'trap:scholars-mate',
+}))
+  assert.equal(answer(catalog, index, text)?.list[0].id, id, 'Question ' + text);
+// Names stay names.
+for (const text of ['sicilian', 'fried liver', 'gambit', 'elephant trap', 'B90', 'quiet'])
+  assert.equal(answer(catalog, index, text), null, text + ' is no question');
+// A first opening is one that its own guide gives to beginners.
+for (const [id] of starters) {
+  const o = catalog.items.find((x) => x.id === id);
+  assert(o?.article && o.level === 0, id + ' is not for beginners');
+}
+assert.equal(sideOf(entries['kings-indian-defense']), 'black');
+assert.equal(sideOf(entries['italian-game']), 'white');
 // Every guide has a section on the openings page.
 const guideItems = catalog.items.filter((o) => o.article);
 assert.equal(openingGroups(guideItems).flatMap(([, all]) => all).length, guideItems.length);
@@ -505,6 +533,15 @@ assert.equal(
   parseMoves('e4').k,
 );
 assert.equal(parseMoves('e2e4 e7e6 e2e4'), null);
+// A game as a file has it, and texts that only look like one.
+assert.equal(
+  parseMoves('[Event "A (B) {C}"]\n[Result "1-0"]\n\n1. e4 {a (b} c5 $1 (1... e5 2. Nf3 (2. f4)) 2. Nf3 ; so\nd6 1-0').s,
+  'e4 c5 Nf3 d6',
+);
+const longGame = 'Nf3 Nf6 Ng1 Ng8 '.repeat(100);
+assert.equal(parseMoves(longGame).path.length, 300);
+for (const text of ['', '(', '{', '[', '1.', 'It was 1.e4', '('.repeat(1e6), '{('.repeat(5e5), 'e4 '.repeat(4e5), ' '.repeat(1e6) + '('])
+  assert.equal(parseMoves(text), null);
 assert.equal(findMatches(catalog, index, 'Caro-Kann Defence', 1)[0].id, 'caro-kann-defense');
 const played = new Line(najdorf.u);
 const original = played.now;
@@ -549,7 +586,10 @@ const free = Array(FREE_PLIES / 4)
   .fill('g1f3.g8f6.f3g1.f6g8')
   .join('.');
 assert.equal(request('moves', 'line=' + free).moves.length, 20);
-assert.equal(request('moves', 'line=' + free + '.e2e4'), null);
+const shuffled = (n) => Array(n / 4).fill('g1f3.g8f6.f3g1.f6g8').join('.');
+assert.equal(request('moves', 'line=' + free + '.e2e4').moves.length, 21);
+assert.equal(request('moves', 'line=' + shuffled(PLIES)).moves.length, PLIES);
+assert.equal(request('moves', 'line=' + shuffled(PLIES) + '.e2e4'), null);
 assert.equal(positionKey(request('moves', '').fen), initial);
 for (const bad of [
   'line=e2e6',
@@ -697,6 +737,16 @@ const guideGames = {
 env.ASSETS = guideGames;
 const get = (path, method = 'GET', overrides = {}) =>
   openings(new Request(host + path, { method }), { ...env, ...overrides }, ctx);
+// Between two releases a page still gets a script that asks again, and styles.
+const late = await get('/opening-assets/book.0123456789ab.js');
+assert.equal(late.status, 200);
+assert.equal(late.headers.get('Cache-Control'), 'no-store');
+assert.match(await late.text(), /import\(at\.href\)/);
+const lateStyles = await get('/opening-assets/book.0123456789ab.css');
+assert.equal(lateStyles.status, 200);
+assert.equal(lateStyles.headers.get('Cache-Control'), 'no-store');
+assert.match(lateStyles.headers.get('Content-Type'), /text\/css/);
+assert.equal((await get('/opening-assets/other.js')).status, 404);
 const line = 'line=' + najdorf.u.replaceAll(' ', '.');
 const rows = await (await get('/openings/api/moves?' + line + '&minRating=2200')).json();
 assert.equal(rows.rows[0].s, 'Bg5');
@@ -716,8 +766,8 @@ assert.deepEqual([sheet.round, sheet.result, sheet.event], ['3.1', 'B', 'Test Op
 assert.equal(sheet.b.elo, 2500);
 assert.equal((await get('/openings/api/game?id=11111111-0123-4567-89ab-0123456789ab')).status, 503);
 assert.equal((await get('/openings/api/game?id=x')).status, 400);
-// Any other game of the database is Premium and opens in the app.
-assert.equal((await get('/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 403);
+// Any other game of the database is Premium.
+assert.equal((await get('/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 401);
 const cast = (await (await get('/openings/api/game?id=1IAn5ryb')).json()).game;
 assert.equal(cast.u, 'e2e4 e7e5 e1e2');
 assert.deepEqual(
@@ -744,6 +794,156 @@ assert.equal((await get('/openings/not-a-real-opening')).status, 404);
 for (const [id, to] of Object.entries(redirects).filter((_, i) => i % 99 === 0)) {
   assert.equal((await get(guidePath(id))).headers.get('Location'), to);
 }
+// Plans in the text are arrows only where the piece can go.
+assert.equal(planned(najdorf.k + ' 0 1', '...e5'), 'e7e5');
+assert.equal(planned(najdorf.k + ' 0 1', 'Bg5'), 'c1g5');
+assert.equal(planned(najdorf.k + ' 0 1', '...Rc8'), '');
+// Someone's own moves stay in the notation next to each other.
+let stored = {};
+const storage = { read: () => stored, save: (key, value) => (stored = value) };
+const seed = 'e2e4 c7c5';
+const own = new OwnLines('test', storage);
+for (const u of ['e2e4 c7c5 g1f3', 'e2e4 c7c5 g1f3 d7d6', 'e2e4 c7c5 b1c3', 'e2e4 c7c5 g1f3 b8c6', 'e2e4 c7c5 g1f3']) own.add(u);
+assert.deepEqual(own.lines, ['e2e4 c7c5 g1f3 d7d6', 'e2e4 c7c5 b1c3', 'e2e4 c7c5 g1f3 b8c6']);
+assert.deepEqual(new OwnLines('test', storage).lines, own.lines);
+assert.deepEqual(new OwnLines('other', storage).lines, []);
+assert.equal(own.next(seed), own.lines[0]);
+assert.equal(own.next('e2e4 c7c5 b1c3'), '');
+const tries = moveTree([seed, ...own.lines, 'e2e4 c7c5 c2c3']);
+assert(branches(tries) && !branches(moveTree([seed, own.lines[0]])));
+const written = treeHtml(tries, 'e2e4 c7c5 c2c3', () => '');
+assert.equal(written.match(/class="try"/g).length, 3);
+assert.equal(written.match(/data-ply=/g).length, 3);
+assert.match(treePgn(tries, 'Mine'), /\n\n1\. e4 c5 2\. Nf3 \(2\. Nc3\) \(2\. c3\) 2\.\.\. d6 \(2\.\.\. Nc6\) \*\n$/);
+own.remove('e2e4 c7c5 g1f3 b8c6', seed);
+assert.deepEqual(own.lines, ['e2e4 c7c5 g1f3 d7d6', 'e2e4 c7c5 b1c3']);
+own.remove('e2e4 c7c5 g1f3', seed);
+assert.deepEqual(own.lines, ['e2e4 c7c5 b1c3']);
+own.clear();
+assert.deepEqual(stored, {});
+stored = { test: { lines: ['e2e5', 'e2e4', 7] } };
+assert.deepEqual(new OwnLines('test', storage).lines, ['e2e4']);
+// Two tabs of one browser, and a browser that has no room.
+stored = {};
+const [here, there] = [new OwnLines('test', storage), new OwnLines('test', storage)];
+here.add('e2e4');
+there.add('d2d4');
+here.add('c2c4');
+assert.deepEqual(stored.test.lines, ['e2e4', 'd2d4', 'c2c4']);
+there.remove('e2e4', '');
+here.add('g1f3');
+assert.deepEqual(stored.test.lines, ['d2d4', 'c2c4', 'g1f3']);
+const full = new OwnLines('test', { read: () => stored, save: () => false });
+full.add('b2b3');
+full.add('a2a3');
+assert.deepEqual(full.lines, ['d2d4', 'c2c4', 'g1f3', 'b2b3', 'a2a3']);
+
+// The reader's account, from the sign-in the app keeps in its cookies.
+const token = (id, seconds) =>
+  ['{"alg":"none"}', JSON.stringify({ sub: id, exp: Math.floor(Date.now() / 1000) + seconds })]
+    .map((part) => Buffer.from(part).toString('base64url'))
+    .concat('sign')
+    .join('.');
+const session = (id, seconds = 3000, user = {}) => ({
+  access_token: token(id, seconds),
+  refresh_token: 'refresh-' + id,
+  token_type: 'bearer',
+  expires_in: 3600,
+  user: { id, email: id + '@example.com', user_metadata: { full_name: 'Żuk Łukasz ' + 'x'.repeat(9), ...user } },
+});
+const jar = async (value, before, name = 'chessever.com') =>
+  (await sessionCookies(value, before, name)).map((line) => line.split(';')[0]).join('; ');
+// More than one cookie, and there and back.
+const large = session('large', 3000, { note: [...Array(9000)].map((_, i) => ((i * 7919) % 9973).toString(36)).join('') });
+const largeJar = await jar(large);
+assert(+largeJar.match(/session=(\d)/)[1] > 2);
+assert.deepEqual(await readSession(sessionCookie('theme=dark; ' + largeJar)), large);
+const lines = await sessionCookies(session('free'), sessionCookie(largeJar), 'chessever.com');
+assert(lines.some((line) => line.startsWith('chessever-app-session.1=; Max-Age=0')));
+assert(lines.every((line) => line.endsWith('; Domain=chessever.com; Path=/; Secure; SameSite=Lax')));
+assert.equal(sessionCookie(''), null);
+assert.equal(sessionCookie('chessever-app-session=0'), '');
+assert.equal(sessionCookie('chessever-app-session=2; chessever-app-session.0=abc'), null);
+assert.equal(await readSession('damaged'), null);
+const asked = [];
+const accounts = async (endpoint, options) => {
+  const path = new URL(endpoint).pathname;
+  asked.push(path);
+  assert.equal(options.redirect, 'manual');
+  const bearer = options.headers.Authorization?.slice(7) || '';
+  const id = bearer === 'local-test' ? '' : bearer && JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url')).sub;
+  if (path === '/functions/v1/entitlement') {
+    if (id === 'down') return Response.json({}, { status: 500 });
+    if (id === 'revoked') return Response.json({ error: 'unauthorized' }, { status: 401 });
+    return Response.json({ is_premium: id === 'member' || id === 'late' });
+  }
+  if (path === '/rest/v1/user_play_profiles')
+    return Response.json(id === 'member' ? [{ display_name: ' Magnus ' }] : []);
+  if (path === '/auth/v1/token') {
+    const old = JSON.parse(options.body).refresh_token;
+    if (old === 'refresh-gone') return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    return Response.json({ ...session(old.slice(8)), refresh_token: 'next' });
+  }
+  const body = JSON.parse(options.body);
+  assert.equal(bearer, 'local-test');
+  assert(body.moves.length > FREE_PLIES);
+  return path.endsWith('aggregates/query')
+    ? Response.json({ data: { moves: [{ ...m, uci: 'd7d5' }] } })
+    : Response.json({ data: [], metadata: { hasMore: false } });
+};
+const as = (cookie, path, options = {}) =>
+  openings(
+    new Request(host + path, { ...options, headers: { ...(cookie ? { Cookie: cookie } : {}), ...options.headers } }),
+    { ...env, BOOK_FETCH: accounts },
+    ctx,
+  );
+const accountOf = async (cookie, options) => {
+  const answer = await as(cookie, '/openings/api/account', options);
+  assert.equal(answer.headers.get('Cache-Control'), 'private, no-store');
+  return { status: answer.status, cookies: answer.headers.getSetCookie(), ...(await answer.json()) };
+};
+assert.equal((await accountOf('')).signedIn, false);
+assert.equal((await accountOf('chessever-app-session=0')).signedIn, false);
+assert.equal((await accountOf('chessever-app-session=1; chessever-app-session.0=damaged')).signedIn, false);
+assert.equal((await accountOf(await jar({ ...session('guest'), user: { id: 'guest', is_anonymous: true } }))).signedIn, false);
+assert.equal(asked.length, 0);
+const member = await jar(session('member', 3000, { avatar_url: 'https://lh3.googleusercontent.com/a/b=s96-c' }));
+const memberNow = await accountOf(member);
+assert.deepEqual(
+  [memberNow.name, memberNow.premium, memberNow.avatar, memberNow.cookies.length, memberNow.session],
+  ['Magnus', true, 'https://lh3.googleusercontent.com/a/b=s96-c', 0, undefined],
+);
+const freeJar = await jar(session('free', 3000, { avatar_url: 'https://elsewhere.example/a.png' }));
+const freeNow = await accountOf(freeJar);
+assert.deepEqual([freeNow.name, freeNow.premium, freeNow.avatar], ['Żuk Łukasz xxxxxxxxx', false, '']);
+// An hour is over: a new token, and cookies for it that open pages follow.
+const lateNow = await accountOf(await jar(session('late', -60)));
+assert.deepEqual([lateNow.premium, lateNow.session.refresh_token], [true, 'next']);
+assert.equal((await readSession(sessionCookie(lateNow.cookies.map((c) => c.split(';')[0]).join('; ')))).refresh_token, 'next');
+const gone = await accountOf(await jar(session('gone', -60)));
+assert.deepEqual([gone.signedIn, gone.cookies.length], [false, 0]);
+// Nothing is known when the lookup fails, and nobody is signed out for it.
+assert.deepEqual([(await accountOf(await jar(session('down')))).status, asked.at(-1)], [503, '/rest/v1/user_play_profiles']);
+assert.equal((await accountOf(await jar(session('revoked')))).signedIn, false);
+// The app's own copy brings lost cookies back, for this site only.
+const copied = { method: 'POST', body: JSON.stringify(session('member')) };
+assert.equal((await accountOf('', { ...copied, headers: { Origin: host } })).cookies.length, 2);
+assert.equal((await accountOf('', { ...copied, headers: { Origin: 'https://elsewhere.example' } })).status, 403);
+assert.equal((await accountOf('chessever-app-session=0', { ...copied, headers: { Origin: host } })).signedIn, false);
+assert.equal((await accountOf(member, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+// Past move 10 the lists are for members, also when the cache has them.
+for (const kind of ['moves', 'games']) {
+  const deepLine = `/openings/api/${kind}?line=${shuffled(FREE_PLIES)}.g1f3`;
+  const status = async (cookie) => (await as(cookie, deepLine)).status;
+  assert.deepEqual([await status(''), await status(freeJar), await status(await jar(session('late', -60)))], [401, 403, 401]);
+  const list = await as(member, deepLine);
+  assert.equal(list.status, 200);
+  assert.match(list.headers.get('Cache-Control'), /^private/);
+  assert.equal(records.size > 0 && (await as(member, deepLine)).status, 200);
+  assert.deepEqual([await status(''), await status(freeJar), await status(await jar(session('down')))], [401, 403, 503]);
+}
+assert.equal((await as(member, '/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 503);
+assert.equal((await as(freeJar, '/openings/api/game?id=22222222-0123-4567-89ab-0123456789ab')).status, 403);
 console.log(
-  'Verified ECO search, PGN round trips, analysis signs, UTF-8, guest limits, caching and public routes.',
+  'Verified accounts, Premium, ECO search, PGN round trips, analysis signs, UTF-8, guest limits, caching and public routes.',
 );

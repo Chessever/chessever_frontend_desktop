@@ -287,11 +287,15 @@ class BoardSurfaceLayout extends StatelessWidget {
     required this.navigation,
     this.sideNavigation = true,
     this.hugsBoard = false,
+    this.onSurroundSecondaryTap,
   });
 
   /// The navigation stands right under the board, and both together in the
   /// middle of the height, instead of at the bottom of the column.
   final bool hugsBoard;
+
+  /// Called on a secondary tap in the empty area around the centered board.
+  final VoidCallback? onSurroundSecondaryTap;
 
   final bool compact;
   final Widget board;
@@ -321,7 +325,7 @@ class BoardSurfaceLayout extends StatelessWidget {
       return LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.maxHeight - MultiBoardStrip.height;
-          return Column(
+          final column = Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // A board as wide as the column, with its two player rows.
@@ -334,7 +338,23 @@ class BoardSurfaceLayout extends StatelessWidget {
                   child: board,
                 ),
               ),
-              controls,
+              if (onSurroundSecondaryTap != null)
+                Listener(behavior: HitTestBehavior.opaque, child: controls)
+              else
+                controls,
+            ],
+          );
+          if (onSurroundSecondaryTap == null) return column;
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onSecondaryTapUp: (_) => onSurroundSecondaryTap!(),
+                ),
+              ),
+              column,
             ],
           );
         },

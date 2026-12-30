@@ -8,8 +8,10 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:chessever/desktop/services/local_chess_database_repository.dart';
+import 'package:chessever/desktop/services/local_chess_file_scanner.dart';
 import 'package:chessever/desktop/services/local_chess_game_filter.dart';
 import 'package:chessever/repository/sqlite/local_chess_schema.dart';
+import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever/widgets/game_filter/game_filter_model.dart';
 
 void main() {
@@ -58,6 +60,106 @@ void main() {
         ),
       );
       expect(tc.base.timeControl, GameTimeControlFilter.blitz);
+    });
+  });
+
+  group('quick filters of a player\'s games', () {
+    LocalChessGame game(Map<String, Object?> headers) => LocalChessGame(
+      id: 'g',
+      sourcePath: '/vasif.pgn',
+      sourceRelativePath: 'vasif.pgn',
+      fileName: 'vasif.pgn',
+      indexInFile: 0,
+      fileGameCount: 1,
+      hasMoves: true,
+      rawPgn: '',
+      game: ChessGame(
+        gameId: 'g',
+        startingFen: '',
+        metadata: headers,
+        mainline: const [],
+      ),
+    );
+
+    test('an over-the-board event streamed on Lichess is not online', () {
+      const broadcast = 'https://lichess.org/broadcast/world-blitz/round-1/x/y';
+      final otb = LocalChessGameFilter(
+        base: GameFilter(
+          online: GameOnlineFilter.otb,
+          maxYear: DateTime.now().year,
+        ),
+      );
+      bool shown(Map<String, Object?> headers) =>
+          localChessGameMatchesFilter(game(headers), otb);
+
+      expect(
+        shown({'Event': 'FIDE World Blitz Championship', 'Site': broadcast}),
+        isTrue,
+      );
+      expect(
+        shown({'Site': broadcast, 'ChessEverLocation': 'New York, USA'}),
+        isTrue,
+      );
+      expect(
+        shown({'Site': broadcast, 'ChessEverLocation': 'Chess.com'}),
+        isFalse,
+      );
+      expect(
+        shown({
+          'Event': '2026 Titled Tuesday Blitz December 22',
+          'Site': 'https://www.chess.com/events/2026-titled-tuesday/01/a-b',
+        }),
+        isFalse,
+      );
+      expect(shown({'Event': 'Titled Tue', 'Site': 'chess.com INT'}), isFalse);
+      expect(
+        shown({'Event': 'x', 'Site': 'https://lichess.org/abcd'}),
+        isFalse,
+      );
+    });
+
+    test('a game without a time control takes its source\'s', () {
+      final unlabelled = game({'Event': 'Baku Open', 'Site': 'Baku AZE'});
+      bool shown(String category) => localChessGameMatchesFilter(
+        unlabelled,
+        LocalChessGameFilter().withTimeControl(category),
+        unclassifiedTimeControl: 'classical',
+      );
+      expect(shown('classical'), isTrue);
+      expect(shown('blitz'), isFalse);
+    });
+
+    test('recent days keep undated months, not undated years', () {
+      final year = DateTime.now().year;
+      bool shown(String date) => localChessGameMatchesFilter(
+        game({'Date': date}),
+        LocalChessGameFilter(recentDays: 365),
+      );
+      expect(shown('$year.??.??'), isTrue);
+      expect(shown('${year - 2}.12.31'), isFalse);
+      expect(shown('????.??.??'), isFalse);
+      expect(shown(''), isFalse);
+    });
+
+    test('More filters counts and changes only what it holds', () {
+      final row = LocalChessGameFilter(
+        base: GameFilter(
+          color: GameColorFilter.white,
+          online: GameOnlineFilter.otb,
+          maxYear: DateTime.now().year,
+        ),
+        recentDays: 365,
+      ).withTimeControl('bullet');
+      expect(row.activeFilterCount, 4);
+      expect(row.moreFilterCount, 0);
+
+      final next = row.applyingMoreFilters(
+        GameFilter(result: GameResultFilter.draw, maxYear: DateTime.now().year),
+      );
+      expect(next.base.color, GameColorFilter.white);
+      expect(next.selectedTimeControl, 'bullet');
+      expect(next.recentDays, 365);
+      expect(next.moreFilterCount, 1);
     });
   });
 
@@ -156,18 +258,14 @@ void main() {
 
         expect(
           await count(
-            LocalChessGameFilter(
-              playerOutcome: LocalPlayerOutcomeFilter.win,
-            ),
+            LocalChessGameFilter(playerOutcome: LocalPlayerOutcomeFilter.win),
           ),
           2,
         ); // white 1-0 + black 0-1
 
         expect(
           await count(
-            LocalChessGameFilter(
-              playerOutcome: LocalPlayerOutcomeFilter.loss,
-            ),
+            LocalChessGameFilter(playerOutcome: LocalPlayerOutcomeFilter.loss),
           ),
           1,
         );
@@ -217,6 +315,10 @@ void main() {
           2,
         );
 
+        final now = DateTime.now();
+        final ageOf2023 = now.difference(DateTime(2023)).inDays;
+        expect(await count(LocalChessGameFilter(recentDays: ageOf2023)), 2);
+
         // Combined overview-style: wins as white in B90
         expect(
           await count(
@@ -234,7 +336,6 @@ void main() {
       },
     );
   });
-
 }
 
 /// Minimal insert helper mirroring player_stats_repository_test fixtures.

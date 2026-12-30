@@ -73,6 +73,7 @@ IconData desktopSitePageIcon(SitePage? page, {Uri? location}) {
         : DesktopNavIcons.document;
   }
   return switch (page) {
+    SitePage.live => Icons.sensors_rounded,
     SitePage.about => DesktopNavIcons.about,
     SitePage.faq => DesktopNavIcons.faq,
     SitePage.privacy || SitePage.terms => DesktopNavIcons.document,

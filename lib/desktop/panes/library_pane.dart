@@ -1,3 +1,4 @@
+import 'package:chessever/desktop/widgets/drag_escape.dart';
 import 'package:chessever/utils/event_dates.dart';
 import 'package:chessever/desktop/widgets/page_scaffold.dart';
 import 'package:chessever/web/web_analytics.dart';
@@ -14,6 +15,7 @@ import 'package:chessever/desktop/auth/web_prep_source_access.dart';
 import 'package:chessever/desktop/widgets/web_prep_source_access_gate.dart';
 import '../services/converted_database_names.dart';
 import 'package:chessever/desktop/state/library_destination.dart';
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
 import 'package:chessever/desktop/services/shared_books.dart';
 import 'package:chessever/desktop/services/library_book_publication.dart';
 import 'package:chessever/desktop/services/desktop_env.dart';
@@ -556,6 +558,36 @@ class LibraryPane extends HookConsumerWidget {
       }
     }
 
+    /// PGN files into a new cloud database of the open folder. The name is
+    /// the file's until the reader changes it.
+    Future<void> importIntoCurrentFolder() async {
+      if (!await ensureWebPgnAccess(context, importing: true) ||
+          !context.mounted) {
+        return;
+      }
+      final paths = await _pickPgnsForCloud(context);
+      if (paths == null || !context.mounted) return;
+      final database = await _onCreateFolder(
+        context: context,
+        ref: ref,
+        folders: allFolders,
+        lockedParent: libraryCurrentChildCreateParent(
+          currentLibraryFolderId.value,
+          allFolders,
+        ),
+        kind: LibraryFolderCreateKind.database,
+        suggestedName: p.basenameWithoutExtension(paths.first),
+      );
+      if (database == null || !context.mounted) return;
+      final saved = await quickImportPathsToFolder(
+        context: context,
+        ref: ref,
+        folder: database,
+        paths: paths,
+      );
+      if (saved > 0 && context.mounted) openCloudDatabase(database);
+    }
+
     Future<void> addDatabaseDragShortcut(
       LibraryDatabaseDragPayload payload,
     ) async {
@@ -675,6 +707,7 @@ class LibraryPane extends HookConsumerWidget {
               onSelectLocalPath: activateLocalPath,
               onOpenLocalPath: openLocalFullView,
               onImportPgnFiles: importLocalPgnFiles,
+              onImportIntoFolder: () => unawaited(importIntoCurrentFolder()),
               onDropDatabase: addDatabaseDragShortcut,
               onNewFolder:
                   () => _onCreateFolder(
@@ -2141,6 +2174,7 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
     required this.onSelectLocalPath,
     required this.onOpenLocalPath,
     required this.onImportPgnFiles,
+    required this.onImportIntoFolder,
     required this.onDropDatabase,
     required this.onNewFolder,
     required this.onNewDatabase,
@@ -2162,6 +2196,9 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
   final ValueChanged<String> onSelectLocalPath;
   final ValueChanged<String> onOpenLocalPath;
   final VoidCallback onImportPgnFiles;
+
+  /// Files into a new cloud database of the open folder.
+  final VoidCallback onImportIntoFolder;
   final Future<void> Function(LibraryDatabaseDragPayload payload)
   onDropDatabase;
   final VoidCallback onNewFolder;
@@ -2284,6 +2321,9 @@ class _MyDatabasesHomeView extends HookConsumerWidget {
       onPreviewSelected:
           compact ? () => changeSection(_LibraryHomeSection.preview) : null,
       onDropDatabase: onDropDatabase,
+      onNewDatabase: onNewDatabase,
+      onNewFolder: onNewFolder,
+      onImport: currentFolderId == null ? onImportPgnFiles : onImportIntoFolder,
       query: catalogQuery.value,
       searchController: catalogSearchController,
       searchFocusNode: catalogSearchFocus,
@@ -2564,6 +2604,9 @@ class _MyDatabasesBoard extends HookConsumerWidget {
     required this.onOpenLocalPath,
     this.onPreviewSelected,
     required this.onDropDatabase,
+    required this.onNewDatabase,
+    required this.onNewFolder,
+    required this.onImport,
     required this.query,
     required this.searchController,
     required this.searchFocusNode,
@@ -2601,6 +2644,11 @@ class _MyDatabasesBoard extends HookConsumerWidget {
   final VoidCallback? onPreviewSelected;
   final Future<void> Function(LibraryDatabaseDragPayload payload)
   onDropDatabase;
+  final VoidCallback onNewDatabase;
+  final VoidCallback onNewFolder;
+
+  /// Files into the open folder, or into this device's list at the root.
+  final VoidCallback onImport;
   final String query;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
@@ -3928,7 +3976,7 @@ class _MyDatabasesBoard extends HookConsumerWidget {
           onAcceptWithDetails:
               (details) => unawaited(moveItemBefore(details.data, item)),
           builder:
-              (context, candidates, _) => Draggable<String>(
+              (context, candidates, _) => EscapableDraggable<String>(
                 data: item.stableKey,
                 feedback: Icon(
                   Icons.push_pin_rounded,
@@ -4032,8 +4080,23 @@ class _MyDatabasesBoard extends HookConsumerWidget {
         !recent &&
         sourceFilter == LibraryDatabaseCatalogSourceFilter.local;
     final filteredOut = catalogFiltered && visibleItems.isEmpty && !localHome;
+    final openFolder = folders.firstWhereOrNull((f) => f.id == currentFolderId);
+    // Where new databases can go: the root and the reader's own folders.
+    final canAdd =
+        !recent &&
+        !searching &&
+        !foldersOnly &&
+        currentLocalGroup == null &&
+        (openFolder == null || isWritableLibraryFolder(openFolder));
+    final addActions = _LibraryEmptyActions(
+      primaryLabel: 'Create database',
+      primaryIcon: Icons.add_rounded,
+      onPrimary: onNewDatabase,
+      onImport: onImport,
+    );
     final empty = _LibraryEmpty(
       icon: filteredOut ? Icons.search_off_rounded : Icons.folder_open_outlined,
+      action: canAdd && !filteredOut && !localHome ? addActions : null,
       title:
           localHome
               ? 'No local databases yet'
@@ -4043,7 +4106,11 @@ class _MyDatabasesBoard extends HookConsumerWidget {
               ? 'No recent databases'
               : foldersOnly
               ? 'No folders yet'
-              : 'This section is empty',
+              : openFolder != null
+              ? 'This folder is empty'
+              : currentLocalGroup != null
+              ? 'This section is empty'
+              : 'No databases yet',
       message:
           localHome
               ? 'Use Import to add a chess file from this device.'
@@ -4053,10 +4120,41 @@ class _MyDatabasesBoard extends HookConsumerWidget {
               ? 'Databases you open will appear here.'
               : foldersOnly
               ? 'Choose New to create a folder.'
-              : currentLocalGroup == null
-              ? 'Import chess files or create a cloud database.'
-              : 'Import PGN files here.',
+              : currentLocalGroup != null
+              ? 'Import PGN files here.'
+              : !canAdd
+              ? 'Nothing has been added here yet.'
+              : openFolder == null
+              ? 'Create a database for your games, or import chess files.'
+              : 'Create a database for your games, or import PGN files.',
     );
+
+    Future<void> openBlankMenu(Offset position) async {
+      final action = await showDesktopContextMenu<VoidCallback>(
+        context: context,
+        position: position,
+        width: 220,
+        entries: [
+          DesktopContextMenuItem(
+            value: onNewDatabase,
+            icon: Icons.add_rounded,
+            label: 'Create database',
+          ),
+          DesktopContextMenuItem(
+            value: onNewFolder,
+            icon: Icons.create_new_folder_outlined,
+            label: 'New folder',
+          ),
+          DesktopContextMenuItem(
+            value: onImport,
+            icon: Icons.file_upload_outlined,
+            label: 'Import files',
+          ),
+        ],
+      );
+      if (context.mounted) action?.call();
+    }
+
     // Built outside the LayoutBuilder below: the grid never reads the width,
     // so a resize frame hands back this same instance and no tile rebuilds.
     final Widget? gridBody =
@@ -4247,7 +4345,12 @@ class _MyDatabasesBoard extends HookConsumerWidget {
                         : null,
               ),
               const SizedBox(height: 12),
-              Expanded(child: gridBody ?? listBody()),
+              Expanded(
+                child: _BlankAreaMenu(
+                  onOpen: canAdd ? openBlankMenu : null,
+                  child: gridBody ?? listBody(),
+                ),
+              ),
             ],
           ),
         );
@@ -4284,6 +4387,8 @@ class _MyDatabasesBoard extends HookConsumerWidget {
                     onMyLikes: onMyLikes,
                     loading: includesCloud && !cloudCatalogReady,
                     filtered: catalogFiltered,
+                    emptyActions:
+                        canAdd && !catalogFiltered ? addActions : null,
                     itemBuilder:
                         (context, index) =>
                             buildBoardRow(visibleItems[index], null),
@@ -5730,7 +5835,7 @@ class _DatabaseBoardRowState extends State<_DatabaseBoardRow> {
                               duration: _kLibraryHoverColorDuration,
                               curve: _kLibraryHoverColorCurve,
                               opacity: hovered ? 1 : 0,
-                              child: Draggable<String>(
+                              child: EscapableDraggable<String>(
                                 data: widget.reorderKey!,
                                 feedback: Material(
                                   color: Colors.transparent,
@@ -6202,7 +6307,12 @@ class _CloudDatabaseMiniPreview extends HookConsumerWidget {
       switch (action) {
         case LibraryGameAction.gameInfo:
           unawaited(
-            showSavedAnalysisGameInfoDialog(context, analysis: analysis),
+            showSavedAnalysisGameInfoDialog(
+              context,
+              ref,
+              analysis: analysis,
+              editable: isWritableLibraryFolder(activeFolder),
+            ),
           );
         case LibraryGameAction.copyPgn:
           copySelectedSaved();
@@ -7758,6 +7868,7 @@ class _FolderContentView extends HookConsumerWidget {
                           ref: ref,
                           analysis: analysis,
                           action: action,
+                          canWrite: isWritableLibraryFolder(activeFolder),
                           onChanged: () => refreshNonce.value++,
                         );
                         return;
@@ -7775,6 +7886,7 @@ class _FolderContentView extends HookConsumerWidget {
                       ref: ref,
                       analysis: analysis,
                       action: action,
+                      canWrite: isWritableLibraryFolder(activeFolder),
                       onChanged: () => refreshNonce.value++,
                     );
                   },
@@ -9060,7 +9172,7 @@ class _GamesTableHeader extends StatelessWidget {
         onAcceptWithDetails: (details) => reorder(details.data, column),
         builder: (context, candidateData, rejectedData) {
           final active = candidateData.isNotEmpty;
-          return LongPressDraggable<_GamesTableColumn>(
+          return EscapableLongPressDraggable<_GamesTableColumn>(
             data: column,
             delay: const Duration(milliseconds: 150),
             feedback: Material(
@@ -9418,7 +9530,7 @@ class _GamesTableRowState extends State<_GamesTableRow>
           onExit: (_) {
             if (_hovered) setStateAfterPointerEvent(() => _hovered = false);
           },
-          child: LongPressDraggable<GameTabDragPayload>(
+          child: EscapableLongPressDraggable<GameTabDragPayload>(
             data: card,
             delay: const Duration(milliseconds: 220),
             hapticFeedbackOnStart: false,
@@ -10068,6 +10180,7 @@ Future<void> _onGameAction({
   required WidgetRef ref,
   required SavedAnalysis analysis,
   required LibraryGameAction action,
+  required bool canWrite,
   required VoidCallback onChanged,
 }) async {
   switch (action) {
@@ -10087,7 +10200,12 @@ Future<void> _onGameAction({
         missingLabel: 'This saved game has no source share link.',
       );
     case LibraryGameAction.gameInfo:
-      await showSavedAnalysisGameInfoDialog(context, analysis: analysis);
+      await showSavedAnalysisGameInfoDialog(
+        context,
+        ref,
+        analysis: analysis,
+        editable: canWrite,
+      );
     case LibraryGameAction.copyPgn:
       await _onCopyPgn(context: context, analysis: analysis);
     case LibraryGameAction.saveToCloud:
@@ -10220,13 +10338,14 @@ Future<void> _onDeleteGame({
 
 final _pendingCloudFolderNames = <String>{};
 
-Future<void> _onCreateFolder({
+Future<LibraryFolder?> _onCreateFolder({
   required BuildContext context,
   required WidgetRef ref,
   required List<LibraryFolder> folders,
   LibraryFolder? lockedParent,
   LibraryFolderCreateKind kind = LibraryFolderCreateKind.folder,
   bool allowKindSelection = false,
+  String? suggestedName,
 }) async {
   final writableRoots = folders
       .where(
@@ -10239,8 +10358,9 @@ Future<void> _onCreateFolder({
     lockedParent: lockedParent,
     kind: kind,
     allowKindSelection: allowKindSelection,
+    suggestedName: suggestedName,
   );
-  if (draft == null) return;
+  if (draft == null) return null;
   final isDatabase = draft.kind == LibraryFolderCreateKind.database;
   final noun = isDatabase ? 'Database' : 'Folder';
   final parent =
@@ -10252,9 +10372,9 @@ Future<void> _onCreateFolder({
   // folder. Catch the conflict here so the user gets an actionable message
   // instead of a 23505 mapped to a generic failure.
   if (libraryCloudNodeNamed(draft.name, folders) != null) {
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     _toast(context, libraryDuplicateCloudNodeMessage(draft.name), error: true);
-    return;
+    return null;
   }
 
   // The visible stream can lag behind another create. Serialize submissions
@@ -10267,12 +10387,12 @@ Future<void> _onCreateFolder({
         error: true,
       );
     }
-    return;
+    return null;
   }
 
   try {
-    if (!context.mounted) return;
-    await _createCloudFolderAfterNameCheck(
+    if (!context.mounted) return null;
+    return await _createCloudFolderAfterNameCheck(
       context: context,
       ref: ref,
       draft: draft,
@@ -10285,7 +10405,7 @@ Future<void> _onCreateFolder({
   }
 }
 
-Future<void> _createCloudFolderAfterNameCheck({
+Future<LibraryFolder?> _createCloudFolderAfterNameCheck({
   required BuildContext context,
   required WidgetRef ref,
   required LibraryFolderDraft draft,
@@ -10304,7 +10424,7 @@ Future<void> _createCloudFolderAfterNameCheck({
           error: true,
         );
       }
-      return;
+      return null;
     }
   } catch (e, st) {
     ErrorReporter.report(e, stackTrace: st, tag: 'library.check_folder_name');
@@ -10315,24 +10435,24 @@ Future<void> _createCloudFolderAfterNameCheck({
         error: true,
       );
     }
-    return;
+    return null;
   }
 
   // Folders are unlimited; only a new database asks for a slot.
   if (isDatabase) {
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     final quota = await requestFreemiumQuota(
       context,
       FreemiumQuotaKind.ownedDatabases,
     );
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     if (!quota.isAllowed) {
       _toast(context, freemiumQuotaBlockedMessage(quota), error: true);
-      return;
+      return null;
     }
   }
   try {
-    await ref
+    final created = await ref
         .read(libraryRepositoryProvider)
         .createFolder(
           name: draft.name,
@@ -10342,18 +10462,19 @@ Future<void> _createCloudFolderAfterNameCheck({
         );
     ref.invalidate(libraryFoldersStreamProvider);
     ref.invalidate(subscribedBooksProvider);
-    if (!context.mounted) return;
+    if (!context.mounted) return created;
     final destination = parent == null ? '' : ' in "${parent.name}"';
     _toast(context, '$noun "${draft.name}" created$destination');
+    return created;
   } catch (e, st) {
     final rejection = freemiumQuotaRejection(
       e,
       fallbackKind: FreemiumQuotaKind.ownedDatabases,
     );
     if (rejection != null) {
-      if (!context.mounted) return;
+      if (!context.mounted) return null;
       _toast(context, freemiumQuotaBlockedMessage(rejection), error: true);
-      return;
+      return null;
     }
     // A rejected container insert is an expected server-side guard (a legacy
     // node the server still treats as a database, or an account-wide duplicate
@@ -10366,13 +10487,14 @@ Future<void> _createCloudFolderAfterNameCheck({
     if (containerRejection == null) {
       ErrorReporter.report(e, stackTrace: st, tag: 'library.create_folder');
     }
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     _toast(
       context,
       containerRejection ?? 'Failed to create $noun. Please try again.',
       error: true,
     );
   }
+  return null;
 }
 
 Future<void> _showFolderOnLibraryHome({
@@ -10704,6 +10826,68 @@ class _LibraryEmpty extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// What the reader can do in an empty folder or database, right there.
+class _LibraryEmptyActions extends StatelessWidget {
+  const _LibraryEmptyActions({
+    required this.primaryLabel,
+    required this.primaryIcon,
+    required this.onPrimary,
+    required this.onImport,
+  });
+
+  final String primaryLabel;
+  final IconData primaryIcon;
+  final VoidCallback onPrimary;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      DesktopToolbarPillButton(
+        label: primaryLabel,
+        icon: primaryIcon,
+        tone: DesktopToolbarPillTone.primary,
+        onPress: onPrimary,
+      ),
+      DesktopToolbarPillButton(
+        label: 'Import files',
+        icon: Icons.file_upload_outlined,
+        onPress: onImport,
+      ),
+    ],
+  );
+}
+
+/// A right-click between or below the rows. A row's own menu wins over it.
+class _BlankAreaMenu extends StatelessWidget {
+  const _BlankAreaMenu({required this.onOpen, required this.child});
+
+  final ValueChanged<Offset>? onOpen;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    onSecondaryTapUp:
+        onOpen == null ? null : (details) => onOpen!(details.globalPosition),
+    child: child,
+  );
+}
+
+Future<List<String>?> _pickPgnsForCloud(BuildContext context) async {
+  try {
+    return await pickPgnPathsForCloud();
+  } catch (error) {
+    if (context.mounted) {
+      showDesktopToast(context, localChessOpenErrorMessage(error), error: true);
+    }
+    return null;
   }
 }
 
@@ -13402,6 +13586,43 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
       if (index >= 0) selectSavedIndex(index);
     }
 
+    Future<void> importFilesHere() async {
+      if (!await ensureWebPgnAccess(context, importing: true) ||
+          !context.mounted) {
+        return;
+      }
+      final paths = await _pickPgnsForCloud(context);
+      if (paths == null || !context.mounted) return;
+      final saved = await quickImportPathsToFolder(
+        context: context,
+        ref: ref,
+        folder: _workspaceFolderFromArgs(args),
+        paths: paths,
+      );
+      if (saved > 0) refreshNonce.value++;
+    }
+
+    Future<void> openBlankMenu(Offset position) async {
+      final action = await showDesktopContextMenu<VoidCallback>(
+        context: context,
+        position: position,
+        width: 220,
+        entries: [
+          DesktopContextMenuItem(
+            value: pasteIntoWorkspaceFolder,
+            icon: Icons.content_paste_rounded,
+            label: 'Paste games',
+          ),
+          DesktopContextMenuItem(
+            value: () => unawaited(importFilesHere()),
+            icon: Icons.file_upload_outlined,
+            label: 'Import files',
+          ),
+        ],
+      );
+      if (context.mounted) action?.call();
+    }
+
     void handleSavedRowAction(
       SavedAnalysis analysis,
       LibraryGameAction action,
@@ -13409,7 +13630,12 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
       switch (action) {
         case LibraryGameAction.gameInfo:
           unawaited(
-            showSavedAnalysisGameInfoDialog(context, analysis: analysis),
+            showSavedAnalysisGameInfoDialog(
+              context,
+              ref,
+              analysis: analysis,
+              editable: !args.isSubscribed,
+            ),
           );
         case LibraryGameAction.copyPgn:
           copySelectedSaved();
@@ -13468,6 +13694,7 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
           onOpen: openSelected,
           onRefresh: () => refreshNonce.value++,
           onPaste: pasteIntoWorkspaceFolder,
+          onImport: () => unawaited(importFilesHere()),
           onAction: (analysis, action) {
             if (action == LibraryGameAction.copyPgn) {
               unawaited(
@@ -13571,54 +13798,77 @@ class _FolderDatabaseWorkspace extends HookConsumerWidget {
               ),
             ],
           ),
-          body:
-              analyses.isInitialLoading
-                  ? Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: DesktopSpinner(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation(
-                          context.chessColors.accent,
+          body: _BlankAreaMenu(
+            onOpen:
+                args.isSubscribed || analyses.isInitialLoading
+                    ? null
+                    : openBlankMenu,
+            child:
+                analyses.isInitialLoading
+                    ? Center(
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: DesktopSpinner(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(
+                            context.chessColors.accent,
+                          ),
                         ),
                       ),
+                    )
+                    : filtered.isEmpty
+                    ? query.value.trim().isNotEmpty
+                        ? _LibraryEmpty(
+                          icon: Icons.search_off_rounded,
+                          title: 'No games match "${query.value}"',
+                          message: 'Try another term or clear the search.',
+                        )
+                        : _LibraryEmpty(
+                          icon: Icons.table_rows_outlined,
+                          title: 'This database is empty',
+                          message:
+                              args.isSubscribed
+                                  ? 'Its author has not added games yet.'
+                                  : 'Copy games as PGN and paste them here, or '
+                                      'import PGN files.',
+                          action:
+                              args.isSubscribed
+                                  ? null
+                                  : _LibraryEmptyActions(
+                                    primaryLabel: 'Paste games',
+                                    primaryIcon: Icons.content_paste_rounded,
+                                    onPrimary: pasteIntoWorkspaceFolder,
+                                    onImport:
+                                        () => unawaited(importFilesHere()),
+                                  ),
+                        )
+                    : _DatabaseSavedGamesTable(
+                      fitToWidth: true,
+                      rows: filtered,
+                      sort: sort.value,
+                      selectedId: selectedId.value,
+                      selectedIds: clampedSelectedIds,
+                      scrollController: listScrollController,
+                      onSortChange:
+                          (next) => _gateCloudSort(
+                            context,
+                            next,
+                            () => sort.value = next,
+                          ),
+                      onRangeSelect: rangeSelectSavedIndex,
+                      onSelect: (analysis) {
+                        final index = filtered.indexWhere(
+                          (row) => row.id == analysis.id,
+                        );
+                        if (index >= 0) selectSavedIndex(index);
+                      },
+                      onOpen: openSelected,
+                      canWrite: !args.isSubscribed,
+                      onContextMenuSelect: selectSavedRowForContextMenu,
+                      onGameAction: handleSavedRowAction,
                     ),
-                  )
-                  : filtered.isEmpty
-                  ? _LibraryEmpty(
-                    icon: Icons.search_off_rounded,
-                    title:
-                        query.value.trim().isEmpty
-                            ? 'This database is empty'
-                            : 'No games match "${query.value}"',
-                    message: 'Try another term or clear the search.',
-                  )
-                  : _DatabaseSavedGamesTable(
-                    fitToWidth: true,
-                    rows: filtered,
-                    sort: sort.value,
-                    selectedId: selectedId.value,
-                    selectedIds: clampedSelectedIds,
-                    scrollController: listScrollController,
-                    onSortChange:
-                        (next) => _gateCloudSort(
-                          context,
-                          next,
-                          () => sort.value = next,
-                        ),
-                    onRangeSelect: rangeSelectSavedIndex,
-                    onSelect: (analysis) {
-                      final index = filtered.indexWhere(
-                        (row) => row.id == analysis.id,
-                      );
-                      if (index >= 0) selectSavedIndex(index);
-                    },
-                    onOpen: openSelected,
-                    canWrite: !args.isSubscribed,
-                    onContextMenuSelect: selectSavedRowForContextMenu,
-                    onGameAction: handleSavedRowAction,
-                  ),
+          ),
         ),
       ),
     );
@@ -14734,9 +14984,12 @@ class _DatabaseSavedGameRowState extends State<_DatabaseSavedGameRow>
     final saved = _displayGameDate(
       _formatSavedDate(a.updatedAt).replaceAll('-', '.'),
     );
+    final named = [whiteName, blackName].any((name) => !{'', '?'}.contains(name));
     final eventLine =
         round.isNotEmpty && round != '?'
             ? (event.isEmpty ? 'Round $round' : '$event · R$round')
+            : event.isEmpty && !named
+            ? savedGameTitle(a.chessGame)
             : event;
 
     Widget cell(_GamesTableColumn column) {

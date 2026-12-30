@@ -253,6 +253,23 @@ export 'package:chessever/desktop/widgets/board_resize_handle.dart'
 @visibleForTesting
 const List<double> boardPaneContextInitialWeights = <double>[0.22, 0.53, 0.25];
 
+/// Resolves the FEN whose Stockfish PV arrows should draw on the board.
+/// Threat mode is an explicit request for the engine's threat arrows, so it
+/// draws red threat arrows even when the normal arrow source is Toby or off.
+@visibleForTesting
+String? resolveBoardEngineArrowFen({
+  required bool showEngineAnalysis,
+  required bool threatActive,
+  required BoardAnalysisArrows arrowSource,
+  required String analysisFen,
+}) {
+  if (!showEngineAnalysis) return null;
+  if (threatActive || arrowSource == BoardAnalysisArrows.stockfish) {
+    return analysisFen;
+  }
+  return null;
+}
+
 /// Applies a recognized broadcast status to PGN metadata.
 ///
 /// Missing or future server status values are intentionally ignored. A
@@ -1508,6 +1525,8 @@ class _BoardPaneContent extends HookConsumerWidget {
         ref.watch(
           desktopTabsProvider.select((state) => state.activeId == activeTabId),
         );
+    final isForegroundTabRef = useRef(isForegroundTab);
+    isForegroundTabRef.value = isForegroundTab;
     // On screen covers a board in a visible split cell that another cell
     // holds focus for. Live moves, clocks and the rail follow it; keyboard,
     // sounds, the engine and the stream player stay with the focused board.
@@ -1772,6 +1791,16 @@ class _BoardPaneContent extends HookConsumerWidget {
     final reportActivation = useRef<Object>(Object());
     final ownedClipboardActivation = useRef<Object?>(
       restoredSession?.ownsClipboardPgn == true ? reportActivation.value : null,
+    );
+    // A board that opened empty, with no game behind it, is the reader's own:
+    // every move on it is theirs until something is loaded into it, which
+    // starts a new activation.
+    final ownedScratchActivation = useRef<Object?>(
+      (restoredSession == null
+              ? boardArgs == null
+              : restoredSession.ownsScratchTree)
+          ? reportActivation.value
+          : null,
     );
     final savedSourceSeedPgn = useRef(restoredSession?.savedSourceSeedPgn);
     final hasCommittedSave = useRef(restoredSession?.hasCommittedSave ?? false);
@@ -2342,6 +2371,10 @@ class _BoardPaneContent extends HookConsumerWidget {
             ownedClipboardActivation.value,
             reportActivation.value,
           ),
+          ownsScratchTree: identical(
+            ownedScratchActivation.value,
+            reportActivation.value,
+          ),
           userNags: userNags,
         );
     useEffect(
@@ -2426,6 +2459,8 @@ class _BoardPaneContent extends HookConsumerWidget {
         reportActivation.value = Object();
         ownedClipboardActivation.value =
             session.ownsClipboardPgn ? reportActivation.value : null;
+        ownedScratchActivation.value =
+            session.ownsScratchTree ? reportActivation.value : null;
         reportRevealState.value = const GameReportRevealState();
         suppressUserNagUndoSnapshot.value = true;
         try {
@@ -4614,12 +4649,17 @@ class _BoardPaneContent extends HookConsumerWidget {
     // where the collection allows this reader (CONTRACT §8: the opener
     // passes the server's canCopy and canSave). Without a verdict nothing
     // leaves, the rule from before the copy and save rules. An args-less
-    // Board still fails closed unless it owns an explicitly pasted tree.
+    // Board still fails closed unless its tree is the reader's own: played on
+    // an empty board, or pasted.
     final egress = boardPaneEgress(
       boardArgs,
-      ownsClipboardPgn:
+      ownsTree:
           activeGameId == null &&
-          identical(ownedClipboardActivation.value, reportActivation.value),
+          (identical(ownedScratchActivation.value, reportActivation.value) ||
+              identical(
+                ownedClipboardActivation.value,
+                reportActivation.value,
+              )),
     );
     final allowGameCopy = egress.offersCopy;
     final allowGameSave = egress.offersSave;
@@ -4824,6 +4864,14 @@ class _BoardPaneContent extends HookConsumerWidget {
           hasCommittedSave: hasCommittedSave.value,
           detachedSeedPgn: restoredSession?.detachedSeedPgn,
           cutBroadcastGameId: cutBroadcastGameId.value,
+          ownsClipboardPgn: identical(
+            ownedClipboardActivation.value,
+            reportActivation.value,
+          ),
+          ownsScratchTree: identical(
+            ownedScratchActivation.value,
+            reportActivation.value,
+          ),
         ),
       );
       readers[tabId] = capture;
@@ -5133,7 +5181,7 @@ class _BoardPaneContent extends HookConsumerWidget {
               sourceFileGameCount: localUpdateTarget.fileGameCount,
               sourcePgnFingerprint: localUpdateTarget.pgnFingerprint,
               sourceRecordRevision: localUpdateTarget.recordRevision,
-              title: _libraryGameTitle(committedGame ?? gameSnapshot),
+              title: savedGameTitle(committedGame ?? gameSnapshot),
             );
           }
         }
@@ -6504,7 +6552,17 @@ class _BoardPaneContent extends HookConsumerWidget {
       playUci(directFirst);
     }
 
+    void dismissThreatModeAction() {
+      if (!threatMode.value) return;
+      threatMode.value = false;
+      showToast('Threats hidden');
+    }
+
     void toggleThreatModeAction() {
+      if (threatMode.value) {
+        dismissThreatModeAction();
+        return;
+      }
       final analysis = ref.read(boardAnalysisPreferencesProvider);
       if (!analysis.stockfishAnalysis || analysis.paused) {
         showToast('Engine analysis is off.', error: true);
@@ -6514,22 +6572,35 @@ class _BoardPaneContent extends HookConsumerWidget {
       // Only guard when turning threats ON. The null-move probe needs the side
       // to move to be able to "pass": illegal in check, meaningless once the
       // game is decided.
-      if (!threatMode.value) {
-        final boardPosition =
-            boardViewAt(explorerPreviewLineStep.value).position;
-        if (boardPosition.isCheck) {
-          showToast('No threats — the side to move is in check.', error: true);
-          return;
-        }
-        if (boardPosition.isGameOver) {
-          showToast('No threats — the game is over.', error: true);
-          return;
-        }
+      final boardPosition = boardViewAt(explorerPreviewLineStep.value).position;
+      if (boardPosition.isCheck) {
+        showToast('No threats — the side to move is in check.', error: true);
+        return;
+      }
+      if (boardPosition.isGameOver) {
+        showToast('No threats — the game is over.', error: true);
+        return;
       }
 
-      threatMode.value = !threatMode.value;
-      showToast(threatMode.value ? 'Showing threats' : 'Threats hidden');
+      threatMode.value = true;
+      showToast('Showing threats');
     }
+
+    final dismissThreatRef = useRef<VoidCallback?>(null);
+    dismissThreatRef.value = dismissThreatModeAction;
+    useEffect(() {
+      void onPointerDown(PointerEvent event) {
+        if (event is! PointerDownEvent) return;
+        if (!isForegroundTabRef.value) return;
+        if (event.buttons & kPrimaryMouseButton == 0) return;
+        if (!threatMode.value) return;
+        dismissThreatRef.value?.call();
+      }
+
+      final router = GestureBinding.instance.pointerRouter;
+      router.addGlobalRoute(onPointerDown);
+      return () => router.removeGlobalRoute(onPointerDown);
+    }, const []);
 
     // ---- Lichess move annotations -----------------------------------
     // Variation navigation reuses the same analysis for the mainline SANs.
@@ -8252,6 +8323,8 @@ class _BoardPaneContent extends HookConsumerWidget {
                   hugsBoard: sharesScreen,
                   compact: compactWeb && !pictureInPictureMode,
                   sideNavigation: !phoneLayout,
+                  onSurroundSecondaryTap:
+                      pictureInPictureMode ? null : toggleThreatModeAction,
                   board: ValueListenableBuilder<int>(
                     valueListenable: explorerPreviewLineStep,
                     builder: (context, previewStep, _) {
@@ -8413,6 +8486,10 @@ class _BoardPaneContent extends HookConsumerWidget {
                         },
                         suppressEngineAnalysis: !runLiveBoardAnalysis,
                         onColumnFitWidthChanged: publishBoardColumnFitWidth,
+                        onToggleThreatMode:
+                            pictureInPictureMode
+                                ? null
+                                : toggleThreatModeAction,
                       );
                     },
                   ),
@@ -9246,7 +9323,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
       return LibraryUpdateTarget(
         title:
             origin.title.trim().isEmpty
-                ? _libraryGameTitle(game)
+                ? savedGameTitle(game)
                 : origin.title,
         subtitle: 'Cloud library',
         onUpdate: (updatedGame) async {
@@ -9263,7 +9340,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
           }
           await repo.updateSavedAnalysis(
             existing.copyWith(
-              title: _libraryGameTitle(updatedGame),
+              title: savedGameTitle(updatedGame),
               chessGame: updatedGame,
               updatedAt: DateTime.now(),
             ),
@@ -9291,7 +9368,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
       return LibraryUpdateTarget(
         title:
             origin.title.trim().isEmpty
-                ? _libraryGameTitle(game)
+                ? savedGameTitle(game)
                 : origin.title,
         subtitle: 'Local PGN file',
         onUpdate: (updatedGame) async {
@@ -9360,7 +9437,7 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
                       sourceFileGameCount: refreshedTarget.fileGameCount,
                       sourcePgnFingerprint: refreshedTarget.pgnFingerprint,
                       sourceRecordRevision: refreshedTarget.recordRevision,
-                      title: _libraryGameTitle(updatedGame),
+                      title: savedGameTitle(updatedGame),
                     );
               }
             }
@@ -9380,16 +9457,6 @@ LibraryUpdateTarget? _libraryUpdateTargetForBoardArgs({
         },
       );
   }
-}
-
-String _libraryGameTitle(ChessGame game) {
-  final white = (game.metadata['White']?.toString().trim() ?? '');
-  final black = (game.metadata['Black']?.toString().trim() ?? '');
-  if (white.isEmpty && black.isEmpty) {
-    final event = (game.metadata['Event']?.toString().trim() ?? '');
-    return event.isEmpty || event == '?' ? 'Saved analysis' : event;
-  }
-  return '${white.isEmpty ? 'White' : white} vs ${black.isEmpty ? 'Black' : black}';
 }
 
 Map<String, String> _headersFromBoardArgs(BoardTabGameArgs args) {
@@ -12132,7 +12199,11 @@ class _RailIconAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color =
-        primary ? context.chessColors.accent : context.chessColors.secondary;
+        onPress == null
+            ? context.chessColors.secondary.withValues(alpha: 0.4)
+            : primary
+            ? context.chessColors.accent
+            : context.chessColors.secondary;
     return FTheme(
       data: context.chessColors.forui,
       child: DesktopTooltip(
@@ -12399,6 +12470,7 @@ class _BoardArea extends ConsumerWidget {
     required this.suppressEngineAnalysis,
     this.onGraphicCommentaryChanged,
     this.onColumnFitWidthChanged,
+    this.onToggleThreatMode,
     this.resizable = true,
     this.activeGameId,
     this.boardArgs,
@@ -12428,6 +12500,10 @@ class _BoardArea extends ConsumerWidget {
   /// bar keeps old values only while they describe it.
   final String tobyPositionKey;
   final bool threatMode;
+
+  /// Toggles Show Threat when the reader right-clicks the empty dark area
+  /// around the board. Null in picture-in-picture.
+  final VoidCallback? onToggleThreatMode;
   final bool flipped;
   final Side sideToMove;
   final cg.PlayerSide playerSide;
@@ -12580,10 +12656,12 @@ class _BoardArea extends ConsumerWidget {
     // here rebuilt this whole area, both player headers included, every time
     // a first PV move changed, which at low depth is several times in the
     // first second after each move, while the piece slide is running.
-    final engineArrowFen =
-        showEngineAnalysis && arrowSource == BoardAnalysisArrows.stockfish
-            ? analysisFen
-            : null;
+    final engineArrowFen = resolveBoardEngineArrowFen(
+      showEngineAnalysis: showEngineAnalysis,
+      threatActive: threatActive,
+      arrowSource: arrowSource,
+      analysisFen: analysisFen,
+    );
     final showEvalBar = shouldShowDesktopBoardEvalBar(engineSettings, prefs);
     final showTobyBar = shouldShowDesktopBoardTobyBar(
       engineSettings,
@@ -12759,8 +12837,8 @@ class _BoardArea extends ConsumerWidget {
       null,
     );
     final hasPlayerInfo =
-        whiteName.isNotEmpty ||
-        blackName.isNotEmpty ||
+        (whiteName.isNotEmpty && whiteName != '?') ||
+        (blackName.isNotEmpty && blackName != '?') ||
         whiteClockDisplay != null ||
         blackClockDisplay != null;
     final chromeMetrics = computeBoardAreaChromeMetrics(
@@ -12901,185 +12979,224 @@ class _BoardArea extends ConsumerWidget {
     Widget? boardStack;
     Object? boardStackKey;
 
-    final boardSurface = Container(
+    final boardSurface = ColoredBox(
       color: context.chessColors.background,
-      padding: EdgeInsets.all(chromeMetrics.outerPadding),
-      child: ValueListenableBuilder<double?>(
-        valueListenable: boardSizePreference,
-        builder: (context, sizePreference, _) {
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final hLimit = math.max(
-                0.0,
-                constraints.biggest.width -
-                    evalBarReservation -
-                    tobyBarReservation,
-              );
-              final vLimit = math.max(
-                0.0,
-                constraints.biggest.height - extraVertical,
-              );
-              final maxBoardSize = math.min(hLimit, vLimit);
-              // A board bound by the column's width leaves height over; the
-              // player rows use some of it. They never cost the board a pixel,
-              // and a narrow board keeps the smaller rows, where a long name
-              // stays whole.
-              final rowGrowth =
-                  hasHeaders &&
-                          !compact &&
-                          !pictureInPicture &&
-                          hLimit >= 540 &&
-                          vLimit - hLimit >= 2 * _roomyRowGrowth
-                      ? _roomyRowGrowth
-                      : 0.0;
-              final defaultSize = math.min(
-                maxBoardSize,
-                _defaultDesktopBoardSize,
-              );
-              // Fullscreen / focus mode forces the board to its biggest
-              // possible square — equivalent to dragging the resize grip to
-              // its limit. Honour the user's stored preference outside of
-              // focus so the explicit toggle doesn't clobber it.
-              final preferredSize =
-                  compact
-                      ? maxBoardSize
-                      : focusMode
-                      ? math.min(vLimit, _maxDesktopBoardSize)
-                      : (sizePreference ?? defaultSize);
-              final minBoardSize = math.min(_minDesktopBoardSize, maxBoardSize);
-              final boardSize =
-                  maxBoardSize <= 0
-                      ? 0.0
-                      : preferredSize
-                          .clamp(
-                            minBoardSize,
-                            math.min(maxBoardSize, _maxDesktopBoardSize),
-                          )
-                          .toDouble();
-              final boardWithBar =
-                  boardSize + evalBarReservation + tobyBarReservation;
-              final hasResizeHandle =
-                  resizable && !compact && !pictureInPicture && boardSize >= 16;
-              final reportColumnFit = onColumnFitWidthChanged;
-              if (reportColumnFit != null && !compact && !pictureInPicture) {
-                final columnFit = desktopBoardColumnFitWidth(
-                  vLimit: vLimit,
-                  sizePreference: sizePreference,
-                  focusMode: focusMode,
-                  evalBarReservation: evalBarReservation,
-                  tobyBarReservation: tobyBarReservation,
-                  outerPadding: chromeMetrics.outerPadding,
-                );
-                // After layout: the listener rebuilds the split view.
-                WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => reportColumnFit(columnFit),
-                );
-              }
-
-              // Everything inside the stack depends on these values only; the
-              // pointer listener below reads live constraints.
-              final stackKey = (boardSize, maxBoardSize, vLimit, rowGrowth);
-              if (boardStack == null || stackKey != boardStackKey) {
-                boardStackKey = stackKey;
-                boardStack = _buildBoardStack(
-                  context,
-                  boardSize: boardSize,
-                  boardWithBar: boardWithBar,
-                  maxBoardSize: maxBoardSize,
-                  vLimit: vLimit,
-                  hasResizeHandle: hasResizeHandle,
-                  showEvalBar: showEvalBar,
-                  showTobyBar: showTobyBar,
-                  tobyBarSettled: tobyBarSettled,
-                  showEngineAnalysis: showEvalBar && !suppressEngineAnalysis,
-                  drawTobyArrows:
-                      !prefs.paused &&
-                      !threatActive &&
-                      isOnScreen &&
-                      arrowSource == BoardAnalysisArrows.toby,
-                  threatActive: threatActive,
-                  engineArrowFen: engineArrowFen,
-                  hasHeaders: hasHeaders,
-                  topRowHeight: topRowHeight + rowGrowth,
-                  bottomRowHeight: bottomRowHeight + rowGrowth,
-                  topHeader: topHeader,
-                  presentationPlayers: presentationPlayers,
-                  bottomHeader: bottomHeader,
-                );
-              }
-
-              void clearGraphicCommentaryForCurrentPosition() {
-                final positionKey = _fenPositionKey(fen);
-                final before = ref
-                    .read(boardAnnotationsProvider(tabId))
-                    .shapesForPosition(positionKey);
-                if (before.isEmpty && pgnShapes.isEmpty) return;
-                ref
-                    .read(boardAnnotationsProvider(tabId).notifier)
-                    .clear(positionKey: positionKey);
-                onGraphicCommentaryChanged?.call(const <cg.Shape>{}, before);
-              }
-
-              return Listener(
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          if (onToggleThreatMode != null)
+            Positioned.fill(
+              child: GestureDetector(
+                key: const ValueKey('board-surround-threat-trigger'),
                 behavior: HitTestBehavior.opaque,
-                onPointerDown: (event) {
-                  if (boardViewControlHandled(event)) return;
-                  // A right-click on the board (to draw) ends any Toby hover
-                  // left behind, so the reader's shapes come back.
-                  if (event.buttons & kSecondaryMouseButton != 0) {
-                    tobyPanel.clearHover();
-                  }
-                  if (event.buttons & kPrimaryMouseButton == 0) return;
-                  // Resizing is chrome interaction, not a board-square
-                  // click. The overlay is a sibling of the annotation layer;
-                  // exclude it here too so starting a drag/reset cannot
-                  // erase annotations.
-                  final cornerRight =
-                      (constraints.maxWidth + boardWithBar) / 2 -
-                      tobyBarReservation;
-                  final cornerBottom =
-                      (constraints.maxHeight +
-                              boardSize +
-                              extraVertical +
-                              2 * rowGrowth) /
-                          2 -
-                      bottomRowHeight -
-                      rowGrowth -
-                      _playerGap;
-                  if (hasHeaders &&
-                      !focusMode &&
-                      hasResizeHandle &&
-                      Rect.fromLTWH(
-                        cornerRight - 16,
-                        cornerBottom - 16,
-                        16,
-                        16,
-                      ).contains(event.localPosition)) {
-                    return;
-                  }
-                  final shouldClear =
-                      shouldClearBoardAnnotationsForBoardAreaClick(
-                        localPosition: event.localPosition,
-                        contentSize:
-                            compact && !constraints.hasTightHeight
-                                ? Size(
-                                  constraints.maxWidth,
-                                  boardSize + extraVertical,
+                onSecondaryTapUp: (_) {
+                  tobyPanel.clearHover();
+                  onToggleThreatMode!();
+                },
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.all(chromeMetrics.outerPadding),
+            child: ValueListenableBuilder<double?>(
+              valueListenable: boardSizePreference,
+              builder: (context, sizePreference, _) {
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hLimit = math.max(
+                      0.0,
+                      constraints.biggest.width -
+                          evalBarReservation -
+                          tobyBarReservation,
+                    );
+                    final vLimit = math.max(
+                      0.0,
+                      constraints.biggest.height - extraVertical,
+                    );
+                    final maxBoardSize = math.min(hLimit, vLimit);
+                    // A board bound by the column's width leaves height over; the
+                    // player rows use some of it. They never cost the board a pixel,
+                    // and a narrow board keeps the smaller rows, where a long name
+                    // stays whole.
+                    final rowGrowth =
+                        hasHeaders &&
+                                !compact &&
+                                !pictureInPicture &&
+                                hLimit >= 540 &&
+                                vLimit - hLimit >= 2 * _roomyRowGrowth
+                            ? _roomyRowGrowth
+                            : 0.0;
+                    final defaultSize = math.min(
+                      maxBoardSize,
+                      _defaultDesktopBoardSize,
+                    );
+                    // Fullscreen / focus mode forces the board to its biggest
+                    // possible square — equivalent to dragging the resize grip to
+                    // its limit. Honour the user's stored preference outside of
+                    // focus so the explicit toggle doesn't clobber it.
+                    final preferredSize =
+                        compact
+                            ? maxBoardSize
+                            : focusMode
+                            ? math.min(vLimit, _maxDesktopBoardSize)
+                            : (sizePreference ?? defaultSize);
+                    final minBoardSize = math.min(
+                      _minDesktopBoardSize,
+                      maxBoardSize,
+                    );
+                    final boardSize =
+                        maxBoardSize <= 0
+                            ? 0.0
+                            : preferredSize
+                                .clamp(
+                                  minBoardSize,
+                                  math.min(maxBoardSize, _maxDesktopBoardSize),
                                 )
-                                : constraints.biggest,
+                                .toDouble();
+                    final boardWithBar =
+                        boardSize + evalBarReservation + tobyBarReservation;
+                    final hasResizeHandle =
+                        resizable &&
+                        !compact &&
+                        !pictureInPicture &&
+                        boardSize >= 16;
+                    final reportColumnFit = onColumnFitWidthChanged;
+                    if (reportColumnFit != null &&
+                        !compact &&
+                        !pictureInPicture) {
+                      final columnFit = desktopBoardColumnFitWidth(
+                        vLimit: vLimit,
+                        sizePreference: sizePreference,
+                        focusMode: focusMode,
+                        evalBarReservation: evalBarReservation,
+                        tobyBarReservation: tobyBarReservation,
+                        outerPadding: chromeMetrics.outerPadding,
+                      );
+                      // After layout: the listener rebuilds the split view.
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => reportColumnFit(columnFit),
+                      );
+                    }
+
+                    // Everything inside the stack depends on these values only; the
+                    // pointer listener below reads live constraints.
+                    final stackKey = (
+                      boardSize,
+                      maxBoardSize,
+                      vLimit,
+                      rowGrowth,
+                    );
+                    if (boardStack == null || stackKey != boardStackKey) {
+                      boardStackKey = stackKey;
+                      boardStack = _buildBoardStack(
+                        context,
                         boardSize: boardSize,
                         boardWithBar: boardWithBar,
+                        maxBoardSize: maxBoardSize,
+                        vLimit: vLimit,
+                        hasResizeHandle: hasResizeHandle,
+                        showEvalBar: showEvalBar,
+                        showTobyBar: showTobyBar,
+                        tobyBarSettled: tobyBarSettled,
+                        showEngineAnalysis:
+                            showEvalBar && !suppressEngineAnalysis,
+                        drawTobyArrows:
+                            !prefs.paused &&
+                            !threatActive &&
+                            isOnScreen &&
+                            arrowSource == BoardAnalysisArrows.toby,
+                        threatActive: threatActive,
+                        engineArrowFen: engineArrowFen,
+                        hasHeaders: hasHeaders,
                         topRowHeight: topRowHeight + rowGrowth,
                         bottomRowHeight: bottomRowHeight + rowGrowth,
-                        headerGap: _playerGap,
+                        topHeader: topHeader,
+                        presentationPlayers: presentationPlayers,
+                        bottomHeader: bottomHeader,
                       );
-                  if (shouldClear) clearGraphicCommentaryForCurrentPosition();
-                },
-                child: boardStack,
-              );
-            },
-          );
-        },
+                    }
+
+                    void clearGraphicCommentaryForCurrentPosition() {
+                      final positionKey = _fenPositionKey(fen);
+                      final before = ref
+                          .read(boardAnnotationsProvider(tabId))
+                          .shapesForPosition(positionKey);
+                      if (before.isEmpty && pgnShapes.isEmpty) return;
+                      ref
+                          .read(boardAnnotationsProvider(tabId).notifier)
+                          .clear(positionKey: positionKey);
+                      onGraphicCommentaryChanged?.call(
+                        const <cg.Shape>{},
+                        before,
+                      );
+                    }
+
+                    return Listener(
+                      // Translucent so pointer-downs in the empty margins still
+                      // clear annotations, while secondary taps outside the
+                      // centered board stack fall through to the surround detector.
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (event) {
+                        if (boardViewControlHandled(event)) return;
+                        // A right-click on the board (to draw) ends any Toby hover
+                        // left behind, so the reader's shapes come back.
+                        if (event.buttons & kSecondaryMouseButton != 0) {
+                          tobyPanel.clearHover();
+                        }
+                        if (event.buttons & kPrimaryMouseButton == 0) return;
+                        // Resizing is chrome interaction, not a board-square
+                        // click. The overlay is a sibling of the annotation layer;
+                        // exclude it here too so starting a drag/reset cannot
+                        // erase annotations.
+                        final cornerRight =
+                            (constraints.maxWidth + boardWithBar) / 2 -
+                            tobyBarReservation;
+                        final cornerBottom =
+                            (constraints.maxHeight +
+                                    boardSize +
+                                    extraVertical +
+                                    2 * rowGrowth) /
+                                2 -
+                            bottomRowHeight -
+                            rowGrowth -
+                            _playerGap;
+                        if (!focusMode &&
+                            hasResizeHandle &&
+                            Rect.fromLTWH(
+                              cornerRight - 16,
+                              cornerBottom - 16,
+                              16,
+                              16,
+                            ).contains(event.localPosition)) {
+                          return;
+                        }
+                        final shouldClear =
+                            shouldClearBoardAnnotationsForBoardAreaClick(
+                              localPosition: event.localPosition,
+                              contentSize:
+                                  compact && !constraints.hasTightHeight
+                                      ? Size(
+                                        constraints.maxWidth,
+                                        boardSize + extraVertical,
+                                      )
+                                      : constraints.biggest,
+                              boardSize: boardSize,
+                              boardWithBar: boardWithBar,
+                              topRowHeight: topRowHeight + rowGrowth,
+                              bottomRowHeight: bottomRowHeight + rowGrowth,
+                              headerGap: _playerGap,
+                            );
+                        if (shouldClear) {
+                          clearGraphicCommentaryForCurrentPosition();
+                        }
+                      },
+                      child: boardStack,
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
     return _PictureInPictureBoardOverlay(
@@ -13240,60 +13357,66 @@ class _BoardArea extends ConsumerWidget {
 
     return Center(
       heightFactor: compact ? 1 : null,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  chromeRow(height: topRowHeight, header: topHeader),
-                  SizedBox(height: _playerGap),
-                  boardRow,
-                  SizedBox(height: _playerGap),
-                  chromeRow(height: bottomRowHeight, header: bottomHeader),
-                ],
-              ),
-              if (showTobyBar)
-                Positioned(
-                  top: topRowHeight + _playerGap,
-                  right: 0,
-                  width: _rightBarWidth,
-                  height: boardSize,
-                  child: SizedBox(
-                    key: e2eKey(E2eIds.boardTobyBar),
+      child: Listener(
+        // Any pointer inside the board, player bars, eval bar, Toby/WDL bar
+        // or resize handle stops here and never falls through to the
+        // surround right-click detector.
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    chromeRow(height: topRowHeight, header: topHeader),
+                    SizedBox(height: _playerGap),
+                    boardRow,
+                    SizedBox(height: _playerGap),
+                    chromeRow(height: bottomRowHeight, header: bottomHeader),
+                  ],
+                ),
+                if (showTobyBar)
+                  Positioned(
+                    top: topRowHeight + _playerGap,
+                    right: 0,
                     width: _rightBarWidth,
                     height: boardSize,
-                    child: TobyBarSurface(
-                      target:
-                          tobyBarSettled
-                              ? tobyTarget
-                              : const TobyTarget.idle(
-                                TobyIdleReason.background,
-                              ),
-                      controller: tobyPanel,
-                      result: tobyResult,
-                      positionKey: tobyPositionKey,
-                      flipped: flipped,
+                    child: SizedBox(
+                      key: e2eKey(E2eIds.boardTobyBar),
                       width: _rightBarWidth,
                       height: boardSize,
+                      child: TobyBarSurface(
+                        target:
+                            tobyBarSettled
+                                ? tobyTarget
+                                : const TobyTarget.idle(
+                                  TobyIdleReason.background,
+                                ),
+                        controller: tobyPanel,
+                        result: tobyResult,
+                        positionKey: tobyPositionKey,
+                        flipped: flipped,
+                        width: _rightBarWidth,
+                        height: boardSize,
+                      ),
                     ),
                   ),
-                ),
-              if (hasHeaders && !focusMode && resizeHandle != null)
-                Positioned(
-                  // Coordinates are inside the squares, not a separate gutter.
-                  // Keep the target in the extreme 16px corner, away from the
-                  // piece centre, and outside share exports.
-                  bottom: bottomRowHeight + _playerGap,
-                  right: showTobyBar ? _boardTobyReservation : 0.0,
-                  child: SizedBox.square(dimension: 16, child: resizeHandle),
-                ),
-            ],
-          ),
-        ],
+                if (!focusMode && resizeHandle != null)
+                  Positioned(
+                    // Coordinates are inside the squares, not a separate gutter.
+                    // Keep the target in the extreme 16px corner, away from the
+                    // piece centre, and outside share exports.
+                    bottom: bottomRowHeight + _playerGap,
+                    right: showTobyBar ? _boardTobyReservation : 0.0,
+                    child: SizedBox.square(dimension: 16, child: resizeHandle),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

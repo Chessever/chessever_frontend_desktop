@@ -267,3 +267,135 @@ test('the opening library is opt-in on the public apex and replaces the old expl
   env.OPENINGS = 'off';
   assert.equal(await (await get('/openings')).text(), 'legacy site');
 });
+
+test('live document carries one current board per event, notation, links and search metadata', async t => {
+  const cards = ['north', 'south'].map(slug => ({ slug, title: slug + ' Open', state: 'live', groupIds: [slug] }));
+  const env = apexEnv(() => Response.json({ groups: [{ cards }] }));
+  env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  env.CATALOG_ANON_KEY = 'anonymous';
+  env.ASSETS.fetch = () => new Response('<head><title>ChessEver</title></head><body><script id="flutter-bootstrap"></script><div id="public-page-preview"></div></body>',
+    { headers: { 'Content-Type': 'text/html' } });
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.pathname.endsWith('/tours')) {
+      assert.equal(url.searchParams.get('games.status'), 'eq.*');
+      return Response.json(cards.map(({ slug }) => ({
+        group_broadcast_id: slug, games: [1, 2].map(board_nr => ({
+          id: slug + board_nr, board_nr, round_id: 'round', last_move_time: new Date().toISOString(),
+          player_white: 'A & B', player_black: 'C',
+        })),
+      })));
+    }
+    assert.equal(url.searchParams.get('id'), 'in.(north1,south1)');
+    return Response.json(cards.map(({ slug }) => ({
+      id: slug + '1', status: '*', fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1', pgn: '[White "A"]\n\n1. e4 {[%clk 1:00]} c5 *',
+    })));
+  });
+  for (const agent of ['Mozilla/5.0', 'Googlebot']) {
+    const response = await worker.fetch(new Request('https://chessever.com/live', {
+      headers: { Accept: 'text/html', 'User-Agent': agent },
+    }), env, ctx);
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(html, /<title>Live Chess Games<\/title>/);
+    assert.match(html, /name="description" content="Watch live chess games/);
+    assert.match(html, /rel="canonical" href="https:\/\/chessever.com\/live"/);
+    assert.equal(html.match(/class="chessboard"/g)?.length, 2);
+    assert.match(html, /games\/north1/);
+    assert.match(html, /events\/south\/games/);
+    assert.match(html, /1\. e4 c5/);
+    assert.equal(html.includes('flutter-bootstrap'), agent !== 'Googlebot');
+  }
+});
+
+test('between rounds the live feed returns only the next four events', async () => {
+  const env = apexEnv(request => {
+    const upcoming = new URL(request.url).searchParams.get('status') === 'upcoming';
+    return Response.json({ groups: [{ cards: Array.from({ length: 6 }, (_, i) => ({
+      state: upcoming ? 'upcoming' : 'current', slug: 'open-' + i, title: 'Open ' + i,
+    })) }] });
+  });
+  const response = await worker.fetch(new Request('https://chessever.com/api/live'), env, ctx);
+  assert.deepEqual((await response.json()).events.map(e => e.slug), ['open-0','open-1','open-2','open-3']);
+});
+
+test('a first board finishing during the PGN read hands off to the next live board', async t => {
+  const env = apexEnv(() => Response.json({ groups: [{ cards: [
+    { slug: 'open', title: 'Open', state: 'live', groupIds: ['group'] },
+  ] }] }));
+  env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  env.CATALOG_ANON_KEY = 'anonymous';
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.pathname.endsWith('/tours')) {
+      return Response.json([{ group_broadcast_id: 'group', games: [
+        { id: 'old', round_id: 'previous', last_move_time: '2026-01-01T11:00:00Z' },
+        { id: 'first', round_id: 'latest', last_move_time: '2026-01-01T11:15:00Z' },
+        { id: 'second', round_id: 'latest', last_move_time: '2026-01-01T11:16:00Z' },
+      ] }]);
+    }
+    if (url.searchParams.get('id') === 'in.(first)') return Response.json([{ id: 'first', status: '1-0' }]);
+    return Response.json([{ id: 'second', status: '*', fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' }]);
+  });
+  const response = await worker.fetch(new Request('https://chessever.com/api/live'), env, ctx);
+  assert.deepEqual((await response.json()).events[0].games.map(g => g.id), ['second']);
+});
+
+test('a round is read once for everybody, and an outage leaves the last answer', async t => {
+  const stored = new Map();
+  let now = 1_000_000, reads = 0, down = false;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async url => {
+    reads++;
+    assert.equal(url.searchParams.get('round_id'), 'eq.bDNumlhe');
+    assert.ok(!/pgn|players/.test(url.searchParams.get('select')));
+    if (down) return new Response('no', { status: 500 });
+    return Response.json([{ id: 'bDNumlhe-1', fen: 'f' + reads, status: '*' }]);
+  });
+  globalThis.caches = { default: {
+    match: async key => stored.get(key.url)?.clone(),
+    put: async (key, response) => { stored.set(key.url, response); },
+  } };
+  t.after(() => { delete globalThis.caches; });
+  const env = apexEnv(() => assert.fail('unexpected upstream lookup'));
+  env.CATALOG_SUPABASE_URL = 'https://example.supabase.co';
+  env.CATALOG_ANON_KEY = 'anonymous';
+  const ask = async (id = 'bDNumlhe') => {
+    const response = await worker.fetch(new Request('https://chessever.com/api/live-round/' + id), env, ctx);
+    return { status: response.status, ...await response.json() };
+  };
+  assert.equal((await ask()).games[0].fen, 'f1');
+  now += 1500;
+  assert.equal((await ask()).games[0].fen, 'f1');
+  now += 1000;
+  assert.equal((await ask()).games[0].fen, 'f2');
+  // Two at once: the second does not wait and does not ask again.
+  now += 2500;
+  const together = await Promise.all([ask(), ask()]);
+  assert.equal(reads, 3);
+  assert.deepEqual(together.map(a => a.games[0].fen).sort(), ['f2', 'f3']);
+  down = true;
+  now += 10_000;
+  assert.equal((await ask()).games[0].fen, 'f3');
+  now += 20_000;
+  assert.equal((await ask()).status, 503);
+  const before = reads;
+  assert.equal((await ask('a,b)')).status, 404);
+  env.LIVE_ROUND = 'off';
+  assert.equal((await ask()).off, true);
+  assert.equal(reads, before);
+});
+
+test('the openings board has the colors of the app board', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const at = (path) => readFile(new URL('../' + path, import.meta.url), 'utf8');
+  const app = await at('lib/theme/app_theme.dart');
+  const boards = await at('third_party/chessground/lib/src/board_color_scheme.dart');
+  const [, blue] = boards.split('static const blue = ');
+  const hex = (source, name) => source.match(new RegExp(name + '[^0]*0x[fF]{2}([0-9a-fA-F]{6})'))[1].toLowerCase();
+  const css = await at('openings/styles/base.css');
+  const own = (name) => css.match(new RegExp(`--${name}: #([0-9a-f]{6});`))[1];
+  assert.equal(own('pale'), hex(blue, 'lightSquare: Color'));
+  assert.equal(own('deep'), hex(blue, 'darkSquare: Color'));
+  assert.equal(own('hl1'), hex(app, 'kBlueBoardMoveLight = Color'));
+  assert.equal(own('hl2'), hex(app, 'kBlueBoardMoveDark = Color'));
+  assert.equal(own('selected'), hex(app, 'kPrimaryColor = Color'));
+});

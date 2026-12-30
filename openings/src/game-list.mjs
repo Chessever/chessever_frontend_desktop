@@ -1,6 +1,6 @@
 import { icon, ib, fileMode, host, humanDate, escape as h } from './format.mjs';
 import { empty } from './ui.mjs';
-import { boardLink } from './tools.mjs';
+import { me } from './account.mjs';
 import { gameLine } from './game-row.mjs';
 import { results, opensHere, onBoard } from './games.mjs';
 
@@ -64,10 +64,10 @@ const ghosts = {
 };
 export const ghostRows = (kind, n) => `<div class="ghosts" aria-hidden="true">${ghosts[kind](n)}</div>`;
 export const waiting = (n) => `<div class="ghosts waiting" aria-hidden="true">${ghosts.games(n)}</div>`;
-export function locked(kind, u) {
+export function locked(kind) {
   return `<div class="locked">${ghostRows(kind)}<div class="locked-card">${icon('lock', 20)}
       <strong>${kind === 'moves' ? 'Explorer statistics' : 'Games'} past move 10 are Premium</strong>
       <p>Every line is free up to move 10.</p>
       <a class="primary" href="${host}/premium">See Premium</a>
-      <a class="text-link" href="${boardLink(u)}" target="_blank" rel="noopener">Have Premium? Open this position ${icon('arrow-up-right', 14)}</a></div></div>`;
+      ${me.signedIn ? '' : `<a class="text-link" href="${host}/app/profile">Have Premium? Sign in</a>`}</div></div>`;
 }

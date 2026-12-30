@@ -2,7 +2,6 @@ import 'package:chessever/repository/supabase/round/round.dart';
 import 'package:chessever/repository/supabase/tour/tour.dart';
 import 'package:chessever/desktop/combined/combined_section_labels.dart';
 import 'package:chessever/utils/event_time_control.dart';
-import 'package:chessever/utils/fide_time_control_pool.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
@@ -106,10 +105,6 @@ final RegExp _roundNumber = RegExp(
 );
 final RegExp _labelParts = RegExp(r'\s*[|:]\s*|\s+[-–—]\s+');
 final RegExp _leadingPunctuation = RegExp(r'^[\s,;.]+');
-final RegExp _timeControlWord = RegExp(
-  r'\b(classical|standard|rapid|blitz|bullet)\b',
-  caseSensitive: false,
-);
 
 /// Parts of a category's title that say when or how it is played, not who
 /// plays: they never split the schedule.
@@ -132,7 +127,7 @@ String _midSentence(String name) =>
 String _whoPlays(String label) => [
   for (final part in label.split(_labelParts))
     if (part
-            .replaceAll(_timeControlWord, '')
+            .replaceAll(timeControlWord, '')
             .replaceAll(RegExp(r'\s+'), ' ')
             .replaceFirst(_leadingPunctuation, '')
             .trim()
@@ -140,23 +135,9 @@ String _whoPlays(String label) => [
       who,
 ].join(' · ');
 
-/// A category's time control, from its clock ("3 min + 2 sec / move"), else
-/// its own name. The feed's FIDE category is not asked: it says "standard"
-/// for the World Rapid Championship.
-TimeControlBucket? _kindOf(Tour tour) {
-  final clock = timeControlBucketFor(fidePoolFromTimeControlText(tour.info.tc));
-  if (clock != null) return clock;
-  // The last part that names one, and only one: "Rapid & Blitz" is neither.
-  final named =
-      [
-        for (final part in tour.name.split('|'))
-          {
-            for (final word in _timeControlWord.allMatches(part))
-              word.group(1)!.toLowerCase(),
-          },
-      ].where((words) => words.isNotEmpty).lastOrNull;
-  return named?.length == 1 ? timeControlBucketFor(named!.single) : null;
-}
+/// A category's time control.
+TimeControlBucket? _kindOf(Tour tour) =>
+    sectionTimeControl(name: tour.name, clock: tour.info.tc);
 
 bool _playsInADay(TimeControlBucket? kind) =>
     kind == TimeControlBucket.rapid || kind == TimeControlBucket.blitz;

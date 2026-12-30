@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever/desktop/services/local_chess_file_access.dart';
 import 'package:chessever/desktop/widgets/desktop_toast.dart';
+import 'package:chessever/desktop/widgets/library/library_repeat_dialog.dart';
 import 'package:chessever/repository/freemium/freemium_quota.dart';
 import 'package:chessever/repository/library/library_repository.dart';
 import 'package:chessever/repository/library/models/library_folder.dart';
@@ -84,11 +85,13 @@ Future<int> quickImportPathsToFolder({
     return 0;
   }
   if (!context.mounted) return 0;
+  final wanted = await _withoutUnwantedRepeats(context, ref, folder, games);
+  if (wanted.isEmpty || !context.mounted) return 0;
   final saved = await _saveAndToast(
     context: context,
     ref: ref,
     folder: folder,
-    games: games,
+    games: wanted,
     verb: 'Imported',
   );
   if (saved > 0 && parsed.fileError != null && context.mounted) {
@@ -152,11 +155,15 @@ Future<int> quickImportClipboardToFolder({
     return 0;
   }
   if (!context.mounted) return 0;
+  final wanted = await _withoutUnwantedRepeats(context, ref, folder, games);
+  if (wanted.isEmpty || !context.mounted || isCurrentOwner?.call() == false) {
+    return 0;
+  }
   final saved = await _saveAndToast(
     context: context,
     ref: ref,
     folder: folder,
-    games: games,
+    games: wanted,
     verb: 'Pasted',
     isCurrentOwner: isCurrentOwner,
   );
@@ -225,6 +232,68 @@ List<String> copyablePgnTextParts(Iterable<String?> pgns) {
     }
   }
   return parts;
+}
+
+/// [games] as the reader wants them added: games [folder] already holds are
+/// asked about first. Empty when they decide against it.
+Future<List<ChessGame>> _withoutUnwantedRepeats(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryFolder folder,
+  List<ChessGame> games,
+) async {
+  final Set<String> known;
+  try {
+    known = {
+      for (final game in await ref
+          .read(libraryRepositoryProvider)
+          .getSavedGamesTitled(
+            folderId: folder.id,
+            titles: {for (final game in games) _titleFor(game)},
+          ))
+        libraryRepeatKey(game),
+    };
+  } catch (error) {
+    // The question is a courtesy; a save that cannot work says so itself.
+    _quickImportLog('repeat check failed folder=${folder.id} error=$error');
+    return games;
+  }
+  final fresh = [
+    for (final game in games)
+      if (!known.contains(libraryRepeatKey(game))) game,
+  ];
+  if (fresh.length == games.length) return games;
+  if (!context.mounted) return const [];
+  final choice = await showLibraryRepeatDialog(
+    context,
+    database: folder.name,
+    repeats: games.length - fresh.length,
+    total: games.length,
+  );
+  return switch (choice) {
+    LibraryRepeatChoice.addAll => games,
+    LibraryRepeatChoice.addNew => fresh,
+    null => const [],
+  };
+}
+
+/// What makes two games the same one: players, event, result, starting
+/// position and moves. Notes, dates and other tags may differ.
+@visibleForTesting
+String libraryRepeatKey(ChessGame game) {
+  String tag(String key) {
+    final value = game.metadata[key]?.toString().trim().toLowerCase() ?? '';
+    return value == '?' || value == '*' ? '' : value;
+  }
+
+  return [
+    tag('White'),
+    tag('Black'),
+    tag('Event'),
+    tag('Result'),
+    game.startingFen,
+    for (final move in game.mainline) move.uci,
+  ].join('|');
 }
 
 Future<int> _saveAndToast({

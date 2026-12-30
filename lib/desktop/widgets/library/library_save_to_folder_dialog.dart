@@ -28,6 +28,8 @@ import 'package:chessever/desktop/services/local_source_deletion.dart';
 import 'package:chessever/desktop/state/local_chess_library.dart';
 import 'package:chessever/desktop/state/local_library_registry.dart';
 import 'package:chessever/desktop/state/my_databases_focus.dart';
+import 'package:chessever/desktop/services/board_opening_metadata.dart';
+import 'package:chessever/desktop/widgets/event_info_popover.dart';
 import 'package:chessever/desktop/widgets/library/library_save_section.dart';
 import 'package:chessever/desktop/widgets/cursor_mode.dart';
 import 'package:chessever/desktop/widgets/motion_translate.dart';
@@ -324,6 +326,9 @@ List<String> librarySavePinnedDestinationKeys({
 /// materialized list, so the dialog writes one bounded batch at a time and a
 /// 78 000-game database is never resident in memory.
 ///
+/// With [detailsOnly] it is the "Game info" of the saved game [updateTarget]
+/// writes to: its details and one Save button, no destinations.
+///
 /// Returns a [LibrarySaveOutcome] describing what was written, or `null`
 /// if the user dismissed the dialog without saving.
 Future<LibrarySaveOutcome?> showLibrarySaveToFolderDialog({
@@ -337,7 +342,12 @@ Future<LibrarySaveOutcome?> showLibrarySaveToFolderDialog({
   LibrarySaveDestinationMode destinationMode =
       LibrarySaveDestinationMode.cloudAndLocal,
   String? newDatabaseName,
+  bool detailsOnly = false,
 }) async {
+  assert(
+    !detailsOnly || (updateTarget != null && games.length == 1),
+    'Game info edits one saved game.',
+  );
   final gameCount = gameSource?.totalCount ?? games.length;
   if (gameCount <= 0) return null;
   assert(
@@ -372,6 +382,7 @@ Future<LibrarySaveOutcome?> showLibrarySaveToFolderDialog({
           newDatabaseName: newDatabaseName,
           updateTarget: updateTarget,
           destinationMode: destinationMode,
+          detailsOnly: detailsOnly,
         ),
     transitionBuilder: (ctx, anim, _, child) {
       final eased = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
@@ -415,10 +426,12 @@ class _SaveToFolderDialog extends ConsumerStatefulWidget {
     required this.onCommitted,
     required this.updateTarget,
     required this.destinationMode,
+    required this.detailsOnly,
     this.gameSource,
   });
 
   final WidgetRef ref;
+  final bool detailsOnly;
   final void Function(Future<void>) onWriteStarted;
   final void Function(LibrarySaveOutcome) onCommitted;
   final List<ChessGame> games;
@@ -496,7 +509,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
   // Single-game metadata editor. Only allocated when [widget.games] holds
   // exactly one game, since editing 200 PGN headers from one form does not
   // make sense for bulk imports.
-  late bool _showGameDetails;
+  bool _showGameDetails = true;
   late final bool _supportsMetadataEdit;
   PgnAttributionController? _attributionCtrl;
   TextEditingController? _whiteSurnameCtrl;
@@ -527,10 +540,6 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
       );
     }
     _supportsMetadataEdit = widget.games.length == 1;
-    // Existing-library saves are usually quick "update this game" actions.
-    // Keep metadata available, but collapsed until the user explicitly wants
-    // to edit details before clicking Update existing game.
-    _showGameDetails = widget.updateTarget == null;
     if (_supportsMetadataEdit) {
       _seedMetadataControllers(widget.games.first.metadata);
     }
@@ -570,17 +579,10 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     _subroundCtrl = TextEditingController(
       text: libraryGameDetailInputValue(metadata['Subround']),
     );
-    final dateParts = (metadata['Date']?.toString() ?? '').split('.');
-    _yearCtrl = TextEditingController(
-      text:
-          (dateParts.isNotEmpty && dateParts[0] != '????') ? dateParts[0] : '',
-    );
-    _monthCtrl = TextEditingController(
-      text: (dateParts.length > 1 && dateParts[1] != '??') ? dateParts[1] : '',
-    );
-    _dayCtrl = TextEditingController(
-      text: (dateParts.length > 2 && dateParts[2] != '??') ? dateParts[2] : '',
-    );
+    final date = splitPgnDate(metadata['Date']);
+    _yearCtrl = TextEditingController(text: date.year);
+    _monthCtrl = TextEditingController(text: date.month);
+    _dayCtrl = TextEditingController(text: date.day);
     final resultRaw = metadata['Result']?.toString().trim() ?? '';
     _selectedResult =
         kSupportedPgnResults.contains(resultRaw) ? resultRaw : '*';
@@ -940,7 +942,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
             id: '',
             userId: userId,
             folderId: folderId,
-            title: _titleFor(game),
+            title: savedGameTitle(game),
             chessGame: game,
             analysisState: const {},
             variationComments: const {},
@@ -1181,7 +1183,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 id: '',
                 userId: userId,
                 folderId: selectedFolders.single.id,
-                title: _titleFor(effectiveGames.single),
+                title: savedGameTitle(effectiveGames.single),
                 chessGame: effectiveGames.single,
                 analysisState: const {},
                 variationComments: const {},
@@ -1358,14 +1360,6 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     return parts.join(' · ');
   }
 
-  String _titleFor(ChessGame game) {
-    final white = (game.metadata['White']?.toString().trim() ?? '');
-    final black = (game.metadata['Black']?.toString().trim() ?? '');
-    final w = white.isEmpty ? 'White' : white;
-    final b = black.isEmpty ? 'Black' : black;
-    return '$w vs $b';
-  }
-
   void _showToast(String message, {bool error = false}) {
     showDesktopToast(context, message, error: error);
   }
@@ -1447,6 +1441,8 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
             ? 'Deleting'
             : _isSaving
             ? 'Saving'
+            : widget.updateTarget != null
+            ? 'Save a copy'
             : destinationCount == 0
             ? 'Pick a destination'
             : 'Save to $destinationCount destination'
@@ -1459,7 +1455,11 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
       data: context.chessColors.forui,
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+          constraints: BoxConstraints(
+            maxWidth: 520,
+            // Room for all the details of a game without scrolling.
+            maxHeight: updateTarget == null ? 620 : 740,
+          ),
           child: Container(
             decoration: BoxDecoration(
               color: context.chessColors.panel,
@@ -1490,189 +1490,203 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _Header(
-                    title: librarySaveDialogTitle(widget.destinationMode),
+                    title:
+                        widget.detailsOnly
+                            ? 'Game info'
+                            : updateTarget != null
+                            ? 'Save game'
+                            : librarySaveDialogTitle(widget.destinationMode),
                     subtitle:
-                        '$_gameCount '
-                        '${librarySaveEntryLabel(_gameCount)} from '
-                        '${widget.sourceLabel}',
+                        updateTarget != null
+                            ? '${updateTarget.title} · ${updateTarget.subtitle}'
+                            : '$_gameCount '
+                                '${librarySaveEntryLabel(_gameCount)} from '
+                                '${widget.sourceLabel}',
                   ),
-                  const FDivider(),
-                  Flexible(
-                    child: foldersAsync.when(
-                      data: (_) {
-                        final bothEmpty =
-                            writable.isEmpty && localEntries.isEmpty;
-                        if (bothEmpty && updateTarget == null) {
-                          return _EmptyHint(
-                            cloudNeedsAccount: visitor,
-                            onCreate:
-                                widget.destinationMode ==
-                                        LibrarySaveDestinationMode.localOnly
-                                    ? null
-                                    : () => _onCreateFolder(writable),
-                            onAddLocal:
-                                (busy ||
-                                        !librarySaveAllowsLocalDestinations(
-                                          widget.destinationMode,
-                                        ))
-                                    ? null
-                                    : _onAddLocalPgnFile,
-                          );
-                        }
-                        return DesktopScrollHost(
-                          child: SingleChildScrollView(
-                            physics: const DesktopScrollPhysics(),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (_supportsMetadataEdit) ...[
-                                  _buildGameDetailsSection(),
-                                  const SizedBox(height: 14),
-                                ],
-                                if (updateTarget != null) ...[
-                                  _UpdateOriginalTile(
-                                    target: updateTarget,
-                                    busy: _isUpdatingOriginal,
-                                    disabled:
-                                        _isSaving ||
-                                        _isDeletingLocalDestination,
-                                    onTap: _onUpdateOriginal,
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                if (_newDatabaseNameCtrl != null) ...[
-                                  _buildNewDatabaseSection(
-                                    allFolders: folders,
-                                    selectedFolders: selectedFolders,
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                                if (pinnedKeys.isNotEmpty) ...[
-                                  LibrarySaveSection(
-                                    key: const ValueKey('save-pinned'),
-                                    icon: Icons.push_pin_outlined,
-                                    label: 'PINNED',
-                                    enabled: !busy,
-                                    selectedCount:
-                                        pinnedKeys
-                                            .where(selectedPinKeys.contains)
-                                            .length,
-                                    children: [
-                                      for (final key in pinnedKeys)
-                                        if (cloudByPin[key] case final folder?)
-                                          _cloudDestinationRow(folder, busy)
-                                        else if (localByPin[key]
-                                            case final entry?)
-                                          _localDestinationRow(entry, busy),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                                if (writable.isNotEmpty) ...[
-                                  LibrarySaveSection(
-                                    key: const ValueKey('save-cloud'),
-                                    icon: Icons.cloud_outlined,
-                                    label:
-                                        widget.newDatabaseName == null
-                                            ? 'CLOUD LIBRARY'
-                                            : 'DESTINATION FOLDER',
-                                    enabled: !busy,
-                                    selectedCount: selectedFolders.length,
-                                    children: [
-                                      for (final folder in ordered)
-                                        _cloudDestinationRow(folder, busy),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                                if (librarySaveAllowsLocalDestinations(
-                                  widget.destinationMode,
-                                ))
-                                  LibrarySaveSection(
-                                    key: const ValueKey('save-local'),
-                                    icon:
-                                        hostIsMacOS
-                                            ? Icons.computer_outlined
-                                            : Icons.storage_outlined,
-                                    label:
-                                        hostIsMacOS
-                                            ? 'ON THIS MAC'
-                                            : 'ON THIS PC',
-                                    enabled: !busy,
-                                    selectedCount: selectedLocalPaths.length,
-                                    children: [
-                                      for (final entry in localEntries)
-                                        _localDestinationRow(entry, busy),
-                                      // Browsers cannot hand back a writable
-                                      // path to a file the user picks.
-                                      if (!kIsWeb)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 4,
-                                          ),
-                                          child: _AddLocalFolderTile(
-                                            onTap:
-                                                busy
-                                                    ? null
-                                                    : _onAddLocalPgnFile,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                              ],
-                            ),
+                  const _Rule(),
+                  if (widget.detailsOnly)
+                    Flexible(
+                      child: DesktopScrollHost(
+                        child: SingleChildScrollView(
+                          physics: const DesktopScrollPhysics(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [_gameDetailsFields(), _otherTags()],
                           ),
-                        );
-                      },
-                      loading:
-                          () => Padding(
-                            padding: EdgeInsets.all(40),
-                            child: Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: DesktopSpinner(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation(
-                                    context.chessColors.accent,
+                        ),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: foldersAsync.when(
+                        data: (_) {
+                          final bothEmpty =
+                              writable.isEmpty && localEntries.isEmpty;
+                          if (bothEmpty && updateTarget == null) {
+                            return _EmptyHint(
+                              cloudNeedsAccount: visitor,
+                              onCreate:
+                                  widget.destinationMode ==
+                                          LibrarySaveDestinationMode.localOnly
+                                      ? null
+                                      : () => _onCreateFolder(writable),
+                              onAddLocal:
+                                  (busy ||
+                                          !librarySaveAllowsLocalDestinations(
+                                            widget.destinationMode,
+                                          ))
+                                      ? null
+                                      : _onAddLocalPgnFile,
+                            );
+                          }
+                          return DesktopScrollHost(
+                            child: SingleChildScrollView(
+                              physics: const DesktopScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (_supportsMetadataEdit) ...[
+                                    _buildGameDetailsSection(),
+                                    const SizedBox(height: 14),
+                                  ],
+                                  if (updateTarget != null) ...[
+                                    const _FieldLabel(label: 'Save a copy to'),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (_newDatabaseNameCtrl != null) ...[
+                                    _buildNewDatabaseSection(
+                                      allFolders: folders,
+                                      selectedFolders: selectedFolders,
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (pinnedKeys.isNotEmpty) ...[
+                                    LibrarySaveSection(
+                                      key: const ValueKey('save-pinned'),
+                                      icon: Icons.push_pin_outlined,
+                                      label: 'PINNED',
+                                      enabled: !busy,
+                                      selectedCount:
+                                          pinnedKeys
+                                              .where(selectedPinKeys.contains)
+                                              .length,
+                                      children: [
+                                        for (final key in pinnedKeys)
+                                          if (cloudByPin[key]
+                                              case final folder?)
+                                            _cloudDestinationRow(folder, busy)
+                                          else if (localByPin[key]
+                                              case final entry?)
+                                            _localDestinationRow(entry, busy),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (writable.isNotEmpty) ...[
+                                    LibrarySaveSection(
+                                      key: const ValueKey('save-cloud'),
+                                      icon: Icons.cloud_outlined,
+                                      label:
+                                          widget.newDatabaseName == null
+                                              ? 'CLOUD LIBRARY'
+                                              : 'DESTINATION FOLDER',
+                                      enabled: !busy,
+                                      selectedCount: selectedFolders.length,
+                                      children: [
+                                        for (final folder in ordered)
+                                          _cloudDestinationRow(folder, busy),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (librarySaveAllowsLocalDestinations(
+                                    widget.destinationMode,
+                                  ))
+                                    LibrarySaveSection(
+                                      key: const ValueKey('save-local'),
+                                      icon:
+                                          hostIsMacOS
+                                              ? Icons.computer_outlined
+                                              : Icons.storage_outlined,
+                                      label:
+                                          hostIsMacOS
+                                              ? 'ON THIS MAC'
+                                              : 'ON THIS PC',
+                                      enabled: !busy,
+                                      selectedCount: selectedLocalPaths.length,
+                                      children: [
+                                        for (final entry in localEntries)
+                                          _localDestinationRow(entry, busy),
+                                        // Browsers cannot hand back a writable
+                                        // path to a file the user picks.
+                                        if (!kIsWeb)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: _AddLocalFolderTile(
+                                              onTap:
+                                                  busy
+                                                      ? null
+                                                      : _onAddLocalPgnFile,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                        loading:
+                            () => Padding(
+                              padding: EdgeInsets.all(40),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: DesktopSpinner(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation(
+                                      context.chessColors.accent,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                      error:
-                          (e, _) => Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Could not load folders.',
-                                  style: TextStyle(
-                                    color: context.chessColors.error,
-                                    fontSize: 12,
+                        error:
+                            (e, _) => Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Could not load folders.',
+                                    style: TextStyle(
+                                      color: context.chessColors.error,
+                                      fontSize: 12,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 12),
-                                DesktopDialogButton(
-                                  label: 'Retry',
-                                  onPress:
-                                      () => ref.invalidate(
-                                        libraryFoldersStreamProvider,
-                                      ),
-                                ),
-                              ],
+                                  const SizedBox(height: 12),
+                                  DesktopDialogButton(
+                                    label: 'Retry',
+                                    onPress:
+                                        () => ref.invalidate(
+                                          libraryFoldersStreamProvider,
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                      ),
                     ),
-                  ),
                   if (_isSaving) ...[
-                    const FDivider(),
+                    const _Rule(),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                       child: Column(
@@ -1711,7 +1725,7 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                       ),
                     ),
                   ],
-                  const FDivider(),
+                  const _Rule(),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                     // Natural button widths first; only a genuinely narrow
@@ -1722,8 +1736,9 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                       spacing: 8,
                       overflowSpacing: 8,
                       children: [
-                        if (widget.destinationMode !=
-                            LibrarySaveDestinationMode.localOnly)
+                        if (!widget.detailsOnly &&
+                            widget.destinationMode !=
+                                LibrarySaveDestinationMode.localOnly)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -1754,30 +1769,51 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                                       : () => Navigator.of(context).maybePop(),
                             ),
                             const SizedBox(width: 8),
-                            DesktopDialogButton(
-                              label: saveLabel,
-                              tone: DesktopDialogButtonTone.primary,
-                              prefix:
-                                  _isSaving
-                                      ? SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: DesktopSpinner(
-                                          strokeWidth: 2,
-                                          valueColor: AlwaysStoppedAnimation(
-                                            context.chessColors.foreground,
-                                          ),
+                            if (!widget.detailsOnly)
+                              DesktopDialogButton(
+                                label: saveLabel,
+                                tone:
+                                    updateTarget == null
+                                        ? DesktopDialogButtonTone.primary
+                                        : DesktopDialogButtonTone.secondary,
+                                prefix: _isSaving ? _buttonSpinner() : null,
+                                onPress:
+                                    busy
+                                        ? null
+                                        : destinationCount == 0
+                                        // The places to copy to are below the
+                                        // details: bring them into view.
+                                        ? updateTarget == null ||
+                                                !_showGameDetails
+                                            ? null
+                                            : () => setState(
+                                              () => _showGameDetails = false,
+                                            )
+                                        : () => _onSave(
+                                          selectedFolders,
+                                          selectedLocalPaths,
                                         ),
-                                      )
-                                      : null,
-                              onPress:
-                                  (busy || destinationCount == 0)
-                                      ? null
-                                      : () => _onSave(
-                                        selectedFolders,
-                                        selectedLocalPaths,
-                                      ),
-                            ),
+                              ),
+                            // Always in view: the game this one came from is
+                            // what most people mean to save.
+                            if (updateTarget != null) ...[
+                              if (!widget.detailsOnly) const SizedBox(width: 8),
+                              DesktopDialogButton(
+                                key: const ValueKey('save-update-original'),
+                                label:
+                                    _isUpdatingOriginal
+                                        ? 'Saving'
+                                        : widget.detailsOnly
+                                        ? 'Save'
+                                        : 'Update game',
+                                tone: DesktopDialogButtonTone.primary,
+                                prefix:
+                                    _isUpdatingOriginal
+                                        ? _buttonSpinner()
+                                        : null,
+                                onPress: busy ? null : _onUpdateOriginal,
+                              ),
+                            ],
                           ],
                         ),
                       ],
@@ -1928,6 +1964,28 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
     );
   }
 
+  /// The rest of what the game carries, for reading.
+  Widget _otherTags() {
+    final rows = gameInfoOtherTags({
+      for (final entry in widget.games.first.metadata.entries)
+        entry.key: entry.value?.toString() ?? '',
+    });
+    if (rows == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+      child: rows,
+    );
+  }
+
+  Widget _buttonSpinner() => SizedBox(
+    width: 14,
+    height: 14,
+    child: DesktopSpinner(
+      strokeWidth: 2,
+      valueColor: AlwaysStoppedAnimation(context.chessColors.foreground),
+    ),
+  );
+
   Widget _buildGameDetailsSection() {
     return Container(
       decoration: BoxDecoration(
@@ -1951,184 +2009,185 @@ class _SaveToFolderDialogState extends ConsumerState<_SaveToFolderDialog> {
                     : () =>
                         setState(() => _showGameDetails = !_showGameDetails),
           ),
-          if (_showGameDetails) ...[
-            const FDivider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          if (_showGameDetails) ...[const _Rule(), _gameDetailsFields()],
+        ],
+      ),
+    );
+  }
+
+  Widget _gameDetailsFields() => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PlayerNameRow(
+          label: 'White',
+          surnameCtrl: _whiteSurnameCtrl!,
+          firstNameCtrl: _whiteFirstNameCtrl!,
+          enabled: !_isSaving && !_isUpdatingOriginal,
+        ),
+        const SizedBox(height: 12),
+        _PlayerNameRow(
+          label: 'Black',
+          surnameCtrl: _blackSurnameCtrl!,
+          firstNameCtrl: _blackFirstNameCtrl!,
+          enabled: !_isSaving && !_isUpdatingOriginal,
+        ),
+        const SizedBox(height: 12),
+        _FieldLabel(label: 'Tournament'),
+        const SizedBox(height: 6),
+        FTextField(
+          controller: _eventCtrl,
+          enabled: !_isSaving && !_isUpdatingOriginal,
+          hint: 'Event name',
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _PlayerNameRow(
-                    label: 'White',
-                    surnameCtrl: _whiteSurnameCtrl!,
-                    firstNameCtrl: _whiteFirstNameCtrl!,
-                    enabled: !_isSaving && !_isUpdatingOriginal,
-                  ),
-                  const SizedBox(height: 12),
-                  _PlayerNameRow(
-                    label: 'Black',
-                    surnameCtrl: _blackSurnameCtrl!,
-                    firstNameCtrl: _blackFirstNameCtrl!,
-                    enabled: !_isSaving && !_isUpdatingOriginal,
-                  ),
-                  const SizedBox(height: 12),
-                  _FieldLabel(label: 'Tournament'),
+                  _FieldLabel(label: 'ECO'),
                   const SizedBox(height: 6),
                   FTextField(
-                    controller: _eventCtrl,
+                    controller: _ecoCtrl,
                     enabled: !_isSaving && !_isUpdatingOriginal,
-                    hint: 'Event name',
+                    hint: 'e.g. C50',
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [LengthLimitingTextInputFormatter(6)],
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FieldLabel(label: 'ECO'),
-                            const SizedBox(height: 6),
-                            FTextField(
-                              controller: _ecoCtrl,
-                              enabled: !_isSaving && !_isUpdatingOriginal,
-                              hint: 'e.g. C50',
-                              textCapitalization: TextCapitalization.characters,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(6),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FieldLabel(label: 'Result'),
-                            const SizedBox(height: 6),
-                            FSelect<String>(
-                              hint: 'Result',
-                              initialValue: _selectedResult,
-                              enabled: !_isSaving && !_isUpdatingOriginal,
-                              onChange: (v) {
-                                if (v == null) return;
-                                setState(() => _selectedResult = v);
-                              },
-                              items: {
-                                for (final r in kSupportedPgnResults) r: r,
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FieldLabel(label: 'White Elo'),
-                            const SizedBox(height: 6),
-                            FTextField(
-                              controller: _whiteEloCtrl,
-                              enabled: !_isSaving && !_isUpdatingOriginal,
-                              hint: '0–4000',
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(4),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FieldLabel(label: 'Black Elo'),
-                            const SizedBox(height: 6),
-                            FTextField(
-                              controller: _blackEloCtrl,
-                              enabled: !_isSaving && !_isUpdatingOriginal,
-                              hint: '0–4000',
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(4),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FieldLabel(label: 'Round'),
-                            const SizedBox(height: 6),
-                            FTextField(
-                              controller: _roundCtrl,
-                              enabled: !_isSaving && !_isUpdatingOriginal,
-                              hint: 'e.g. 5',
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _FieldLabel(label: 'Subround'),
-                            const SizedBox(height: 6),
-                            FTextField(
-                              controller: _subroundCtrl,
-                              enabled: !_isSaving && !_isUpdatingOriginal,
-                              hint: 'e.g. 1.2',
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _DateRow(
-                    yearCtrl: _yearCtrl!,
-                    monthCtrl: _monthCtrl!,
-                    dayCtrl: _dayCtrl!,
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FieldLabel(label: 'Result'),
+                  const SizedBox(height: 6),
+                  FSelect<String>(
+                    hint: 'Result',
+                    initialValue: _selectedResult,
                     enabled: !_isSaving && !_isUpdatingOriginal,
-                    onToday:
-                        (_isSaving || _isUpdatingOriginal)
-                            ? null
-                            : _fillTodayDate,
-                  ),
-                  const SizedBox(height: 12),
-                  PgnAttributionEditor(
-                    controller: _attributionCtrl!,
-                    enabled: !_isSaving && !_isUpdatingOriginal,
+                    onChange: (v) {
+                      if (v == null) return;
+                      setState(() => _selectedResult = v);
+                    },
+                    items: {for (final r in kSupportedPgnResults) r: r},
                   ),
                 ],
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FieldLabel(label: 'White Elo'),
+                  const SizedBox(height: 6),
+                  FTextField(
+                    controller: _whiteEloCtrl,
+                    enabled: !_isSaving && !_isUpdatingOriginal,
+                    hint: '0–4000',
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(4),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FieldLabel(label: 'Black Elo'),
+                  const SizedBox(height: 6),
+                  FTextField(
+                    controller: _blackEloCtrl,
+                    enabled: !_isSaving && !_isUpdatingOriginal,
+                    hint: '0–4000',
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(4),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FieldLabel(label: 'Round'),
+                  const SizedBox(height: 6),
+                  FTextField(
+                    controller: _roundCtrl,
+                    enabled: !_isSaving && !_isUpdatingOriginal,
+                    hint: 'e.g. 5',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FieldLabel(label: 'Subround'),
+                  const SizedBox(height: 6),
+                  FTextField(
+                    controller: _subroundCtrl,
+                    enabled: !_isSaving && !_isUpdatingOriginal,
+                    hint: 'e.g. 1.2',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _DateRow(
+          yearCtrl: _yearCtrl!,
+          monthCtrl: _monthCtrl!,
+          dayCtrl: _dayCtrl!,
+          enabled: !_isSaving && !_isUpdatingOriginal,
+          onToday: (_isSaving || _isUpdatingOriginal) ? null : _fillTodayDate,
+        ),
+        const SizedBox(height: 12),
+        PgnAttributionEditor(
+          controller: _attributionCtrl!,
+          enabled: !_isSaving && !_isUpdatingOriginal,
+        ),
+      ],
+    ),
+  );
+}
+
+/// The line above and below the scrolling part of the window.
+class _Rule extends StatelessWidget {
+  const _Rule();
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(height: 1, color: context.chessColors.divider);
 }
 
 class _Header extends StatelessWidget {
@@ -2172,94 +2231,6 @@ class _Header extends StatelessWidget {
             onPress: () => Navigator.of(context).maybePop(),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _UpdateOriginalTile extends StatelessWidget {
-  const _UpdateOriginalTile({
-    required this.target,
-    required this.busy,
-    required this.disabled,
-    required this.onTap,
-  });
-
-  final LibraryUpdateTarget target;
-  final bool busy;
-  final bool disabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = !busy && !disabled;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.chessColors.accent.withValues(alpha: 0.12),
-        border: Border.all(
-          color: context.chessColors.accent.withValues(alpha: 0.45),
-        ),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: DesktopTappable(
-        onPress: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(10),
-        hoverColor: context.chessColors.foreground.withValues(alpha: 0.04),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              if (busy)
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: DesktopSpinner(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation(
-                      context.chessColors.accent,
-                    ),
-                  ),
-                )
-              else
-                Icon(
-                  Icons.save_as_outlined,
-                  size: 18,
-                  color: context.chessColors.accent,
-                ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      busy ? 'Updating existing game…' : 'Update existing game',
-                      style: TextStyle(
-                        color: context.chessColors.foreground,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${target.title} · ${target.subtitle}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.chessColors.muted,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: context.chessColors.muted,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2679,6 +2650,16 @@ String joinPlayerName(String surname, String firstName) {
   return '$s, $f';
 }
 
+/// The parts of a PGN date as the form shows them; unknown ones are blank.
+/// Some sources write `2026-02-24`.
+@visibleForTesting
+({String year, String month, String day}) splitPgnDate(Object? raw) {
+  final parts = (raw?.toString().trim() ?? '').split(RegExp('[.-]'));
+  String part(int index) =>
+      index < parts.length ? libraryGameDetailInputValue(parts[index]) : '';
+  return (year: part(0), month: part(1), day: part(2));
+}
+
 /// Serializes year/month/day inputs to the PGN date format `YYYY.MM.DD`,
 /// using `????`/`??` for missing components per the spec. Empty year yields
 /// the fully-unknown date `????.??.??`.
@@ -2700,6 +2681,9 @@ String buildPgnDate({
 /// Folds form values into the original PGN metadata map. Trimmed inputs
 /// fall back to `?` for required headers (White/Black/Event) so the
 /// resulting game stays a valid PGN record after export.
+///
+/// A name or date the reader left alone keeps the spelling it came with, and
+/// an optional field left empty adds no tag.
 @visibleForTesting
 Map<String, dynamic> buildEditedMetadata({
   required Map<String, dynamic> original,
@@ -2719,18 +2703,42 @@ Map<String, dynamic> buildEditedMetadata({
   required String day,
 }) {
   final merged = Map<String, dynamic>.from(original);
-  merged['White'] = joinPlayerName(whiteSurname, whiteFirstName);
-  merged['Black'] = joinPlayerName(blackSurname, blackFirstName);
+  void name(String tag, String surname, String firstName) {
+    final typed = joinPlayerName(surname, firstName);
+    final before = splitPlayerName(original[tag]?.toString());
+    if (original[tag] == null ||
+        typed != joinPlayerName(before.surname, before.firstName)) {
+      merged[tag] = typed;
+    }
+  }
+
+  void optional(String tag, String value) {
+    final typed = value.trim();
+    if (typed.isNotEmpty || original.containsKey(tag)) merged[tag] = typed;
+  }
+
+  name('White', whiteSurname, whiteFirstName);
+  name('Black', blackSurname, blackFirstName);
   final trimmedEvent = event.trim();
   merged['Event'] = trimmedEvent.isEmpty ? '?' : trimmedEvent;
-  merged['ECO'] = eco.trim();
-  merged['WhiteElo'] = whiteElo.trim();
-  merged['BlackElo'] = blackElo.trim();
+  optional('ECO', eco);
+  optional('WhiteElo', whiteElo);
+  optional('BlackElo', blackElo);
   final trimmedRound = round.trim();
   merged['Round'] = trimmedRound.isEmpty ? '?' : trimmedRound;
-  merged['Subround'] = subround.trim();
+  optional('Subround', subround);
   merged['Result'] = kSupportedPgnResults.contains(result) ? result : '*';
-  merged['Date'] = buildPgnDate(year: year, month: month, day: day);
+  final before = splitPgnDate(original['Date']);
+  final typedDate = buildPgnDate(year: year, month: month, day: day);
+  if (original['Date'] == null ||
+      typedDate !=
+          buildPgnDate(
+            year: before.year,
+            month: before.month,
+            day: before.day,
+          )) {
+    merged['Date'] = typedDate;
+  }
   return merged;
 }
 

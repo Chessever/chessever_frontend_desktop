@@ -13,7 +13,7 @@ const item = (id, url = image) => ({
   id,
   snippet: { thumbnails: { high: { url } } },
 });
-test("The app and the reviewed roster cover the same FIDE IDs", () => {
+test("The app covers the reviewed roster except for two credited portraits", () => {
   const dart = readFileSync(
     new URL(
       "../../../lib/desktop/widgets/creator_channel_avatar.dart",
@@ -22,7 +22,14 @@ test("The app and the reviewed roster cover the same FIDE IDs", () => {
     "utf8",
   );
   const ids = Array.from(dart.matchAll(/'(\d{4,12})'/g), (m) => m[1]);
-  assert.deepEqual(ids, Object.keys(channels));
+  // These profiles now open the credited photo instead of a channel.
+  const portraits = ["5041350", "39996050"];
+  const credits = JSON.parse(readFileSync(
+    new URL("../../../assets/data/player-photo-credits.json", import.meta.url),
+    "utf8",
+  ));
+  for (const id of portraits) assert.ok(channels[id] && credits[id]?.credit);
+  assert.deepEqual(ids, Object.keys(channels).filter(id => !portraits.includes(id)));
   assert.equal(new Set(Object.values(channels)).size, 101);
 });
 test("Exclude shared, transferred, missing and untrusted pictures", () => {

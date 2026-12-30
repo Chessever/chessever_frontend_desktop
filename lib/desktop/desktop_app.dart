@@ -12,6 +12,7 @@ import 'package:chessever/desktop/services/desktop_build_identity.dart';
 import 'package:chessever/desktop/services/engine/macos_chip_guard.dart';
 import 'package:chessever/desktop/setup/web_setup_host.dart';
 import 'package:chessever/desktop/shell/desktop_scroll_behavior.dart';
+import 'package:chessever/desktop/site_pages/site_page_model.dart';
 import 'package:chessever/desktop/state/desktop_page_title.dart';
 import 'package:chessever/desktop/utils/text_line_metrics.dart';
 import 'package:chessever/desktop/widgets/desktop_native_update_menu_bridge.dart';
@@ -96,7 +97,12 @@ class _DesktopAppState extends ConsumerState<DesktopApp> {
     final pageTitle = ref.watch(desktopPageTitleProvider);
     return MaterialApp(
       onGenerateTitle:
-          (_) => pageTitle == null ? appName : '$pageTitle | $appName',
+          (_) =>
+              pageTitle == null
+                  ? appName
+                  : kIsWeb && pageTitle == SitePage.live.label
+                  ? pageTitle
+                  : '$pageTitle | $appName',
       debugShowCheckedModeBanner: false,
       theme: _light,
       darkTheme: _dark,

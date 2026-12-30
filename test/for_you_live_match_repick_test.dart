@@ -314,11 +314,9 @@ void _refreshRuleTests() {
           _Boards()
             ..answersAfter = const Duration(seconds: 1)
             ..broken = {ids[15]};
-      var session = false;
       final liveIds = StreamController<List<String>>();
       final container = ProviderContainer(
         overrides: [
-          forYouHasSessionProvider.overrideWithValue(() => session),
           groupBroadcastRepositoryProvider.overrideWithValue(
             _Feed()..newEvents = ids,
           ),
@@ -331,7 +329,6 @@ void _refreshRuleTests() {
       );
       liveIds.add(const []);
       container.listen(forYouEventsProvider, (_, _) {});
-      final notifier = container.read(forYouEventsProvider.notifier);
       bool? filled(int i) =>
           container.read(forYouTopGamesSnapshotCacheProvider)[ids[i]]?.hasGames;
 
@@ -344,7 +341,7 @@ void _refreshRuleTests() {
       async.elapse(const Duration(seconds: 2));
       expect(games.asked.map((part) => part.length), [12, 12, 6]);
       expect(games.overlapped, isFalse);
-      expect((filled(12), filled(24)), (false, true));
+      expect((filled(12), filled(24)), (null, true));
 
       // Only that part is asked again, after 3, 10, 30, 60 and 120 s, however
       // often its events go live or the open page checks the boards in play.
@@ -368,11 +365,6 @@ void _refreshRuleTests() {
       async.elapse(const Duration(minutes: 10));
       expect(games.asked, isEmpty);
 
-      // Signed in there is time enough for one question.
-      session = true;
-      notifier.refresh();
-      async.elapse(const Duration(seconds: 2));
-      expect(games.asked.map((part) => part.length), [30]);
       container.dispose();
     });
   });

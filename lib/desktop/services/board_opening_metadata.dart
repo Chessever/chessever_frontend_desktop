@@ -2,7 +2,9 @@ import 'package:dartchess/dartchess.dart';
 
 import 'package:chessever/desktop/services/tournament_server/eco_library.dart';
 import 'package:chessever/desktop/services/tournament_server/tournament_models.dart';
+import 'package:chessever/repository/library/library_game_event.dart';
 import 'package:chessever/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever/utils/eco_openings.dart';
 
 /// Canonical opening line for persistence. Unlike the board cursor path, this
 /// remains stable when the user browses backward or enters a variation.
@@ -69,4 +71,28 @@ Map<String, dynamic> metadataWithRecognizedBoardEco({
     result['ECO'] = recognized.eco;
   }
   return result;
+}
+
+/// What a saved game is called: its players, else its event, else the opening
+/// played, for an analysis nobody has named.
+String savedGameTitle(ChessGame game) {
+  String player(String key) {
+    final name = game.metadata[key]?.toString().trim() ?? '';
+    return name == '?' ? '' : name;
+  }
+
+  final white = player('White');
+  final black = player('Black');
+  if (white.isEmpty && black.isEmpty) {
+    final eco =
+        recognizedEcoForBoardLine(
+          startingFen: game.startingFen,
+          movesUci: boardEcoMainlineUcis(game),
+        )?.eco;
+    return savedGameEventName(game.metadata) ??
+        EcoOpenings.getOpeningName(eco) ??
+        'Saved analysis';
+  }
+  return '${white.isEmpty ? 'White' : white} vs '
+      '${black.isEmpty ? 'Black' : black}';
 }

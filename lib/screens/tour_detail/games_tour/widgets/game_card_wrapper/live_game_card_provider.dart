@@ -4,10 +4,11 @@ import 'package:chessever/utils/awarded_points.dart';
 
 import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart' show Chess, PgnGame;
-import 'package:chessever/providers/live_stream_lifecycle_provider.dart';
 import 'package:chessever/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever/screens/chessboard/provider/live_feed_catch_up.dart';
+import 'package:chessever/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever/screens/chessboard/provider/live_row_check.dart';
 import 'package:chessever/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
@@ -177,90 +178,15 @@ class LiveGameRegressionConfirmationKey {
 
 /// Deduplicated exact-row confirmation shared by cards and the focused Board.
 /// It runs only for a snapshot that would otherwise move a known position
-/// backwards, so ordinary live moves never add REST traffic.
+/// backwards, so ordinary live moves never add REST traffic. [LiveRowCheck]
+/// asks for all of them together and keeps the questions apart.
 final liveGameRegressionConfirmationProvider = FutureProvider.autoDispose
-    .family<LiveGameUpdate?, LiveGameRegressionConfirmationKey>((
-      ref,
-      key,
-    ) async {
-      var disposed = false;
-      var lifecycleActive = ref.read(liveGameStreamingLifecycleProvider);
-      Completer<void>? retryWaiter;
-      Timer? retryTimer;
-      void wakeRetryWaiter() {
-        retryTimer?.cancel();
-        retryTimer = null;
-        final waiter = retryWaiter;
-        retryWaiter = null;
-        if (waiter != null && !waiter.isCompleted) waiter.complete();
-      }
-
-      void signalLifecycleChange() {
-        wakeRetryWaiter();
-      }
-
-      Future<void> waitForRetrySignal({Duration? timeout}) {
-        assert(retryWaiter == null && retryTimer == null);
-        final waiter = Completer<void>();
-        retryWaiter = waiter;
-        if (timeout != null) {
-          retryTimer = Timer(timeout, wakeRetryWaiter);
-        }
-        return waiter.future;
-      }
-
-      ref.listen<bool>(liveGameStreamingLifecycleProvider, (_, next) {
-        lifecycleActive = next;
-        signalLifecycleChange();
-      });
-      ref.onDispose(() {
-        disposed = true;
-        signalLifecycleChange();
-      });
-      final repository = ref.read(gameStreamRepositoryProvider);
-      const retryDelays = <Duration>[
-        Duration(milliseconds: 200),
-        Duration(milliseconds: 600),
-        Duration(seconds: 2),
-        Duration(seconds: 5),
-        Duration(seconds: 15),
-      ];
-      var attempt = 0;
-      while (!disposed) {
-        if (!lifecycleActive) {
-          if (!disposed) {
-            final resumedOrDisposed = waitForRetrySignal();
-            // Lifecycle/disposal can change between the state check above and
-            // installing the waiter. Re-check after installation so that an
-            // already-delivered signal cannot strand this provider.
-            if (disposed || lifecycleActive) wakeRetryWaiter();
-            await resumedOrDisposed;
-          }
-          continue;
-        }
-        try {
-          final current = await repository.fetchCurrentLiveGameUpdate(
-            key.gameId,
-          );
-          if (current != null) return current;
-        } catch (_) {
-          // A transient exact-read failure must not permanently discard an
-          // intentional takeback. Retry below with one shared, capped backoff
-          // while the affected visible surface still retains this provider.
-        }
-        if (disposed) return null;
-        final delayIndex =
-            attempt < retryDelays.length ? attempt : retryDelays.length - 1;
-        final delay = retryDelays[delayIndex];
-        attempt++;
-        final retryOrLifecycleChange = waitForRetrySignal(timeout: delay);
-        // As above, close the check-to-listen gap. Pausing cancels the retry
-        // delay immediately; resuming will start a fresh attempt from the top
-        // of the loop without leaving a timer behind.
-        if (disposed || !lifecycleActive) wakeRetryWaiter();
-        await retryOrLifecycleChange;
-      }
-      return null;
+    .family<LiveGameUpdate?, LiveGameRegressionConfirmationKey>((ref, key) {
+      final question = ref
+          .read(liveRowCheckProvider)
+          .ask(key.gameId, key.rejectedUpdate);
+      ref.onDispose(question.cancel);
+      return question.answer;
     });
 
 final scopedLiveGameCardProvider =
@@ -396,6 +322,10 @@ GamesTourModel? _watchMergedLiveGame({
   late final GamesTourModel displayedGame;
   if (canUseWholeRow) {
     displayedGame = mergedGame;
+  } else if (ref.read(liveRoundRowsProvider).covers(params.gameId)) {
+    // Only a late row of the feed: what the database has is on the card
+    // already ([withLiveRoundRow]), so there is nothing to ask.
+    displayedGame = baseGame;
   } else {
     // `SupabaseQueryBuilder.stream()` publishes full query snapshots and does
     // not expose whether an emission is a row mutation or an initial/reconnect
@@ -1119,6 +1049,96 @@ Object? liveGameCardContentKey(GamesTourModel? g) {
     g.boardNr,
     g.roundId,
   ]);
+}
+
+/// [live] as the database has it by now, when that is further than the feed.
+///
+/// For display only. What opens a board stays [live]: this has no moves for
+/// the new position.
+///
+/// [active] while the card's pane is on screen. A card whose game the event
+/// list calls finished no longer streams ([streamEnabled]), but [live] can
+/// still be a minute behind then, so it goes on until it has the end as well.
+/// A card that does not ask keeps the last row there is and never falls back
+/// to the older position.
+GamesTourModel withLiveRoundRow(
+  WidgetRef ref,
+  GamesTourModel live, {
+  required LiveGamesBatchKey? batchKey,
+  bool streamEnabled = true,
+  bool? active,
+}) {
+  if (!_canRepresentLiveGame(live) || live.roundId.isEmpty) return live;
+  final asks =
+      (active ?? streamEnabled) &&
+      (streamEnabled || !live.gameStatus.isFinished) &&
+      (batchKey?.contains(live.gameId) ?? false) &&
+      ref.watch(shouldStreamProvider);
+  final row =
+      asks
+          ? ref.watch(
+            liveRoundRowProvider((roundId: live.roundId, gameId: live.gameId)),
+          )
+          : ref.read(liveRoundRowsProvider).rowOf(live.roundId, live.gameId);
+  return row == null ? live : mergeLiveRoundRow(live, row);
+}
+
+@visibleForTesting
+GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
+  final row = roundRow.row;
+  final fen = row.fen;
+  if (!isValidGameFen(fen)) return live;
+  final status = _parseGameStatus(row.status, live.gameStatus);
+  final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
+  final shownFen = resolveFreshestGameFen(
+    fen: live.fen,
+    pgn: live.pgn,
+    lastMove: live.lastMove,
+  );
+  final shownPly = _knownPly(live) ?? 0;
+  final ply = plyFromFen(fen) ?? 0;
+  final samePosition =
+      isValidGameFen(shownFen) &&
+      _fenPositionKey(shownFen!) == _fenPositionKey(fen!);
+
+  final withdrawn =
+      isValidGameFen(shownFen) &&
+      liveRoundPositionKeys(
+        shownFen!,
+        live.gameStatus,
+      ).any(roundRow.takenBack.contains);
+  if (!withdrawn) {
+    if (ply < shownPly) return live;
+    final shownAt = live.lastMoveTime;
+    if (ply == shownPly &&
+        movedAt != null &&
+        shownAt != null &&
+        movedAt.isBefore(shownAt)) {
+      return live;
+    }
+    if (samePosition && live.gameStatus.isFinished && !status.isFinished) {
+      return live;
+    }
+  }
+
+  final white = row.lastClockWhite?.round();
+  final black = row.lastClockBlack?.round();
+  // Notation that goes on after the position would be drawn instead of it.
+  final keepsPgn =
+      (resolveFinalPositionFromPgn(live.pgn)?.moveCount ?? 0) <= ply;
+  return live.copyWith(
+    fen: fen,
+    clearPgn: !keepsPgn,
+    lastMove: row.lastMove,
+    clearLastMove: row.lastMove == null,
+    lastMoveTime: movedAt,
+    clearLastMoveTime: movedAt == null && !samePosition,
+    whiteClockSeconds: white,
+    whiteClockCentiseconds: white == null ? null : white * 100,
+    blackClockSeconds: black,
+    blackClockCentiseconds: black == null ? null : black * 100,
+    gameStatus: status,
+  );
 }
 
 GamesTourModel watchLiveGamePosition(

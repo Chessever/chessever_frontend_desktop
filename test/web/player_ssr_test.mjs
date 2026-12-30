@@ -239,3 +239,86 @@ test('a crawler still waits for the full profile and gets a streamed document', 
   assert.match(html, /<h1>GM Magnus Carlsen<\/h1>/);
   assert.equal(response.headers.get('Cache-Control'), 'no-store, no-transform');
 });
+
+const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36';
+const DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36';
+
+// A phone's document, with the public database answering `rows`.
+async function phoneDocument(path, rows, { agent = ANDROID, env: extra } = {}) {
+  const { env } = fixture(() => new Response(null, { status: 503 }));
+  Object.assign(env, { WEB_APEX_CUTOVER: '1', CATALOG_SUPABASE_URL: 'https://catalog.supabase.co', CATALOG_ANON_KEY: 'public', ...extra });
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    asked.push({ url: new URL(url), init });
+    return Response.json(rows(new URL(url)) ?? [], { status: rows(new URL(url)) ? 200 : 503 });
+  };
+  try {
+    const response = await worker.fetch(new Request('https://chessever.com' + path, {
+      headers: { Accept: 'text/html', 'User-Agent': agent, Cookie: 'sb-token=PRIVATE' },
+    }), env, { waitUntil: promise => promise.catch(() => {}) });
+    return { response, html: await response.text(), asked };
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+const carlsen = { fideid: 1503014, name: 'Carlsen, Magnus', title: 'GM', country: 'NOR', rating: 2804, rapid_rating: 2792, blitz_rating: 2867, birthday: 1990 };
+const players = row => url => url.pathname.endsWith('/chess_players') ? [row] : [];
+
+test('a phone gets the top of a profile with its document, a computer and a crawler do not', async () => {
+  const phone = await phoneDocument('/player/magnus-carlsen/1503014/games', players(carlsen));
+  assert.equal(phone.response.status, 200);
+  const main = /<main class="phone">.*<\/main>/s.exec(phone.html)?.[0] ?? '';
+  for (const text of ['Magnus Carlsen', '2804', '2792', '2867', 'FIDE ID 1503014']) assert.ok(main.includes(text), text);
+  // The app still starts, and the public read carries nothing of the visitor.
+  assert.match(phone.html, /flutter-bootstrap/);
+  assert.ok(phone.asked.length > 0 && !JSON.stringify(phone.asked).includes('PRIVATE'));
+
+  const others = [{ agent: DESKTOP }, { agent: ANDROID + ' (compatible; Googlebot/2.1)' }, { env: { PHONE_SCREEN: 'off' } }];
+  for (const options of others) {
+    const { html } = await phoneDocument('/player/magnus-carlsen/1503014/games', players(carlsen), options);
+    assert.doesNotMatch(html, /<main class="phone">/, JSON.stringify(options));
+  }
+});
+
+test('a phone page without its public data is the page it always was', async () => {
+  for (const [name, rows] of [
+    ['database down', () => null],
+    ['withdrawn profile', () => []],
+    ['number now of another person', players({ ...carlsen, name: 'Smith, John' })],
+  ]) {
+    const { response, html } = await phoneDocument('/player/magnus-carlsen/1503014', rows);
+    assert.equal(response.status, 200, name);
+    assert.doesNotMatch(html, /<main class="phone">|John Smith/, name);
+    assert.match(html, /flutter-bootstrap/, name);
+  }
+});
+
+test('names and stories from the database cannot add markup to a phone page', async () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const profile = await phoneDocument('/player/magnus-carlsen/1503014', players({ ...carlsen, name: 'Carlsen, ' + evil, birthday: evil, country: evil, title: evil }));
+  assert.match(profile.html, /<main class="phone">/);
+  const story = await phoneDocument('/news/923/x', url => url.pathname.endsWith('/news')
+    ? [{ id: 923, title: evil, summary: evil, content: evil + '\n\nA ' + evil, image_url: 'https://x.y/"onload="alert(1)', published_at: '2026-12-29' }] : []);
+  assert.match(story.html, /<main class="phone">/);
+  for (const { html } of [profile, story]) assert.ok(!html.includes(evil) && !html.includes('"onload='));
+});
+
+test('the events list on a phone starts with the pinned event, as the app does', async () => {
+  const card = (slug, more) => ({ slug, title: slug, start: '2026-12-28', end: '2027-01-05', state: 'live', ...more });
+  const { env } = fixture(({ url }) => new URL(url).pathname === '/api/events/directory'
+    ? Response.json({ groups: [
+      { title: 'Live now', cards: [card('open-one'), card('open-two')] },
+      { title: 'Playing later today', cards: [card('world-blitz', { pinnedAt: '2026-12-25T13:37:29Z' }), card('open-three')] },
+    ] })
+    : new Response(null, { status: 503 }));
+  env.WEB_APEX_CUTOVER = '1';
+  const html = await (await worker.fetch(new Request('https://chessever.com/events', {
+    headers: { Accept: 'text/html', 'User-Agent': ANDROID },
+  }), env, { waitUntil: promise => promise.catch(() => {}) })).text();
+  const main = html.slice(html.indexOf('<main class="phone">'));
+  assert.deepEqual([...main.matchAll(/<h2[^>]*>(.*?)<\/h2>|href="events\/([\w-]+)"/g)].map(m => m[1] ?? m[2]),
+    ['Pinned', 'world-blitz', 'Live now', 'open-one', 'open-two', 'Playing later today', 'open-three']);
+  assert.match(main, /Dec 28, 2026–Jan 5, 2027/);
+});

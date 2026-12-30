@@ -17,7 +17,7 @@ import { TrapView } from './traps.mjs';
 import { Reading } from './reading.mjs';
 import { lineBoards } from './line-boards.mjs';
 import { starterCard } from './library.mjs';
-import { Line, knownPosition } from './chess.mjs';
+import { Line, knownPosition, planned } from './chess.mjs';
 
 // Wide screens show three panes, like a game on chessever.com: moves and
 // games on the left, the board, and the guide on the right. Narrower screens
@@ -81,8 +81,11 @@ export class Study {
     });
     this.explorer.onPageTop = (name = 'explorer') => this.showTop(false, name);
     // At the end of a line, forward goes on with the guide's main line.
+    board.elsewhere = () => !!this.games.origin || !!this.traps.active;
     board.onAhead = (u) => {
-      if (this.games.origin || this.traps.active) return '';
+      if (board.elsewhere()) return '';
+      const own = board.own.next(u);
+      if (own) return own;
       const main = page.main || [];
       const exact = main.find((l) => l.u.startsWith(u ? u + ' ' : '') && l.u !== u);
       if (exact || !u) return exact?.u || '';
@@ -145,6 +148,7 @@ export class Study {
     }
     const tools = $('.tab-tools');
     if (tools) tools.hidden = this.tab !== 'guide';
+    this.paintMine();
   }
   keepInView(element) {
     reveal(element);
@@ -295,6 +299,7 @@ export class Study {
         this.sync();
       } catch {
         toast('This variation couldn’t be loaded.');
+        window.addEventListener('online', () => location.hash === '#' + fragment && this.route(), { once: true });
       }
     } else if (type === 'line' && token && token.length < 3200) {
       this.board.stage.classList.remove('compact');
@@ -388,8 +393,9 @@ export class Study {
     }
     return null;
   }
-  // A bar under the tabs while someone's own moves are on the board: they stay
-  // there while the guide scrolls, and this is the way back.
+  // A bar under the tabs when someone's own moves reached another opening, with
+  // its guide and the way back. While the board follows the guide it also says
+  // that these moves stay.
   paintMine() {
     const box = $('#own-moves');
     const mine = !!this.board.mine && !this.games.origin && !this.traps.active;
@@ -401,7 +407,8 @@ export class Study {
         })
         .catch(() => {});
     const guide = mine && this.book && this.reachedGuide();
-    box.hidden = !mine || (!guide && !page.id);
+    box.hidden =
+      !mine || ['lines', 'traps'].includes(this.tab) || (!guide && !(page.id && this.reading?.on));
     if (box.hidden) {
       box.replaceChildren();
       return;
@@ -498,16 +505,21 @@ export class Study {
       e.preventDefault();
       if (this.shows(link.dataset.tab)) {
         if (link.dataset.tab === 'games' && this.games.origin && !this.split) {
-          this.games.close(true);
-          this.explorer.refresh();
+          this.games.back();
           return;
         }
         if (link.dataset.tab === 'traps' && this.traps.active) {
-          this.traps.close(true);
+          this.traps.back();
           return;
         }
       }
       this.select(link.dataset.tab);
+    });
+    // "Keep going" at the end of a guide.
+    on('[data-next]', (b) => {
+      if (b.dataset.next === 'games') this.explorer.showKind('model');
+      this.select(b.dataset.next);
+      this.showTop(true);
     });
     on('[data-all-games]', (b) => {
       this.explorer.showKind(b.dataset.kind);
@@ -518,17 +530,6 @@ export class Study {
       this.setReference();
       board.reset();
       this.writeTab();
-    });
-    on('[data-citation]', (link, e) => {
-      e.preventDefault();
-      const item = document.getElementById('source-' + link.dataset.citation);
-      if (item) {
-        item.closest('details').open = true;
-        item.classList.add('cited');
-        reveal(item, true);
-        $('a', item)?.focus({ preventScroll: true });
-        setTimeout(() => item.classList.remove('cited'), 2400);
-      }
     });
     on('[data-line]', (b) => {
       this.games.leave();
@@ -548,9 +549,11 @@ export class Study {
       if (b.classList.contains('inline-move')) board.setMarks(board.line.last.slice(0, 4));
       if (b.closest('.starter-choice')) this.select('explorer');
     });
+    // A plan is an arrow on the position in view. A square is a circle.
+    const markOf = (b) => (b.dataset.plan && planned(board.fen, b.dataset.plan)) || b.dataset.square;
     on('[data-square]', (b) => {
       board.stage.classList.remove('compact');
-      board.setMarks(b.dataset.square);
+      board.setMarks(markOf(b));
       for (const el of $$('.inline-square.active')) el.classList.remove('active');
       b.classList.add('active');
     });
@@ -559,7 +562,7 @@ export class Study {
       (b, e) => {
         if (e.pointerType === 'touch') return;
         if (b.dataset.square) {
-          board.preview(b.dataset.square);
+          board.preview(markOf(b));
           return;
         }
         const path = words(b.dataset.line);
@@ -580,6 +583,13 @@ export class Study {
       }
       board.replay(b.dataset.replay, Number(b.dataset.from) || 0);
     });
-    window.addEventListener('hashchange', () => this.route());
+    window.addEventListener('hashchange', () => {
+      // Back to the place where a game or a trap was opened.
+      const { hash } = location;
+      if (this.games.origin && this.games.below === hash) this.games.return();
+      else if (this.traps.active && !this.games.origin && this.traps.below === hash)
+        this.traps.close(true);
+      else this.route();
+    });
   }
 }

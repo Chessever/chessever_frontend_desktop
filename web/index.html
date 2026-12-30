@@ -362,7 +362,7 @@
       };
       var staticPages = new Set(('about faq privacy-policy terms-of-use apps desktop mobile download download/app ' +
         'fide-chess-player-profiles use-cases/chess-opening-training use-cases/game-analysis mcp/setup tui ' +
-        'followchess-alternative chessbase-alternative watch watch/about watch/creators learn events/chesscom ' +
+        'followchess-alternative chessbase-alternative watch watch/about watch/creators live learn events/chesscom ' +
         'premium gift events analysis games/search collections books folders databases players favorites countrymen ' +
         'rankings chess-players memorial library settings news broadcast/settings how-to-use play reports repertoire ' +
         'my-likes inbox app/inbox app/likes app/reports app/collections app/repertoire app/library app/my-likes ' +
@@ -708,6 +708,12 @@
     }
     #holiday-preview > * { display: block; height: 100%; }
     .holiday-preview #public-page-preview { top: 36px; }
+    /* Match kCompactHolidayStripHeight. */
+    @media (pointer: coarse) and (width < 700px),
+           (pointer: coarse) and (width < 1000px) and (height < 500px) {
+      #holiday-preview { height: 44px; }
+      .holiday-preview #public-page-preview { top: 44px; }
+    }
     .holiday-preview:not(.arrival-ready) body:has(#boot.message) #public-page-preview {
       margin-top: 36px;
     }
@@ -1323,7 +1329,11 @@
         if (observer) observer.disconnect();
         var host = document.getElementById('holiday-preview');
         if (host) host.remove();
-        document.documentElement.classList.remove('holiday-preview');
+        // The page preview goes with the next frame (arrive() above): until
+        // then it keeps its place, or it would jump up by the strip's height.
+        requestAnimationFrame(function () {
+          document.documentElement.classList.remove('holiday-preview');
+        });
       }, { once: true });
       if (document.querySelector('#public-page-preview main')) {
         mount();

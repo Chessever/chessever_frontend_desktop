@@ -3,14 +3,17 @@ import { icon, escape as h, refPath, fmtInt, words, num, rowsHtml } from '../src
 import { lineGuides } from './line-guides.mjs';
 import { person, linkNames } from '../src/player.mjs';
 
-// A named square that is really a planned move ("f3", "...Bb7") takes the color
-// of the arrow it has on the board.
+// A move without a line of its own ("...Bb7") is a plan: it keeps its color and
+// shows as an arrow on the position in view. A named square that is really a
+// planned move ("f3") takes the color of the arrow it has on the board.
 export function annotated(parts, scene) {
   const plan = words(scene?.a);
   return parts
     .map((p, i) => {
       if (typeof p === 'string') return linkNames(p);
+      const move = /^(\.\.\.|[KQRBN]|[a-h]x)/.test(p.t);
       const side = p.u ? (words(p.u).length % 2 ? 'by-white' : 'by-black')
+        : move ? (p.t.startsWith('...') ? 'by-black' : 'by-white')
         : plan.some(
               (v) =>
                 v[0] === (p.t.startsWith('...') ? 'b' : 'w') &&
@@ -22,12 +25,12 @@ export function annotated(parts, scene) {
           : '';
       const attr = p.u
         ? `data-line="${p.u}" title="Play ${h(p.t)} on the board"`
-        : `data-square="${p.sq}" title="Highlight ${p.sq} on the board"`;
+        : `data-square="${p.sq}" ${move ? `data-plan="${h(p.t)}" title="Show ${h(p.t)} on the board"` : `title="Highlight ${p.sq} on the board"`}`;
       return `<button type="button" class="inline-move ${p.sq ? 'inline-square ' + side : side}" ${attr}>${h(p.t)}</button>`;
     })
     .join('')
     .replace(
-      /(\(?)(<button type="button" class="inline-move[^>]*>[^<]*<\/button>)([.,;:!?)]*)/g,
+      /(\(?)(<button type="button" class="inline-move[^>]*>[^<]*<\/button>)((?:-[a-z]+)?[.,;:!?)]*)/g,
       (all, open, _, close) => (open || close ? `<span class="unbroken">${all}</span>` : all),
     );
 }
@@ -69,26 +72,8 @@ function sceneAttributes(scene) {
     (scene?.l ? ` data-scene-line="${scene.l}"` : '')
   );
 }
-export function guideContent(article, entry, data, context, eco = entry.eco) {
-  const sources = new Map();
-  const history = article.history
-    .map((s) => {
-      const notes = s.source_ids
-        .map((key) => {
-          if (!sources.has(key)) sources.set(key, sources.size + 1);
-          return `<a class="citation" href="#sources" data-citation="${h(key)}" title="${h(data.sources[key]?.title)}">[${sources.get(key)}]</a>`;
-        })
-        .join('');
-      // The word joiner keeps the number on the line of the last word.
-      return `<p>${linkNames(s.claim)}&#8288;${notes}</p>`;
-    })
-    .join('');
-  const references = Array.from(sources.keys())
-    .map((key) => {
-      const source = data.sources[key];
-      return `<li id="source-${h(key)}"><a href="${h(source.url)}" target="_blank" rel="noopener noreferrer">${h(source.title)} ${icon('arrow-up-right', 13)}</a> <span>${h(source.publisher)}</span></li>`;
-    })
-    .join('');
+export function guideContent(article, entry, data, context, eco = entry.eco, more = {}) {
+  const history = article.history.map((s) => `<p>${linkNames(s.claim)}</p>`).join('');
   const sections = article.sections
     .map((s) => {
       const color = s.heading.includes('White')
@@ -127,16 +112,22 @@ export function guideContent(article, entry, data, context, eco = entry.eco) {
     ${people ? `<section class="prose" data-section id="players"><h2>Notable players</h2><ul class="players">${people}</ul></section>` : ''}
     ${questions ? `<section class="prose faq" data-section id="questions"><h2>Common questions</h2>${questions}</section>` : ''}
     ${article.alternative_names.length ? `<section class="prose" data-section id="also-called"><h2>Also called</h2><p>${h(article.alternative_names.join(', '))}</p></section>` : ''}
+    ${keepGoing(more)}
     ${relatives.length ? `<section class="prose" data-section id="related"><h2>Related openings</h2>${entriesList(relatives)}</section>` : ''}
-    <details class="references" id="sources">
-      <summary>Sources${sources.size ? ` <span>${sources.size}</span>` : ''}${icon('chevron-down', 14)}</summary>
-      ${references ? `<ol>${references}</ol>` : ''}
-      ${article.history.some((a) => !a.source_ids.length) ? '<p>Unnumbered history notes draw on the game records used to prepare this guide.</p>' : ''}
-      <p>Opening names and move orders from <a href="https://github.com/lichess-org/chess-openings">Lichess chess-openings</a> (CC0). Game statistics from ChessEver.</p>
-    </details>
   </div>`;
 }
 
+// What to do with the opening after reading about it.
+function keepGoing({ lines, traps, games }) {
+  const step = (tab, image, title, text) =>
+    `<button type="button" data-next="${tab}">${icon(image, 20)}<span><strong>${title}</strong><small>${text}</small></span>${icon('chevron-right', 16)}</button>`;
+  const steps = [
+    lines && step('lines', 'play', `Play through the ${lines === 1 ? 'main line' : lines + ' main lines'}`, 'Move by move on the board'),
+    traps && step('traps', 'swords', traps === 1 ? 'Watch the trap' : `Watch ${traps} traps`, 'What tempts, and how it ends'),
+    games && step('games', 'chess-knight', games === 1 ? 'See the model game' : `See ${games} model games`, 'How strong players handled it'),
+  ].filter(Boolean);
+  return steps.length ? `<section class="prose keep-going"><h2>Keep going</h2>${steps.join('')}</section>` : '';
+}
 // The code of the opening, who it is for and how it plays, right under its name.
 export const suits = (article, eco) =>
   `<p class="suits"><span><i>ECO</i> <b class="eco">${h(eco)}</b></span>${
@@ -241,7 +232,6 @@ export function explorerPanel(line, snapshot, code, name, models) {
   const n = words(line.u).length;
   const count = snapshot?.rows.reduce((sum, r) => sum + r.n, 0);
   return `<div class="here"><div id="here">${hereLine(code, name)}</div>
-      <button type="button" class="icon-button" data-action="reset" id="here-back" aria-label="Back to the opening" title="Back to the opening" hidden>${icon('rotate-ccw', 17)}</button>
       <button type="button" class="icon-button filter" data-filters aria-label="Game filters" title="Game filters">${icon('sliders-horizontal', 17)}</button></div>
     <button type="button" class="here-count" id="total-games" data-breakdown ${count ? '' : 'disabled'}>${count ? fmtInt(count) + ' games' : ''}</button>
     <div id="filters-used" hidden></div>

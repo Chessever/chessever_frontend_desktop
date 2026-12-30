@@ -29,11 +29,13 @@ import {
 import { knownPosition, nextPositions } from './chess.mjs';
 import { gameTable, ghostRows, waiting, locked } from './game-list.mjs';
 import { listGames, modelsFor, modelRow } from './games.mjs';
+import { me, access, onAccount, readMember } from './account.mjs';
 
 const speeds = { CLASSICAL: 'Classical', RAPID: 'Rapid', BLITZ: 'Blitz' };
 const ratingOptions = [1800, 2000, 2200, 2400, 2500, 2600, 2700];
-// The app's free limit, in half-moves.
+// The app's free limit, in half-moves. Past it the lists are Premium.
 const free = 20;
+const door = (seq) => (words(seq).length > free ? access() : 'open');
 const countLabel = (n) => fmtInt(n) + ' game' + (n === 1 ? '' : 's');
 const memo = new Map();
 // A move that ten games or more have played is theory, as in the app. So are
@@ -54,7 +56,7 @@ export async function isTheory(line) {
 async function read(path, signal) {
   const cached = memo.get(path);
   if (cached && cached.expires > Date.now()) return cached.data;
-  const data = await readJSON(path, { signal });
+  const data = await readMember(path, { signal });
   if (memo.size > 70) memo.delete(memo.keys().next().value);
   memo.set(path, { data, expires: Date.now() + 90000 });
   return data;
@@ -98,9 +100,7 @@ function nextBook(board, data) {
   return children;
 }
 function positionName(board, book) {
-  const back = $('#here-back');
-  back.hidden = board.u === page.line.u;
-  if (back.hidden) {
+  if (board.u === page.line.u) {
     $('#here').innerHTML = $('#here').dataset.own ??= $('#here').innerHTML;
     return;
   }
@@ -133,6 +133,7 @@ export class Explorer {
     this.kind = page.models ? 'model' : 'all';
     this.total = $('#total-games');
     this.rows = $('#stats-rows');
+    this.pane = this.rows.parentElement;
     this.all = $('#all-moves');
     this.recent = $('#recent-games');
     this.full = $('#db-games');
@@ -144,6 +145,23 @@ export class Explorer {
         this.expanded = false;
       }
       this.refresh();
+    });
+    // Signed in or out, or bought Premium: only what that changes is read again.
+    const now = () => access() + me.signedIn;
+    let state = now(),
+      member = me.premium;
+    onAccount(() => {
+      const [before, was] = [state, member];
+      [state, member] = [now(), me.premium];
+      if ([board.u, this.seen || ''].some((u) => words(u).length > free)) {
+        if (before !== state) this.refresh();
+      } else if (was !== member) {
+        // The games of the database open here for members.
+        this.listed = '';
+        if (this.tab === 'games') this.refresh();
+        else if (this.tab === 'explorer' && this.request && !document.body.classList.contains('game-open'))
+          this.preview(board.u, this.request.signal);
+      }
     });
   }
   get narrowed() {
@@ -157,6 +175,8 @@ export class Explorer {
     clearTimeout(this.timer);
     clearTimeout(this.slowQuery);
     clearTimeout(this.slowGames);
+    clearTimeout(this.blankRows);
+    clearTimeout(this.blankGames);
     this.request?.abort();
     this.retryMoves = null;
   }
@@ -184,11 +204,11 @@ export class Explorer {
       this.timer = setTimeout(() => this.warm(), 600);
       return;
     }
-    const deep = words(seq).length > free;
-    $('.games-tools').hidden = deep;
-    if (deep) {
+    const state = door(seq);
+    $('.games-tools').hidden = state !== 'open';
+    if (state !== 'open') {
       this.listed = '';
-      this.full.innerHTML = locked('games', seq);
+      this.full.innerHTML = state === 'asking' ? waiting(5) : locked('games');
       return;
     }
     // Coming back from a game: the list is still there, with its place.
@@ -217,7 +237,7 @@ export class Explorer {
   // Asks for the first page of all games before someone opens it.
   warm() {
     const seq = this.seen ?? this.board.u;
-    if (fileMode || this.list !== 'model' || this.board.playing || words(seq).length > free) return;
+    if (fileMode || this.list !== 'model' || this.board.playing || door(seq) !== 'open') return;
     const key = JSON.stringify([seq, this.gameSort, this.filters]);
     if (this.early?.key === key) return;
     this.early?.stop.abort();
@@ -251,15 +271,24 @@ export class Explorer {
     link.dataset.kind = models.length ? 'model' : 'all';
     link.textContent = models.length > 4 ? 'All ' + models.length : 'View all';
     box.hidden = false;
+    this.recent.classList.remove('stale');
     if (models.length) {
       this.recent.innerHTML = models.slice(0, 4).map(modelRow).join('');
       return;
     }
-    if (this.board.line.ply > free) {
-      this.recent.innerHTML = ghostRows('games', 3);
+    const state = door(seq);
+    if (state !== 'open') {
+      this.recent.innerHTML = state === 'asking' ? waiting(3) : ghostRows('games', 3);
       return;
     }
-    this.recent.innerHTML = waiting(3);
+    const wait = () => {
+      this.recent.classList.remove('stale');
+      this.recent.innerHTML = waiting(3);
+    };
+    if ($('.game-line', this.recent)) {
+      this.recent.classList.add('stale');
+      this.blankGames = setTimeout(wait, 700);
+    } else wait();
     this.wait(() =>
       this.showGames(this.recent, seq, { sort: 'top', offset: 0, few: true }, signal).then(
         (data) => {
@@ -328,12 +357,16 @@ export class Explorer {
       const early = !few && !offset && this.early?.key === JSON.stringify([seq, sort, this.filters]);
       const data = await (early ? this.early.data : this.games(seq, sort, offset, signal));
       if (signal.aborted) return false;
+      if (few) clearTimeout(this.blankGames);
+      box.classList.remove('stale');
       box.innerHTML = gameTable(data, !few, offset, this.narrowed);
       if (!few && sort === 'top') this.nameSort(data.recent);
       this.onList?.();
       return data;
     } catch {
       if (signal.aborted) return false;
+      if (few) clearTimeout(this.blankGames);
+      box.classList.remove('stale');
       box.innerHTML = empty(
         'The games could not be loaded.',
         `<button class="text-link" data-retry>${icon('refresh-cw', 15)} Try again</button>`,
@@ -358,10 +391,19 @@ export class Explorer {
     this.live = false;
     this.message();
     positionName(board);
-    this.count(0);
-    this.rows.innerHTML = loading;
-    this.all.hidden = true;
+    // The moves of the last position stay, dimmed, until the new ones are here.
+    // Only a slow answer empties the list, so stepping through does not flicker.
+    const blank = () => {
+      this.fresh();
+      this.count(0);
+      this.rows.innerHTML = loading;
+      this.all.hidden = true;
+    };
     if (saved) this.display(saved);
+    else if ($('.reply', this.rows)) {
+      this.pane.classList.add('stale');
+      this.blankRows = setTimeout(blank, 700);
+    } else blank();
     const named = catalog()
       .then((data) => {
         if (signal.aborted) return;
@@ -379,13 +421,16 @@ export class Explorer {
     const book = (note) =>
       Promise.all([named, sample]).then(() => {
         if (signal.aborted || this.table.length) return;
+        this.fresh();
+        this.count(0);
         this.all.hidden = true;
         const rows = Object.values(this.book).sort((a, b) => b.weight - a.weight);
         this.rows.innerHTML = rowsHtml(rows.slice(0, 8), board.line.ply, this.names);
         this.message(note || (rows.length ? '' : 'No named move from here. The engine lines are under the board.'));
       });
-    if (board.line.ply > free) {
-      book(locked('moves', seq));
+    const state = door(seq);
+    if (state !== 'open') {
+      if (state === 'locked') book(locked('moves'));
       return;
     }
     if (fileMode) {
@@ -447,7 +492,12 @@ export class Explorer {
     this.total.textContent = n ? countLabel(n) : '';
     this.total.disabled = !n;
   }
+  fresh() {
+    clearTimeout(this.blankRows);
+    this.pane.classList.remove('stale');
+  }
   display(data) {
+    if (data.rows.length) this.fresh();
     this.asOf = data.asOf;
     this.table = data.rows;
     if (!this.narrowed) replies.set(this.board.u, data.rows);

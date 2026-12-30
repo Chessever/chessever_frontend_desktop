@@ -17,13 +17,13 @@ import 'package:chessever/widgets/game_filter/wheel_range_filter.dart';
 
 /// The sections of the game filter dialog, in the order it shows them.
 enum DesktopGameFilterSection {
+  color,
   timeControl,
   rating,
   eco,
   finish,
   result,
   year,
-  color,
   format,
 }
 
@@ -62,6 +62,7 @@ class DesktopGameFilterButton extends StatelessWidget {
     required this.filter,
     required this.onPress,
     this.activeCountOverride,
+    this.label = 'Filters',
   });
 
   final GameFilter filter;
@@ -70,6 +71,7 @@ class DesktopGameFilterButton extends StatelessWidget {
   /// When set (e.g. local player-outcome filters outside [GameFilter]), used
   /// for the active badge instead of [GameFilter.activeFilterCount].
   final int? activeCountOverride;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +79,7 @@ class DesktopGameFilterButton extends StatelessWidget {
     final active = activeCount > 0;
     return DesktopToolbarPillButton(
       height: desktopToolbarControlHeight,
-      label: 'Filters',
+      label: label,
       icon: Icons.tune_rounded,
       tone:
           active
@@ -224,6 +226,28 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_shows(DesktopGameFilterSection.color))
+                            _FilterSection(
+                              title: 'Color',
+                              child: _OptionGrid<GameColorFilter>(
+                                value: _color,
+                                values: GameColorFilter.values,
+                                label:
+                                    (v) =>
+                                        v == GameColorFilter.all
+                                            ? 'Any'
+                                            : v.displayText,
+                                icon: _colorIcon,
+                                iconColor:
+                                    (v) =>
+                                        v == GameColorFilter.white
+                                            ? context.chessColors.foreground
+                                            : null,
+                                onChanged: (v) => setState(() => _color = v),
+                              ),
+                            ),
+                          if (_gapBefore(DesktopGameFilterSection.timeControl))
+                            const SizedBox(height: 16),
                           if (_shows(DesktopGameFilterSection.timeControl))
                             _FilterSection(
                               title: 'Time control',
@@ -310,47 +334,23 @@ class _DesktopGameFilterDialogState extends State<_DesktopGameFilterDialog> {
                                     }),
                               ),
                             ),
-                          if (widget.showFormatFilter) ...[
-                            if (_gapBefore(DesktopGameFilterSection.color))
-                              const SizedBox(height: 16),
-                            if (_shows(DesktopGameFilterSection.color))
-                              _FilterSection(
-                                title: 'Color',
-                                child: _OptionGrid<GameColorFilter>(
-                                  value: _color,
-                                  values: GameColorFilter.values,
-                                  label:
-                                      (v) =>
-                                          v == GameColorFilter.all
-                                              ? 'Any'
-                                              : v.displayText,
-                                  icon: _colorIcon,
-                                  iconColor:
-                                      (v) =>
-                                          v == GameColorFilter.white
-                                              ? context.chessColors.foreground
-                                              : null,
-                                  onChanged: (v) => setState(() => _color = v),
-                                ),
+                          if (_gapBefore(DesktopGameFilterSection.format))
+                            const SizedBox(height: 16),
+                          if (_shows(DesktopGameFilterSection.format))
+                            _FilterSection(
+                              title: 'Format',
+                              child: _OptionGrid<GameOnlineFilter>(
+                                value: _online,
+                                values: GameOnlineFilter.values,
+                                label:
+                                    (v) =>
+                                        v == GameOnlineFilter.all
+                                            ? 'Any'
+                                            : v.displayText,
+                                icon: _onlineIcon,
+                                onChanged: (v) => setState(() => _online = v),
                               ),
-                            if (_gapBefore(DesktopGameFilterSection.format))
-                              const SizedBox(height: 16),
-                            if (_shows(DesktopGameFilterSection.format))
-                              _FilterSection(
-                                title: 'Format',
-                                child: _OptionGrid<GameOnlineFilter>(
-                                  value: _online,
-                                  values: GameOnlineFilter.values,
-                                  label:
-                                      (v) =>
-                                          v == GameOnlineFilter.all
-                                              ? 'Any'
-                                              : v.displayText,
-                                  icon: _onlineIcon,
-                                  onChanged: (v) => setState(() => _online = v),
-                                ),
-                              ),
-                          ],
+                            ),
                         ],
                       ),
                     ),
