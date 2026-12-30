@@ -11,6 +11,7 @@ A player's run through one event (`player_score_card_view.dart`). Wide panes dra
 ## Rules
 
 - A place is only shown where it is known: published ranks, or every round of (nearly) every player adding up to the table. Two groups on one page, a broadcast of the top boards alone and a team event have no place.
+- "Won" and the medals belong to the stage that settles the title. Before a knockout, playoff or final of the same event it reads "Finished 1st, before the knockout".
 - A score above one point a game ("18" at Norway Chess) is said in points, never as "13 of 13".
 - Games on several rating lists have no total. Each list says its own change and performance beside its rating.
 - An Armageddon has no rating change and no place in the performance.

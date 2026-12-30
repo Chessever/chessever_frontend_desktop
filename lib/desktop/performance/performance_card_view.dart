@@ -540,7 +540,9 @@ class _Hero extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.chessColors;
     final size = small ? 76.0 : 92.0;
-    final place = story.finished ? story.place : null;
+    // No medal while the title is settled in another stage.
+    final place =
+        story.finished && story.event?.decidedIn == null ? story.place : null;
     final medal =
         place == null || waiting
             ? null

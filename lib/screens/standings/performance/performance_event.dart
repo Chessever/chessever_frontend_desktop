@@ -65,6 +65,7 @@ class PerformanceEvent {
     this.knowsEveryRound = false,
     this.hasOwnPoints = false,
     this.nextRoundStart,
+    this.decidedIn,
     this.bracket,
     this.roundNumbers = const {},
     this.readAt,
@@ -90,6 +91,10 @@ class PerformanceEvent {
   /// The table counts more than a point for a win: "13" is no "13 of 13".
   final bool hasOwnPoints;
   final DateTime? nextRoundStart;
+
+  /// "the knockout", when another stage of the same event settles the title:
+  /// first place here is not the win.
+  final String? decidedIn;
   final KnockoutBracket? bracket;
 
   /// By round id.
@@ -151,6 +156,8 @@ class PerformanceEvent {
 
   /// "Round 7", "round-7", "Round 7 | Armageddon" → 7.
   static int? roundNumber(String? name) {
+    final plain = name?.trim() ?? '';
+    if (RegExp(r'^\d{1,2}$').hasMatch(plain)) return int.parse(plain);
     final match = RegExp(
       r'\b(?:round|runde|ronda|ronde|rd|r)[\s._-]*(\d{1,2})\b',
       caseSensitive: false,
@@ -166,8 +173,13 @@ class PerformanceEvent {
     required List<GamesTourModel> games,
     Map<String, int> roundNumbers = const {},
     int? totalRounds,
+
+    /// [totalRounds] only counts the rounds listed so far. Many events add
+    /// theirs day by day, so the last one listed need not be the last.
+    bool roundsMayGrow = false,
     bool completed = false,
     DateTime? nextRoundStart,
+    String? decidedIn,
   }) {
     final ids = _Identities(standings, games);
     final sums = <String, _Sums>{};
@@ -186,6 +198,7 @@ class PerformanceEvent {
 
     var lastStarted = 0;
     final openRounds = <int>{};
+    final numbers = {...roundNumbers};
     final seen = <(int, String, String, bool)>{};
     for (final game in games) {
       final n =
@@ -193,6 +206,7 @@ class PerformanceEvent {
           roundNumber(game.roundSlug) ??
           roundNumber(game.roundId);
       if (n == null || n < 1 || n > 60) continue;
+      numbers[game.roundId] = n;
       final white = ids.of(game.whitePlayer.name, game.whitePlayer.fideId);
       final black = ids.of(game.blackPlayer.name, game.blackPlayer.fideId);
       final forfeit = game.isDoubleForfeit;
@@ -206,6 +220,8 @@ class PerformanceEvent {
               : standardResultValueForSide(game.gameStatus, isWhite: false);
       if (whiteScore == null || blackScore == null) {
         openRounds.add(n);
+        sums[white]?.open.add(n);
+        sums[black]?.open.add(n);
         continue;
       }
       final decider = isArmageddonGame(game);
@@ -239,7 +255,11 @@ class PerformanceEvent {
             ? lastStarted - 1
             : lastStarted;
     final finished =
-        completed || (totalRounds != null && roundsDone >= totalRounds);
+        completed ||
+        (!roundsMayGrow && totalRounds != null && roundsDone >= totalRounds);
+    // A round that has just begun has few of its points yet: what the games
+    // cover is judged by the rounds that are over.
+    final covered = roundsDone > 0 ? roundsDone : lastStarted;
 
     for (final sum in sums.values) {
       sum.settle(lastStarted, live: !finished);
@@ -247,7 +267,7 @@ class PerformanceEvent {
     final knowsEveryRound =
         roundsDone > 0 &&
         sums.length > 1 &&
-        _addsUp(sums.values, rounds: lastStarted);
+        _addsUp(sums.values, rounds: covered);
     // A game has one point to share, a round half a point for everybody and a
     // little more with byes. A table with more than both counts its own way.
     final published = sums.values.fold(
@@ -266,9 +286,12 @@ class PerformanceEvent {
         !_isTwoGroups(sums, format, isPlaced: isPlaced) &&
         (lastStarted == 0 ||
             _covers(
-              sums.values.fold(0, (sum, s) => sum + (s.official ?? s.inGames)),
+              sums.values.fold(
+                0,
+                (sum, s) => sum + (s.official ?? s.inGamesBy(covered)),
+              ),
               sums.length,
-              lastStarted,
+              covered,
             ));
 
     final seeds = _seeds(sums, byDraw: _isRoundRobin(format));
@@ -332,12 +355,18 @@ class PerformanceEvent {
       format: format,
       table: isRanking ? table : const [],
       roundsDone: roundsDone,
-      totalRounds: totalRounds,
+      totalRounds:
+          !roundsMayGrow
+              ? totalRounds
+              : finished
+              ? roundsDone
+              : null,
       finished: finished,
       knowsEveryRound: knowsEveryRound,
       hasOwnPoints: hasOwnPoints,
       nextRoundStart: finished ? null : nextRoundStart,
-      roundNumbers: roundNumbers,
+      decidedIn: decidedIn,
+      roundNumbers: numbers,
     );
   }
 
@@ -384,7 +413,7 @@ class PerformanceEvent {
   /// does not, and places worked out from it would be wrong.
   static bool _addsUp(Iterable<_Sums> sums, {required int rounds}) {
     if (!_covers(
-      sums.fold(0, (sum, s) => sum + s.inGames),
+      sums.fold(0, (sum, s) => sum + s.inGamesBy(rounds)),
       sums.length,
       rounds,
     )) {
@@ -444,12 +473,20 @@ class _Sums {
 
   double get total => byRound.values.fold(0, (sum, points) => sum + points);
 
-  /// Points from the games alone, byes left out.
-  double inGames = 0;
+  /// Points from the games alone, byes left out, by round.
+  final Map<int, double> _gamePoints = {};
+
+  /// Rounds with a game of theirs still going on: no bye there.
+  final Set<int> open = {};
+
+  double inGamesBy(int round) => _gamePoints.entries.fold(
+    0,
+    (sum, entry) => entry.key > round ? sum : sum + entry.value,
+  );
 
   void add(int round, double points, String opponent, {required bool counts}) {
     byRound[round] = (byRound[round] ?? 0) + points;
-    inGames += points;
+    _gamePoints[round] = (_gamePoints[round] ?? 0) + points;
     if (!counts) return;
     games++;
     opponents.add((round, opponent));
@@ -473,7 +510,7 @@ class _Sums {
     if (extra > .01) {
       final without = [
         for (var n = 1; n <= rounds; n++)
-          if (!byRound.containsKey(n)) n,
+          if (!byRound.containsKey(n) && !open.contains(n)) n,
       ];
       final each = without.isEmpty ? 0.0 : extra / without.length;
       final even = (each - 1).abs() < .01 || (each - .5).abs() < .01;
@@ -550,6 +587,45 @@ String performancePlainName(String name) {
           .toList()
         ..sort();
   return words.join(' ');
+}
+
+/// "the knockout", when one of an event's [sections] settles the title that
+/// [section] only leads to. Null when first place there is the title.
+String? performanceDecidedIn(String section, Iterable<String> sections) {
+  final stages = [
+    for (final name in sections)
+      if (name != section && isDecidingStageOf(name, section))
+        name.split('|').last,
+  ];
+  for (final (pattern, words) in const [
+    (r'knock-?out', 'the knockout'),
+    (r'play-?offs?', 'the playoffs'),
+    (r'\bfinals?\b', 'the final'),
+    (r'tie-?breaks?', 'the tiebreak'),
+  ]) {
+    final said = RegExp(pattern, caseSensitive: false);
+    if (stages.any(said.hasMatch)) return words;
+  }
+  return null;
+}
+
+/// Whether [stage] settles the title [section] only leads to: "… | Blitz |
+/// Open Knockout" after "… | Blitz | Open", or "… | Playoffs" after
+/// "… | Group A". The women's knockout says nothing about the open section.
+/// The phone has the same rule in its `tour_repository.dart`.
+bool isDecidingStageOf(String stage, String section) {
+  final late = RegExp(
+    r'knock-?out|play-?offs?|tie-?breaks?|\bfinals?\b',
+    caseSensitive: false,
+  );
+  final early = RegExp(
+    r'\b(groups?|pools?|play-?ins?|stages?|qualif\w*|preliminar\w*)\b',
+    caseSensitive: false,
+  );
+  String last(String name) => name.split('|').last;
+  if (!late.hasMatch(last(stage)) || late.hasMatch(last(section))) return false;
+  return stage.toLowerCase().startsWith(section.toLowerCase()) ||
+      early.hasMatch(section);
 }
 
 /// "9.5 / 13" → (9.5, 13); "4.5" → (4.5, null).

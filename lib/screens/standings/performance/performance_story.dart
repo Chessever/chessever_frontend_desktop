@@ -117,6 +117,14 @@ class PerformanceGame {
   PlayerCard get opponent => isWhite ? game.blackPlayer : game.whitePlayer;
   String get surname => pairName ?? storySurname(opponent.name);
 
+  /// A double forfeit gives neither side a point.
+  double? get opponentScore =>
+      score == null
+          ? null
+          : game.isDoubleForfeit
+          ? 0
+          : 1 - score!;
+
   bool get isPlaying => score == null && game.hasStarted;
   bool get isDecider => isArmageddonGame(game);
 
@@ -197,6 +205,7 @@ class PerformanceMatch {
     required this.won,
     required this.isLive,
     required this.isPlacement,
+    this.playsFor,
     this.isTheFinal = false,
   });
 
@@ -211,6 +220,10 @@ class PerformanceMatch {
   /// The match for third place, or a consolation match.
   final bool isPlacement;
 
+  /// The place the winner of a placement match takes: 3, 5, 7; null when its
+  /// name does not say.
+  final int? playsFor;
+
   /// The one match for first place. "Finals" with several matches in it also
   /// holds the one for third place, and nobody says which is which.
   final bool isTheFinal;
@@ -221,14 +234,14 @@ class PerformanceMatch {
     won: won,
     isLive: false,
     isPlacement: isPlacement,
+    playsFor: playsFor,
     isTheFinal: isTheFinal,
   );
 
   PlayerCard get opponent => games.first.opponent;
   int get opponentRating => games.first.opponentRating;
   double get mine => games.fold(0, (sum, g) => sum + (g.score ?? 0));
-  double get theirs =>
-      games.fold(0, (sum, g) => sum + (g.score == null ? 0 : 1 - g.score!));
+  double get theirs => games.fold(0, (sum, g) => sum + (g.opponentScore ?? 0));
   bool get hasStarted => games.any((g) => g.score != null || g.isPlaying);
   double get expected => games.fold(0, (sum, g) => sum + (g.expected ?? 0));
   int get finished => games.where((g) => g.score != null).length;
@@ -324,6 +337,7 @@ class PerformanceStory {
     this.team,
     this.pairName,
     this.allGames = true,
+    this.estimate = false,
   }) : entry = event?.entryOf(player, fideId) {
     _connect();
   }
@@ -353,6 +367,9 @@ class PerformanceStory {
 
   /// False while the reader looks at one time control of a mixed event.
   final bool allGames;
+
+  /// The rating change and the performance add up several time controls.
+  final bool estimate;
 
   late final StoryPlayer _me = StoryPlayer(
     name: player,
@@ -421,7 +438,7 @@ class PerformanceStory {
         byRound.putIfAbsent(game.round!, () => game);
       }
     }
-    final last = _lastPlayed ?? 0;
+    final last = _lastThere ?? 0;
     // Someone who left is not drawn through the rounds they were not there.
     final end = _left && last > 0 ? last : places.length;
     final points = entry!.pointsAfter;
@@ -446,6 +463,17 @@ class PerformanceStory {
     return last;
   }
 
+  /// The last round they played or had a bye in.
+  int? get _lastThere {
+    var last = _lastPlayed;
+    if (last == null) return null;
+    final points = entry?.pointsAfter ?? const <double>[];
+    for (var n = last + 1; n <= points.length; n++) {
+      if (points[n - 1] > points[n - 2]) last = n;
+    }
+    return last;
+  }
+
   /// Only an event with every game here can say that somebody stopped.
   bool get _knows =>
       (event?.knowsEveryRound ?? false) &&
@@ -453,8 +481,10 @@ class PerformanceStory {
 
   bool get _left =>
       _knows &&
-      _played.isNotEmpty &&
-      event!.roundsDone - (_lastPlayed ?? 0) >= 2;
+      _lastThere != null &&
+      // Paired again: they are back, or never left.
+      !games.any((g) => g.score == null) &&
+      event!.roundsDone - _lastThere! >= 2;
 
   bool get leftEarly => _left;
 
@@ -494,7 +524,11 @@ class PerformanceStory {
         return last.won! ? PerformanceTone.gold : PerformanceTone.silver;
       }
       if (last.isPlacement) {
-        return last.won! ? PerformanceTone.bronze : PerformanceTone.none;
+        return !last.won!
+            ? PerformanceTone.none
+            : last.playsFor == 3
+            ? PerformanceTone.bronze
+            : PerformanceTone.win;
       }
       return last.won! ? PerformanceTone.win : PerformanceTone.none;
     }
@@ -503,6 +537,8 @@ class PerformanceStory {
     // After a round or two half of the field is level on points.
     if (live && event!.roundsDone < 3) return PerformanceTone.none;
     if (entry.place <= 3 && event!.table.length > 3) {
+      // The medals are given out later, in the knockout.
+      if (event!.decidedIn != null) return PerformanceTone.win;
       return switch (entry.place) {
         1 => PerformanceTone.gold,
         2 => PerformanceTone.silver,
@@ -598,6 +634,7 @@ class PerformanceStory {
             won: won,
             isLive: match.isLive || mine.any((g) => g.isPlaying),
             isPlacement: placement,
+            playsFor: placement ? _playsFor(stage.label) : null,
             isTheFinal:
                 _isFinal(stage.label) &&
                 stage.matches.where((m) => !m.isProjected).length == 1,
@@ -614,11 +651,18 @@ class PerformanceStory {
     });
     // Whoever plays on has won the match before.
     for (var i = 0; i < found.length - 1; i++) {
-      if (found[i].won == null &&
-          !found[i].isLive &&
-          !found[i + 1].isPlacement &&
-          found[i].stage != found[i + 1].stage) {
-        found[i] = found[i].decided(true);
+      final match = found[i];
+      if (match.won != null ||
+          match.isLive ||
+          found[i + 1].isPlacement ||
+          match.stage == found[i + 1].stage) {
+        continue;
+      }
+      // A double elimination lets the loser play on, one bracket down.
+      if (match.mine < match.theirs) {
+        if (_isLower(found[i + 1].stage)) found[i] = match.decided(false);
+      } else {
+        found[i] = match.decided(true);
       }
     }
     return found;
@@ -675,6 +719,27 @@ class PerformanceStory {
     caseSensitive: false,
   ).hasMatch(stage);
 
+  static bool _isLower(String stage) =>
+      RegExp(r'\b(losers?|lower)\b', caseSensitive: false).hasMatch(stage);
+
+  /// "Third Place" → 3, "5th Place Match" → 5, "7th/8th place" → 7. A longer
+  /// range ("5th-8th place") is a stage on the way, not the match for 5th.
+  static int? _playsFor(String stage) {
+    if (RegExp('third', caseSensitive: false).hasMatch(stage)) return 3;
+    final places = [
+      for (final match in RegExp(
+        r'\b(\d{1,2})(?:st|nd|rd|th)\b',
+        caseSensitive: false,
+      ).allMatches(stage))
+        int.parse(match[1]!),
+    ];
+    return switch (places) {
+      [final place] => place,
+      [final place, final next] when next == place + 1 => place,
+      _ => null,
+    };
+  }
+
   PerformanceMatch? get _lastDecided =>
       matches.where((m) => m.won != null).lastOrNull;
 
@@ -720,7 +785,9 @@ class PerformanceStory {
     if (last.isTheFinal && last.won != null) {
       return last.won! ? '1st' : '2nd';
     }
-    if (last.isPlacement && last.won != null) return last.won! ? '3rd' : '4th';
+    if (last.playsFor case final place? when last.won != null) {
+      return storyPlace(last.won! ? place : place + 1);
+    }
     return _short(nextStage ?? last.stage);
   }
 
@@ -753,7 +820,7 @@ class PerformanceStory {
         );
       }
       if (_left) {
-        final last = _lastPlayed!;
+        final last = _lastThere!;
         return live
             ? PerformanceHeadline(['Has not played'], ['since round $last'])
             : PerformanceHeadline(
@@ -766,7 +833,7 @@ class PerformanceStory {
             );
       }
       if (_played.isNotEmpty &&
-          event.roundsDone - _lastPlayed! == 1 &&
+          event.roundsDone - (_lastPlayed ?? event.roundsDone) == 1 &&
           steps.lastOrNull?.game == null &&
           !(steps.lastOrNull?.bye ?? false) &&
           entry_.place > 3) {
@@ -783,6 +850,25 @@ class PerformanceStory {
     }
     if (score == null && _played.isEmpty) return null;
     final seeded = 'as the ${storyPlace(entry_.seed)} seed';
+    final sharing = [
+      for (final other in event.table)
+        if (other.key != entry_.key && other.place == entry_.place) other,
+    ];
+    if (finished && event.decidedIn != null && entry_.place <= 3) {
+      return PerformanceHeadline(
+        ['Finished $pl,'],
+        ['before ${event.decidedIn}'],
+      );
+    }
+    if (finished && entry_.place == 1 && sharing.isNotEmpty) {
+      return PerformanceHeadline(
+        ['Shared first,'],
+        [
+          if (sharing.length == 1) 'with ${storySurname(sharing.first.name)}',
+          'with ${_many(sharing.length, 'other')}',
+        ],
+      );
+    }
     if (finished && entry_.place == 1) {
       return PerformanceHeadline(
         ['Won $named', 'Won the event'],
@@ -846,10 +932,15 @@ class PerformanceStory {
             ? ['seeded ${storyPlace(entry_.seed)}']
             : gap > 0
             ? [
-              '${performanceGap(gap)} behind the winner',
+              if (event.decidedIn == null)
+                '${performanceGap(gap)} behind the winner',
               '${performanceGap(gap)} behind first',
             ]
-            : ['level with the winner'],
+            : [
+              event.decidedIn == null
+                  ? 'level with the winner'
+                  : 'level with first',
+            ],
       );
     }
     if (entry_.seed == entry_.place) {
@@ -931,9 +1022,22 @@ class PerformanceStory {
         return PerformanceHeadline(['Won $named', 'Won the event'], [wins]);
       }
       if (last.isPlacement) {
+        final place = last.playsFor;
         return PerformanceHeadline(
-          ['Came third,'],
-          [agrees ? '$result against $them' : 'ahead of $them'],
+          [
+            place == null
+                ? 'Beat $them,'
+                : place == 3
+                ? 'Came third,'
+                : 'Finished ${storyPlace(place)},',
+          ],
+          [
+            place == null
+                ? (agrees ? '$result in the last match' : 'in the last match')
+                : agrees
+                ? '$result against $them'
+                : 'ahead of $them',
+          ],
         );
       }
       final next = nextStage;
@@ -960,9 +1064,22 @@ class PerformanceStory {
         );
       }
       if (last.isPlacement) {
+        final place = last.playsFor;
         return PerformanceHeadline(
-          ['Came fourth,'],
-          [agrees ? '$result against $them' : 'behind $them'],
+          [
+            place == null
+                ? 'Lost to $them,'
+                : place == 3
+                ? 'Came fourth,'
+                : 'Finished ${storyPlace(place + 1)},',
+          ],
+          [
+            place == null
+                ? (agrees ? '$result in the last match' : 'in the last match')
+                : agrees
+                ? '$result against $them'
+                : 'behind $them',
+          ],
         );
       }
       return PerformanceHeadline(
@@ -1142,7 +1259,7 @@ class PerformanceStory {
                   ? 'who leads the event'
                   : 'now $pl'
               : first
-              ? 'who won the event'
+              ? (event!.decidedIn == null ? 'who won the event' : 'who finished first')
               : 'who finished $pl'}',
           short:
               live
@@ -1150,7 +1267,7 @@ class PerformanceStory {
                       ? 'The leader'
                       : '$them is $pl'
                   : first
-                  ? 'The winner'
+                  ? (event!.decidedIn == null ? 'The winner' : 'The leader')
                   : '$them came $pl',
           also: live ? '$them is now $pl.' : '$them finished $pl.',
         );
@@ -1413,7 +1530,7 @@ class PerformanceStory {
     ];
     if (others.length < 5 || difference.abs() < .1) return '';
     final more = others.where((v) => v > mine).length;
-    final less = others.length - more;
+    final less = others.where((v) => v < mine).length;
     if (difference > 0) {
       if (more == 0) return 'the most of all ${others.length + 1}';
       if (more < 10 && more * 4 < others.length) {
@@ -1430,9 +1547,14 @@ class PerformanceStory {
   String? get pathScore {
     if (steps.isEmpty) return null;
     final entry = this.entry!;
+    // The table already has what was scored in the round still being played.
+    final scored =
+        live && !_left && steps.length <= entry.pointsAfter.length
+            ? entry.pointsAfter[steps.length - 1]
+            : entry.points;
     final points =
-        '${performancePoints(entry.points)} '
-        '${entry.points == 1 || entry.points == .5 ? 'point' : 'points'}'
+        '${scored == .5 ? 'Half a point' : '${performancePoints(scored)} '
+                '${scored == 1 ? 'point' : 'points'}'}'
         ' from ${_count(steps.length, 'round')}';
     if (live || _left) return points;
     if (entry.place == 1) {
@@ -1462,6 +1584,9 @@ class PerformanceStory {
           level.length > 3
               ? '${_number(level.length)} others'
               : _list([for (final other in level) storySurname(other.name)]);
+      if (level.any((other) => other.place == entry.place)) {
+        return 'Level with $who.';
+      }
       return 'Level with $who. Tiebreaks put $surname '
           '${entry.place == 1 ? 'first' : storyPlace(entry.place)}.';
     }

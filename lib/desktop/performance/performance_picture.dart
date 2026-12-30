@@ -290,14 +290,18 @@ class PerformancePicture extends StatelessWidget {
     final from = story.tower.rating ?? story.rating;
     final name = ratingName;
     return [
-      _big(143, story.tabValue(PerformanceTab.rating, estimate: name == null), [
-        '${name == null ? 'Rating' : '$name rating'}'
-            '${story.live ? ' so far' : ''}',
+      _big(
+        143,
+        story.tabValue(PerformanceTab.rating, estimate: story.estimate),
         [
-          if (from > 0 && name != null) 'from $from',
-          _points,
-        ].where((text) => text.isNotEmpty).join(', '),
-      ]),
+          '${name == null ? 'Rating' : '$name rating'}'
+              '${story.live ? ' so far' : ''}',
+          [
+            if (from > 0 && name != null) 'from $from',
+            _points,
+          ].where((text) => text.isNotEmpty).join(', '),
+        ],
+      ),
       for (final (index, game) in shown.indexed)
         Positioned(
           left: _edge + (index >= perColumn ? 168 : 0),
@@ -546,13 +550,17 @@ class PerformancePicture extends StatelessWidget {
       ],
     );
     return [
-      _big(150, story.tabValue(PerformanceTab.performance), [
-        'Performance',
-        if (gap != null)
-          gap == 0
-              ? 'equal to the rating'
-              : '${gap.abs()} ${gap < 0 ? 'below' : 'above'} the rating',
-      ]),
+      _big(
+        150,
+        story.tabValue(PerformanceTab.performance, estimate: story.estimate),
+        [
+          'Performance',
+          if (gap != null)
+            gap == 0
+                ? 'equal to the rating'
+                : '${gap.abs()} ${gap < 0 ? 'below' : 'above'} the rating',
+        ],
+      ),
       _at(
         224,
         120,
@@ -648,15 +656,21 @@ class PerformancePicture extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 5),
+              // Three rows fit only when the circles are smaller.
               Wrap(
-                spacing: 5,
-                runSpacing: 5,
+                spacing: match.finished > 28 ? 4 : 5,
+                runSpacing: match.finished > 28 ? 4 : 5,
                 children: [
                   for (final game in match.games.take(36))
                     if (game.score != null)
                       PerformanceDisc(
                         game,
-                        size: match.finished > 24 ? 18 : 21,
+                        size:
+                            match.finished > 28
+                                ? 15
+                                : match.finished > 24
+                                ? 18
+                                : 21,
                       ),
                 ],
               ),
@@ -745,7 +759,13 @@ class PerformancePicture extends StatelessWidget {
           ),
         ),
       ),
-      player(105, game.opponent, them, game.opponentRating, 1 - game.score!),
+      player(
+        105,
+        game.opponent,
+        them,
+        game.opponentRating,
+        game.opponentScore!,
+      ),
       Positioned(
         left: left,
         top: 133,

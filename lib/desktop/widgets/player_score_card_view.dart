@@ -551,6 +551,34 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     return null;
   }
 
+  /// Where a game of a knockout stands: by stage, then by its number, the
+  /// tiebreaks after the regular games. "semifinals-tiebreak-1" is no first
+  /// game. Null for a plain round.
+  static int? _matchOrder(String? slug) {
+    final s = slug?.toLowerCase() ?? '';
+    final of = RegExp(r'round-of-(\d+)').firstMatch(s);
+    final players =
+        of != null
+            ? int.parse(of[1]!)
+            : s.contains('quarter')
+            ? 8
+            : s.contains('semi')
+            ? 4
+            : s.contains('third') || s.contains('3rd')
+            ? 3
+            : s.contains('final')
+            ? 2
+            : null;
+    if (players == null) return null;
+    final number =
+        int.tryParse(
+          RegExp(r'(?:game|tie-?break)s?-?(\d+)').firstMatch(s)?[1] ?? '',
+        ) ??
+        0;
+    final extra = RegExp('tie-?break|armageddon').hasMatch(s) ? 500 : 0;
+    return -players * 1000 + extra + number;
+  }
+
   String? _roundLabel(GamesTourModel game) {
     final r = _extractRound(game.roundSlug) ?? _extractRound(game.roundId);
     return r == null ? null : '$r';
@@ -1834,9 +1862,15 @@ class _PlayerScoreCardViewState extends ConsumerState<PlayerScoreCardView>
     if (hasEventContext) {
       result.sort((a, b) {
         final ar =
-            _extractRound(a.roundSlug) ?? _extractRound(a.roundId) ?? 9999;
+            _matchOrder(a.roundSlug) ??
+            _extractRound(a.roundSlug) ??
+            _extractRound(a.roundId) ??
+            9999;
         final br =
-            _extractRound(b.roundSlug) ?? _extractRound(b.roundId) ?? 9999;
+            _matchOrder(b.roundSlug) ??
+            _extractRound(b.roundSlug) ??
+            _extractRound(b.roundId) ??
+            9999;
         if (ar != br) return ar.compareTo(br);
         // The decider of a round comes after the game it decides.
         final decides = isArmageddonGame(a) ? 1 : 0;

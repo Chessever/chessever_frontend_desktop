@@ -271,7 +271,8 @@ class _PerformanceBoardState extends ConsumerState<PerformanceBoard> {
   }
 
   static String? _opening(PerformanceGame game) {
-    final name = game.game.openingName?.split(':').first.trim() ?? '';
+    final name =
+        game.game.openingName?.split(RegExp('[:,]')).first.trim() ?? '';
     return name.isEmpty || name == '?' ? null : name;
   }
 

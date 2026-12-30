@@ -32,6 +32,15 @@ final _performanceRoundsProvider = FutureProvider.autoDispose.family<
   String
 >((ref, tourId) => ref.watch(gamesTourProvider(tourId).notifier).initialRounds);
 
+/// The names of all sections of an event that is not open as a page.
+final _performanceSectionsProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, id) async {
+      final event = await ref
+          .watch(tourRepositoryProvider)
+          .getEventSections(id);
+      return [for (final tour in event?.tours ?? const <Tour>[]) tour.name];
+    });
+
 /// What the performance card says about its event, once for all players in
 /// it. The key is a tour ID, or several joined by commas for the stages of
 /// one knockout shown together. Null when the event cannot be read: the card
@@ -101,16 +110,32 @@ final performanceEventProvider = Provider.autoDispose.family<
   }
 
   // The open event's own bracket knows every stage, so it can tell the
-  // final from the match for third place.
+  // final from the match for third place. It is the selected category's:
+  // another one's card (Combined) builds its own.
   final wholeBracket =
       isOpen &&
               tours.length == 1 &&
+              ref.watch(
+                    tourDetailScreenProvider.select(
+                      (state) => state.valueOrNull?.aboutTourModel.id,
+                    ),
+                  ) ==
+                  first.tour.id &&
               hasTrustworthyKnockoutStageMetadata(
                 rounds: const [],
                 tourName: first.tour.name,
               )
           ? ref.watch(knockoutBracketProvider).valueOrNull
           : null;
+
+  // Another stage of the event may settle the title: then first place here
+  // is not the win.
+  var sections = [for (final t in open ?? const <TourModel>[]) t.tour.name];
+  if (!isOpen) {
+    final read = ref.watch(_performanceSectionsProvider(first.tour.id));
+    if (read.isLoading && !read.hasValue) return const AsyncLoading();
+    sections = read.valueOrNull ?? const [];
+  }
 
   try {
     return AsyncData(
@@ -121,6 +146,7 @@ final performanceEventProvider = Provider.autoDispose.family<
         rounds: rounds,
         games: games,
         standings: standings,
+        sections: sections,
         now: DateTime.now(),
       ),
     );
@@ -143,6 +169,9 @@ PerformanceEvent buildPerformanceEvent({
 
   /// Several stages of one event, shown together.
   bool isStages = false,
+
+  /// The names of all sections of the event.
+  List<String> sections = const [],
 }) {
   final tour = tours.first.tour;
   final format = tour.info.format;
@@ -268,7 +297,9 @@ PerformanceEvent buildPerformanceEvent({
     games: models,
     roundNumbers: numbers,
     totalRounds: PerformanceEvent.roundsIn(format, listed: listed),
+    roundsMayGrow: PerformanceEvent.roundsIn(format, listed: 0) == null,
     completed: completed,
     nextRoundStart: starts.firstOrNull,
+    decidedIn: performanceDecidedIn(tour.name, sections),
   );
 }
