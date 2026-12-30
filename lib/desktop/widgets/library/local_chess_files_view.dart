@@ -744,10 +744,13 @@ class LocalChessFilesView extends ConsumerWidget {
         );
         if (!context.mounted) return;
         if (count <= 0) {
+          final repeat = appendableLocalPgnParts(text).isNotEmpty;
           showDesktopToast(
             context,
-            'Clipboard does not contain a new PGN with moves.',
-            error: true,
+            repeat
+                ? 'Already in ${target.name}. Nothing was added.'
+                : 'Clipboard does not contain a PGN with moves.',
+            error: !repeat,
           );
           return;
         }
@@ -1023,48 +1026,62 @@ class LocalChessFilesView extends ConsumerWidget {
           ],
         ),
       Expanded(
-        child:
-            isBrowsingFolder
-                ? _LocalFolderBrowseState(folder: node)
-                : databaseEntryCount == 0
-                ? _LocalNodeEmpty(node: node)
-                : filtered.isEmpty && isLoadingDatabasePage
-                ? const _LocalLoading()
-                : filtered.isEmpty
-                ? _LocalEmpty(
-                  icon: Icons.search_off_rounded,
-                  title:
-                      query.value.trim().isEmpty
-                          ? 'No games match these filters'
-                          : 'No games match "${query.value.trim()}"',
-                  message:
-                      gameFilter.value.hasActiveFilters
-                          ? 'Change or clear the filters above.'
-                          : 'Try another player, event or opening.',
-                  onOpenFolder: hasPlayer ? null : pickFolder,
-                  onOpenFiles: hasPlayer ? null : pickFiles,
-                )
-                : _LocalGamesTable(
-                  databaseTitle: databaseTitle,
-                  database: selectedDatabase,
-                  games: filtered,
-                  databaseGames: boardContextGames,
-                  boardSource: boardSource,
-                  sort: sort.value,
-                  onSortChange: (next) => sort.value = next,
-                  onRefresh: onRefreshOverride,
-                  onPaste: pasteIntoLocalDatabase,
-                  onSaveToCloud: () => unawaited(saveVisible()),
-                  onSelectPath: onSelectPath,
-                  totalCount: totalFilteredCount,
-                  virtualRows: databaseRows,
-                  pageSize: _kLocalDatabaseGameQueryPageSize,
-                  onRequestPage: (page) => pageLoader?.request(page),
-                  onDemandPages: (pages) => pageLoader?.demand(pages),
-                  pageErrors: pageLoader?.errors.keys.toSet() ?? const {},
-                  onRetryPage: (page) => pageLoader?.retry(page),
-                  compactPadding: compactTablePadding,
-                ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          // Below the rows, or in an empty database. A row's own menu wins.
+          onSecondaryTapUp:
+              selectedDatabase == null || hasPlayer
+                  ? null
+                  : (details) => unawaited(
+                    _openLocalBlankMenu(
+                      context,
+                      details.globalPosition,
+                      onPaste: pasteIntoLocalDatabase,
+                    ),
+                  ),
+          child:
+              isBrowsingFolder
+                  ? _LocalFolderBrowseState(folder: node)
+                  : databaseEntryCount == 0
+                  ? _LocalNodeEmpty(node: node)
+                  : filtered.isEmpty && isLoadingDatabasePage
+                  ? const _LocalLoading()
+                  : filtered.isEmpty
+                  ? _LocalEmpty(
+                    icon: Icons.search_off_rounded,
+                    title:
+                        query.value.trim().isEmpty
+                            ? 'No games match these filters'
+                            : 'No games match "${query.value.trim()}"',
+                    message:
+                        gameFilter.value.hasActiveFilters
+                            ? 'Change or clear the filters above.'
+                            : 'Try another player, event or opening.',
+                    onOpenFolder: hasPlayer ? null : pickFolder,
+                    onOpenFiles: hasPlayer ? null : pickFiles,
+                  )
+                  : _LocalGamesTable(
+                    databaseTitle: databaseTitle,
+                    database: selectedDatabase,
+                    games: filtered,
+                    databaseGames: boardContextGames,
+                    boardSource: boardSource,
+                    sort: sort.value,
+                    onSortChange: (next) => sort.value = next,
+                    onRefresh: onRefreshOverride,
+                    onPaste: pasteIntoLocalDatabase,
+                    onSaveToCloud: () => unawaited(saveVisible()),
+                    onSelectPath: onSelectPath,
+                    totalCount: totalFilteredCount,
+                    virtualRows: databaseRows,
+                    pageSize: _kLocalDatabaseGameQueryPageSize,
+                    onRequestPage: (page) => pageLoader?.request(page),
+                    onDemandPages: (pages) => pageLoader?.demand(pages),
+                    pageErrors: pageLoader?.errors.keys.toSet() ?? const {},
+                    onRetryPage: (page) => pageLoader?.retry(page),
+                    compactPadding: compactTablePadding,
+                  ),
+        ),
       ),
     ];
     return CallbackShortcuts(
@@ -1122,6 +1139,26 @@ class LocalChessFilesView extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> _openLocalBlankMenu(
+  BuildContext context,
+  Offset position, {
+  required Future<void> Function() onPaste,
+}) async {
+  final paste = await showDesktopContextMenu<bool>(
+    context: context,
+    position: position,
+    width: 220,
+    entries: const [
+      DesktopContextMenuItem(
+        value: true,
+        icon: Icons.content_paste_rounded,
+        label: 'Paste games',
+      ),
+    ],
+  );
+  if (paste == true && context.mounted) await onPaste();
 }
 
 /// A table that is its page's one list (a player's Games) shows its scrollbar
@@ -2149,7 +2186,18 @@ class _LocalGamesTable extends HookConsumerWidget {
       if (action == null || !context.mounted) return;
       switch (action) {
         case _LocalGameRowAction.gameInfo:
-          unawaited(showLocalGameInfoDialog(context, game));
+          // A player's downloaded games are replaced by the next sync, so
+          // an edit there would not last.
+          unawaited(
+            database == null || compactPadding
+                ? showLocalGameInfoDialog(context, game)
+                : showLocalGameDetailsEditor(
+                  context,
+                  ref,
+                  game,
+                  onRefresh: onRefresh,
+                ),
+          );
         case _LocalGameRowAction.copyPgn:
           unawaited(copySelectedGames(scope: rowScope));
         case _LocalGameRowAction.pasteGames:

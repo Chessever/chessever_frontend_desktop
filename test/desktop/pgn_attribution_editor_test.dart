@@ -42,8 +42,13 @@ void main() {
         expect(draft.applyTo(original)[tag], 'New $tag');
         draft.field(tag).text = '';
         final cleared = draft.applyTo(original);
-        expect(cleared.containsKey(tag), isFalse);
-        expect(cleared, {...original}..remove(tag));
+        // Every PGN game carries a Site, so a cleared one is written as "?".
+        expect(
+          cleared,
+          tag == 'Site'
+              ? {...original, 'Site': '?'}
+              : ({...original}..remove(tag)),
+        );
         expect(original[tag], 'Imported $tag');
       },
     );

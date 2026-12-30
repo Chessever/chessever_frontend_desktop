@@ -403,6 +403,34 @@ final _internalHeaderKeys = <String>{
   ChessGame.metadataGameEndingPlyIndexKey,
 };
 
+/// The tags of a game that its editor has no field for, as read-only rows.
+/// Null when there are none.
+Widget? gameInfoOtherTags(Map<String, String> headers) {
+  const edited = {'Subround', 'WhiteTeam', 'BlackTeam', 'Source'};
+  _HeaderRow? row(String label, String key, {bool link = false}) {
+    final value = headers[key]?.trim() ?? '';
+    if (value.isEmpty || value == '?') return null;
+    return _HeaderRow(
+      label: label,
+      value: value,
+      trailing: link ? _CopyIconButton(value: value) : null,
+    );
+  }
+
+  final rows = [
+    row('Opening', 'Opening'),
+    row('Time control', 'TimeControl'),
+    row('Termination', 'Termination'),
+    for (final extra in eventInfoExtraHeaderEntries(headers))
+      if (!edited.contains(extra.key))
+        _HeaderRow(label: eventInfoTagLabel(extra.key), value: extra.value),
+    row('Event link', chessEverEventUrlPgnTag, link: true),
+    row('Game link', chessEverGameUrlPgnTag, link: true),
+  ].nonNulls.toList(growable: false);
+  if (rows.isEmpty) return null;
+  return Column(spacing: 6, children: rows);
+}
+
 /// Every header not covered by the curated rows and not app-internal,
 /// alphabetized. Placeholder values (`""`, `"?"`) are dropped.
 @visibleForTesting
