@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartchess/dartchess.dart' show Chess, NormalMove;
+import 'package:dartchess/dartchess.dart' show Chess, NormalMove, Position;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -1071,6 +1071,118 @@ void main() {
       expect(games!.metadata.totalCount, 2);
       expect(games.data, hasLength(2));
       expect(databaseRequested, isFalse);
+    },
+  );
+
+  test(
+    'a player tree answers from memory exactly what SQLite answers',
+    () async {
+      final pgnFile = File('${temp.path}/scoped-player-tree.pgn');
+      const player = 'Zhou, Jianchao';
+      const dates = [
+        '2024.05.01', '2024.05.01', '2019-11-30', '2016.??.??', '????.??.??',
+        '', '2024.01.09',
+      ];
+      const lines = [
+        '1. e4 e5 2. Nf3 Nc6', '1. e4 c5 2. Nf3 d6', '1. d4 Nf6 2. c4 e6',
+        '1. e4 e5 2. Bc4 Nf6', '1. c4 e5 2. Nc3 Nf6',
+      ];
+      String games(int count) => [
+        for (var i = 0; i < count; i++)
+          '''
+[Event "Event ${i % 5}"]
+[Date "${dates[i % dates.length]}"]
+[White "${i.isEven ? player : 'Rival ${i % 4}'}"]
+[Black "${i.isEven ? 'Rival ${i % 4}' : player}"]
+${i % 3 == 0 ? '' : '[${i.isEven ? 'White' : 'Black'}FideId "8603006"]'}
+[WhiteElo "${2300 + i * 7 % 400}"]
+[BlackElo "${2250 + i * 11 % 400}"]
+[TimeControl "${i % 4 == 0 ? '180+2' : '5400+30'}"]
+[Result "${const ['1-0', '0-1', '1/2-1/2', '*'][i % 4]}"]
+
+${i == 20 ? '1. b3 d5' : lines[i * 3 % lines.length]} ${const ['1-0', '0-1', '1/2-1/2', '*'][i % 4]}
+''',
+      ].join('\n');
+
+      final repo = LocalChessDatabaseRepository(
+        database: () async => throw StateError('The cache is not needed.'),
+      );
+      addTearDown(() => LocalChessDatabaseRepository.scopesTreeGames = false);
+      const fideIds = ['8603006'];
+      const names = [player];
+      const filterSets = [
+        PlayerOpeningTreeFilterCriteria(
+          playerFideIds: fideIds,
+          playerNames: names,
+        ),
+        PlayerOpeningTreeFilterCriteria(
+          playerFideIds: fideIds,
+          playerNames: names,
+          color: 'white',
+        ),
+        PlayerOpeningTreeFilterCriteria(
+          playerNames: names,
+          color: 'black',
+          result: 'B',
+        ),
+        PlayerOpeningTreeFilterCriteria(
+          playerNames: names,
+          opponentNames: ['Rival 2'],
+          yearFrom: 2016,
+        ),
+        PlayerOpeningTreeFilterCriteria(minRating: 2450),
+        PlayerOpeningTreeFilterCriteria(playerNames: ['Nobody']),
+      ];
+      final fens = <String>[Chess.initial.fen];
+      Position position = Chess.initial;
+      for (final uci in ['e2e4', 'e7e5', 'g1f3', 'b8c6']) {
+        position = position.play(NormalMove.fromUci(uci));
+        fens.add(position.fen);
+      }
+
+      Future<List<Object?>> answers() async => [
+        for (final filters in filterSets)
+          for (final fen in fens) ...[
+            for (final move in await repo.localMoveAggregatesForFen(
+              databasePath: pgnFile.path,
+              fen: fen,
+              filters: filters,
+            ))
+              move.toMap(),
+            for (final direction in GamebaseSortDirection.values)
+              for (final (page, uci) in [(0, null), (1, null), (0, 'e2e4')])
+                switch (await repo.localPositionGamesResponse(
+                  databasePath: pgnFile.path,
+                  fen: fen,
+                  uci: uci,
+                  filters: filters,
+                  sortBy: GamebaseSortField.date,
+                  sortDirection: direction,
+                  pageNumber: page,
+                  pageSize: 7,
+                )) {
+                  final games? => [
+                    // SQLite has no total for a page past the end.
+                    if (games.data.isNotEmpty) games.metadata.totalCount,
+                    if (games.data.isNotEmpty) games.metadata.hasMore,
+                    ...games.data,
+                  ],
+                  null => null,
+                },
+          ],
+      ];
+
+      for (final count in [41, 58]) {
+        // The second round also proves that a rebuilt tree is read again.
+        await pgnFile.writeAsString(games(count));
+        await repo.rebuildOpeningTreeFromPgnFile(databasePath: pgnFile.path);
+        LocalChessDatabaseRepository.scopesTreeGames = false;
+        final fromSqlite = await answers();
+        LocalChessDatabaseRepository.scopesTreeGames = true;
+        expect(await answers(), fromSqlite);
+        // Asked again, now from memory alone.
+        expect(await answers(), fromSqlite);
+      }
     },
   );
 

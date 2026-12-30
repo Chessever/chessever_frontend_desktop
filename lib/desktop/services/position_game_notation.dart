@@ -1,6 +1,8 @@
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:chessever/web/page_yield.dart';
+
 const kPositionGameNotationPlies = 40;
 
 /// A row's displayed notation and hover positions, prepared before rendering.
@@ -55,6 +57,7 @@ Future<List<PositionGameNotation>> preparePositionGameNotations(
   List<List<String>> continuations,
 ) {
   if (continuations.isEmpty) return Future.value(const []);
+  if (kIsWeb) return _prepareBetweenFrames(fen, continuations);
   return compute(_prepareBatch, (
     fen: fen,
     continuations: [
@@ -62,6 +65,20 @@ Future<List<PositionGameNotation>> preparePositionGameNotations(
         line.take(kPositionGameNotationPlies).toList(growable: false),
     ],
   ), debugLabel: 'position-games-notation');
+}
+
+/// The browser has no worker to hand this to: `compute` would replay the
+/// whole page of games in one go on the thread that draws the board.
+Future<List<PositionGameNotation>> _prepareBetweenFrames(
+  String fen,
+  List<List<String>> continuations,
+) async {
+  final prepared = <PositionGameNotation>[];
+  for (final line in continuations) {
+    if (pageYieldDue) await yieldToPage();
+    prepared.add(PositionGameNotation.fromLine(fen, line));
+  }
+  return prepared;
 }
 
 List<PositionGameNotation> _prepareBatch(
